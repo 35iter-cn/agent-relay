@@ -62,9 +62,10 @@ test("TC-P2 every entry opens with its own task and closes with the platform blo
       const standards = text.indexOf("## 交付标准");
       const tools = text.indexOf("## 你的工具");
       const rules = text.indexOf("## 回复规则");
-      const task = text.indexOf("## 本次任务");
-      assert.ok(task === 0, `${platform}/${entry} starts with the task, not the rules`);
-      assert.ok(rules > task && standards > rules && tools > standards, `${platform}/${entry} ordering`);
+      const head = text.slice(0, text.indexOf("## "));
+      assert.doesNotMatch(head, /^## /m, `${platform}/${entry} opens with its own words, no heading above them`);
+      assert.ok(head.trim().length > 0, `${platform}/${entry} starts with the task, not the rules`);
+      assert.ok(rules >= head.length && standards > rules && tools > standards, `${platform}/${entry} ordering`);
       assert.doesNotMatch(text, /\{\{/);
     }
   }
@@ -98,7 +99,7 @@ test("TC-P5 the first turn still fits the budget", () => {
 
 test("TC-P6 the conversation entry is only the task block", () => {
   const entry = readFileSync(join(PROMPTS, "sections", "30-entry-conversation.md"), "utf8").trim();
-  assert.equal(entry, "## 本次任务\n\n{{user_message}}");
+  assert.equal(entry, "{{user_message}}", "the person's own words arrive as they were typed, with no heading above them");
   assert.match(render("slack", "conversation"), /上游镜像 PR 被 force push 覆盖了/);
 });
 
@@ -146,7 +147,7 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   const warm = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: false });
   assert.equal(warm.split("\n")[0], "[relay] kind=scheduled name=vps");
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /## 交付标准|## 回复规则|## 本次任务/);
+  assert.doesNotMatch(warm, /## 交付标准|## 回复规则/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
   assert.match(cold, /## 交付标准/);
   assert.match(cold, /## 回复规则/);
