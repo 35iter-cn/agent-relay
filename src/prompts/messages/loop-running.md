@@ -1,12 +1,4 @@
-Still running after {{elapsed_minutes}} min (reminder {{notice_count}}).
-
-Loop: {{loop}}
-Round: {{round_label}}
-Job: {{job}}
-Key: {{key}}
-Session: {{session}}
-Started: {{started}}
-
-Replying stops the job from a separate handling turn; it does not resume this round. Reply "kill" to stop, or "continue <what to change>" to stop and start a new round in the same agent session.
+⏳ 这一轮已经 {{elapsed_minutes}} 分钟了（第 {{notice_count}} 次提醒）。
+{{identity_line}}
+回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。
 {{park_line}}
-Default restart prompt: "{{restart_prompt}}"

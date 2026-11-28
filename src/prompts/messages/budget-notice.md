@@ -1,1 +1,1 @@
-This round is at 75% of its {{minutes}} min cap, about {{left}} min left. At the cap the round is stopped and its progress kept. Job {{job}}.
+⏱ 这一轮用了 {{minutes}} 分钟上限的七成半，还剩约 {{left}} 分钟；到点就停，进度保留。{{job}}

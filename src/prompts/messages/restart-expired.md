@@ -1,1 +1,1 @@
-⏹ Restart dropped (request {{request}}): {{active}} round(s) still running after {{waited}} min. Nothing was restarted; ask again with `--wait 0` to wait it out.
+⏹ 没重启：等了 {{waited}} 分钟还有 {{active}} 轮在跑；要等就加 `--wait 0` 重发。

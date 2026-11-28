@@ -55,15 +55,17 @@ test("TC-P1 the prompt tree is six numbered sections and the messages the relay 
   ]);
 });
 
-test("TC-P2 every entry renders common, then the platform block, then its own task", () => {
+test("TC-P2 every entry opens with its own task and closes with the platform block, then the common block", () => {
   for (const platform of ["slack"]) {
     for (const entry of ["conversation", "notice", "loop"]) {
       const text = render(platform, entry);
-      const self = text.indexOf("你是我的个人助理");
+      const standards = text.indexOf("## 交付标准");
       const tools = text.indexOf("## 你的工具");
       const rules = text.indexOf("## 回复规则");
-      const task = text.indexOf("## 本次任务");
-      assert.ok(self >= 0 && tools > self && rules > tools && task > rules, `${platform}/${entry} ordering`);
+      const head = text.slice(0, text.indexOf("## "));
+      assert.doesNotMatch(head, /^## /m, `${platform}/${entry} opens with its own words, no heading above them`);
+      assert.ok(head.trim().length > 0, `${platform}/${entry} starts with the task, not the rules`);
+      assert.ok(rules >= head.length && standards > rules && tools > standards, `${platform}/${entry} ordering`);
       assert.doesNotMatch(text, /\{\{/);
     }
   }
@@ -97,7 +99,7 @@ test("TC-P5 the first turn still fits the budget", () => {
 
 test("TC-P6 the conversation entry is only the task block", () => {
   const entry = readFileSync(join(PROMPTS, "sections", "30-entry-conversation.md"), "utf8").trim();
-  assert.equal(entry, "## 本次任务\n\n{{user_message}}");
+  assert.equal(entry, "{{user_message}}", "the person's own words arrive as they were typed, with no heading above them");
   assert.match(render("slack", "conversation"), /上游镜像 PR 被 force push 覆盖了/);
 });
 
@@ -145,29 +147,29 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   const warm = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: false });
   assert.equal(warm.split("\n")[0], "[relay] kind=scheduled name=vps");
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /你是我的个人助理|## 回复规则|## 本次任务/);
+  assert.doesNotMatch(warm, /## 交付标准|## 回复规则/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
-  assert.match(cold, /你是我的个人助理/);
+  assert.match(cold, /## 交付标准/);
   assert.match(cold, /## 回复规则/);
-  assert.ok(cold.indexOf("VPS 报告") > cold.indexOf("## 回复规则"));
+  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("## 回复规则"), "the task comes before the rules it is run under");
 });
 
-test("TC-P10 the stall notice carries the job and drops empty label lines", () => {
+test("TC-P10 the stall notice is a sentence plus one identity line, and empty parts leave no blank labels", () => {
   const prompts = builtin();
-  const text = prompts.stallNotice({ task: "VPS 报告", job: "job-2300（name `vps-renew`）", lastProgress: "11-14 23:00" });
-  assert.match(text, /^Task: VPS 报告$/m);
-  assert.match(text, /^Job: job-2300（name `vps-renew`）$/m);
-  assert.doesNotMatch(text, /^This round:\s*$/m);
-  assert.doesNotMatch(text, /^Stuck:\s*$/m);
-  assert.match(text, /Default restart prompt: "The previous round was terminated\./);
+  const text = prompts.stallNotice({ task: "VPS 报告", stuck: "已经 5 分钟没有进展", job: "job-2300（vps-renew）", lastProgress: "11-14 23:00" });
+  assert.match(text, /^⏸ 任务「VPS 报告」没动静了：已经 5 分钟没有进展。$/m);
+  assert.match(text, /^job-2300（vps-renew）$/m);
+  assert.doesNotMatch(text, /^[^：:\n]+：\s*$/m, "an empty label line is dropped, not left behind");
+  assert.doesNotMatch(text, /Default restart prompt/, "the restart prompt is the agent's, not the reader's");
+  assert.match(text, /回话不会续上这一轮——「kill」只停/);
   assert.doesNotMatch(text, /计入|入账|billed/);
 });
 
 test("TC-P11 messages render without leftovers and carry their own text", () => {
   const prompts = builtin("/srv/relay-config");
-  assert.match(prompts.restartPrompt(), /^The previous round was terminated\./);
-  assert.match(prompts.interrupt(), /relay restarted this round/);
-  assert.match(prompts.emptyPrompt(), /\/srv\/relay-config\/src\/prompts|sections\/ and messages\//);
+  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
+  assert.match(prompts.interrupt(), /^⏸ relay 重启，这一轮中断了/);
+  assert.match(prompts.emptyPrompt(), /sections\/ 和 messages\//);
   assert.doesNotMatch(prompts.emptyPrompt(), /\{\{/);
 });
 
@@ -190,19 +192,18 @@ test("TC-P12 a user prompt directory overrides the built-in file", () => {
 test("TC-P13 a terminated receipt carries facts only: no stall claim, no billing", () => {
   const prompts = builtin();
   const idle = prompts.terminated({ action: "cancel", kind: "conversation", stalled: false, job: "job-7", elapsedMinutes: 1, from: "20:39:15", to: "20:40:34" });
-  assert.match(idle, /^⏹ Terminated on request \(job-7\)\. Ran 1 min, 20:39:15 → 20:40:34\./);
-  assert.doesNotMatch(idle, /stall|billed|计入/);
-  assert.match(idle, /answer in flight was dropped/);
+  assert.match(idle, /^⏹ 按你的要求停了，跑了 1 分钟：回答丢了，会话还在，回一句接着来。job-7$/);
+  assert.doesNotMatch(idle, /billed|计入/);
 
   const stalled = prompts.terminated({ action: "cancel", kind: "conversation", stalled: true, job: "job-8", elapsedMinutes: 8, from: "19:50:05", to: "19:58:12", lastProgress: "19:58:12" });
-  assert.match(stalled, /^⏹ Terminated after a stall notice \(job-8\)\. Last progress 19:58:12; ran 8 min/);
+  assert.match(stalled, /^⏹ 卡住之后停的，跑了 8 分钟，最后一次动静 19:58:12/);
   assert.doesNotMatch(stalled, /billed|计入/);
 
   const restarted = prompts.terminated({ action: "restart", kind: "conversation", stalled: false, job: "job-9", elapsedMinutes: 12, from: "20:28:40", to: "20:40:34" });
-  assert.match(restarted, /^🔄 Terminated the previous round \(job-9\); a new round runs in the same session\./);
+  assert.match(restarted, /^🔄 停了上一轮并已在同一会话重开；它跑了 12 分钟/);
 
   const loopRound = prompts.terminated({ action: "cancel", kind: "loop", stalled: false, job: "job-10", elapsedMinutes: 5, from: "21:55:02", to: "22:00:11" });
-  assert.match(loopRound, /The next tick still fires; this round counts as failed/);
+  assert.match(loopRound, /下一轮照常触发，这轮算失败，连败 3 次暂停 loop/);
 
   for (const text of [idle, stalled, restarted, loopRound]) assert.doesNotMatch(text, /\{\{/);
 });
@@ -214,7 +215,7 @@ test("TC-P14 an empty override falls back to the built-in message", () => {
   writeFileSync(join(userDir, "terminated-cancel.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
   const text = prompts.terminated({ action: "cancel", kind: "conversation", stalled: false, job: "job-11", elapsedMinutes: 0, from: "20:40:00", to: "20:40:00" });
-  assert.match(text, /^⏹ Terminated on request \(job-11\)\./);
+  assert.match(text, /^⏹ 按你的要求停了/);
 });
 
 test("TC-P15 the restart entry says the command waits, not the model", () => {

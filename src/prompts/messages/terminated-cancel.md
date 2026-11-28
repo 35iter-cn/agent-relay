@@ -1,1 +1,1 @@
-⏹ Terminated on request ({{job}}). Ran {{elapsed_minutes}} min, {{from}} → {{to}}. The answer in flight was dropped; the session is kept, so a reply continues it.
+⏹ 按你的要求停了，跑了 {{elapsed_minutes}} 分钟：回答丢了，会话还在，回一句接着来。{{job}}

@@ -1,1 +1,1 @@
-The prompt template is empty, so the round did not start: check sections/ and messages/ under {{prompts_dir}}.
+这次没启动：提示词模板是空的，查 {{prompts_dir}} 下的 sections/ 和 messages/。

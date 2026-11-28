@@ -1,1 +1,1 @@
-⏹ Stopped at the {{minutes}} min round cap ({{job}}). Changes so far are kept; the answer in flight was dropped. The session is kept, so a reply continues it.
+⏹ 到 {{minutes}} 分钟上限停了：改动都在，没说完的回答丢了，回一句接着来。{{job}}
