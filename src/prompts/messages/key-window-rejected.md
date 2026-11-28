@@ -1,1 +1,1 @@
-This round did not start: the conversation used {{spent}} of its {{minutes}} min within the last {{window}} h. Wait for the window to pass, or use another conversation.
+这次没启动：本会话 {{window}} 小时内已用 {{spent}}／{{minutes}} 分钟；等窗口过去，或换个会话。

@@ -123,6 +123,13 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return message("restart.md");
   }
 
+  function identityLine(job, identity = {}) {
+    const parts = [job];
+    if (identity.loop) parts.push(`${identity.loop} 第 ${identity.round} 轮`);
+    if (identity.elapsedMinutes) parts.push(`已跑 ${identity.elapsedMinutes} 分钟`);
+    return parts.filter(Boolean).join(" · ");
+  }
+
   function stallNotice({ task = "", round = "", stuck = "", job = "", identity = {}, lastProgress = "", silenceMinutes = 0, kind = "conversation", roundCapMinutes = 0, parkMinutes = 0 } = {}) {
     const text = render(
       message("stall-notice.md"),
@@ -140,7 +147,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
         last_progress: lastProgress,
         silence_minutes: String(silenceMinutes),
         disposition: stallDisposition({ kind, roundCapMinutes, parkMinutes }),
-        restart_prompt: restartPrompt(),
+        identity_line: identityLine(job, identity),
       },
       "stall-notice",
     );
@@ -149,9 +156,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   function stallDisposition({ kind = "conversation", roundCapMinutes = 0, parkMinutes = 0 } = {}) {
     if (kind === "loop") {
-      return `This notice does not stop the round: it runs until ${parkMinutes} min, then it is stopped and the session kept, and a resumable notice follows.`;
+      return `这条通知不停这一轮：它跑到 ${parkMinutes} 分钟会被停，会话保留，随后给一条可续的通知。`;
     }
-    return `This notice does not stop the round: a user round still has its ${roundCapMinutes} min cap, which stops it and records the stop time.`;
+    return `这条通知不停这一轮：它还有 ${roundCapMinutes} 分钟上限，到点就停并记下停止时间。`;
   }
 
   function loopRunning({ job = "", identity = {}, elapsedMinutes = "", parkMinutes = "", count = "" } = {}) {
@@ -166,9 +173,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
         started: identity.started ?? "",
         elapsed_minutes: elapsedMinutes,
         park_minutes: parkMinutes,
-        park_line: parkMinutes > 0 ? `${parkMinutes} min without a handler stops it and keeps the session, with a resumable notice.` : "Unhandled, it keeps running.",
+        park_line: parkMinutes > 0 ? `没人管它就到 ${parkMinutes} 分钟被停，会话保留，随后给一条可续的通知。` : "没人管它就一直跑。",
         notice_count: count,
-        restart_prompt: restartPrompt(),
+        identity_line: identityLine(job, identity),
       },
       "loop-running",
     );
@@ -188,7 +195,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
         elapsed_minutes: elapsedMinutes,
         billed_minutes: billedMinutes,
         last_progress: lastProgress,
-        restart_prompt: restartPrompt(),
+        identity_line: identityLine(job, identity),
       },
       "loop-parked",
     );
@@ -204,11 +211,11 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   }
 
   function emptyRunReply() {
-    return "That reply did not finish. Reply again and I will pick it up.";
+    return "这条没跑完，再发一次我来接着做。";
   }
 
   function busyReply() {
-    return "Not queued: the conversation stayed busy. Retries stopped; send it again later, or reply to continue.";
+    return "没排上：这个会话一直忙，重试停了；过会儿再发，或回一句继续。";
   }
 
   function interrupt() {

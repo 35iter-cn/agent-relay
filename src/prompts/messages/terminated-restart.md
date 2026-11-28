@@ -1,1 +1,1 @@
-🔄 Terminated the previous round ({{job}}); a new round runs in the same session. That round ran {{elapsed_minutes}} min, {{from}} → {{to}}; its answer in flight was dropped.
+🔄 停了上一轮并已在同一会话重开；它跑了 {{elapsed_minutes}} 分钟，没说完的回答丢了。{{job}}

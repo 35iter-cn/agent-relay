@@ -1,1 +1,1 @@
-❌ Restart failed (request {{request}}): {{unit}} is not active or its MainPID did not change. journalctl --user -u {{unit}}
+❌ 重启失败：{{unit}} 没在运行，或主进程没换；看 `journalctl --user -u {{unit}}`。

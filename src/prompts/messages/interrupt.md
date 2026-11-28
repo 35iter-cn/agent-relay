@@ -1,1 +1,1 @@
-⏸ relay restarted this round: the running process was stopped, the session and the finished work are kept, and the interrupted round's output is not re-sent. Reply to this message to carry on in the same session.
+⏸ relay 重启，这一轮中断了。会话和已完成的工作都在，回复这条继续。

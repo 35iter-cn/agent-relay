@@ -58,15 +58,15 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   writeFileSync(join(sectionsDir, "32-entry-loop.md"), "LOOP {{loop_prompt}}");
   const messagesDir = join(promptsDir, "messages");
   mkdirSync(messagesDir, { recursive: true });
-  writeFileSync(join(messagesDir, "stall-notice.md"), "Task: {{task}}\nStuck: {{stuck}}\nJob: {{job}}\nLoop: {{loop}}\nRound: {{round_label}}\nKey: {{key}}\nSession: {{session}}\nStarted: {{started}}\nElapsed: {{elapsed_minutes}}\nLast progress: {{last_progress}}\nSilent: {{silence_minutes}}\n{{disposition}}\nDefault restart prompt: \"{{restart_prompt}}\"");
+  writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
   writeFileSync(join(messagesDir, "budget-terminated.md"), "STOPPED-AT-CAP {{minutes}} ({{job}})");
   writeFileSync(join(messagesDir, "key-window-rejected.md"), "KEY-WINDOW {{window}} {{spent}} {{minutes}}");
-  writeFileSync(join(messagesDir, "loop-running.md"), "Still running: {{elapsed_minutes}} (reminder {{notice_count}})\nLoop: {{loop}}\nRound: {{round_label}}\nJob: {{job}}\nKey: {{key}}\nSession: {{session}}\nStarted: {{started}}\n{{park_line}}");
-  writeFileSync(join(messagesDir, "loop-parked.md"), "Stopped: ran {{elapsed_minutes}} min\nLoop: {{loop}}\nRound: {{round_label}}\nJob: {{job}}\nKey: {{key}}\nSession: {{session}}\nStarted: {{started}}\nRan {{billed_minutes}} min (last progress {{last_progress}})\nReply \"continue <what to change>\" to carry on in this session; the session is kept.");
+  writeFileSync(join(messagesDir, "loop-running.md"), "⏳ 这一轮已经 {{elapsed_minutes}} 分钟了（第 {{notice_count}} 次提醒）。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{park_line}}");
+  writeFileSync(join(messagesDir, "loop-parked.md"), "⏹ 跑满 {{elapsed_minutes}} 分钟越过上限，已停，会话还在。\n{{identity_line}}\n回「continue <改什么>」接着跑，回「drop」放弃。");
   writeFileSync(join(messagesDir, "terminated-cancel.md"), "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
   writeFileSync(join(messagesDir, "terminated-stalled.md"), "TERMINATED-AFTER-STALL ({{job}}) last progress {{last_progress}}; {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
   writeFileSync(join(messagesDir, "terminated-restart.md"), "RESTARTED ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; a new round runs in the same session");
@@ -654,7 +654,7 @@ test("TC-RT2 the window closes after five minutes and the owner is told once", a
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
-        if (text.includes("was not delivered")) return { messageId: "m-notice" };
+        if (text.includes("没送到")) return { messageId: "m-notice" };
         return null;
       },
       postNotice: async (text) => (replies.push({ key: "notice", text }), { messageId: "notice-1" }),
@@ -670,9 +670,9 @@ test("TC-RT2 the window closes after five minutes and the owner is told once", a
 
   assert.equal(job.status, "failed");
   assert.equal(job.error, "reply-failed");
-  const told = replies.filter((reply) => reply.text.includes("was not delivered"));
+  const told = replies.filter((reply) => reply.text.includes("没送到"));
   assert.equal(told.length, 1, "只告知一次");
-  assert.match(told[0].text, /Previous turn was not delivered: the reply \(/);
+  assert.match(told[0].text, /上一轮没送到：回复（/);
   assert.match(told[0].text, /job redeliver th-abc/);
 });
 
@@ -684,7 +684,7 @@ test("TC-MS1 a failed attachment gets its own window and names itself", async ()
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
-        if (text.includes("was not delivered")) return { messageId: "m-notice" };
+        if (text.includes("没送到")) return { messageId: "m-notice" };
         return { messageId: "m-text" };
       },
       postMedia: async () => {
@@ -706,9 +706,9 @@ test("TC-MS1 a failed attachment gets its own window and names itself", async ()
   clock.now = Date.parse(job.deliveryFailedAt) + 15 * 60_000 + 1;
   await core.startDueDeliveries();
   assert.equal(job.status, "failed");
-  const told = replies.filter((reply) => String(reply.text ?? "").includes("was not delivered"));
+  const told = replies.filter((reply) => String(reply.text ?? "").includes("没送到"));
   assert.equal(told.length, 1);
-  assert.match(told[0].text, /Previous turn was not delivered: the image attachment \(ECONNRESET\)/);
+  assert.match(told[0].text, /上一轮没送到：图片附件（ECONNRESET）/);
   assert.doesNotMatch(told[0].text, /the reply \(/);
 });
 
@@ -1157,7 +1157,7 @@ test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   assert.equal(outcome.outcome, "cancelled");
   assert.equal(core.state.jobs["job-2"].status, "cancelled");
   assert.deepEqual(core.state.inbox, []);
-  assert.match(replies[0].text, /Dropped this queued round/);
+  assert.match(replies[0].text, /丢掉了这个还没开始的排队轮次/);
 });
 
 test("TC-40 attachments become @refs ahead of the prompt", async () => {
@@ -1183,10 +1183,10 @@ test("TC-BOOT a new boot id posts one boot notice and records it", async () => {
   assert.equal(await core.onReady(), true);
   assert.equal(await core.onReady(), false);
   assert.equal(replies.filter((item) => item.key === "notice").length, 1);
-  assert.match(replies[0].text, /relay is up/);
+  assert.match(replies[0].text, /relay 起来了/);
   assert.equal(core.state.meta.bootNotice.bootId, "b1");
   const boot = core.state.notices[core.state.meta.bootNotice.noticeId];
-  assert.match(boot.text, /^📣📣📣 boot\nrelay is up/);
+  assert.match(boot.text, /^📣📣📣 boot\nrelay 起来了/);
   assert.equal(boot.prompt, "");
 });
 
@@ -1214,24 +1214,24 @@ function stallText({ task = "", round = "", reason = "silent", tool = null, sile
     task: subject,
     round: thisRound && thisRound !== subject ? thisRound : "",
     stuck: stallStuckText({ reason, tool, silenceMs }),
-    job: "job-7（name `demo`）",
+    job: "job-7（demo）",
     lastProgress: local,
   });
 }
 
-test("TC-ST1 stall notice opens with the task and this round instead of ids", () => {
+test("TC-ST1 stall notice is one sentence about the task, then one identity line", () => {
   const text = stallText({
     task: "实施 owner portal 门户可见性 specs 01",
     round: "按计划，我授权你 op 可以一次将所有任务都执行完。",
     silenceMs: 12 * 60_000,
     local: "2026-10-26 15:20:12",
   });
-  assert.match(text, /^Task: 实施 owner portal 门户可见性 specs 01$/m);
-  assert.match(text, /^This round: 按计划，我授权你 op 可以一次将所有任务都执行完。$/m);
-  assert.match(text, /12 min without progress/);
+  assert.match(text, /^⏸ 任务「实施 owner portal 门户可见性 specs 01」没动静了：已经 12 分钟没有进展。$/m);
+  assert.match(text, /^job-7（demo）$/m);
+  assert.doesNotMatch(text, /按计划，我授权你/, "the round's own text is noise twice over: the task already names it");
   assert.doesNotMatch(text, /^Session: \S|^Key: \S|pid:|th-abc|fs-th-abc/m);
-  assert.match(text, /The previous round was terminated\./);
-  assert.match(text, /Replying does not resume this round/);
+  assert.doesNotMatch(text, /Default restart prompt/);
+  assert.match(text, /回话不会续上这一轮——「kill」只停/);
   assert.doesNotMatch(text, /入账|billed|计入/);
 });
 
@@ -1242,15 +1242,10 @@ test("TC-ST22 the notice body stays readable: one line per subject, capped", () 
     silenceMs: 3 * 60_000,
     local: "2026-10-26 15:20:12",
   });
-  const task = text.split("\n").find((line) => line.startsWith("Task:"));
-  assert.equal(task.length, "Task: ".length + 80 + 1);
-  assert.match(task, /…$/);
-  assert.match(text, /^This round: first line$/m);
-  assert.equal(text.split("\n").filter((line) => line.startsWith("This round:")).length, 1);
-
-  const same = stallText({ task: "同一个根", round: "同一个根", silenceMs: 60_000, local: "t" });
-  assert.equal(same.split("\n").filter((line) => line.startsWith("Task:")).length, 1);
-  assert.doesNotMatch(same, /This round:/);
+  const head = text.split("\n")[0];
+  assert.equal(head, `⏸ 任务「${"x".repeat(80)}…」没动静了：已经 3 分钟没有进展。`);
+  assert.equal(text.split("\n").filter((line) => line.startsWith("⏸")).length, 1, "one line per subject");
+  assert.doesNotMatch(text, /first line/, "the round is not repeated as its own line");
 });
 
 test("TC-ST2 a graceful terminate lets the plugin write the row and only posts the note", async () => {
@@ -1415,8 +1410,8 @@ test("TC-ST6 an unclosed tool call over the threshold notifies once with the too
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1", arguments: { command: "dotnet build\n--no-restore" } }])]);
   await core.checkStall(job);
   const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /tool bash has been running 12 min without returning/);
-  assert.match(text, /：dotnet build/);
+  assert.match(text, /工具 bash 跑了 12 分钟还没返回/);
+  assert.match(text, /（dotnet build）/);
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallTool, "bash");
   assert.equal(job.stallRunningMs, 12 * 60_000);
@@ -1450,7 +1445,7 @@ test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool fr
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallRunningMs, 12 * 60_000);
-  assert.match(replies[0].text, /tool bash has been running 12 min without returning/);
+  assert.match(replies[0].text, /工具 bash 跑了 12 分钟还没返回/);
 });
 
 test("TC-ST8 a silent session notifies from the session signal alone", async () => {
@@ -1460,8 +1455,8 @@ test("TC-ST8 a silent session notifies from the session signal alone", async () 
   await core.checkStall(job);
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "silent");
-  assert.match(replies[0].text, /11 min without progress/);
-  assert.doesNotMatch(replies[0].text, /工具：/);
+  assert.match(replies[0].text, /已经 11 分钟没有进展/);
+  assert.doesNotMatch(replies[0].text, /工具 [a-z]/);
 });
 
 test("TC-ST9 a missing session file falls back to the lease start", async () => {
@@ -1872,7 +1867,7 @@ test("TC-ST23 an rpc worker's open tool carries the command head, so the notice 
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.activity.open.head, "md run --stack hao-local-debug");
   const text = stallText({ reason: "tool", tool: job.activity.open, silenceMs: 11 * 60_000, local: "2026-11-13 17:15:46" });
-  assert.match(text, /^Stuck: .*md run --stack hao-local-debug/m);
+  assert.match(text, /工具 bash 跑了 11 分钟还没返回（md run --stack hao-local-debug）/);
   child.settle();
   await tick();
 });
@@ -1925,7 +1920,7 @@ test("TC-RPC32 a run that produced nothing still reaches a conversation as a rec
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /did not finish/, "the kernel's own empty-run marker is not the quiet word");
+  assert.match(replies.map((reply) => reply.text).join(""), /这条没跑完/, "the kernel's own empty-run marker is not the quiet word");
 });
 
 test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () => {
@@ -2023,7 +2018,7 @@ test("TC-RPC8 an empty run reports the stop reason and an aborted run fails", as
   const first = harness({ spawn: () => empty, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await first.core.handle(inbound({ text: "做点事" }));
   await tick();
-  assert.match(first.replies.map((reply) => reply.text).join(""), /did not finish/);
+  assert.match(first.replies.map((reply) => reply.text).join(""), /这条没跑完/);
 
   const aborted = fakeRpcChild({ answer: "一半", aborted: true });
   const second = harness({ spawn: () => aborted, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
@@ -2266,14 +2261,9 @@ test("TC-ST31 the stall notice names the loop, the round, the job, the key and h
   clock.now = job.startedAt + 12 * 60_000;
   await core.checkStall(job);
   const text = noticesOf(replies).at(-1);
-  assert.match(text, /Loop: 每日简报（daily-briefing-slack）/);
-  assert.match(text, /Round: 8/);
-  assert.match(text, new RegExp(`Job: ${job.id}`));
-  assert.match(text, /Key: th-abc/);
-  assert.match(text, /Session: fs-th-abc/);
-  assert.match(text, /Elapsed: 12/);
-  assert.match(text, /Silent: 12/);
-  assert.match(text, /does not stop the round: it runs until 360 min/);
+  assert.match(text, new RegExp(`^${job.id}（.*） · 每日简报（daily-briefing-slack） 第 8 轮 · 已跑 12 分钟$`, "m"), "one line names the job, the loop and how long it has run");
+  assert.doesNotMatch(text, /^Key: |^Session: |^Started: /m, "ids nobody acts on are gone");
+  assert.match(text, /跑到 360 分钟会被停/);
 });
 
 test("TC-ST32 a loop round earns its first notice at 45 minutes, then one every two hours, three times at most", async () => {
@@ -2290,7 +2280,7 @@ test("TC-ST32 a loop round earns its first notice at 45 minutes, then one every 
   assert.equal(await at(284), null);
   assert.equal(await at(285), "noticed");
   assert.equal(job.loopNoticeCount, 3);
-  assert.equal(noticesOf(replies).filter((text) => text.includes("Still running")).length, 3);
+  assert.equal(noticesOf(replies).filter((text) => text.includes("这一轮已经")).length, 3);
   assert.equal(job.status, "running");
 });
 
@@ -2303,10 +2293,10 @@ test("TC-ST33 six hours in, a stuck loop round is parked with its session kept, 
   assert.ok(job.loopParkedAt);
   assert.notEqual(job.status, "running");
   const parked = noticesOf(replies).at(-1);
-  assert.match(parked, /Stopped: ran 360 min/);
-  assert.match(parked, /Ran 300 min \(last progress /);
-  assert.match(parked, /Reply "continue/);
-  assert.match(replies.map((reply) => reply.text).join(""), /the session is kept/);
+  assert.match(parked, /跑满 360 分钟越过上限，已停，会话还在。/);
+  assert.equal(job.parkedRoundMinutes, 300, "the round bills to its last progress, not to the park");
+  assert.match(parked, /回「continue <改什么>」接着跑/);
+  assert.match(parked, /会话还在/);
   const resumed = await core.restartJob({ job: job.id, text: "先只看 Slack" });
   assert.equal(resumed.outcome, "restarted");
   const next = core.state.jobs[resumed.next];

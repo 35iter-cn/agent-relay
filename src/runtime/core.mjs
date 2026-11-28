@@ -54,11 +54,12 @@ export function oneLine(value, limit = STALL_SUBJECT_CHARS) {
 
 export function stallStuckText({ silenceMs = 0, reason = "silent", tool = null } = {}) {
   const minutes = Math.max(1, Math.round(Number(silenceMs) / 60_000));
-  if (reason !== "tool" || !tool) return `${minutes} min without progress`;
-  const detail = tool.head ? `：${oneLine(tool.head, STALL_COMMAND_CHARS)}` : "";
-  return `tool ${tool.name ?? "unknown"} has been running ${minutes} min without returning${detail}`;
+  if (reason !== "tool" || !tool) return `已经 ${minutes} 分钟没有进展`;
+  const detail = tool.head ? `（${oneLine(tool.head, STALL_COMMAND_CHARS)}）` : "";
+  return `工具 ${tool.name ?? "unknown"} 跑了 ${minutes} 分钟还没返回${detail}`;
 }
-const STATUS_TEXT = { done: "finished", failed: "failed", retrying: "retrying", cancelled: "cancelled", interrupted: "interrupted", queued: "queued", scheduled: "scheduled" };
+const STATUS_TEXT = { done: "结束", failed: "失败", retrying: "重试中", cancelled: "已取消", interrupted: "被打断", queued: "排队中", scheduled: "已排期" };
+const ACTION_TEXT = { cancel: "取消", restart: "重启" };
 const PROMPT_MAX_BYTES = 8 * 1024;
 const DEFAULT_GRACE_MS = 6 * 3_600_000;
 const REAP_POLL_MS = 50;
@@ -228,7 +229,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function jobLabel(job) {
-    return `${job.id} (name \`${job.inbound?.name ?? "-"}\`)`;
+    return `${job.id}（${job.inbound?.name ?? "-"}）`;
   }
 
   function identityLines(job) {
@@ -408,8 +409,8 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function notRunningText(action, job) {
-    const status = STATUS_TEXT[job?.status] ?? "finished";
-    return `Nothing is running: the latest job (${job.id}) already ${status}. Nothing to ${action}.`;
+    const status = STATUS_TEXT[job?.status] ?? "结束";
+    return `没有在跑的：最近一轮（${job.id}）状态是${status}，${ACTION_TEXT[action] ?? action}无事可做。`;
   }
 
   async function finishStalled({ key, action, text }) {
@@ -426,7 +427,7 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       appendLog({ event: "action", action, key, job: dropped.join(","), note: "dequeued" });
       if (action !== "restart") {
-        await replyToJob(active ?? latestJobFor(key), `Dropped ${dropped.length} queued round(s) that had not started.`);
+        await replyToJob(active ?? latestJobFor(key), `丢掉了 ${dropped.length} 个还没开始的排队轮次。`);
         return true;
       }
     }
@@ -664,7 +665,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = "cancelled";
       job.updatedAt = isoNow();
       save();
-      await replyToJob(job, "Dropped this queued round; it had not started.");
+      await replyToJob(job, "丢掉了这个还没开始的排队轮次。");
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { outcome: "nothing-to-cancel", job: job.id };
@@ -968,9 +969,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const code = codeFor(text);
     if (code === "worker-exit") {
       const exit = /exit=([^\s]+)/.exec(body)?.[1] ?? "unknown";
-      return `The round exited on its own (exit ${exit}). Finished work is kept; reply to continue.`;
+      return `这一轮自己退出了（exit ${exit}）：做完的都在，回一句接着来。`;
     }
-    if (code === "worker-down") return "The worker did not start. It is recorded; send the message again to retry.";
+    if (code === "worker-down") return "worker 没起来，已记录；再发一次重试。";
     if (code === "busy") return prompts.busyReply();
     if (kindOf(job) === "conversation") return prompts.emptyRunReply();
     return null;
@@ -1448,12 +1449,12 @@ export function createCore({ adapter, config, deps = {} }) {
       missing.length === 0
         ? ""
         : missing.includes("media") && missing.includes("text")
-          ? "the reply and its image attachment"
+          ? "回复和它的图片附件"
           : missing.includes("media")
-            ? "the image attachment"
-            : "the reply";
+            ? "图片附件"
+            : "回复";
     if (!what) return "";
-    return `Previous turn was not delivered: ${what} (${job.deliveryError ?? "platform connection failed"}). The body is kept; \`agent-relay job redeliver ${job.key}\` sends it again.`;
+    return `上一轮没送到：${what}（${job.deliveryError ?? "平台连接失败"}）。正文还在，跑 \`agent-relay job redeliver ${job.key}\` 重发。`;
   }
 
   async function announceUndelivered(job) {
@@ -1692,7 +1693,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function restartLineFor(req) {
     if (!req) return "";
     const waited = Math.max(0, Math.round((Number(req.waitedMs) || 0) / 60_000));
-    return `restart of request ${req.seq} completed (waited ${waited} min, ${Number(req.finishedJobs) || 0} round(s) finished)`;
+    return `重启请求 ${req.seq} 完成（等了 ${waited} 分钟，${Number(req.finishedJobs) || 0} 轮跑完）`;
   }
 
   async function onReady() {

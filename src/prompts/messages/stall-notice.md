@@ -1,14 +1,4 @@
-Task: {{task}}
-This round: {{round}}
-Loop: {{loop}}
-Round: {{round_label}}
-Job: {{job}}
-Key: {{key}}
-Session: {{session}}
-Started: {{started}} ({{elapsed_minutes}} min ago)
-Stuck: {{stuck}}
-Last progress: {{last_progress}} ({{silence_minutes}} min silent)
-
-Replying does not resume this round: it stops the job from a separate handling turn. Reply "kill" to stop only, or "continue <what to change>" to stop and start a new round in the same agent session.
+⏸ 任务「{{task}}」没动静了：{{stuck}}。
+{{identity_line}}
+回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。
 {{disposition}}
-Default restart prompt: "{{restart_prompt}}"
