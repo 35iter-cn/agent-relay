@@ -269,7 +269,7 @@ test("TC-SJ10 a scheduled turn sends the origin line and the brief, no template"
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
 });
 
-test("TC-SJ11 a cold session gets the rules before the task", () => {
+test("TC-SJ11 a cold session gets its task first and the rules after it", () => {
   const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
@@ -278,8 +278,8 @@ test("TC-SJ11 a cold session gets the rules before the task", () => {
     brief: "外部推来的一轮",
     full: true,
   });
-  assert.match(text, /你是我的个人助理/);
-  assert.ok(text.indexOf("## 回复规则") < text.indexOf("外部推来的一轮"));
+  assert.match(text, /## 交付标准/);
+  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("## 回复规则"), "the round's own words lead");
   assert.doesNotMatch(text, /\{\{/);
 });
 

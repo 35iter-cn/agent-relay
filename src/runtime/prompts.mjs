@@ -66,17 +66,19 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
+  // The numbers name the layer, not the order: the task opens the prompt and the
+  // rules close it, so a session that lost its first turn still reads its work first.
   function compose({ entry, platform, adapter, inbound, notice = null, loop = null }) {
     const platformFile = PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`;
-    const parts = [COMMON_FILE, platformFile, ENTRY_FILE[entry]].map(section).filter(Boolean);
+    const parts = [ENTRY_FILE[entry], platformFile, COMMON_FILE].map(section).filter(Boolean);
     return render(parts.join("\n\n"), values({ platform, adapter, inbound, notice, loop }), entry);
   }
 
   function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
     const task = [String(head ?? "").trim(), String(brief ?? "").trim()].filter(Boolean).join("\n\n");
     if (!full) return task;
-    const rules = [COMMON_FILE, PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`].map(section).filter(Boolean).join("\n\n");
-    return render([rules, task].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
+    const rules = [PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`, COMMON_FILE].map(section).filter(Boolean).join("\n\n");
+    return render([task, rules].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
   }
 
   // Only the two restart messages a human has to act on are notices; the request's

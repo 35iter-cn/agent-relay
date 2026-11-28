@@ -1305,8 +1305,9 @@ test("TC-ST3 restart command kills the stuck run and dispatches the session agai
   assert.equal(await core.drainCommands(), 1);
   const restarted = Object.values(core.state.jobs).find((job) => job.auto === "stall-restart");
   assert.ok(restarted, "a restarted job is queued");
-  assert.match(restarted.inbound.text, /^The previous round was terminated\./);
-  assert.match(restarted.inbound.text, /先换掉那条命令/);
+  assert.match(restarted.inbound.text, /^先换掉那条命令/, "the words the person typed lead the turn");
+  assert.match(restarted.inbound.text, /The previous round was terminated\./);
+  assert.ok(restarted.inbound.text.indexOf("先换掉那条命令") < restarted.inbound.text.indexOf("The previous round"));
   assert.equal(restarted.session, "fs-th-abc");
 });
 

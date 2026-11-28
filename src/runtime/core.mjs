@@ -469,7 +469,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function spawnSuccessor(base, key, text) {
-    const prompt = [prompts.restartPrompt(), String(text ?? "").trim()].filter(Boolean).join("\n\n");
+    const prompt = [String(text ?? "").trim(), prompts.restartPrompt()].filter(Boolean).join("\n\n");
     const inbound = {
       ...base.inbound,
       key,

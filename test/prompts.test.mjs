@@ -55,15 +55,16 @@ test("TC-P1 the prompt tree is six numbered sections and the messages the relay 
   ]);
 });
 
-test("TC-P2 every entry renders common, then the platform block, then its own task", () => {
+test("TC-P2 every entry opens with its own task and closes with the platform block, then the common block", () => {
   for (const platform of ["slack"]) {
     for (const entry of ["conversation", "notice", "loop"]) {
       const text = render(platform, entry);
-      const self = text.indexOf("你是我的个人助理");
+      const standards = text.indexOf("## 交付标准");
       const tools = text.indexOf("## 你的工具");
       const rules = text.indexOf("## 回复规则");
       const task = text.indexOf("## 本次任务");
-      assert.ok(self >= 0 && tools > self && rules > tools && task > rules, `${platform}/${entry} ordering`);
+      assert.ok(task === 0, `${platform}/${entry} starts with the task, not the rules`);
+      assert.ok(rules > task && standards > rules && tools > standards, `${platform}/${entry} ordering`);
       assert.doesNotMatch(text, /\{\{/);
     }
   }
@@ -145,11 +146,11 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   const warm = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: false });
   assert.equal(warm.split("\n")[0], "[relay] kind=scheduled name=vps");
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /你是我的个人助理|## 回复规则|## 本次任务/);
+  assert.doesNotMatch(warm, /## 交付标准|## 回复规则|## 本次任务/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
-  assert.match(cold, /你是我的个人助理/);
+  assert.match(cold, /## 交付标准/);
   assert.match(cold, /## 回复规则/);
-  assert.ok(cold.indexOf("VPS 报告") > cold.indexOf("## 回复规则"));
+  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("## 回复规则"), "the task comes before the rules it is run under");
 });
 
 test("TC-P10 the stall notice is a sentence plus one identity line, and empty parts leave no blank labels", () => {
