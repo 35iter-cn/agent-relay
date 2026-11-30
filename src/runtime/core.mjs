@@ -101,8 +101,6 @@ export function createCore({ adapter, config, deps = {} }) {
     loopParkMs: opts.loop.parkMs,
   };
   const timings = { ...timingDefaults, ...(deps.timings ?? {}) };
-  const keyWindowMs = opts.budget.keyWindowMs;
-  const keyWindowMaxMs = opts.budget.keyWindowMaxMs;
   const budgetGraceMs = opts.budget.graceMs;
   const stallCheckMs = opts.stall.checkMs;
   const restartOpts = { ...(DEFAULTS.relay.restart ?? {}), ...(opts.restart ?? {}) };
@@ -350,19 +348,6 @@ export function createCore({ adapter, config, deps = {} }) {
     appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
     await terminate(job.key, prompts.budgetTerminated({ minutes: Math.round(budget / 60_000), job: job.id }));
     return "terminated";
-  }
-
-  function keyWindowSpentMs(key) {
-    const since = now() - keyWindowMs;
-    let total = 0;
-    for (const item of Object.values(state.jobs)) {
-      if (item.key !== key || !isFinished(item)) continue;
-      const at = Date.parse(item.updatedAt ?? "");
-      if (!Number.isFinite(at) || at < since) continue;
-      const ms = Number(item.elapsedMs);
-      if (Number.isFinite(ms) && ms > 0) total += ms;
-    }
-    return total;
   }
 
   function latestJobFor(key) {
@@ -1474,22 +1459,6 @@ export function createCore({ adapter, config, deps = {} }) {
   function startJob(job) {
     const entry = state.convs[job.key] ?? { session: job.session, rootText: job.inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
     entry.chatId = job.inbound.chatId ?? entry.chatId ?? null;
-    if (keyWindowMaxMs > 0) {
-      const spent = keyWindowSpentMs(job.key);
-      if (spent >= keyWindowMaxMs) {
-        job.status = "failed";
-        job.error = "key-budget";
-        job.updatedAt = isoNow();
-        save();
-        appendLog({ event: "key-budget-rejected", job: job.id, key: job.key, spentMs: spent, capMs: keyWindowMaxMs });
-        replyToJob(job, prompts.keyWindowRejected({
-          minutes: Math.round(keyWindowMaxMs / 60_000),
-          spent: Math.round(spent / 60_000),
-          window: Math.round(keyWindowMs / 3_600_000),
-        })).catch((error) => log("warn", "key-budget-reply", String(error?.message ?? error)));
-        return;
-      }
-    }
     entry.activeJob = job.id;
     state.convs[job.key] = entry;
     job.status = "running";

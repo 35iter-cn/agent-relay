@@ -52,7 +52,7 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
     turn: { roundMaxMs: 5_400_000 },
     queue: { maxWorkers: 5, depth: 3 },
     stall: { silenceMs: 600_000, toolMs: 600_000, checkMs: 60_000 },
-    budget: { keyWindowMs: 21_600_000, keyWindowMaxMs: 10_800_000, graceMs: 600_000 },
+    budget: { graceMs: 600_000 },
     loop: { noticeMs: 2_700_000, renoticeMs: 7_200_000, noticeMax: 3, parkMs: 21_600_000 },
     restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
   });
@@ -76,6 +76,7 @@ test("TC-CFG12 bad values, unknown keys and removed keys are refused with their 
     [{ worker: { steer: true } }, "relay.worker.steer"],
     [{ turn: { timeoutMs: 1 } }, "relay.turn.timeoutMs"],
     [{ stall: { actionMs: 1 } }, "relay.stall.actionMs"],
+    [{ budget: { keyWindowMaxMs: 1 } }, "relay.budget.keyWindowMaxMs"],
   ];
   for (const [section, key] of cases) {
     const { problems } = resolveOptions(section);

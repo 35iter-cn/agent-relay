@@ -180,8 +180,9 @@ Design rules:
   reminded every two hours up to three times, and at six hours is parked —
   stopped with its session kept, so `job restart` resumes it rather than
   restarting from nothing. Parking exists so that a stuck round cannot hold a
-  worker and starve the reply that would have freed it; a key still has its
-  six-hour window as the last backstop.
+  worker and starve the reply that would have freed it. A conversation keeps no
+  running total: a key that has spent hours today starts its next round like any
+  other, because the budget that stops a round is the round's own.
 - **The relay delivers what the turn says; it does not edit the message.** A
   body that is the single quiet word `NOOP` (decoration and case ignored) means
   "nothing to report" and posts nothing, whatever the entry — loop round,
@@ -299,16 +300,17 @@ you want to change, under `relay`:
 | `turn.roundMaxMs` | 90m | wall-clock budget of a conversation turn |
 | `queue.maxWorkers` / `queue.depth` | 5 / 3 | parallel workers, queue depth before "busy" |
 | `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
-| `budget.keyWindowMs` / `keyWindowMaxMs` / `graceMs` | 6h / 3h / 10m | per-conversation budget window, cap and tool grace |
+| `budget.graceMs` | 10m | how long a round that is mid-tool may overrun its budget |
 | `loop.noticeMs` / `renoticeMs` / `noticeMax` / `parkMs` | 45m / 2h / 3 / 6h | a loop round's running notice, reminder, count and park |
 | `restart.waitMs` / `settleMs` / `healthMs` | 1h / 15s / 60s | default wait for an idle platform, quiet window, and how long the executor waits for a new `MainPID` |
 | `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
 
-A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`) is
-refused at startup with its name: those behaviours are now the only behaviour. A
-wrong type, a negative number, an unknown key or a zone name `Intl` does not know is
-refused the same way.
+A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
+`budget.keyWindowMs`, `budget.keyWindowMaxMs`) is refused at startup with its name
+and why it went away — an old config fails loudly instead of quietly keeping a limit
+that no longer exists. A wrong type, a negative number, an unknown key or a zone name
+`Intl` does not know is refused the same way.
 
 Only process identity stays in the environment: `HOME`, `AGENT_RELAY_CONFIG_DIR`
 (the config file cannot say where it lives), `AGENT_RELAY_WORKDIR`,

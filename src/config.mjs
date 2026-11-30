@@ -18,7 +18,7 @@ export const DEFAULTS = {
     turn: { roundMaxMs: 90 * 60_000 },
     queue: { maxWorkers: 5, depth: 3 },
     stall: { silenceMs: 10 * 60_000, toolMs: 10 * 60_000, checkMs: 60_000 },
-    budget: { keyWindowMs: 6 * 3_600_000, keyWindowMaxMs: 3 * 3_600_000, graceMs: 10 * 60_000 },
+    budget: { graceMs: 10 * 60_000 },
     loop: { noticeMs: 45 * 60_000, renoticeMs: 2 * 3_600_000, noticeMax: 3, parkMs: 6 * 3_600_000 },
     restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
   },
@@ -30,6 +30,8 @@ export const REMOVED_KEYS = {
   "relay.worker.steer": "steer 一律开启",
   "relay.turn.timeoutMs": "单轮没有墙钟熔断，边界是预算与 park",
   "relay.stall.actionMs": "卡住通知不会自动终止任务",
+  "relay.budget.keyWindowMs": "会话不再有滚动窗口用量，预算只按单轮算",
+  "relay.budget.keyWindowMaxMs": "会话不再有滚动窗口用量，预算只按单轮算",
 };
 
 // "" means the machine's zone; anything else has to be one Intl accepts, so a typo

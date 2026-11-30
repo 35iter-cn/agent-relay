@@ -41,7 +41,6 @@ test("TC-P1 the prompt tree is six numbered sections and the messages the relay 
     "budget-terminated.md",
     "empty-prompt.md",
     "interrupt.md",
-    "key-window-rejected.md",
     "loop-parked.md",
     "loop-running.md",
     "restart-expired.md",
