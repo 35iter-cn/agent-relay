@@ -64,7 +64,6 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
   writeFileSync(join(messagesDir, "budget-terminated.md"), "STOPPED-AT-CAP {{minutes}} ({{job}})");
-  writeFileSync(join(messagesDir, "key-window-rejected.md"), "KEY-WINDOW {{window}} {{spent}} {{minutes}}");
   writeFileSync(join(messagesDir, "loop-running.md"), "⏳ 这一轮已经 {{elapsed_minutes}} 分钟了（第 {{notice_count}} 次提醒）。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{park_line}}");
   writeFileSync(join(messagesDir, "loop-parked.md"), "⏹ 跑满 {{elapsed_minutes}} 分钟越过上限，已停，会话还在。\n{{identity_line}}\n回「continue <改什么>」接着跑，回「drop」放弃。");
   writeFileSync(join(messagesDir, "terminated-cancel.md"), "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
@@ -2208,28 +2207,6 @@ test("TC-ST28 a conversation round keeps the 90-minute budget; a loop round has 
   assert.equal(core.budgetOf(job), 0);
   job.budgetMs = 600 * 60_000;
   assert.equal(core.budgetOf(job), 0);
-});
-
-test("TC-ST29 a key that already spent the six-hour window is refused before it starts", async () => {
-  const state = emptyState();
-  state.jobs = {
-    "job-old": {
-      id: "job-old",
-      key: "th-abc",
-      status: "done",
-      createdAt: new Date(Date.parse("2026-10-26T12:00:00.000Z")).toISOString(),
-      updatedAt: new Date(Date.parse("2026-10-26T12:00:00.000Z")).toISOString(),
-      elapsedMs: 181 * 60_000,
-      inbound: { key: "th-abc", text: "old", rootText: "old" },
-    },
-  };
-  const built = harness({ state, sessions: ["fs-th-abc"], deps: { now: () => Date.parse("2026-10-26T13:00:00.000Z") } });
-  await built.core.handle(inbound({ text: "再来一轮", dedupeId: "m2" }));
-  await tick();
-  const rejected = Object.values(built.core.state.jobs).find((item) => item.key === "th-abc" && item.id !== "job-old");
-  assert.equal(rejected.status, "failed");
-  assert.equal(rejected.error, "key-budget");
-  assert.match(built.replies.map((reply) => reply.text).join("\n"), /KEY-WINDOW 6 181/);
 });
 
 async function loopRoundJob() {

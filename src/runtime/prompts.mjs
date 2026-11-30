@@ -117,10 +117,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text.trim();
   }
 
-  function keyWindowRejected({ minutes = 0, spent = 0, window = 0 } = {}) {
-    return render(message("key-window-rejected.md"), { minutes: String(minutes), spent: String(spent), window: String(window) }, "key-window-rejected").trim();
-  }
-
   function restartPrompt() {
     return message("restart.md");
   }
@@ -243,7 +239,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     restartFailed,
     budgetNotice,
     budgetTerminated,
-    keyWindowRejected,
     interrupt,
     emptyRunReply,
     busyReply,
