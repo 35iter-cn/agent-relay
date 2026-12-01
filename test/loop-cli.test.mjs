@@ -356,3 +356,24 @@ test("TC-LC13 --title rides along on create and update, and an oversized one is 
   assert.match(tooLong.out, /refused: title-too-long/);
   assert.equal(sent.at(-1).command.title, "", "a refused title is never dispatched");
 });
+
+test("TC-LC14 L in the day field is accepted, and the dialects around it stay refused", async () => {
+  const config = makeConfig();
+  seed(config, "slack", {});
+  const sent = [];
+
+  const created = await run(["create", "--platform", "slack", "--cron", "0 21 L * *", "--slug", "monthly", "--prompt", "月度", "--allow-inline"], config, sent);
+  assert.equal(created.code, 0);
+  assert.equal(sent.at(-1).command.cron, "0 21 L * *");
+
+  for (const expr of ["1,L * * * *", "L-3 * * * *", "LW * * * *", "0 9 * * 5L", "0 9 * * 1#2", "0 21 * * * *"]) {
+    const bad = await run(["create", "--platform", "slack", "--cron", expr, "--prompt", "p"], config, sent);
+    assert.equal(bad.code, 3, expr);
+    assert.match(bad.out, /refused: bad-cron/, expr);
+  }
+
+  seed(config, "slack", { "loop-slack-1": loopOf({ id: "loop-slack-1", cron: "0 21 L * *" }) });
+  const rows = listLoopRows(config, ["slack"]);
+  assert.equal(rows[0].schedule, "cron 0 21 L * *");
+  assert.ok(Number.isFinite(rows[0].due));
+});

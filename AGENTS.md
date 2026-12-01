@@ -54,8 +54,13 @@ Code changes do nothing until the daemon restarts:
 
 ```bash
 git -C ~/code/agent-relay pull --ff-only
+bun install --frozen-lockfile
 agent-relay restart
 ```
+
+The install comes before the restart, and the order is load-bearing: `pull` lands
+`package.json` and `bun.lock`, and a daemon that starts before `node_modules` matches
+cannot resolve a runtime dependency — systemd retries a boot that cannot succeed.
 
 `agent-relay restart` sends one request to every platform; each daemon waits until it
 has nothing queued or running, so the turn that asked for the restart finishes first.

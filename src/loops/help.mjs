@@ -82,6 +82,7 @@ const SECTIONS = [
     lines: [
       "<expr> is 5 fields: min hour dom mon dow, in the machine's zone; 0 and 7 are Sunday",
       'dom and dow both set → OR: "0 9 1 * 1" is the 1st of the month, or every Monday 09:00',
+      'L alone in the dom field is the last day of the month: "0 21 L * *"',
       "next due = the first match after the last trigger",
       "a round still running when the next is due skips that point; skipped points are not caught up",
       'steps follow the calendar, so "*/45" alternates 45 and 15; use 60 or 120 for even spacing',
