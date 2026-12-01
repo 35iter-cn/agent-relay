@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "agent-relay",
+      "dependencies": {
+        "croner": "11.0.1",
+      },
+    },
+  },
+  "packages": {
+    "croner": ["croner@11.0.1", "https://registry.npmjs.org/croner/-/croner-11.0.1.tgz", {}, "sha512-/fmHcoczPy5cMcmJ6ex7J7LAwb545V1dNmRrdDGP3hwStg/06IYP56YgBySCSdWGDz2PJYQyDukaR8b8R5o2HA=="],
+  }
+}
