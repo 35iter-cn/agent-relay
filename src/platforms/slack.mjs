@@ -264,11 +264,19 @@ export function sessionFor(thread, botId) {
 const MESSAGE_TS = /^\d{10}\.\d+$/;
 const SESSION_KEY = /^slack-(\d+)-([a-z][a-z0-9-]{0,15})$/;
 
-/** Conversation / job key → Slack thread_ts when still a raw message ts (legacy) or via inbound.replyTo. */
+/**
+ * Conversation / job key → the Slack thread it belongs to.
+ * A session key carries the thread's ts as digits (`slack-1796189699374739-pi`); a bare
+ * message ts is already a thread root. Anything else (a loop id, a notice id) has no thread.
+ */
 export function resolveThread(key) {
-  const value = String(key ?? "");
+  const value = String(key ?? "").trim();
   if (MESSAGE_TS.test(value)) return value;
-  return null;
+  const parsed = parseSessionKey(value);
+  if (!parsed) return null;
+  const digits = parsed.tsDigits;
+  if (digits.length <= 10) return null;
+  return `${digits.slice(0, 10)}.${digits.slice(10)}`;
 }
 
 export function parseSessionKey(key) {
@@ -700,8 +708,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
     selfContext: (key) => ({
       chatId: state?.convs?.[key]?.chatId ?? channel,
-      threadId: null,
-      replyTo: null,
+      threadId: resolveThread(key),
+      replyTo: resolveThread(key),
       boundKey: key,
       botId: botIdOf(key),
     }),
