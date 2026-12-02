@@ -5,15 +5,16 @@ const PROMPT_DIR = "~/.config/agent-relay/prompts/loops/<id>/prompt.md";
 export const LOOP_VERBS = [
   {
     verb: "create",
-    usage: 'loop create --platform <p> --slug <name> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
+    usage: 'loop create --platform <p> --slug <name> --bot <id> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
     detail: [
       "--slug <name>    required; the id becomes <name>-<platform>, so \"intake\" → intake-slack",
+      "--bot <id>       required; which Slack bot posts this loop (pi or grok)",
       "--prompt-file    the canonical path only, read fresh every round:",
       `                 ${PROMPT_DIR}`,
       "--prompt <text>  inline text in place of a file, paired with --allow-inline",
       "--title <text>   the name in each message header, ≤80 bytes, defaults to the loop id",
     ],
-    example: `agent-relay loop create --platform slack --slug intake --cron "0 9 * * 1-5" \\
+    example: `agent-relay loop create --platform slack --slug intake --bot pi --cron "0 9 * * 1-5" \\
     --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md`,
   },
   {
@@ -72,7 +73,7 @@ const SECTIONS = [
     lines: [
       "mkdir -p ~/.config/agent-relay/prompts/loops/intake-slack",
       "$EDITOR ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md    # one line, see prompt:",
-      'agent-relay loop create --platform slack --slug intake --cron "0 9 * * 1-5"',
+      'agent-relay loop create --platform slack --slug intake --bot pi --cron "0 9 * * 1-5"',
       "agent-relay loop run intake-slack        # prove one round before trusting the schedule",
       "agent-relay loop log intake-slack        # then read what it actually said",
     ],

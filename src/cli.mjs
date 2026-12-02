@@ -749,9 +749,12 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
     const cron = typeof flags.cron === "string" ? flags.cron : null;
     const id = loopIdForSlug(slug, platform);
     const title = typeof flags.title === "string" ? flags.title.trim() : null;
+    const botId = typeof flags.bot === "string" ? flags.bot.trim() : "";
     const refused =
       validateSchedule({ cron }) ??
       (slug ? validateSlug(slug) : "slug-required") ??
+      (botId ? null : "bot-required") ??
+      (/^[a-z][a-z0-9-]{0,15}$/.test(botId) ? null : "bad-bot") ??
       validateLoopTitle(title) ??
       validateLoopPromptSource({ id, prompt: source.prompt, promptFile: source.promptFile, configDir: config.configDir, allowInline });
     if (refused) {
@@ -772,6 +775,7 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
         promptInline: !source.promptFile && Boolean(source.prompt),
         cron,
         title,
+        botId,
         createdBy: process.env.AGENT_RELAY_KEY ?? null,
       },
       platform,
@@ -797,6 +801,7 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
       [
         `id: ${target.id}`,
         `state: ${target.state}`,
+        `bot: ${target.botId ?? "pi"}`,
         `schedule: cron ${target.cron ?? "-"}`,
         `due: ${Number.isFinite(loopDueAt(target)) ? localStamp(loopDueAt(target)) : "-"}`,
         `rounds: ${target.lastRound ?? 0}  last: ${target.lastOutcome ?? "-"}  streak: ${target.failStreak ?? 0}`,

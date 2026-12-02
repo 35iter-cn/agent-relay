@@ -102,7 +102,12 @@ export function validateLoopChange(change = {}) {
   return refused ?? null;
 }
 
-export function createLoop({ id, prompt, promptFile = null, promptInline = false, cron = null, title = null, createdBy = null, nowIso }) {
+export function loopBotId(loop) {
+  const id = String(loop?.botId ?? "pi").trim();
+  return id || "pi";
+}
+
+export function createLoop({ id, prompt, promptFile = null, promptInline = false, cron = null, title = null, botId = "pi", createdBy = null, nowIso }) {
   const file = String(promptFile ?? "").trim();
   const text = file ? "" : String(prompt ?? "").trim();
   return {
@@ -112,6 +117,7 @@ export function createLoop({ id, prompt, promptFile = null, promptInline = false
     promptFile: file || null,
     promptInline: file ? false : Boolean(promptInline && text),
     cron,
+    botId: loopBotId({ botId }),
     state: "armed",
     createdAt: nowIso,
     createdBy,

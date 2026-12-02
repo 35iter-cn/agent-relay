@@ -21,7 +21,7 @@ import { createStateStore } from "../state/store.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { NOTICE_TITLES } from "../notices/title.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
@@ -201,6 +201,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const notice = await notices.emit({
         title: NOTICE_TITLES.stall,
         group: SYSTEM_GROUP,
+        botId: botIdOfJob(job),
         text: prompts.stallNotice({
           task: oneLine(fields.task),
           round: fields.round && fields.round !== fields.task ? oneLine(fields.round) : "",
@@ -228,6 +229,16 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function jobLabel(job) {
     return `${job.id}（${job.inbound?.name ?? "-"}）`;
+  }
+
+  function botIdOfJob(job) {
+    if (job?.inbound?.botId) return String(job.inbound.botId);
+    if (job?.loop?.id) {
+      const loop = state.loops?.[job.loop.id];
+      if (loop) return loopBotId(loop);
+    }
+    const match = String(job?.key ?? "").match(/^slack-\d+-([a-z][a-z0-9-]{0,15})$/);
+    return match?.[1] ?? "pi";
   }
 
   function identityLines(job) {
@@ -268,6 +279,7 @@ export function createCore({ adapter, config, deps = {} }) {
       await notices.emit({
         title: NOTICE_TITLES.stall,
         group: SYSTEM_GROUP,
+        botId: botIdOfJob(job),
         text: prompts.loopRunning({
           job: jobLabel(job),
           identity: identityLines(job),
@@ -1474,7 +1486,7 @@ export function createCore({ adapter, config, deps = {} }) {
       return;
     }
     try {
-      await notices.emit({ text, group: SYSTEM_GROUP, reply: { mode: "conversation", key: job.key } });
+      await notices.emit({ text, group: SYSTEM_GROUP, botId: botIdOfJob(job), reply: { mode: "conversation", key: job.key } });
       appendLog({ event: "delivery-gave-up", job: job.id, key: job.key, notified: true, missing: missingParts(job).join(",") });
     } catch (error) {
       appendLog({ event: "delivery-notice-failed", job: job.id, key: job.key, error: String(error?.message ?? error) });
@@ -1867,9 +1879,10 @@ export function createCore({ adapter, config, deps = {} }) {
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, at);
     const source = resolveLoopPrompt(loop);
+    const ownerBot = loopBotId(loop);
     const job = acceptJob({
       key: runId,
-      session: adapter.sessionFor(runId),
+      session: adapter.sessionFor(runId, ownerBot),
       dedupeId: runId,
       text: header,
       rootText: header,
@@ -1878,6 +1891,7 @@ export function createCore({ adapter, config, deps = {} }) {
       threadId: null,
       replyTo: null,
       attachments: [],
+      botId: ownerBot,
     });
     job.kind = "loop";
     job.chain = 0;
@@ -1892,6 +1906,7 @@ export function createCore({ adapter, config, deps = {} }) {
       last: loopLastLine(loop),
       trigger,
       lateMs,
+      botId: ownerBot,
     };
     loop.lastRound = round;
     loop.lastRunId = runId;
@@ -1948,6 +1963,7 @@ export function createCore({ adapter, config, deps = {} }) {
           text,
           title: roundTitle(job.loop, job.loop.round),
           group: LOOP_GROUP,
+          botId: botIdOfJob(job),
           reply: { mode: "conversation", key: job.key },
         });
         job.noticeId = notice.id;
@@ -2093,6 +2109,8 @@ export function createCore({ adapter, config, deps = {} }) {
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
+      const botId = String(command.botId ?? "").trim();
+      if (!botId) return { op, refused: "bot-required" };
       loops[id] = createLoop({
         id,
         prompt: command.prompt,
@@ -2100,6 +2118,7 @@ export function createCore({ adapter, config, deps = {} }) {
         promptInline: allowInline,
         cron: command.cron ?? null,
         title: command.title ?? null,
+        botId,
         createdBy: command.createdBy ?? null,
         nowIso: isoNow(),
       });

@@ -339,6 +339,7 @@ test("TC-LR11 the command envelope timestamp never becomes the loop's own schedu
     prompt: "",
     promptFile,
     cron: "*/10 * * * *",
+    botId: "pi",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
@@ -356,6 +357,7 @@ test("TC-LR11 the command envelope timestamp never becomes the loop's own schedu
     id: "loop-fake-3",
     prompt: "",
     promptFile: promptFile3,
+    botId: "pi",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
