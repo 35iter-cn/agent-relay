@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { DEFAULTS, createConfig, resolveOptions, sessionsDirFor } from "../src/config.mjs";
+import { DEFAULTS, createConfig, normalizeSlackSection, resolveOptions, sessionsDirFor, slackBot } from "../src/config.mjs";
 import { timeZone } from "../src/shared/time.mjs";
 
 function configDirWith(body) {
@@ -124,4 +124,42 @@ test("TC-CFG12 a zone name Intl does not know is refused like any other bad key"
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.options.relay.timeZone, "Asia/Tokyo");
   assert.deepEqual(resolveOptions({ timeZone: 9 }).problems.length, 1);
+});
+
+test("TC-MB1 flat slack tokens migrate to bots.pi with one warning", () => {
+  const { bots, problems, warnings, migratedFromFlat } = normalizeSlackSection({
+    appToken: "xapp-1",
+    botToken: "xoxb-1",
+    botUser: "U-BOT",
+    allowedUser: "U-1",
+  });
+  assert.deepEqual(problems, []);
+  assert.equal(migratedFromFlat, true);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /bots\.pi/);
+  assert.deepEqual(bots.pi, {
+    appToken: "xapp-1",
+    botToken: "xoxb-1",
+    botUser: "U-BOT",
+    worker: { bin: "pi" },
+  });
+  assert.equal(slackBot({ bots }, "pi").botUser, "U-BOT");
+});
+
+test("TC-MB2 slack.bots entries validate tokens and worker.bin", () => {
+  const ok = normalizeSlackSection({
+    bots: {
+      pi: { appToken: "xapp-p", botToken: "xoxb-p", botUser: "U-P", worker: { bin: "pi" } },
+      grok: { appToken: "xapp-g", botToken: "xoxb-g", botUser: "U-G", worker: { bin: "grok" } },
+    },
+  });
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.migratedFromFlat, false);
+  assert.equal(ok.bots.grok.worker.bin, "grok");
+
+  const badId = normalizeSlackSection({ bots: { "Bad Id": { appToken: "x", botToken: "y", botUser: "U" } } });
+  assert.ok(badId.problems.some((p) => /invalid bot id/.test(p)));
+  const missing = normalizeSlackSection({ bots: { pi: { appToken: "x" } } });
+  assert.ok(missing.problems.some((p) => /botToken/.test(p)));
+  assert.ok(missing.problems.some((p) => /botUser/.test(p)));
 });

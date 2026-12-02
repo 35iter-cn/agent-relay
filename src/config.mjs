@@ -109,6 +109,88 @@ export function resolveOptions(section = {}) {
 }
 
 export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
+export const BOT_ID_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
+
+/** Runtime view of `slack.bots`: flat appToken/botToken/botUser becomes a single `pi` bot. */
+export function normalizeSlackSection(section, { defaultWorkerBin = "pi" } = {}) {
+  const problems = [];
+  const warnings = [];
+  if (section === undefined || section === null) {
+    return { section: null, bots: {}, problems: ["slack: missing"], warnings };
+  }
+  if (!isPlainObject(section)) {
+    return { section: null, bots: {}, problems: ["slack: expected an object"], warnings };
+  }
+
+  let rawBots = section.bots;
+  let migratedFromFlat = false;
+  if (rawBots === undefined || rawBots === null) {
+    if (section.appToken || section.botToken || section.botUser) {
+      rawBots = {
+        pi: {
+          appToken: section.appToken,
+          botToken: section.botToken,
+          botUser: section.botUser,
+          worker: { bin: defaultWorkerBin },
+        },
+      };
+      migratedFromFlat = true;
+      warnings.push("slack: flat appToken/botToken/botUser migrated to bots.pi");
+    } else {
+      problems.push("slack.bots: required (or legacy flat appToken/botToken/botUser)");
+      return { section, bots: {}, problems, warnings, migratedFromFlat };
+    }
+  } else if (!isPlainObject(rawBots) || Array.isArray(rawBots)) {
+    problems.push("slack.bots: expected an object keyed by bot id");
+    return { section, bots: {}, problems, warnings, migratedFromFlat };
+  }
+
+  const bots = {};
+  for (const [id, entry] of Object.entries(rawBots)) {
+    if (!BOT_ID_PATTERN.test(id)) {
+      problems.push(`slack.bots.${id}: invalid bot id`);
+      continue;
+    }
+    if (!isPlainObject(entry)) {
+      problems.push(`slack.bots.${id}: expected an object`);
+      continue;
+    }
+    const appToken = entry.appToken;
+    const botToken = entry.botToken;
+    const botUser = entry.botUser;
+    if (typeof appToken !== "string" || !appToken.trim()) problems.push(`slack.bots.${id}.appToken: required`);
+    if (typeof botToken !== "string" || !botToken.trim()) problems.push(`slack.bots.${id}.botToken: required`);
+    if (typeof botUser !== "string" || !botUser.trim()) problems.push(`slack.bots.${id}.botUser: required`);
+    let workerBin = entry.worker?.bin ?? defaultWorkerBin;
+    if (entry.worker !== undefined && !isPlainObject(entry.worker)) {
+      problems.push(`slack.bots.${id}.worker: expected an object`);
+      workerBin = defaultWorkerBin;
+    } else if (typeof workerBin !== "string" || !workerBin.trim()) {
+      problems.push(`slack.bots.${id}.worker.bin: expected a non-empty string`);
+    }
+    bots[id] = {
+      appToken: String(appToken ?? "").trim(),
+      botToken: String(botToken ?? "").trim(),
+      botUser: String(botUser ?? "").trim(),
+      worker: { bin: String(workerBin ?? "").trim() || defaultWorkerBin },
+    };
+  }
+  if (!Object.keys(bots).length && !problems.length) problems.push("slack.bots: at least one bot required");
+
+  const next = {
+    ...section,
+    bots,
+  };
+  return { section: next, bots, problems, warnings, migratedFromFlat };
+}
+
+export function listSlackBotIds(section) {
+  return Object.keys(normalizeSlackSection(section).bots);
+}
+
+export function slackBot(section, botId) {
+  return normalizeSlackSection(section).bots[botId] ?? null;
+}
 
 export function groupChannel(section, group) {
   const groups = section?.groups ?? {};
