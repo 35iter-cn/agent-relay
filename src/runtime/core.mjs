@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createRpcWorker, expandAttachments } from "./worker-rpc.mjs";
+import { createWorkerFactory, expandAttachments } from "../workers/index.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
@@ -75,7 +75,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const now = deps.now ?? (() => Date.now());
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;
-  const workerFactory = deps.workerFactory ?? createRpcWorker;
+  const workerFactory = deps.workerFactory ?? createWorkerFactory({ kind: "pi" });
   const readStartTicks = deps.readStartTicks ?? readProcStartTicks;
   const readBootIdImpl = deps.readBootId ?? readBootId;
   const kill = deps.kill ?? ((target, signal) => process.kill(target, signal));
