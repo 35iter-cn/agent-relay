@@ -278,7 +278,7 @@ whole file; no other key is read.
 | `groups.<name>` | at startup | group name → channel id; a notice's destination |
 | `listen.deny` | no, `[]` | channel ids the adapter ignores completely — including replies to a notice posted there |
 
-A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a reply in that bot's thread). `loop create` needs `--bot <id>`.
+A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a bare reply while that bot is the thread's exclusive speaker). `@` another bot in the same thread makes only the newly mentioned bot(s) wake — the prior speaker stays silent. `@` via the App entry (`B…`) or the member entry (`U…`) both count. `loop create` needs `--bot <id>`.
 
 Listening is not the group table. The adapter accepts a message from any channel the
 bot is in, as long as the author is `allowedUser` and the channel is not in

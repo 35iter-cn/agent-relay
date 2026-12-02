@@ -9,7 +9,7 @@ import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { createRootCache } from "./shared/root-cache.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
-import { routeInbound } from "./slack-route.mjs";
+import { routeInbound, mentionsBot } from "./slack-route.mjs";
 import { advanceWatermark, createThreadDeltaReader, formatSlackDelta, mergePromptWithDelta } from "./slack-delta.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
@@ -465,6 +465,42 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     log,
   });
 
+  /** Exclusive speaker set for a Slack thread (`thread_ts` / root ts). */
+  function threadSpeakers(thread) {
+    const listed = state?.threadSpeak?.[thread];
+    if (Array.isArray(listed) && listed.length) return listed.filter((id) => botIds.includes(id));
+    // Pre-field threads: only auto-claim when exactly one bot already has a conv.
+    const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
+    return owners.length === 1 ? owners : [];
+  }
+
+  function setThreadSpeakers(thread, ids) {
+    if (!state || !thread) return;
+    const next = [...new Set(ids.filter((id) => botIds.includes(id)))];
+    if (!next.length) return;
+    if (!state.threadSpeak) state.threadSpeak = {};
+    state.threadSpeak[thread] = next;
+    coreRef?.save?.();
+  }
+
+  async function resolveSlackBotIds() {
+    for (const id of botIds) {
+      const bot = bots[id];
+      if (!bot?.botToken || bot.botId) continue;
+      try {
+        const body = await apiFor(bot.botToken)("auth.test", {});
+        if (body?.ok && body.bot_id) {
+          bot.botId = String(body.bot_id);
+          log("info", "bot-id", id, bot.botId);
+        } else {
+          log("warn", "bot-id", id, body?.error ?? "no-bot_id");
+        }
+      } catch (error) {
+        log("warn", "bot-id", id, String(error?.message ?? error));
+      }
+    }
+  }
+
   async function fetchRoot(thread, chatId = channel) {
     if (!cookies) throw new Error("no cookies");
     const url = new URL("https://slack.com/api/conversations.replies");
@@ -751,12 +787,14 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           bots,
           members,
           allowedUser,
-          threadOwner: (thread, id) => Boolean(state?.convs?.[sessionFor(thread, id)]),
+          threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
         });
         if (!targets.some((target) => target.botId === botId)) {
           return log("ignore", "route", event?.ts ?? "", botId);
         }
         const thread = verdict.thread;
+        const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
+        if (mentioned.length) setThreadSpeakers(thread, mentioned);
         const key = sessionFor(thread, botId);
         const stripped = stripMentions(event.text ?? "");
         const downloadAttachments = downloadAttachmentsFor(botId);
@@ -791,6 +829,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       };
 
       log("info", "start", `channel=${channel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile("slack")}`);
+      await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
       } catch (error) {

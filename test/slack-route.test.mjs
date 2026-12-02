@@ -4,8 +4,8 @@ import { createMemberCache } from "../src/platforms/slack-membership.mjs";
 import { acceptsAuthor, mentionedUserIds, mentionsBot, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
 
 const bots = {
-  pi: { botUser: "UPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
-  grok: { botUser: "UGROK", botToken: "xoxb-grok", appToken: "xapp-grok" },
+  pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
+  grok: { botUser: "UGROK", botId: "BGROK", botToken: "xoxb-grok", appToken: "xapp-grok" },
 };
 
 const base = { channel: "CTEST", ts: "1792558469.808939", text: "hello", user: "UTEST" };
@@ -37,7 +37,7 @@ test("TC-MB7c two present bots wake only the mentioned ones", () => {
   assert.deepEqual(onlyGrok, [{ botId: "grok", thread: base.ts }]);
 });
 
-test("TC-MB7d a thread reply wakes the bot that already owns the thread", () => {
+test("TC-MB7d a bare thread reply wakes only the exclusive speaker", () => {
   const owned = new Set(["pi"]);
   const targets = routeInbound(
     { ...base, thread_ts: "1792558000.000100", text: "继续" },
@@ -46,6 +46,35 @@ test("TC-MB7d a thread reply wakes the bot that already owns the thread", () => 
       members: new Set(["pi", "grok"]),
       allowedUser: "UTEST",
       threadOwner: (thread, botId) => thread === "1792558000.000100" && owned.has(botId),
+    },
+  );
+  assert.deepEqual(targets, [{ botId: "pi", thread: "1792558000.000100" }]);
+});
+
+test("TC-MB7g @another bot in a owned thread wakes only the mentioned bot", () => {
+  const owned = new Set(["grok"]);
+  const targets = routeInbound(
+    { ...base, thread_ts: "1792558000.000100", text: "hey <@UPI> 换你" },
+    {
+      bots,
+      members: new Set(["pi", "grok"]),
+      allowedUser: "UTEST",
+      threadOwner: (thread, botId) => thread === "1792558000.000100" && owned.has(botId),
+    },
+  );
+  assert.deepEqual(targets, [{ botId: "pi", thread: "1792558000.000100" }], "prior speaker must shut up");
+});
+
+test("TC-MB7h Slack App bot_id mentions count as a wake", () => {
+  assert.equal(mentionsBot({ text: "hey <@BPI>" }, bots.pi), true);
+  assert.equal(mentionsBot({ text: "hey <@BPI>" }, bots.grok), false);
+  const targets = routeInbound(
+    { ...base, thread_ts: "1792558000.000100", text: "<@BPI> 心情如何" },
+    {
+      bots,
+      members: new Set(["pi", "grok"]),
+      allowedUser: "UTEST",
+      threadOwner: () => true,
     },
   );
   assert.deepEqual(targets, [{ botId: "pi", thread: "1792558000.000100" }]);
@@ -64,6 +93,27 @@ test("TC-MB7f mention helpers parse Slack mrkdwn user tokens", () => {
   assert.equal(mentionsBot({ text: "hey <@UPI>" }, bots.pi), true);
   assert.equal(mentionsBot({ text: "hey <@UPI>" }, bots.grok), false);
   assert.equal(repliesToBotMessage({ ...base, thread_ts: base.ts }, "pi", { threadOwner: () => true }), false);
+});
+
+test("TC-MB7i bare reply after a switch follows the new exclusive speaker only", () => {
+  let speaker = "grok";
+  const opts = {
+    bots,
+    members: new Set(["pi", "grok"]),
+    allowedUser: "UTEST",
+    threadOwner: (_thread, botId) => botId === speaker,
+  };
+  const switched = routeInbound(
+    { ...base, thread_ts: "1792558000.000100", text: "<@UPI> 换你" },
+    opts,
+  );
+  assert.deepEqual(switched.map((t) => t.botId), ["pi"]);
+  speaker = "pi";
+  const bare = routeInbound(
+    { ...base, thread_ts: "1792558000.000100", text: "那继续" },
+    opts,
+  );
+  assert.deepEqual(bare, [{ botId: "pi", thread: "1792558000.000100" }]);
 });
 
 test("TC-MB8 membership cache intersects channel members with configured bots", async () => {

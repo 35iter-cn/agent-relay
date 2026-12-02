@@ -67,6 +67,8 @@ export function emptyState() {
     cursor: null,
     seen: {},
     convs: {},
+    /** Slack thread_ts → bot id[] that currently own bare replies in that thread. */
+    threadSpeak: {},
     alerts: {},
     jobs: {},
     inbox: [],
