@@ -24,8 +24,9 @@ test("mentions are stripped from the message text", () => {
   assert.equal(stripMentions("   "), "");
 });
 
-test("threads map to dot-free session names", () => {
-  assert.equal(sessionFor("1792558469.808939"), "slack-1792558469808939");
+test("TC-MB3 threads map to dot-free session names keyed by bot", () => {
+  assert.equal(sessionFor("1792558469.808939"), "slack-1792558469808939-pi");
+  assert.equal(sessionFor("1792558469.808939", "grok"), "slack-1792558469808939-grok");
 });
 
 test("TC-10 the bot's own messages are ignored", () => {

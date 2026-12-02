@@ -1,4 +1,50 @@
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
+
+const LEGACY_THREAD_KEY = /^\d{10}\.\d+$/;
+const LEGACY_SESSION = /^slack-(\d+)$/;
+
+function migrateConversationKeys(state) {
+  const convs = state.convs ?? {};
+  const renamed = {};
+  for (const [key, entry] of Object.entries(convs)) {
+    if (!entry) continue;
+    let nextKey = key;
+    if (LEGACY_THREAD_KEY.test(key)) {
+      nextKey = `slack-${key.replaceAll(".", "")}-pi`;
+    } else {
+      const bare = key.match(LEGACY_SESSION);
+      if (bare) nextKey = `slack-${bare[1]}-pi`;
+    }
+    if (entry.session && LEGACY_SESSION.test(entry.session)) {
+      entry.session = `${entry.session}-pi`;
+    } else if (entry.session && LEGACY_THREAD_KEY.test(entry.session)) {
+      entry.session = `slack-${entry.session.replaceAll(".", "")}-pi`;
+    }
+    if (!entry.session) entry.session = nextKey;
+    renamed[nextKey] = entry;
+  }
+  state.convs = renamed;
+
+  for (const job of Object.values(state.jobs ?? {})) {
+    const inbound = job?.inbound;
+    if (!inbound) continue;
+    if (inbound.key && LEGACY_THREAD_KEY.test(inbound.key)) {
+      inbound.key = `slack-${inbound.key.replaceAll(".", "")}-pi`;
+    } else if (inbound.key && LEGACY_SESSION.test(inbound.key)) {
+      inbound.key = `${inbound.key}-pi`;
+    }
+    if (inbound.session && LEGACY_SESSION.test(inbound.session)) inbound.session = `${inbound.session}-pi`;
+    if (inbound.boundKey && LEGACY_THREAD_KEY.test(inbound.boundKey)) {
+      inbound.boundKey = `slack-${inbound.boundKey.replaceAll(".", "")}-pi`;
+    }
+  }
+  for (const notice of Object.values(state.notices ?? {})) {
+    const reply = notice?.reply;
+    if (!reply?.key) continue;
+    if (LEGACY_THREAD_KEY.test(reply.key)) reply.key = `slack-${reply.key.replaceAll(".", "")}-pi`;
+    else if (LEGACY_SESSION.test(reply.key)) reply.key = `${reply.key}-pi`;
+  }
+}
 
 const KIND_BY_ORIGIN = {
   user: "conversation",
@@ -70,7 +116,8 @@ export function upgradeState(state) {
   next.notices = next.notices ?? {};
   next.loops = next.loops ?? {};
   next.meta.loopRoundStamps = next.meta.loopRoundStamps ?? [];
-  if (next.meta.schemaVersion !== SCHEMA_VERSION) {
+  const from = next.meta.schemaVersion;
+  if (from !== SCHEMA_VERSION) {
     for (const [dedupeId, value] of Object.entries(next.seen)) {
       if (value !== "legacy" && !next.jobs[value]) next.seen[dedupeId] = "legacy";
     }
@@ -83,6 +130,7 @@ export function upgradeState(state) {
     }
     bindLegacyConversations(next);
     migrateJobs(next.jobs);
+    if (from === undefined || from < 6) migrateConversationKeys(next);
     next.meta.schemaVersion = SCHEMA_VERSION;
   }
   return next;

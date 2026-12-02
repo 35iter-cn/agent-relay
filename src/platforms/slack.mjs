@@ -246,15 +246,25 @@ export function stripMentions(text) {
   return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();
 }
 
-export function sessionFor(thread) {
-  return `slack-${String(thread).replace(".", "")}`;
+export function sessionFor(thread, botId = "pi") {
+  const id = String(botId ?? "pi").trim() || "pi";
+  return `slack-${String(thread).replaceAll(".", "")}-${id}`;
 }
 
 const MESSAGE_TS = /^\d{10}\.\d+$/;
+const SESSION_KEY = /^slack-(\d+)-([a-z][a-z0-9-]{0,15})$/;
 
+/** Conversation / job key → Slack thread_ts when still a raw message ts (legacy) or via inbound.replyTo. */
 export function resolveThread(key) {
   const value = String(key ?? "");
-  return MESSAGE_TS.test(value) ? value : null;
+  if (MESSAGE_TS.test(value)) return value;
+  return null;
+}
+
+export function parseSessionKey(key) {
+  const match = String(key ?? "").match(SESSION_KEY);
+  if (!match) return null;
+  return { tsDigits: match[1], botId: match[2] };
 }
 
 export const CHANNEL_ID = /^[A-Z0-9]{8,}$/;
