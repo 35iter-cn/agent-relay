@@ -326,6 +326,29 @@ test("TC-25 different conversations run in parallel up to maxWorkers", async () 
   assert.equal(core.stats().running, 0);
 });
 
+test("TC-MB9 same Slack thread under two bot keys runs both jobs at once", async () => {
+  const spawned = [];
+  const { core } = harness({
+    spawn: () => {
+      const child = controlledChild();
+      spawned.push(child);
+      return child;
+    },
+  });
+  const thread = "1792558469.808939";
+  const piKey = `slack-${thread.replaceAll(".", "")}-pi`;
+  const grokKey = `slack-${thread.replaceAll(".", "")}-grok`;
+  await core.handle(inbound({ dedupeId: "pi:1", key: piKey, session: piKey, botId: "pi", replyTo: thread, text: "@pi" }));
+  await core.handle(inbound({ dedupeId: "grok:1", key: grokKey, session: grokKey, botId: "grok", replyTo: thread, text: "@grok" }));
+  assert.equal(spawned.length, 2, "dual @ must not serialize behind one thread lock");
+  assert.equal(core.stats().running, 2);
+  assert.equal(core.state.convs[piKey].session, piKey);
+  assert.equal(core.state.convs[grokKey].session, grokKey);
+  spawned.forEach((child) => child.finish(0));
+  await tick();
+  assert.equal(core.stats().running, 0);
+});
+
 test("TC-20 a queued job walks queued → running → answered → done", async () => {
   const observed = [];
   let core;

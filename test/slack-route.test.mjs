@@ -109,3 +109,13 @@ test("TC-MB8c join and leave events update the cache without a refresh", async (
   cache.apply({ type: "member_left_channel", channel: "CTEST", user: "UPI" });
   assert.deepEqual([...cache.present("CTEST")], ["grok"]);
 });
+
+test("TC-MB9b dual @ fans out to two route targets with the same thread", () => {
+  const targets = routeInbound(
+    { ...base, text: "<@UPI> <@UGROK> 一起看" },
+    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST" },
+  );
+  assert.equal(targets.length, 2);
+  assert.equal(targets[0].thread, targets[1].thread);
+  assert.deepEqual(targets.map((t) => t.botId).sort(), ["grok", "pi"]);
+});
