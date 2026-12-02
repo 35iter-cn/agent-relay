@@ -13,6 +13,6 @@
 - 读这个 thread 的聊天记录：`{{cli}} thread read`
 - 重启所有 relay：`{{cli}} restart`
 
-thread 聊天记录是上下文的一部分，每轮开始读取一次。
+每轮开始先跑 `{{cli}} thread read` 读这个 thread 的聊天记录，首轮也一样：用返回的 `latest` 确认你在回哪一条，别凭 prompt 里看到的那条就动笔。读不到就照常处理手里的消息，不要重试。
 
 loop 轮次，没有值得汇报给用户的时候，最终回复：NOOP，该消息不会被投递给用户

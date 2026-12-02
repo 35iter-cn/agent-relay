@@ -105,7 +105,7 @@ for f in glob.glob('/home/manooog/.config/agent-relay/threads/*.json'):
 grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1，且不是只在模板文本里出现
 ```
 
-预期：两个 bot 各有一条 cursor；窗口从它自己上一条消息之后起算；**它自己的回复不出现在自己的窗口里**；author 与正文提及都是 `name:id`（`Hao:U…` / `pi:U…`），解析不出来才退成 `unknown:<id>`；
+预期：**每轮（含只有一条消息的首轮）都有这个 bot 的 cursor**；窗口从它自己上一条消息之后起算；**它自己的回复不出现在自己的窗口里**；author 与正文提及都是 `name:id`（`Hao:U…` / `pi:U…`），解析不出来才退成 `unknown:<id>`；
 读不到的 thread 返回 `{ok:false,error,hint}` 而不是报错崩掉。
 
 **UAT-9（AC-10）grok 只投结论，不投过程句。**

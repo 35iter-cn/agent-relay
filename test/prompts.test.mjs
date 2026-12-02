@@ -77,7 +77,8 @@ test("TC-P3 the common block is platform neutral and lists the relay commands", 
   for (const command of ["schedule", "job", "loop", "thread read", "restart"]) {
     assert.match(common, new RegExp(`\\{\\{cli\\}\\} ${command.replace(" ", "\\s")}`), `${command} is listed`);
   }
-  assert.match(common, /每轮开始读取一次/, "reading the thread is a per-turn habit, not a one-off instruction");
+  assert.match(common, /每轮开始先跑/, "reading the thread is an instruction, not a remark");
+  assert.match(common, /首轮也一样/, "a single-message thread is not an excuse to skip the read");
   assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
 });
 
