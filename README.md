@@ -267,14 +267,18 @@ whole file; no other key is read.
 
 | key | required | what it is |
 | --- | --- | --- |
-| `appToken` | at startup | `xapp-…`, the Socket Mode connection |
-| `botToken` | at startup | `xoxb-…`, posting, editing and reactions |
+| `bots.<id>` | at startup | one entry per Slack app; id is `pi` or `grok` today |
+| `bots.<id>.appToken` | at startup | `xapp-…`, that app's Socket Mode connection |
+| `bots.<id>.botToken` | at startup | `xoxb-…`, posting / editing / reactions as that bot |
+| `bots.<id>.botUser` | at startup | that bot's user id (own messages are dropped) |
+| `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` or `grok`); defaults to `relay.worker.bin` |
 | `allowedUser` | at startup | the one Slack user id whose messages are accepted |
-| `botUser` | no | the bot's own user id, so its messages are dropped |
 | `cookies.xoxc` / `cookies.xoxd` | for thread reads and file downloads | the web session pair: `xoxc`, and the `d` cookie as `xoxd` |
 | `defaultGroup` | no, `system` | the group a notice falls back to |
 | `groups.<name>` | at startup | group name → channel id; a notice's destination |
 | `listen.deny` | no, `[]` | channel ids the adapter ignores completely — including replies to a notice posted there |
+
+A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a reply in that bot's thread). `loop create` needs `--bot <id>`.
 
 Listening is not the group table. The adapter accepts a message from any channel the
 bot is in, as long as the author is `allowedUser` and the channel is not in
