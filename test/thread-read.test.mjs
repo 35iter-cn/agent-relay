@@ -18,11 +18,16 @@ function fakeConfig() {
   };
 }
 
-function replyFetch(pages) {
+function replyFetch(pages, users = { UHAO: "Hao" }) {
   const calls = [];
   const queue = [...pages];
   const fetchFn = (url, init) => {
-    calls.push({ url, init });
+    calls.push({ url: String(url), init });
+    if (String(url).includes("users.info")) {
+      const id = new URLSearchParams(String(init.body)).get("user");
+      const name = users[id];
+      return Promise.resolve({ json: async () => (name ? { ok: true, user: { name } } : { ok: false, error: "user_not_found" }) });
+    }
     const body = queue.shift() ?? { ok: true, messages: [], has_more: false };
     return Promise.resolve({ json: async () => body });
   };
@@ -55,11 +60,12 @@ test("TC-MB22 the Slack read is form-encoded — a JSON body answers invalid_arg
   const { fetchFn, calls } = replyFetch([{ ok: true, messages: [msg("1.0", "hi")], has_more: false }]);
   const messages = await fetchThreadReplies({ channel: "C1", thread: "1.0", botToken: "xoxb-test", fetchFn });
   assert.equal(messages.length, 1);
-  assert.equal(calls.length, 1);
-  assert.match(calls[0].init.headers["Content-Type"], /application\/x-www-form-urlencoded/);
-  assert.equal(typeof calls[0].init.body, "string");
-  assert.match(calls[0].init.body, /channel=C1/);
-  assert.match(calls[0].init.body, /ts=1\.0/);
+  const reply = calls.find((call) => call.url.includes("conversations.replies"));
+  assert.ok(reply);
+  assert.match(reply.init.headers["Content-Type"], /application\/x-www-form-urlencoded/);
+  assert.equal(typeof reply.init.body, "string");
+  assert.match(reply.init.body, /channel=C1/);
+  assert.match(reply.init.body, /ts=1\.0/);
 });
 
 test("TC-MB23 pagination follows has_more and keeps every page", async () => {
@@ -69,8 +75,9 @@ test("TC-MB23 pagination follows has_more and keeps every page", async () => {
   ]);
   const messages = await fetchThreadReplies({ channel: "C1", thread: "1.0", botToken: "xoxb-test", fetchFn });
   assert.deepEqual(messages.map((m) => m.id), ["1.0", "2.0"]);
-  assert.equal(calls.length, 2);
-  assert.match(calls[1].init.body, /cursor=next/);
+  const replies = calls.filter((call) => call.url.includes("conversations.replies"));
+  assert.equal(replies.length, 2);
+  assert.match(replies[1].init.body, /cursor=next/);
 });
 
 test("TC-MB24 a read returns the delta, advances only that bot's cursor, and caches the thread", async () => {
@@ -146,6 +153,32 @@ test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable o
   } finally {
     process.stdout.write = original;
   }
-  assert.equal(calls.length, 1, "the env-less call never hits the network");
+  const replyCalls = calls.filter((call) => call.url.includes("conversations.replies"));
+  assert.equal(replyCalls.length, 1, "the env-less call never hits the network");
   assert.equal(newestTs([]), null);
+});
+
+test("TC-MB31 authors and mentions read as name:id, and the cache keeps the names", async () => {
+  const config = fakeConfig();
+  const { fetchFn } = replyFetch([
+    {
+      ok: true,
+      messages: [msg("1.0", "<@UBOTPI> 你看下 <@UOTHER|someone> 那条"), msg("2.0", "我自己", BOT)],
+      has_more: false,
+    },
+  ], { UHAO: "Hao", UOTHER: "Ross" });
+  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  assert.equal(out.messages[0].author, "Hao:UHAO", "a human author reads as name:id");
+  assert.equal(out.messages[0].content, "@pi:UBOTPI 你看下 @Ross:UOTHER 那条", "mentions are rewritten in place");
+  const cache = JSON.parse(readFileSync(join(config.configDir, "users.json"), "utf8"));
+  assert.equal(cache.UHAO.name, "Hao");
+  assert.equal(cache.UOTHER.name, "Ross");
+});
+
+test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to a guess", async () => {
+  const config = fakeConfig();
+  const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "<@UGHOST> 在吗")], has_more: false }], {});
+  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  assert.equal(out.messages[0].author, "unknown:UHAO");
+  assert.equal(out.messages[0].content, "@unknown:UGHOST 在吗");
 });

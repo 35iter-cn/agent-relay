@@ -1,0 +1,96 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+const MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/g;
+const BARE = /(^|[^<\w])@([UW][A-Z0-9]{6,})/g;
+
+/**
+ * Slack hands agents raw ids: an author is `U0…`, a mention is `<@U0…>`, and a bot
+ * cannot tell which of those is itself. Every label here is `name:id` so a reader can
+ * match it against its own identity without a second lookup.
+ */
+export function label(name, id) {
+  const clean = String(name ?? "").trim();
+  return clean ? `${clean}:${id}` : `unknown:${id}`;
+}
+
+export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = (...args) => fetch(...args), log = () => {} } = {}) {
+  const byUser = new Map();
+  for (const [botId, bot] of Object.entries(bots)) {
+    if (bot?.botUser) byUser.set(String(bot.botUser), String(bot.botId ?? botId));
+  }
+  const cacheFile = configDir ? `${configDir}/users.json` : null;
+  let cache = null;
+
+  function readCache() {
+    if (cache) return cache;
+    cache = {};
+    if (!cacheFile) return cache;
+    try {
+      cache = JSON.parse(readFileSync(cacheFile, "utf8")) ?? {};
+    } catch {
+      cache = {};
+    }
+    return cache;
+  }
+
+  function writeCache() {
+    if (!cacheFile) return;
+    try {
+      mkdirSync(dirname(cacheFile), { recursive: true, mode: 0o700 });
+      writeFileSync(cacheFile, `${JSON.stringify(readCache(), null, 2)}\n`, { mode: 0o600 });
+    } catch (error) {
+      log("warn", "identity-cache", String(error?.message ?? error));
+    }
+  }
+
+  async function lookup(id, botToken) {
+    const known = readCache()[id];
+    if (known?.name) return known.name;
+    if (!botToken) return null;
+    try {
+      const params = new URLSearchParams({ user: id });
+      const res = await fetchFn("https://slack.com/api/users.info", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${botToken}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+        body: params.toString(),
+      });
+      const body = await res.json().catch(() => null);
+      if (!body?.ok) return null;
+      const name = body.user?.profile?.display_name || body.user?.real_name || body.user?.name || null;
+      if (name) {
+        readCache()[id] = { name, at: new Date().toISOString() };
+        writeCache();
+      }
+      return name;
+    } catch (error) {
+      log("warn", "identity-lookup", id, String(error?.message ?? error));
+      return null;
+    }
+  }
+
+  return {
+    /** `name:id` for a Slack user or bot id, resolved from config, cache, then users.info. */
+    async for(id, { botToken = null } = {}) {
+      const key = String(id ?? "").trim();
+      if (!key) return "unknown:";
+      const botId = byUser.get(key);
+      if (botId) return label(botId, key);
+      const name = await lookup(key, botToken);
+      return label(name, key);
+    },
+    /** Rewrite `<@U…>` / `<@U…|label>` into `@name:id`; everything else in the body is untouched. */
+    async clean(text, { botToken = null } = {}) {
+      const body = String(text ?? "");
+      if (!body.includes("@")) return body;
+      const ids = new Set([...body.matchAll(MENTION)].map((match) => match[1]));
+      for (const match of body.matchAll(BARE)) ids.add(match[2]);
+      if (!ids.size) return body;
+      const names = new Map();
+      for (const id of ids) names.set(id, await this.for(id, { botToken }));
+      return body
+        .replace(MENTION, (_all, id) => `@${names.get(id) ?? `unknown:${id}`}`)
+        .replace(BARE, (_all, lead, id) => `${lead}@${names.get(id) ?? `unknown:${id}`}`);
+    },
+  };
+}

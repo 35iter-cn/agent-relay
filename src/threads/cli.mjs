@@ -2,6 +2,7 @@ import { parseFlags } from "../shared/flags.mjs";
 import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "./model.mjs";
 import { readThreadStore, threadStoreFile, writeThreadStore } from "./store.mjs";
 import { fetchThreadReplies } from "./slack.mjs";
+import { createIdentityResolver } from "./identity.mjs";
 
 export const THREAD_ACTIONS = new Set(["read", "help"]);
 
@@ -53,6 +54,7 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   }
   if (!store.messages.length) return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
   const botUser = bots[botId]?.botUser ?? null;
+  const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
   const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser });
   store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: newestTs(store.messages) });
   store.updatedAt = new Date().toISOString();
@@ -65,12 +67,14 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
     latest: window.latest,
     cursor: store.cursors[botId] ?? null,
     stale,
-    messages: window.messages.map((message) => ({
-      id: message.id,
-      author: message.author,
-      self: botUser ? message.author === botUser : false,
-      content: message.content,
-    })),
+    messages: await Promise.all(
+      window.messages.map(async (message) => ({
+        id: message.id,
+        author: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
+        self: botUser ? message.author === botUser : false,
+        content: await identity.clean(message.content, { botToken: bots[botId]?.botToken }),
+      })),
+    ),
   };
 }
 

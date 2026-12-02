@@ -52,6 +52,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       cli,
       config_dir: configDir,
       surface: adapter?.surface ?? "本会话",
+      self: adapter?.identityFor?.(inbound?.botId) ?? "未提供",
       user_message: inbound?.text ?? "",
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),

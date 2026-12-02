@@ -714,6 +714,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       botId: botIdOf(key),
     }),
     resolveThread,
+    identityFor: (botId) => {
+      const bot = botOf(botId);
+      return bot?.botUser ? `${botId}:${bot.botUser}` : null;
+    },
 
     async start({ onMessage, onReady, core }) {
       coreRef = core;
