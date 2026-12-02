@@ -827,33 +827,9 @@ export function createCore({ adapter, config, deps = {} }) {
     return isScheduled(job) || kindOf(job) === "wake";
   }
 
-  function withSlackDelta(inbound, text) {
-    const delta = String(inbound?.slackDeltaText ?? "").trim();
-    const body = String(text ?? "").trim();
-    if (!delta) return body;
-    if (!body) return delta;
-    return `${delta}\n\n${body}`;
-  }
-
-  function commitSlackRead(job) {
-    const through = job?.inbound?.slackReadThrough;
-    if (!through) return;
-    const entry = state.convs[job.key];
-    if (!entry) return;
-    const prev = String(entry.slackReadTs ?? "");
-    const next = String(through);
-    if (prev && !(next > prev)) return;
-    entry.slackReadTs = next;
-    save();
-    appendLog({ event: "slack-read", job: job.id, key: job.key, ts: next });
-  }
-
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
-    const forPrompt = inbound.slackDeltaText
-      ? { ...inbound, text: withSlackDelta(inbound, inbound.text) }
-      : inbound;
-    const base = { platform: adapter.name, adapter, inbound: forPrompt };
+    const base = { platform: adapter.name, adapter, inbound };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
@@ -882,7 +858,7 @@ export function createCore({ adapter, config, deps = {} }) {
       };
       return typeof built?.then === "function" ? built.then(render) : render(built);
     }
-    if (!full) return spawnWorker(job, entry, inbound, withSlackDelta(inbound, inbound.text), false);
+    if (!full) return spawnWorker(job, entry, inbound, inbound.text, false);
     const built = buildPrompt(job, entry, full);
     const run = (prompt) => {
       if (String(prompt ?? "").trim()) return spawnWorker(job, entry, inbound, prompt, true);
@@ -1006,7 +982,6 @@ export function createCore({ adapter, config, deps = {} }) {
     disarmStallTimer(inbound.key);
     children.delete(inbound.key);
     appendLog({ event: "done", job: job.id, key: inbound.key, session: entry.session, exit, killed, elapsedMs: now() - started, mode });
-    commitSlackRead(job);
     const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
     if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
       job.answer = null;
@@ -1079,7 +1054,14 @@ export function createCore({ adapter, config, deps = {} }) {
       bin,
       session,
       cwd: config.cwd,
-      env: { ...process.env, AGENT_RELAY_KEY: key, AGENT_RELAY_SELF_CHAIN: String(chain ?? 0) },
+      env: {
+        ...process.env,
+        AGENT_RELAY_KEY: key,
+        AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
+        AGENT_RELAY_BOT: botId,
+        ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
+        ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
+      },
       log,
       deps: { spawn },
       ...(resumeSessionId ? { resumeSessionId } : {}),

@@ -273,14 +273,16 @@ whole file; no other key is read.
 | `bots.<id>.botUser` | at startup | that bot's user id (own messages are dropped) |
 | `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` or `grok`); defaults to `relay.worker.bin` |
 | `allowedUser` | at startup | the one Slack user id whose messages are accepted |
-| `cookies.xoxc` / `cookies.xoxd` | for thread reads and file downloads | the web session pair: `xoxc`, and the `d` cookie as `xoxd` |
+| `cookies.xoxc` / `cookies.xoxd` | for file downloads only | the web session pair: `xoxc`, and the `d` cookie as `xoxd`. Thread reads use the bot token |
 | `defaultGroup` | no, `system` | the group a notice falls back to |
 | `groups.<name>` | at startup | group name → channel id; a notice's destination |
 | `listen.deny` | no, `[]` | channel ids the adapter ignores completely — including replies to a notice posted there |
 
 A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a bare reply while that bot is the thread's exclusive speaker). `@` another bot in the same thread makes only the newly mentioned bot(s) wake — the prior speaker stays silent. `@` via the App entry (`B…`) or the member entry (`U…`) both count. `loop create` needs `--bot <id>`.
 
-Conversation turns: the first turn of a `(thread, bot)` session gets the composed system/rules prompt once; later turns send only the user message plus a Slack thread background block (`channel` / `thread_ts`, watermarked history via the bot token). Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent to read the thread itself with `agent-relay thread read` — the relay does not fetch history or inject a transcript. That command takes no arguments inside a turn: the daemon hands the worker `AGENT_RELAY_CHANNEL`, `AGENT_RELAY_THREAD` and `AGENT_RELAY_BOT`, and the CLI answers in JSON with the messages after that bot's own cursor, its own messages filtered out, plus `latest` — the message it is answering. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+
+Grok replies are cut at the same boundary as Pi's: text streamed before a tool call closes as `stopReason: toolUse` and never reaches Slack, so a turn posts only its closing message — the narration ("先查…再…") stays inside the session.
 
 Listening is not the group table. The adapter accepts a message from any channel the
 bot is in, as long as the author is `allowedUser` and the channel is not in
@@ -321,7 +323,8 @@ that no longer exists. A wrong type, a negative number, an unknown key or a zone
 Only process identity stays in the environment: `HOME`, `AGENT_RELAY_CONFIG_DIR`
 (the config file cannot say where it lives), `AGENT_RELAY_WORKDIR`,
 `AGENT_RELAY_SESSIONS_DIR`, `AGENT_RELAY_PLATFORM`, and the per-turn
-`AGENT_RELAY_KEY` / `AGENT_RELAY_SELF_CHAIN`. Every other `AGENT_RELAY_*` knob is
+`AGENT_RELAY_KEY` / `AGENT_RELAY_SELF_CHAIN`, plus `AGENT_RELAY_BOT` / `AGENT_RELAY_CHANNEL` /
+`AGENT_RELAY_THREAD` so a worker can read its own thread. Every other `AGENT_RELAY_*` knob is
 ignored now — tuning is the config file's job.
 
 CLI commands write a JSON file into `relay-<platform>.cmd/` and wait up to 20s for

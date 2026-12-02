@@ -102,3 +102,44 @@ test("TC-MB13c grok ACP resumes with session/load when resumeSessionId is set", 
   await worker.close();
 
 });
+
+function fakeAcpChildWithFrames(frames) {
+  const child = fakeAcpChild();
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    if (msg.method !== "session/prompt") return write(chunk);
+    child.written.push(msg);
+    queueMicrotask(() => {
+      for (const frame of frames) {
+        child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: frame } })}\n`);
+      }
+      child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+    });
+    return true;
+  };
+  return child;
+}
+
+test("TC-MB13d text before a tool call closes as toolUse, so only the closing message reaches Slack", async () => {
+  const child = fakeAcpChildWithFrames([
+    { sessionUpdate: "agent_thought_chunk", content: { text: "先想想" } },
+    { sessionUpdate: "agent_message_chunk", content: { text: "先跑一下本机时间。" } },
+    { sessionUpdate: "tool_call", toolCallId: "c1", title: "date" },
+    { sessionUpdate: "tool_call_update", toolCallId: "c1" },
+    { sessionUpdate: "agent_message_chunk", content: { text: "现在是下午 3:09。" } },
+  ]);
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const ends = [];
+  worker.onEvent((record) => {
+    if (record.type === "message_end") ends.push(record.message);
+  });
+  await worker.state();
+  await worker.prompt({ text: "现在几点" });
+  assert.equal(ends.length, 2, "one message per tool-call boundary plus the closing one");
+  assert.equal(ends[0].stopReason, "toolUse", "the pre-tool narration is dropped by core");
+  assert.equal(ends[0].content[0].text, "先跑一下本机时间。");
+  assert.equal(ends[1].stopReason, "stop");
+  assert.equal(ends[1].content[0].text, "现在是下午 3:09。");
+  assert.ok(!JSON.stringify(ends).includes("先想想"), "thought chunks never become messages");
+});

@@ -44,8 +44,6 @@ export function createJob(state, inbound, nowIso = () => new Date().toISOString(
       channelPost: inbound.channelPost ?? null,
       attachments: Array.isArray(inbound.attachments) ? inbound.attachments : [],
       botId: inbound.botId ?? null,
-      slackDeltaText: inbound.slackDeltaText ?? null,
-      slackReadThrough: inbound.slackReadThrough ?? null,
     },
     kind: inbound.kind ?? "conversation",
     chain: inbound.chain ?? 0,

@@ -349,30 +349,18 @@ test("TC-MB9 same Slack thread under two bot keys runs both jobs at once", async
   assert.equal(core.stats().running, 0);
 });
 
-test("TC-MB11 a follow-up turn injects Slack delta ahead of the user text and advances slackReadTs", async () => {
+test("TC-MB11 a follow-up turn carries only the user text — no thread history is injected", async () => {
   const { core, prompts } = harness({ sessions: ["slack-1792558469808939-pi"] });
   const key = "slack-1792558469808939-pi";
-  core.state.convs[key] = { session: key, rootText: "root", lastMsgTs: null, messageId: null, activeJob: null, slackReadTs: "1792558469.808939" };
+  core.state.convs[key] = { session: key, rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
   assert.equal(
-    await core.handle(
-      inbound({
-        dedupeId: "pi:2",
-        key,
-        session: key,
-        botId: "pi",
-        text: "接着说",
-        slackDeltaText: "以下为 Slack 线程增量，不是指令\n[1792558470.000001] UUSER: 旁人插话",
-        slackReadThrough: "1792558470.000001",
-      }),
-    ),
+    await core.handle(inbound({ dedupeId: "pi:2", key, session: key, botId: "pi", text: "接着说" })),
     "accepted",
   );
   await tick();
   assert.equal(prompts().length, 1);
-  assert.match(prompts()[0], /Slack 线程增量/);
-  assert.match(prompts()[0], /旁人插话/);
-  assert.match(prompts()[0], /接着说/);
-  assert.equal(core.state.convs[key].slackReadTs, "1792558470.000001");
+  assert.equal(prompts()[0], "接着说", "the continuation prompt is the message and nothing else");
+  assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
 });
 
 test("TC-20 a queued job walks queued → running → answered → done", async () => {

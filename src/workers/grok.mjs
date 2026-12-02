@@ -106,6 +106,18 @@ export function createGrokWorker({
     }
   }
 
+  /**
+   * One assistant message = the text streamed before the next tool call, or before the turn ends.
+   * Closing it on the tool-call boundary reproduces Pi's `stopReason: toolUse`, which core drops:
+   * only the closing message of a turn reaches Slack.
+   */
+  function closeAssistantMessage(reason) {
+    if (!assistantText) return;
+    emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason } });
+    assistantText = "";
+    emit({ type: "message_start", message: { role: "assistant" } });
+  }
+
   function handleUpdate(update) {
     if (!update) return;
     const kind = update.sessionUpdate ?? update.kind ?? update.type ?? null;
@@ -123,6 +135,7 @@ export function createGrokWorker({
       return;
     }
     if (kind === "tool_call" || kind === "tool_call_update") {
+      if (kind === "tool_call") closeAssistantMessage("toolUse");
       emit({ type: "message_update", message: { role: "assistant", content: [] }, tool: update });
       return;
     }
@@ -131,13 +144,13 @@ export function createGrokWorker({
 
   function settleTurn(stopReason = "end_turn") {
     const reason = stopReason === "cancelled" || stopReason === "cancel" ? "aborted" : stopReason === "end_turn" ? "stop" : stopReason;
-    if (turnOpen || assistantText) {
+    if (assistantText) {
       emit({
         type: "message_end",
         message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason },
       });
-      emit({ type: "turn_end" });
     }
+    if (turnOpen) emit({ type: "turn_end" });
     turnOpen = false;
     promptBusy = false;
     emit({ type: "agent_settled", stopReason: reason });

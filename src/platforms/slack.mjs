@@ -6,15 +6,12 @@ import { deliveryError } from "../jobs/delivery.mjs";
 import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
-import { createRootCache } from "./shared/root-cache.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound, mentionsBot } from "./slack-route.mjs";
-import { advanceWatermark, createThreadDeltaReader, formatSlackDelta, mergePromptWithDelta } from "./slack-delta.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
-export { advanceWatermark, createThreadDeltaReader, formatSlackDelta, mergePromptWithDelta, DELTA_HEADER } from "./slack-delta.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -501,41 +498,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     }
   }
 
-  async function fetchRoot(thread, chatId = channel) {
-    if (!cookies) throw new Error("no cookies");
-    const url = new URL("https://slack.com/api/conversations.replies");
-    url.searchParams.set("channel", chatId);
-    url.searchParams.set("ts", thread);
-    url.searchParams.set("limit", "1");
-    const res = await fetchFn(url, { headers: { Authorization: `Bearer ${cookies.xoxc}`, Cookie: `d=${cookies.xoxd}` } });
-    const body = await res.json();
-    if (!body.ok) throw new Error(`replies ${body.error}`);
-    return body.messages?.[0]?.text ?? "";
-  }
-
-  const rootCache = createRootCache({
-    getState: () => state,
-    save: () => coreRef?.save(),
-    log,
-    sessionFor,
-    fetchRootText: (thread, _key, chatId) => fetchRoot(thread, chatId),
-  });
-
-  async function rootTextFor(thread, key, chatId) {
-    return rootCache.textFor(thread, key, chatId);
-  }
-
-  const readThreadDelta = createThreadDeltaReader({
-    channel,
-    readCookies: () => {
-      if (!cookies) cookies = readCookies();
-      return cookies;
-    },
-    log,
-    fetchFn,
-    tokenFor: ({ botId: id } = {}) => botOf(id)?.botToken ?? primary?.botToken ?? null,
-  });
-
   function alertOnce(kind, text) {
     const now = Date.now();
     if (!alertAllowed(state.alerts, kind, now)) return log("info", "alert-suppressed", kind);
@@ -802,17 +764,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
         const text = composeText(stripped, parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
-        const rootText = await rootTextFor(thread, key, verdict.channel);
-        const afterTs = state?.convs?.[key]?.slackReadTs ?? null;
-        const delta = await readThreadDelta({
-          thread,
-          chatId: verdict.channel,
-          afterTs,
-          botUser: bot?.botUser,
-          botToken: bot?.botToken,
-          botId,
-          excludeTs: new Set([event.ts]),
-        });
         await onMessage({
           key,
           session: key,
@@ -822,12 +773,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           authorId: event.user,
           text,
           chatId: verdict.channel,
-          rootText: rootText || text,
+          rootText: text,
           replyTo: thread,
           replyIds: [thread, event.thread_ts].filter(Boolean),
           attachments: parsed.saved,
-          slackDeltaText: delta.text || null,
-          slackReadThrough: delta.throughTs || event.ts,
         });
       };
 

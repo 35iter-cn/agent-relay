@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/threads/model.mjs";
+import { threadStoreFile } from "../src/threads/store.mjs";
+import { fetchThreadReplies } from "../src/threads/slack.mjs";
+import { handleThreadCommand, readThread } from "../src/threads/cli.mjs";
+
+const BOT = "UBOTPI";
+
+function fakeConfig() {
+  const configDir = mkdtempSync(join(tmpdir(), "relay-threads-"));
+  return {
+    configDir,
+    platform: () => ({ bots: { pi: { botToken: "xoxb-test", botUser: BOT }, grok: { botToken: "xoxb-grok", botUser: "UBOTGROK" } } }),
+  };
+}
+
+function replyFetch(pages) {
+  const calls = [];
+  const queue = [...pages];
+  const fetchFn = (url, init) => {
+    calls.push({ url, init });
+    const body = queue.shift() ?? { ok: true, messages: [], has_more: false };
+    return Promise.resolve({ json: async () => body });
+  };
+  return { fetchFn, calls };
+}
+
+const msg = (ts, text, user = "UHAO") => ({ ts, text, user });
+
+test("TC-MB20 windows start after the bot cursor and never repeat its own messages", () => {
+  const messages = mergeMessages([msg("1.0", "一"), msg("2.0", "二", BOT), msg("3.0", "三")]);
+  assert.deepEqual(messages.map((m) => m.id), ["1.0", "2.0", "3.0"], "dedupe keeps Slack order");
+
+  const first = selectWindow(messages, { cursor: null, botUser: BOT });
+  assert.deepEqual(first.messages.map((m) => m.id), ["1.0", "3.0"], "own messages are filtered out");
+  assert.equal(first.latest, "3.0");
+
+  const afterReply = selectWindow(messages, { cursor: "3.0", botUser: BOT });
+  assert.deepEqual(afterReply.messages, [], "nothing new after the cursor");
+  assert.equal(afterReply.latest, null);
+});
+
+test("TC-MB21 cursors are per bot: reading as pi leaves grok's window untouched", () => {
+  const cursors = advanceCursors({}, { botIds: ["pi"], through: "5.0" });
+  assert.equal(cursors.pi, "5.0");
+  assert.equal(cursors.grok, undefined);
+  assert.equal(advanceCursors(cursors, { botIds: ["pi"], through: "4.0" }).pi, "5.0", "cursors never move backwards");
+});
+
+test("TC-MB22 the Slack read is form-encoded — a JSON body answers invalid_arguments", async () => {
+  const { fetchFn, calls } = replyFetch([{ ok: true, messages: [msg("1.0", "hi")], has_more: false }]);
+  const messages = await fetchThreadReplies({ channel: "C1", thread: "1.0", botToken: "xoxb-test", fetchFn });
+  assert.equal(messages.length, 1);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].init.headers["Content-Type"], /application\/x-www-form-urlencoded/);
+  assert.equal(typeof calls[0].init.body, "string");
+  assert.match(calls[0].init.body, /channel=C1/);
+  assert.match(calls[0].init.body, /ts=1\.0/);
+});
+
+test("TC-MB23 pagination follows has_more and keeps every page", async () => {
+  const { fetchFn, calls } = replyFetch([
+    { ok: true, messages: [msg("1.0", "a")], has_more: true, response_metadata: { next_cursor: "next" } },
+    { ok: true, messages: [msg("2.0", "b")], has_more: false },
+  ]);
+  const messages = await fetchThreadReplies({ channel: "C1", thread: "1.0", botToken: "xoxb-test", fetchFn });
+  assert.deepEqual(messages.map((m) => m.id), ["1.0", "2.0"]);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].init.body, /cursor=next/);
+});
+
+test("TC-MB24 a read returns the delta, advances only that bot's cursor, and caches the thread", async () => {
+  const config = fakeConfig();
+  const first = replyFetch([
+    { ok: true, messages: [msg("1796189699.000001", "第一条"), msg("1796189700.000002", "我自己发的", BOT)], has_more: false },
+  ]);
+  const one = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: first.fetchFn });
+  assert.equal(one.ok, true);
+  assert.deepEqual(one.messages.map((m) => m.content), ["第一条"]);
+  assert.equal(one.latest, "1796189699.000001");
+  assert.equal(one.cursor, "1796189700.000002", "the cursor follows the newest message, own reply included");
+
+  const second = replyFetch([
+    {
+      ok: true,
+      messages: [msg("1796189701.000003", "新消息"), msg("1796189702.000004", "我又回了一条", BOT)],
+      has_more: false,
+    },
+  ]);
+  const two = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: second.fetchFn });
+  assert.deepEqual(two.messages.map((m) => m.content), ["新消息"], "the bot's own reply never comes back");
+  assert.equal(two.latest, "1796189701.000003");
+  assert.match(second.calls[0].init.body, /oldest=1796189700\.000002/, "only new messages are fetched");
+
+  const cache = JSON.parse(readFileSync(threadStoreFile(config.configDir, "C1", "1796189699.000001"), "utf8"));
+  assert.deepEqual(Object.keys(cache.cursors), ["pi"]);
+  assert.equal(cache.messages.length, 4, "the cache keeps the whole thread");
+});
+
+test("TC-MB25 a failed fetch still answers from cache and says it is stale", async () => {
+  const config = fakeConfig();
+  const good = replyFetch([{ ok: true, messages: [msg("1.0", "缓存里的")], has_more: false }]);
+  await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn: good.fetchFn });
+  const failing = () => Promise.reject(new Error("network down"));
+  const result = await readThread({ channel: "C1", thread: "1.0", botId: "grok", bots: config.platform().bots, config, fetchFn: failing });
+  assert.equal(result.ok, true);
+  assert.equal(result.stale, true);
+  assert.deepEqual(result.messages.map((m) => m.content), ["缓存里的"], "grok reads the same cache with its own cursor");
+});
+
+test("TC-MB26 an unreadable thread answers in the same shape instead of throwing", async () => {
+  const config = fakeConfig();
+  const { fetchFn } = replyFetch([{ ok: false, error: "thread_not_found" }]);
+  const result = await readThread({ channel: "C1", thread: "9.9", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /thread_not_found/);
+  assert.match(result.hint, /不要重试/);
+});
+
+test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable outside a Slack wake", async () => {
+  const config = fakeConfig();
+  const { fetchFn, calls } = replyFetch([{ ok: true, messages: [msg("1.0", "env 里拿到的")], has_more: false }]);
+  const printed = [];
+  const original = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk) => {
+    printed.push(String(chunk));
+    return true;
+  };
+  try {
+    await handleThreadCommand(["read"], config, () => {}, {
+      env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+      fetchFn,
+    });
+    const out = JSON.parse(printed.pop());
+    assert.equal(out.channel, "C9");
+    assert.equal(out.bot, "pi");
+
+    await handleThreadCommand(["read"], config, () => {}, { env: {}, fetchFn });
+    const missing = JSON.parse(printed.pop());
+    assert.equal(missing.ok, false);
+    assert.equal(missing.error, "no-thread-in-env");
+  } finally {
+    process.stdout.write = original;
+  }
+  assert.equal(calls.length, 1, "the env-less call never hits the network");
+  assert.equal(newestTs([]), null);
+});

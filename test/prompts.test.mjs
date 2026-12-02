@@ -54,30 +54,31 @@ test("TC-P1 the prompt tree is six numbered sections and the messages the relay 
   ]);
 });
 
-test("TC-P2 every entry opens with its own task and closes with the platform block, then the common block", () => {
+test("TC-P2 every entry opens with its own task, then the common block, then the platform reply rules", () => {
   for (const platform of ["slack"]) {
     for (const entry of ["conversation", "notice", "loop"]) {
       const text = render(platform, entry);
-      const standards = text.indexOf("## 交付标准");
-      const tools = text.indexOf("## 你的工具");
+      const position = text.indexOf("## 你的处境");
+      const tools = text.indexOf("## 可用的 agent-relay 命令");
       const rules = text.indexOf("## 回复规则");
       const head = text.slice(0, text.indexOf("## "));
       assert.doesNotMatch(head, /^## /m, `${platform}/${entry} opens with its own words, no heading above them`);
       assert.ok(head.trim().length > 0, `${platform}/${entry} starts with the task, not the rules`);
-      assert.ok(rules >= head.length && standards > rules && tools > standards, `${platform}/${entry} ordering`);
+      assert.ok(position >= head.length && tools > position && rules > tools, `${platform}/${entry} ordering`);
       assert.doesNotMatch(text, /\{\{/);
     }
   }
 });
 
-test("TC-P3 the common block is platform neutral", () => {
+test("TC-P3 the common block is platform neutral and lists the relay commands", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
   assert.doesNotMatch(common, /Slack|slack|飞书/);
   assert.doesNotMatch(common, /!\[\]/);
-  assert.match(common, /\{\{cli\}\} schedule help/);
-  assert.match(common, /\{\{cli\}\} job help/);
-  assert.match(common, /\{\{cli\}\} loop help/);
-  assert.doesNotMatch(common, /共用这个 session/);
+  for (const command of ["schedule", "job", "loop", "thread read", "restart"]) {
+    assert.match(common, new RegExp(`\\{\\{cli\\}\\} ${command.replace(" ", "\\s")}`), `${command} is listed`);
+  }
+  assert.match(common, /每轮开始读取一次/, "reading the thread is a per-turn habit, not a one-off instruction");
+  assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
 });
 
 test("TC-P4 the platform block is the slack one", () => {
@@ -119,11 +120,11 @@ test("TC-P8 the quiet-word rule lives in the common block and the loop entry car
   const entry = readFileSync(join(PROMPTS, "sections", "32-entry-loop.md"), "utf8");
   assert.doesNotMatch(entry, /relay>>>|marker|NOOP/, "the entry says what this turn is, not how it is delivered");
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
-  assert.match(common, /只允许出现 NOOP 四个字符/);
+  assert.match(common, /loop 轮次[\s\S]*NOOP/);
   for (const platform of ["slack"]) {
     for (const kind of ["conversation", "notice", "loop"]) {
       const text = render(platform, kind);
-      assert.match(text, /只允许出现 NOOP 四个字符/, `${platform}/${kind} carries the quiet-word rule`);
+      assert.match(text, /NOOP/, `${platform}/${kind} carries the quiet-word rule`);
     }
     const loop = render(platform, "loop");
     assert.match(loop, /LOOP-BODY/);
@@ -131,13 +132,11 @@ test("TC-P8 the quiet-word rule lives in the common block and the loop entry car
   }
 });
 
-test("TC-P12 the delivery rules the kernel refuses to guess stay in the common block", () => {
+test("TC-P12 delivery standards are the agent config's job, not the relay prompt's", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
-  assert.match(common, /不是草稿/, "the body is the message, not a draft");
-  assert.match(common, /留在思考里/, "working notes stay out of the body");
-  assert.match(common, /不许用 NOOP 敷衍/, "an awaited turn cannot answer with the quiet word");
-  assert.doesNotMatch(common, /首轮/, "the quiet word is the whole body's rule, not the first round's");
-  assert.match(common, /凭据/, "no credentials in a body, a commit or an issue");
+  assert.doesNotMatch(common, /结论先行/, "the three standards moved to the agent config");
+  assert.doesNotMatch(common, /凭据/, "identity rules moved with them");
+  assert.match(common, /NOOP/, "delivery control stays: it is how the kernel reads an empty round");
 });
 
 test("TC-P9 a scheduled round sends only the origin line when the session exists", () => {
@@ -146,9 +145,9 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   const warm = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: false });
   assert.equal(warm.split("\n")[0], "[relay] kind=scheduled name=vps");
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /## 交付标准|## 回复规则/);
+  assert.doesNotMatch(warm, /## 可用的 agent-relay 命令|## 回复规则/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
-  assert.match(cold, /## 交付标准/);
+  assert.match(cold, /## 可用的 agent-relay 命令/);
   assert.match(cold, /## 回复规则/);
   assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("## 回复规则"), "the task comes before the rules it is run under");
 });
@@ -219,12 +218,11 @@ test("TC-P14 an empty override falls back to the built-in message", () => {
 
 test("TC-P15 the restart entry says the command waits, not the model", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
-  assert.match(common, /\{\{cli\}\} restart help/);
-  assert.match(common, /不要先手动等 job 跑完/, "the waiting is the command's job, not a step for the model");
-  assert.doesNotMatch(common, /安全重启.*（.*等/);
+  assert.match(common, /\{\{cli\}\} restart/);
+  assert.doesNotMatch(common, /等所有 job|排队等待/, "the command waits; the model does not");
   for (const platform of ["slack"]) {
     const text = render(platform, "conversation");
-    assert.match(text, /restart help/);
+    assert.match(text, /agent-relay restart/);
     assert.doesNotMatch(text, /\{\{/);
   }
 });

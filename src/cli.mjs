@@ -19,6 +19,7 @@ import { findRound, listRounds } from "./loops/history.mjs";
 import { withTitle } from "./notices/title.mjs";
 import { restartHelp } from "./restart/help.mjs";
 import { createSystemctl, executeRestart, spawnDetachedRestart } from "./restart/execute.mjs";
+import { handleThreadCommand } from "./threads/cli.mjs";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
@@ -38,6 +39,7 @@ export function usage(stream = process.stderr) {
       "  agent-relay job help | agent-relay job list|cancel|restart|redeliver …",
       "  agent-relay restart [--wait <dur>|0] [--reason <text>] | agent-relay restart status|cancel|help",
       "  agent-relay loop help | agent-relay loop create|list|show|update|pause|resume|delete|run|log|show-run …",
+      "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>]  (defaults from AGENT_RELAY_CHANNEL/THREAD/BOT)",
     ].join("\n") + "\n",
   );
   process.exit(2);
@@ -48,22 +50,9 @@ export async function loadPlatform(platform, config, log) {
   return definePlatform(module.createPlatform({ config, log }));
 }
 
-export function parseFlags(args) {
-  const flags = {};
-  const rest = [];
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg.startsWith("--")) {
-      const [name, inline] = arg.slice(2).split("=");
-      if (inline !== undefined) flags[name] = inline;
-      else if (args[i + 1] !== undefined && !args[i + 1].startsWith("--")) flags[name] = args[++i];
-      else flags[name] = true;
-    } else {
-      rest.push(arg);
-    }
-  }
-  return { flags, rest };
-}
+import { parseFlags } from "./shared/flags.mjs";
+
+export { parseFlags };
 
 export function jobArgs(rest) {
   const [verb, ...args] = rest;
@@ -940,6 +929,10 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (mode === "loop") {
     await handleLoopCommand(rest, config, log);
+    return;
+  }
+  if (mode === "thread") {
+    await handleThreadCommand(rest, config, log);
     return;
   }
   if (mode === "platforms") {

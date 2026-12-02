@@ -577,12 +577,12 @@ test("AC-9 messages without files never download anything", () => {
 
 test("TC-12 the slack reply section asks for a labelled link and leaves the rest to the renderer", () => {
   const rules = readFileSync(new URL("../src/prompts/sections/20-platform-slack.md", import.meta.url), "utf8");
-  assert.match(rules, /排版求紧/);
   assert.match(rules, /\[文字\]\(https:\/\/…\)/);
-  assert.match(rules, /裸地址/);
+  assert.match(rules, /GitHub 引用算链接/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /表格/);
-  assert.match(rules, /单独一行写 `!\[\]\(\/绝对路径\.png\)`/);
+  assert.match(rules, /一行一个图片地址引用/);
+  assert.match(rules, /`!\[\]\(\/绝对路径\.png\)`/);
 });
 
 export function slackConfig(section = {}) {
