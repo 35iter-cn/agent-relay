@@ -8,6 +8,7 @@ import { DEFAULTS } from "../config.mjs";
 import { isoAt, localStamp } from "../shared/time.mjs";
 import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
+import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
 import { pruneState } from "../state/prune.mjs";
 import { bootNoticeText, readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { spawnDetachedRestart } from "../restart/execute.mjs";
@@ -1056,6 +1057,7 @@ export function createCore({ adapter, config, deps = {} }) {
       cwd: config.cwd,
       env: {
         ...process.env,
+        PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
         AGENT_RELAY_KEY: key,
         AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
         AGENT_RELAY_BOT: botId,
