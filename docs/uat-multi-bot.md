@@ -47,8 +47,8 @@ echo "channel=$CHANNEL bots=$BOTS"
 
 ```bash
 slack() { python3 - "$@" <<'PY'
-import json,sys,urllib.request,urllib.parse
-cfg=json.load(open('/home/manooog/.config/agent-relay/config.json'))
+import json,sys,urllib.request,urllib.parse,os
+cfg=json.load(open(os.path.expanduser('~/.config/agent-relay/config.json')))
 tok=cfg['slack']['bots'][sys.argv[1]]['botToken']
 method=sys.argv[2]; params=dict(a.split('=',1) for a in sys.argv[3:])
 data=urllib.parse.urlencode(params).encode()
@@ -99,8 +99,8 @@ slack pi conversations.history channel=$CHANNEL limit=3
 
 ```bash
 python3 -c "
-import json,glob
-for f in glob.glob('/home/manooog/.config/agent-relay/threads/*.json'):
+import json,glob,os
+for f in glob.glob(os.path.expanduser('~/.config/agent-relay/threads/*.json')):
     d=json.load(open(f)); print(f.split('/')[-1], d.get('cursors'), len(d['messages']))"
 grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1，且不是只在模板文本里出现
 ```

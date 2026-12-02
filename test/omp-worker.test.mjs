@@ -60,7 +60,7 @@ function fakeOmpChild() {
 
 test("TC-OO1 workerKindFromBin maps omp and opencode", () => {
   assert.equal(workerKindFromBin("omp"), "omp");
-  assert.equal(workerKindFromBin("/home/manooog/.bun/bin/omp"), "omp");
+  assert.equal(workerKindFromBin("/home/tester/.local/bin/omp"), "omp");
   assert.equal(workerKindFromBin("opencode"), "opencode");
   assert.equal(workerKindFromBin("pi"), "pi");
   assert.equal(typeof createWorkerFactory({ kind: "omp" }), "function");
