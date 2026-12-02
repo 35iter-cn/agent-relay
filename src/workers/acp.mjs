@@ -1,0 +1,343 @@
+import { spawn as spawnProcess } from "node:child_process";
+
+export const HANDSHAKE_MS = 30_000;
+export const STDERR_CAP = 8 * 1024;
+
+/**
+ * Shared ACP worker: newline JSON-RPC over stdio, Pi-shaped events for core.
+ * Cancel = notification `session/cancel` (no id). Mid-turn steer is degraded (queued).
+ *
+ * Harness-specific bits (spawn argv, initialize/auth/session/new) stay in the caller via
+ * `defaultArgs` + `handshake`.
+ *
+ * @param {object} opts
+ * @param {string} opts.kind worker kind label (`grok` / `opencode` / …)
+ * @param {string[]} opts.defaultArgs argv when `args` is omitted
+ * @param {(api: {
+ *   request: (method: string, params?: object, timeoutMs?: number) => Promise<any>,
+ *   notify: (method: string, params?: object) => boolean,
+ *   log: Function,
+ *   cwd: string,
+ *   resumeSessionId: string | null,
+ *   setSessionId: (id: string | null) => void,
+ * }) => Promise<string>} opts.handshake resolves to the live sessionId
+ * @param {string[]} [opts.promptCompleteMethods] extra/alias methods that settle a turn
+ */
+export function createAcpWorker({
+  kind,
+  bin,
+  session,
+  cwd,
+  env = {},
+  log = () => {},
+  deps = {},
+  handshakeMs = HANDSHAKE_MS,
+  args = null,
+  defaultArgs,
+  resumeSessionId = null,
+  handshake,
+  promptCompleteMethods = ["session/prompt_complete"],
+} = {}) {
+  if (!kind) throw new Error("acp worker requires kind");
+  if (typeof handshake !== "function") throw new Error("acp worker requires handshake");
+  const spawn = deps.spawn ?? spawnProcess;
+  const child = spawn(bin, args ?? defaultArgs, {
+    cwd,
+    detached: true,
+    stdio: ["pipe", "pipe", "pipe"],
+    env,
+  });
+
+  const pending = new Map();
+  const eventListeners = new Set();
+  const exitListeners = new Set();
+  const completeMethods = new Set(promptCompleteMethods);
+  let buffer = "";
+  let stderr = "";
+  let seq = 0;
+  let exited = null;
+  let sessionId = null;
+  let ready = null;
+  let assistantText = "";
+  let turnOpen = false;
+  let promptBusy = false;
+  let steerDegraded = 0;
+
+  function write(record) {
+    if (exited || !child.stdin?.writable) return false;
+    child.stdin.write(`${JSON.stringify(record)}\n`);
+    return true;
+  }
+
+  function emit(record) {
+    for (const listener of eventListeners) {
+      try {
+        listener(record);
+      } catch (error) {
+        log("warn", "acp-listener", String(error?.message ?? error));
+      }
+    }
+  }
+
+  /**
+   * @param {number | null | undefined} timeoutMs handshake default; `0` / `Infinity` / `null` = no wall clock
+   *   (conversation rounds already have stall + `turn.roundMaxMs` budget — same contract as pre-multi-bot pi RPC).
+   */
+  function request(method, params = {}, timeoutMs = handshakeMs) {
+    if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
+    const id = (seq += 1);
+    const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
+    return new Promise((resolve, reject) => {
+      const timer = bounded
+        ? setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`acp-timeout ${method}`));
+          }, timeoutMs)
+        : null;
+      pending.set(id, { resolve, reject, timer, method });
+      if (!write({ jsonrpc: "2.0", id, method, params })) {
+        if (timer) clearTimeout(timer);
+        pending.delete(id);
+        reject(new Error("acp-stdin-closed"));
+      }
+    });
+  }
+
+  function notify(method, params = {}) {
+    return write({ jsonrpc: "2.0", method, params });
+  }
+
+  function handleMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.method === "session/request_permission" && msg.id != null) {
+      write({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
+      });
+      return;
+    }
+    if (msg.method === "session/update") {
+      handleUpdate(msg.params?.update ?? msg.params);
+      return;
+    }
+    if (msg.method && completeMethods.has(msg.method)) {
+      settleTurn(msg.params?.stopReason ?? "end_turn");
+      return;
+    }
+    if (msg.id != null && pending.has(msg.id)) {
+      const waiting = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (waiting.timer) clearTimeout(waiting.timer);
+      if (msg.error) waiting.reject(new Error(String(msg.error.message ?? msg.error)));
+      else waiting.resolve(msg.result ?? null);
+    }
+  }
+
+  /**
+   * One assistant message = the text streamed before the next tool call, or before the turn ends.
+   * Closing it on the tool-call boundary reproduces Pi's `stopReason: toolUse`, which core drops:
+   * only the closing message of a turn reaches Slack.
+   */
+  function closeAssistantMessage(reason) {
+    if (!assistantText) return;
+    emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason } });
+    assistantText = "";
+    emit({ type: "message_start", message: { role: "assistant" } });
+  }
+
+  function handleUpdate(update) {
+    if (!update) return;
+    const updateKind = update.sessionUpdate ?? update.kind ?? update.type ?? null;
+    if (updateKind === "agent_message_chunk" || updateKind === "agent_message" || updateKind === "message") {
+      const chunk = update.content?.text ?? update.text ?? update.content?.[0]?.text ?? "";
+      if (!turnOpen) {
+        turnOpen = true;
+        emit({ type: "turn_start" });
+        emit({ type: "message_start", message: { role: "assistant" } });
+      }
+      if (chunk) {
+        assistantText += chunk;
+        emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: assistantText }] } });
+      }
+      return;
+    }
+    if (updateKind === "tool_call" || updateKind === "tool_call_update") {
+      if (updateKind === "tool_call") closeAssistantMessage("toolUse");
+      emit({ type: "message_update", message: { role: "assistant", content: [] }, tool: update });
+      return;
+    }
+    if (updateKind === "agent_thought_chunk") return;
+  }
+
+  function settleTurn(stopReason = "end_turn") {
+    const reason = stopReason === "cancelled" || stopReason === "cancel" ? "aborted" : stopReason === "end_turn" ? "stop" : stopReason;
+    if (assistantText) {
+      emit({
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason },
+      });
+    }
+    if (turnOpen) emit({ type: "turn_end" });
+    turnOpen = false;
+    promptBusy = false;
+    emit({ type: "agent_settled", stopReason: reason });
+    assistantText = "";
+  }
+
+  function handleLine(line) {
+    const text = line.replace(/\r$/, "");
+    if (!text) return;
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch (error) {
+      log("warn", "acp-frame", String(error?.message ?? error));
+      return;
+    }
+    handleMessage(msg);
+  }
+
+  child.stdout?.setEncoding?.("utf8");
+  child.stdout?.on("data", (chunk) => {
+    buffer += chunk;
+    let index = buffer.indexOf("\n");
+    while (index >= 0) {
+      handleLine(buffer.slice(0, index));
+      buffer = buffer.slice(index + 1);
+      index = buffer.indexOf("\n");
+    }
+  });
+  child.stderr?.setEncoding?.("utf8");
+  child.stderr?.on("data", (chunk) => {
+    stderr = `${stderr}${chunk}`.slice(-STDERR_CAP);
+  });
+  child.stdin?.on?.("error", (error) => log("warn", "acp-stdin", String(error?.message ?? error)));
+  child.on("error", (error) => log("warn", "acp-spawn", String(error?.message ?? error)));
+  child.on("exit", (code, signal) => {
+    exited = { code, signal };
+    for (const [, waiting] of pending) {
+      if (waiting.timer) clearTimeout(waiting.timer);
+      waiting.reject(new Error(`acp-exit ${code ?? signal ?? ""}`.trim()));
+    }
+    pending.clear();
+    for (const listener of [...exitListeners]) listener(exited);
+  });
+
+  ready = (async () => {
+    const id = await handshake({
+      request,
+      notify,
+      log,
+      cwd: cwd ?? process.cwd(),
+      resumeSessionId,
+      setSessionId: (id) => {
+        sessionId = id;
+      },
+    });
+    sessionId = id ?? sessionId;
+    if (!sessionId) throw new Error("acp handshake returned no sessionId");
+    return sessionId;
+  })();
+
+  return {
+    mode: "acp",
+    kind,
+    pid: child.pid ?? null,
+    session,
+    exited: () => exited,
+    kill: (signal) => child.kill(signal),
+    stderrTail: (limit = 1024) => stderr.slice(-limit),
+    write,
+    command: async (type) => {
+      // Core may ask switch_session / new_session after handshake; ACP sessions are process-owned.
+      if (type === "switch_session" || type === "new_session") return { sessionId };
+      throw new Error(`acp command unsupported: ${type}`);
+    },
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => eventListeners.delete(listener);
+    },
+    onExit: (listener) => {
+      exitListeners.add(listener);
+      return () => exitListeners.delete(listener);
+    },
+    state: async () => {
+      await ready;
+      return { sessionId, isStreaming: promptBusy, messageCount: 0 };
+    },
+    prompt: async ({ text }) => {
+      await ready;
+      assistantText = "";
+      turnOpen = false;
+      promptBusy = true;
+      emit({ type: "turn_start" });
+      const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
+      settleTurn(stopReason);
+      return "started";
+    },
+    steer: async ({ text }) => {
+      await ready;
+      if (!promptBusy) {
+        await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+        return "started";
+      }
+      steerDegraded += 1;
+      log("warn", "steer-degraded", session, `count=${steerDegraded}`);
+      // Mid-turn prompt may queue on the harness; fire-and-forget and tell core it was accepted as queue.
+      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
+        log("warn", "steer-queue", String(error?.message ?? error)),
+      );
+      return "queued";
+    },
+    abort: async () => {
+      notify("session/cancel", { sessionId });
+      settleTurn("cancelled");
+      return { ok: true };
+    },
+    close: async () => {
+      if (exited) return;
+      try {
+        notify("session/cancel", { sessionId });
+      } catch {}
+      try {
+        child.stdin?.end();
+      } catch {}
+      try {
+        child.kill("SIGTERM");
+      } catch {}
+      await new Promise((resolve) => {
+        if (exited) return resolve();
+        const timer = setTimeout(resolve, 5_000);
+        exitListeners.add(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+/** Load-or-new session helper shared by grok / opencode handshakes. */
+export async function acpLoadOrNewSession({ request, log, cwd, resumeSessionId, setSessionId, sessionNewParams }) {
+  if (resumeSessionId) {
+    const loaded = await request("session/load", {
+      cwd,
+      sessionId: resumeSessionId,
+      mcpServers: [],
+    }).catch((error) => {
+      log("warn", "acp-load", String(error?.message ?? error));
+      return null;
+    });
+    const id = loaded?.sessionId ?? loaded?.session?.sessionId ?? resumeSessionId;
+    setSessionId(id);
+    if (loaded && !loaded.error) return id;
+    log("warn", "acp-load-fallback-new", resumeSessionId);
+  }
+  const created = await request("session/new", sessionNewParams(cwd));
+  const id = created?.sessionId ?? created?.session?.sessionId ?? null;
+  setSessionId(id);
+  if (!id) throw new Error("acp session/new returned no sessionId");
+  return id;
+}
