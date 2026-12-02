@@ -52,6 +52,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       cli,
       config_dir: configDir,
       surface: adapter?.surface ?? "本会话",
+      self: adapter?.identityFor?.(inbound?.botId) ?? "未提供",
       user_message: inbound?.text ?? "",
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
@@ -66,18 +67,18 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
-  // The numbers name the layer, not the order: the task opens the prompt and the
-  // rules close it, so a session that lost its first turn still reads its work first.
+  // The numbers name the layer, not the order: the task opens the prompt, the shared
+  // rules sit in the middle, and the platform's reply rules close it.
   function compose({ entry, platform, adapter, inbound, notice = null, loop = null }) {
     const platformFile = PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`;
-    const parts = [ENTRY_FILE[entry], platformFile, COMMON_FILE].map(section).filter(Boolean);
+    const parts = [ENTRY_FILE[entry], COMMON_FILE, platformFile].map(section).filter(Boolean);
     return render(parts.join("\n\n"), values({ platform, adapter, inbound, notice, loop }), entry);
   }
 
   function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
     const task = [String(head ?? "").trim(), String(brief ?? "").trim()].filter(Boolean).join("\n\n");
     if (!full) return task;
-    const rules = [PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`, COMMON_FILE].map(section).filter(Boolean).join("\n\n");
+    const rules = [COMMON_FILE, PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`].map(section).filter(Boolean).join("\n\n");
     return render([task, rules].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
   }
 

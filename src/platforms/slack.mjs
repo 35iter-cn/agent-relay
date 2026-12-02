@@ -3,11 +3,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chunkText } from "../shared/chunk.mjs";
 import { deliveryError } from "../jobs/delivery.mjs";
-import { GROUP_PATTERN, groupChannel } from "../config.mjs";
+import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
-import { createRootCache } from "./shared/root-cache.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
+import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+import { routeInbound, mentionsBot } from "./slack-route.mjs";
+
+export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
+export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -246,15 +250,39 @@ export function stripMentions(text) {
   return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();
 }
 
-export function sessionFor(thread) {
-  return `slack-${String(thread).replace(".", "")}`;
+export function sessionFor(thread, botId) {
+  const existing = parseSessionKey(thread);
+  if (existing) {
+    const next = botId == null ? null : String(botId).trim();
+    if (next && next !== existing.botId) return `slack-${existing.tsDigits}-${next}`;
+    return String(thread);
+  }
+  const id = String(botId ?? "pi").trim() || "pi";
+  return `slack-${String(thread).replaceAll(".", "")}-${id}`;
 }
 
 const MESSAGE_TS = /^\d{10}\.\d+$/;
+const SESSION_KEY = /^slack-(\d+)-([a-z][a-z0-9-]{0,15})$/;
 
+/**
+ * Conversation / job key → the Slack thread it belongs to.
+ * A session key carries the thread's ts as digits (`slack-1796189699374739-pi`); a bare
+ * message ts is already a thread root. Anything else (a loop id, a notice id) has no thread.
+ */
 export function resolveThread(key) {
-  const value = String(key ?? "");
-  return MESSAGE_TS.test(value) ? value : null;
+  const value = String(key ?? "").trim();
+  if (MESSAGE_TS.test(value)) return value;
+  const parsed = parseSessionKey(value);
+  if (!parsed) return null;
+  const digits = parsed.tsDigits;
+  if (digits.length <= 10) return null;
+  return `${digits.slice(0, 10)}.${digits.slice(10)}`;
+}
+
+export function parseSessionKey(key) {
+  const match = String(key ?? "").match(SESSION_KEY);
+  if (!match) return null;
+  return { tsDigits: match[1], botId: match[2] };
 }
 
 export const CHANNEL_ID = /^[A-Z0-9]{8,}$/;
@@ -268,10 +296,11 @@ export function denyProblem(list) {
   return bad === undefined ? null : `not a channel id: ${JSON.stringify(bad)}`;
 }
 
-export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null } = {}) {
+export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null, botUsers = null } = {}) {
   if (!event) return { ok: false, why: "empty" };
   if (!allowedUser) return { ok: false, why: "unconfigured" };
-  if (event.user === botUser) return { ok: false, why: "bot" };
+  const ours = botUsers instanceof Set ? botUsers : new Set(botUser ? [botUser] : []);
+  if (ours.has(event.user)) return { ok: false, why: "bot" };
   if (event.bot_id && event.user !== allowedUser) return { ok: false, why: "bot" };
   if (event.user !== allowedUser) return { ok: false, why: "author" };
   if (denied?.has(event.channel)) return { ok: false, why: "deny" };
@@ -374,21 +403,44 @@ export function pruneThreads(threads, now = Date.now(), retentionMs = THREAD_RET
   return kept;
 }
 
-export function createPlatform({ config, log: baseLog }) {
-  const section = config.platform("slack");
-  const appToken = section?.appToken ?? null;
+export function createPlatform({ config, log: baseLog, deps = {} }) {
+  const sectionRaw = config.platform("slack");
+  const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: config.options?.relay?.worker?.bin ?? "pi" });
+  const section = normalized.section;
+  const bots = normalized.bots;
+  const botIds = Object.keys(bots);
+  const primaryId = botIds.includes("pi") ? "pi" : botIds[0] ?? null;
+  const primary = primaryId ? bots[primaryId] : null;
   const defaultTarget = groupChannel(section, "");
   const channel = defaultTarget.chatId ?? null;
   const allowedUser = section?.allowedUser ?? null;
-  const botUser = section?.botUser ?? null;
-  const botToken = section?.botToken ?? null;
+  const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
   const denied = new Set(section?.listen?.deny ?? []);
   const progressEmoji = PROGRESS_EMOJI;
   const log = baseLog;
+  const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
+  const Socket = deps.WebSocket ?? WebSocket;
+  const abortSignal = deps.abortSignal ?? null;
   const typing = { timer: null, cursor: 0, busy: false, keys: new Set() };
   let state = null;
   let coreRef = null;
   let cookies = null;
+
+  function botOf(botId) {
+    return bots[botId] ?? primary;
+  }
+
+  function botIdOf(ctxOrKey) {
+    if (ctxOrKey && typeof ctxOrKey === "object") {
+      if (ctxOrKey.botId) return ctxOrKey.botId;
+      const parsed = parseSessionKey(ctxOrKey.key ?? ctxOrKey.boundKey);
+      if (parsed) return parsed.botId;
+    } else if (typeof ctxOrKey === "string") {
+      const parsed = parseSessionKey(ctxOrKey);
+      if (parsed) return parsed.botId;
+    }
+    return primaryId;
+  }
 
   function readCookies() {
     const cookies = section?.cookies ?? {};
@@ -398,7 +450,7 @@ export function createPlatform({ config, log: baseLog }) {
 
   function apiFor(token) {
     return async (method, params) => {
-      const res = await fetch(`https://slack.com/api/${method}`, {
+      const res = await fetchFn(`https://slack.com/api/${method}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
         body: JSON.stringify(params),
@@ -408,28 +460,50 @@ export function createPlatform({ config, log: baseLog }) {
     };
   }
 
-  async function fetchRoot(thread, chatId = channel) {
-    if (!cookies) throw new Error("no cookies");
-    const url = new URL("https://slack.com/api/conversations.replies");
-    url.searchParams.set("channel", chatId);
-    url.searchParams.set("ts", thread);
-    url.searchParams.set("limit", "1");
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${cookies.xoxc}`, Cookie: `d=${cookies.xoxd}` } });
-    const body = await res.json();
-    if (!body.ok) throw new Error(`replies ${body.error}`);
-    return body.messages?.[0]?.text ?? "";
-  }
-
-  const rootCache = createRootCache({
-    getState: () => state,
-    save: () => coreRef?.save(),
+  const membership = createMemberCache({
+    bots,
+    listMembers: async (channelId) => {
+      const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
+      if (!token) throw new Error("no bot token for conversations.members");
+      return listConversationMembers(apiFor(token), channelId);
+    },
     log,
-    sessionFor,
-    fetchRootText: (thread, _key, chatId) => fetchRoot(thread, chatId),
   });
 
-  async function rootTextFor(thread, chatId) {
-    return rootCache.textFor(thread, thread, chatId);
+  /** Exclusive speaker set for a Slack thread (`thread_ts` / root ts). */
+  function threadSpeakers(thread) {
+    const listed = state?.threadSpeak?.[thread];
+    if (Array.isArray(listed) && listed.length) return listed.filter((id) => botIds.includes(id));
+    // Pre-field threads: only auto-claim when exactly one bot already has a conv.
+    const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
+    return owners.length === 1 ? owners : [];
+  }
+
+  function setThreadSpeakers(thread, ids) {
+    if (!state || !thread) return;
+    const next = [...new Set(ids.filter((id) => botIds.includes(id)))];
+    if (!next.length) return;
+    if (!state.threadSpeak) state.threadSpeak = {};
+    state.threadSpeak[thread] = next;
+    coreRef?.save?.();
+  }
+
+  async function resolveSlackBotIds() {
+    for (const id of botIds) {
+      const bot = bots[id];
+      if (!bot?.botToken || bot.botId) continue;
+      try {
+        const body = await apiFor(bot.botToken)("auth.test", {});
+        if (body?.ok && body.bot_id) {
+          bot.botId = String(body.bot_id);
+          log("info", "bot-id", id, bot.botId);
+        } else {
+          log("warn", "bot-id", id, body?.error ?? "no-bot_id");
+        }
+      } catch (error) {
+        log("warn", "bot-id", id, String(error?.message ?? error));
+      }
+    }
   }
 
   function alertOnce(kind, text) {
@@ -440,8 +514,8 @@ export function createPlatform({ config, log: baseLog }) {
     log("warn", "alert", kind, text);
   }
 
-  async function openSocket() {
-    const res = await fetch("https://slack.com/api/apps.connections.open", {
+  async function openSocket(appToken) {
+    const res = await fetchFn("https://slack.com/api/apps.connections.open", {
       method: "POST",
       headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: "",
@@ -452,7 +526,7 @@ export function createPlatform({ config, log: baseLog }) {
   }
 
   function newConnection(url, onEvent) {
-    const ws = new WebSocket(url);
+    const ws = new Socket(url);
     const conn = {
       hello: null,
       why: null,
@@ -580,28 +654,46 @@ export function createPlatform({ config, log: baseLog }) {
     });
   }
 
-  const runtime = createRuntime({
-    api: botToken ? apiFor(botToken) : null,
-    log,
-    channel,
-    emoji: progressEmoji,
-  });
+  const runtimes = new Map();
+  const mediaUploaders = new Map();
+  for (const id of botIds) {
+    const bot = bots[id];
+    runtimes.set(id, createRuntime({
+      api: bot.botToken ? apiFor(bot.botToken) : null,
+      log,
+      channel,
+      emoji: progressEmoji,
+    }));
+    mediaUploaders.set(id, createMediaUploader({
+      channel,
+      token: bot.botToken ?? null,
+      log,
+      reply: (ctx, text) => runtimeFor(ctx).reply(ctx, text),
+      alertOnce,
+      fetchFn,
+    }));
+  }
+  function runtimeFor(ctx) {
+    const id = botIdOf(ctx);
+    return runtimes.get(id) ?? runtimes.get(primaryId);
+  }
+  function postMedia(ctx, files) {
+    const id = botIdOf(ctx);
+    const upload = mediaUploaders.get(id) ?? mediaUploaders.get(primaryId);
+    return upload(ctx, files);
+  }
 
-  const postMedia = createMediaUploader({
-    channel,
-    token: botToken,
-    log,
-    reply: (ctx, text) => runtime.reply(ctx, text),
-    alertOnce,
-  });
-
-  const downloadAttachments = createAttachmentDownloader({
-    config,
-    log,
-    channel,
-    token: botToken,
-    api: botToken ? apiFor(botToken) : null,
-  });
+  function downloadAttachmentsFor(botId) {
+    const bot = botOf(botId);
+    return createAttachmentDownloader({
+      config,
+      log,
+      channel,
+      token: bot?.botToken ?? null,
+      api: bot?.botToken ? apiFor(bot.botToken) : null,
+      fetchFn,
+    });
+  }
 
   const adapter = {
     name: "slack",
@@ -610,11 +702,22 @@ export function createPlatform({ config, log: baseLog }) {
     chunkLimit: CHUNK_LIMIT,
     maxWorkers: config.options.relay.queue.maxWorkers,
     queueDepth: config.options.relay.queue.depth,
-    piBin: config.options.relay.worker.bin,
+    piBin: primary?.worker?.bin ?? config.options.relay.worker.bin,
+    bots,
     sessionFor,
 
-    selfContext: (key) => ({ chatId: state?.convs?.[key]?.chatId ?? channel, threadId: null, replyTo: null, boundKey: key }),
+    selfContext: (key) => ({
+      chatId: state?.convs?.[key]?.chatId ?? channel,
+      threadId: resolveThread(key),
+      replyTo: resolveThread(key),
+      boundKey: key,
+      botId: botIdOf(key),
+    }),
     resolveThread,
+    identityFor: (botId) => {
+      const bot = botOf(botId);
+      return bot?.botUser ? `${botId}:${bot.botUser}` : null;
+    },
 
     async start({ onMessage, onReady, core }) {
       coreRef = core;
@@ -627,8 +730,13 @@ export function createPlatform({ config, log: baseLog }) {
         log("error", "missing-config", config.configFile, "slack section");
         process.exit(1);
       }
-      if (!appToken || !botToken || !channel || !allowedUser) {
-        log("error", "missing-config", config.configFile, !appToken ? "slack.appToken" : !botToken ? "slack.botToken" : !channel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
+      for (const warning of normalized.warnings) log("warn", "config-migrate", warning);
+      if (normalized.problems.length) {
+        log("error", "bad-config", config.configFile, normalized.problems.join("; "));
+        process.exit(1);
+      }
+      if (!botIds.length || !primary?.appToken || !primary?.botToken || !channel || !allowedUser) {
+        log("error", "missing-config", config.configFile, !botIds.length ? "slack.bots" : !primary?.appToken ? "slack.bots.*.appToken" : !primary?.botToken ? "slack.bots.*.botToken" : !channel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
         process.exit(1);
       }
       const denyProblemText = denyProblem(section.listen?.deny);
@@ -641,31 +749,51 @@ export function createPlatform({ config, log: baseLog }) {
       } catch (error) {
         log("error", "missing-cookies", config.configFile, String(error));
       }
-      const handle = async (event) => {
-        const verdict = acceptsEvent(event, { denied, allowedUser, botUser });
-        if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "");
+      const handle = async (event, botId) => {
+        if (isMembershipEvent(event)) {
+          membership.apply(event);
+          return;
+        }
+        const bot = botOf(botId);
+        const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botUsers });
+        if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
+        const members = await membership.presentOrRefresh(verdict.channel);
+        const targets = routeInbound(event, {
+          bots,
+          members,
+          allowedUser,
+          threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
+        });
+        if (!targets.some((target) => target.botId === botId)) {
+          return log("ignore", "route", event?.ts ?? "", botId);
+        }
         const thread = verdict.thread;
+        const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
+        if (mentioned.length) setThreadSpeakers(thread, mentioned);
+        const key = sessionFor(thread, botId);
         const stripped = stripMentions(event.text ?? "");
+        const downloadAttachments = downloadAttachmentsFor(botId);
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
         const text = composeText(stripped, parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
-        const rootText = await rootTextFor(thread, verdict.channel);
         await onMessage({
-          key: thread,
-          session: sessionFor(thread),
-          dedupeId: event.ts,
+          key,
+          session: key,
+          botId,
+          dedupeId: `${botId}:${event.ts}`,
           messageId: event.ts,
           authorId: event.user,
           text,
           chatId: verdict.channel,
-          rootText: rootText || text,
+          rootText: text,
           replyTo: thread,
           replyIds: [thread, event.thread_ts].filter(Boolean),
           attachments: parsed.saved,
         });
       };
 
-      log("info", "start", `channel=${channel}`, `allowed=${allowedUser}`, `state=${config.stateFile("slack")}`);
+      log("info", "start", `channel=${channel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile("slack")}`);
+      await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
       } catch (error) {
@@ -681,62 +809,88 @@ export function createPlatform({ config, log: baseLog }) {
         }
       }, 86_400_000).unref();
 
-      let backoff = 1_000;
-      let conn = null;
-      let authAlerts = 0;
       let readyAnnounced = false;
-      for (;;) {
-        if (!conn) {
-          try {
-            conn = await connect(await openSocket(), (event) => {
-              handle(event).catch((error) => log("error", "handle", String(error)));
-            });
-            if (!readyAnnounced) {
-              readyAnnounced = true;
-              onReady?.();
+      const announceReady = () => {
+        if (readyAnnounced) return;
+        readyAnnounced = true;
+        onReady?.();
+      };
+
+      async function runBotSocket(botId) {
+        const bot = bots[botId];
+        let backoff = 1_000;
+        let conn = null;
+        let authAlerts = 0;
+        for (;;) {
+          if (abortSignal?.aborted) {
+            conn?.shutdown("aborted");
+            return;
+          }
+          if (!conn) {
+            try {
+              conn = await connect(await openSocket(bot.appToken), (event) => {
+                handle(event, botId).catch((error) => log("error", "handle", botId, String(error)));
+              });
+              log("info", "socket-hello", botId);
+              announceReady();
+            } catch (error) {
+              if (abortSignal?.aborted) return;
+              log("error", "connect", botId, String(error));
+              const authFailure = String(error).includes("invalid_auth") || String(error).includes("not_authed");
+              authAlerts = authFailure ? authAlerts + 1 : 0;
+              if (authFailure && authAlerts >= 3) alertOnce("auth", `relay: bot ${botId} 收不到 Slack 事件，app token 鉴权失败（${error}）`);
+              await new Promise((resolve) => setTimeout(resolve, backoff));
+              backoff = Math.min(backoff * 2, 60_000);
+              continue;
             }
-          } catch (error) {
-            log("error", "connect", String(error));
-            const authFailure = String(error).includes("invalid_auth") || String(error).includes("not_authed");
-            authAlerts = authFailure ? authAlerts + 1 : 0;
-            if (authFailure && authAlerts >= 3) alertOnce("auth", `relay: 收不到 Slack 事件，app token 鉴权失败（${error}）`);
-            await new Promise((resolve) => setTimeout(resolve, backoff));
-            backoff = Math.min(backoff * 2, 60_000);
+            backoff = 1_000;
+            authAlerts = 0;
+          }
+
+          const why = await Promise.race([
+            conn.waitClosed,
+            abortSignal
+              ? new Promise((resolve) => {
+                  if (abortSignal.aborted) return resolve("aborted");
+                  abortSignal.addEventListener("abort", () => resolve("aborted"), { once: true });
+                })
+              : new Promise(() => {}),
+          ]);
+          if (why === "aborted" || abortSignal?.aborted) {
+            conn?.shutdown("aborted");
+            return;
+          }
+          log("warn", "connection-lost", botId, why);
+          if (why.startsWith("stale:")) alertOnce("stale", `relay: bot ${botId} 与 Slack 的连接已失效（${why.slice(6)}），正在自动重连`);
+
+          if (why === "refresh") {
+            try {
+              const next = await connect(await openSocket(bot.appToken), (event) => {
+                handle(event, botId).catch((error) => log("error", "handle", botId, String(error)));
+              });
+              const old = conn;
+              conn = next;
+              old.shutdown("rotated");
+              log("info", "rotated", botId, "refresh");
+            } catch (error) {
+              log("error", "rotate", botId, String(error));
+              conn.shutdown("rotate-failed");
+              conn = null;
+              await new Promise((resolve) => setTimeout(resolve, 1_000));
+            }
             continue;
           }
-          backoff = 1_000;
-          authAlerts = 0;
+
+          conn = null;
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
         }
-
-        const why = await conn.waitClosed;
-        log("warn", "connection-lost", why);
-        if (why.startsWith("stale:")) alertOnce("stale", `relay: 与 Slack 的连接已失效（${why.slice(6)}），正在自动重连`);
-
-        if (why === "refresh") {
-          try {
-            const next = await connect(await openSocket(), (event) => {
-              handle(event).catch((error) => log("error", "handle", String(error)));
-            });
-            const old = conn;
-            conn = next;
-            old.shutdown("rotated");
-            log("info", "rotated", "refresh");
-          } catch (error) {
-            log("error", "rotate", String(error));
-            conn.shutdown("rotate-failed");
-            conn = null;
-            await new Promise((resolve) => setTimeout(resolve, 1_000));
-          }
-          continue;
-        }
-
-        conn = null;
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
       }
+
+      await Promise.all(botIds.map((id) => runBotSocket(id)));
     },
 
     async reply(ctx, text) {
-      return runtime.reply(ctx, text);
+      return runtimeFor(ctx).reply(ctx, text);
     },
 
     postMedia,
@@ -744,35 +898,36 @@ export function createPlatform({ config, log: baseLog }) {
     locateReply: createReplyLocator({ channel, readCookies, log }),
 
     async edit(ctx, messageId, text) {
-      return runtime.edit(ctx, messageId, text);
+      return runtimeFor(ctx).edit(ctx, messageId, text);
     },
 
     async onProgress(ctx) {
-      return runtime.onProgress(ctx);
+      return runtimeFor(ctx).onProgress(ctx);
     },
 
     async addReceipt(ctx) {
-      return runtime.addReceipt(ctx);
+      return runtimeFor(ctx).addReceipt(ctx);
     },
 
     async removeReceipt(ctx) {
-      return runtime.removeReceipt(ctx);
+      return runtimeFor(ctx).removeReceipt(ctx);
     },
 
     async onProgressDone(ctx) {
-      return runtime.onProgressDone(ctx);
+      return runtimeFor(ctx).onProgressDone(ctx);
     },
 
     prune() {
       return pruneUploads(config.uploadsDir);
     },
 
-    async postNotice(text, { group = "" } = {}) {
-      if (!botToken) throw new Error("postNotice: slack.botToken missing");
+    async postNotice(text, { group = "", botId = primaryId } = {}) {
+      const bot = botOf(botId ?? primaryId);
+      if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
       const target = groupChannel(section, group);
       if (target.refused) throw new Error(`postNotice ${target.refused}`);
       if (target.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
-      const api = apiFor(botToken);
+      const api = apiFor(bot.botToken);
       const send = async (chatId) => {
         let last = null;
         for (const part of chunkText(text, CHUNK_LIMIT)) {

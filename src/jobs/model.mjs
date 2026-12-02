@@ -43,6 +43,7 @@ export function createJob(state, inbound, nowIso = () => new Date().toISOString(
       boundKey: inbound.boundKey ?? null,
       channelPost: inbound.channelPost ?? null,
       attachments: Array.isArray(inbound.attachments) ? inbound.attachments : [],
+      botId: inbound.botId ?? null,
     },
     kind: inbound.kind ?? "conversation",
     chain: inbound.chain ?? 0,
@@ -73,5 +74,6 @@ export function ctxOf(job) {
     progress: job.progress,
     text: job.inbound.text,
     rootText: job.inbound.rootText,
+    botId: job.inbound.botId ?? null,
   };
 }

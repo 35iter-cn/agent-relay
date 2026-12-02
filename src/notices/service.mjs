@@ -38,12 +38,12 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
   state.notices = state.notices ?? {};
   state.meta = state.meta ?? {};
 
-  function post(text, group = "") {
+  function post(text, { group = "", botId = null } = {}) {
     if (typeof adapter.postNotice !== "function") throw new Error(`platform ${adapter.name} cannot post notices`);
-    return adapter.postNotice(text, { group });
+    return adapter.postNotice(text, { group, ...(botId ? { botId } : {}) });
   }
 
-  async function emit({ text = "", prompt = "", reply = null, title = "", group = "" } = {}) {
+  async function emit({ text = "", prompt = "", reply = null, title = "", group = "", botId = null } = {}) {
     const binding = normalizeReply(reply);
     const bound = binding?.mode === "conversation";
     const body = String(text ?? "").trim();
@@ -51,7 +51,8 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     const shown = withTitle(title, body);
     const kept = bound ? { prompt: "", truncated: false } : truncatePrompt(prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
-    const sent = await post(shown, group);
+    const owner = botId ? String(botId).trim() : null;
+    const sent = await post(shown, { group, botId: owner });
     const seq = Number(state.meta.noticeSeq ?? 0) + 1;
     state.meta.noticeSeq = seq;
     const notice = {
@@ -59,6 +60,7 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
       platform: adapter.name,
       messageId: sent?.messageId ? String(sent.messageId) : null,
       sentAt: isoAt(now()),
+      ...(owner ? { botId: owner } : {}),
     };
     if (bound) notice.reply = binding;
     else {

@@ -1,0 +1,106 @@
+import { parseFlags } from "../shared/flags.mjs";
+import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "./model.mjs";
+import { readThreadStore, threadStoreFile, writeThreadStore } from "./store.mjs";
+import { fetchThreadReplies } from "./slack.mjs";
+import { createIdentityResolver } from "./identity.mjs";
+
+export const THREAD_ACTIONS = new Set(["read", "help"]);
+
+export function threadUsage() {
+  return [
+    "usage:",
+    "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>]",
+    "",
+    "读一条 Slack thread 的增量：默认 JSON，默认已滤掉本 bot 自己发的消息。",
+    "channel / thread / bot 缺省时取 AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT。",
+  ].join("\n");
+}
+
+function refused(text) {
+  process.stderr.write(`refused: ${text}\n`);
+  process.exitCode = 3;
+}
+
+function flagText(flags, name) {
+  const value = flags[name];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function slackBotsOf(config) {
+  const slack = config.platform("slack");
+  const bots = slack?.bots;
+  return bots && typeof bots === "object" ? bots : {};
+}
+
+export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, log = () => {} } = {}) {
+  const file = threadStoreFile(config.configDir, channel, thread);
+  const store = readThreadStore(file, { channel, thread });
+  const since = newestTs(store.messages);
+  let stale = false;
+  let error = null;
+  try {
+    const fresh = await fetchThreadReplies({
+      channel,
+      thread,
+      botToken: bots[botId]?.botToken,
+      oldest: since,
+      ...(fetchFn ? { fetchFn } : {}),
+    });
+    store.messages = mergeMessages(store.messages, fresh);
+  } catch (caught) {
+    error = String(caught?.message ?? caught);
+    stale = true;
+    log("warn", "thread-read", channel, thread, error);
+  }
+  if (!store.messages.length) return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
+  const botUser = bots[botId]?.botUser ?? null;
+  const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
+  const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser });
+  store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: newestTs(store.messages) });
+  store.updatedAt = new Date().toISOString();
+  writeThreadStore(file, store);
+  return {
+    ok: true,
+    channel,
+    thread,
+    bot: botId,
+    latest: window.latest,
+    cursor: store.cursors[botId] ?? null,
+    stale,
+    messages: await Promise.all(
+      window.messages.map(async (message) => ({
+        id: message.id,
+        author: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
+        self: botUser ? message.author === botUser : false,
+        content: await identity.clean(message.content, { botToken: bots[botId]?.botToken }),
+      })),
+    ),
+  };
+}
+
+export async function handleThreadCommand(rest, config, log, deps = {}) {
+  const [verb, ...args] = rest;
+  if (!verb || verb === "help") {
+    process.stdout.write(`${threadUsage()}\n`);
+    return;
+  }
+  if (verb !== "read") {
+    refused("unknown-command");
+    process.stderr.write(`${threadUsage()}\n`);
+    return;
+  }
+  const { flags } = parseFlags(args);
+  const env = deps.env ?? process.env;
+  const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
+  const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
+  const bots = slackBotsOf(config);
+  const botIds = Object.keys(bots);
+  const botId = flagText(flags, "bot") || String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
+  const unreadable = (error) => process.stdout.write(`${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`);
+  // Outside a Slack wake (loops, notices) there is nothing to read: answer in the same shape.
+  if (!channel || !thread) return unreadable("no-thread-in-env");
+  if (!botId) return unreadable("need-bot");
+  if (!bots[botId]?.botToken) return unreadable(`no-bot-token ${botId}`);
+  const result = await readThread({ channel, thread, botId, bots, config, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+}

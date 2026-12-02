@@ -62,6 +62,25 @@ test("TC-NT5 notices are never pruned on their own", () => {
   assert.equal(typeof createNoticeService({ state: emptyState(), save: () => {}, adapter: { name: "fake", postNotice: async () => ({}) } }).prune, "undefined");
 });
 
+test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", async () => {
+  const options = [];
+  const service = createNoticeService({
+    state: emptyState(),
+    save: () => {},
+    adapter: {
+      name: "fake",
+      postNotice: async (text, opts = {}) => {
+        options.push(opts);
+        return { messageId: `m-${options.length}` };
+      },
+    },
+    now: () => now(),
+  });
+  const notice = await service.emit({ text: "stall", title: "卡住", group: "system", botId: "grok" });
+  assert.deepEqual(options[0], { group: "system", botId: "grok" });
+  assert.equal(notice.botId, "grok");
+});
+
 test("TC-NT6 the title is the first line, defaults to notice and survives a bound notice", async () => {
   assert.equal(withTitle("工时", "今日累计 8.8 小时"), "📣📣📣 工时\n今日累计 8.8 小时");
   assert.equal(withTitle("", "x"), "📣📣📣 notice\nx");

@@ -1,0 +1,11 @@
+/**
+ * Worker harness surface used by runtime/core.
+ * Implementations: `pi.mjs` (Pi RPC), `grok.mjs` (ACP; P-4).
+ *
+ * A worker exposes:
+ * - prompt / steer / abort / state / command / close
+ * - onEvent(listener) / exited() / pid (via lease helpers)
+ * Core must not import Pi RPC frame types; only this contract.
+ */
+
+export const WORKER_KINDS = ["pi", "grok"];

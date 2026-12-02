@@ -207,7 +207,7 @@ test("TC-6 state writes are atomic and leave no temp files behind", async () => 
   await tick();
   const leftovers = readdirSync(dir).filter((name) => name.includes(".tmp-"));
   assert.deepEqual(leftovers, []);
-  assert.deepEqual(Object.keys(readJson(stateFile, {})), ["cursor", "seen", "convs", "alerts", "jobs", "inbox", "notices", "loops", "meta"]);
+  assert.deepEqual(Object.keys(readJson(stateFile, {})), ["cursor", "seen", "convs", "threadSpeak", "alerts", "jobs", "inbox", "notices", "loops", "meta"]);
 });
 
 test("TC-7b pruneLogs drops stale commands, old finished jobs and asks the platform to prune", async () => {
@@ -324,6 +324,43 @@ test("TC-25 different conversations run in parallel up to maxWorkers", async () 
   spawned.forEach((child) => child.finish(0));
   await tick();
   assert.equal(core.stats().running, 0);
+});
+
+test("TC-MB9 same Slack thread under two bot keys runs both jobs at once", async () => {
+  const spawned = [];
+  const { core } = harness({
+    spawn: () => {
+      const child = controlledChild();
+      spawned.push(child);
+      return child;
+    },
+  });
+  const thread = "1792558469.808939";
+  const piKey = `slack-${thread.replaceAll(".", "")}-pi`;
+  const grokKey = `slack-${thread.replaceAll(".", "")}-grok`;
+  await core.handle(inbound({ dedupeId: "pi:1", key: piKey, session: piKey, botId: "pi", replyTo: thread, text: "@pi" }));
+  await core.handle(inbound({ dedupeId: "grok:1", key: grokKey, session: grokKey, botId: "grok", replyTo: thread, text: "@grok" }));
+  assert.equal(spawned.length, 2, "dual @ must not serialize behind one thread lock");
+  assert.equal(core.stats().running, 2);
+  assert.equal(core.state.convs[piKey].session, piKey);
+  assert.equal(core.state.convs[grokKey].session, grokKey);
+  spawned.forEach((child) => child.finish(0));
+  await tick();
+  assert.equal(core.stats().running, 0);
+});
+
+test("TC-MB11 a follow-up turn carries only the user text — no thread history is injected", async () => {
+  const { core, prompts } = harness({ sessions: ["slack-1792558469808939-pi"] });
+  const key = "slack-1792558469808939-pi";
+  core.state.convs[key] = { session: key, rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
+  assert.equal(
+    await core.handle(inbound({ dedupeId: "pi:2", key, session: key, botId: "pi", text: "接着说" })),
+    "accepted",
+  );
+  await tick();
+  assert.equal(prompts().length, 1);
+  assert.equal(prompts()[0], "接着说", "the continuation prompt is the message and nothing else");
+  assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
 });
 
 test("TC-20 a queued job walks queued → running → answered → done", async () => {

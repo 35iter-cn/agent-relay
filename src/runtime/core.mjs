@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createRpcWorker, expandAttachments } from "./worker-rpc.mjs";
+import { createWorkerFactory, expandAttachments, workerKindFromBin } from "../workers/index.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
 import { isoAt, localStamp } from "../shared/time.mjs";
 import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
+import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
 import { pruneState } from "../state/prune.mjs";
 import { bootNoticeText, readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { spawnDetachedRestart } from "../restart/execute.mjs";
@@ -21,7 +22,7 @@ import { createStateStore } from "../state/store.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { NOTICE_TITLES } from "../notices/title.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
@@ -75,7 +76,6 @@ export function createCore({ adapter, config, deps = {} }) {
   const now = deps.now ?? (() => Date.now());
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;
-  const workerFactory = deps.workerFactory ?? createRpcWorker;
   const readStartTicks = deps.readStartTicks ?? readProcStartTicks;
   const readBootIdImpl = deps.readBootId ?? readBootId;
   const kill = deps.kill ?? ((target, signal) => process.kill(target, signal));
@@ -135,10 +135,15 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function hasSession(session) {
     try {
-      return readdirSync(config.sessionsDir).some((file) => file.endsWith(`_${session}.jsonl`));
-    } catch {
-      return false;
+      if (readdirSync(config.sessionsDir).some((file) => file.endsWith(`_${session}.jsonl`))) return true;
+    } catch {}
+    // Grok/ACP (and any harness that does not write pi jsonl): resume id on the conv entry.
+    const byKey = state.convs?.[session];
+    if (byKey?.harnessSessionId) return true;
+    for (const entry of Object.values(state.convs ?? {})) {
+      if (entry?.session === session && entry.harnessSessionId) return true;
     }
+    return false;
   }
 
   function sessionFileFor(session) {
@@ -201,6 +206,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const notice = await notices.emit({
         title: NOTICE_TITLES.stall,
         group: SYSTEM_GROUP,
+        botId: botIdOfJob(job),
         text: prompts.stallNotice({
           task: oneLine(fields.task),
           round: fields.round && fields.round !== fields.task ? oneLine(fields.round) : "",
@@ -228,6 +234,16 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function jobLabel(job) {
     return `${job.id}（${job.inbound?.name ?? "-"}）`;
+  }
+
+  function botIdOfJob(job) {
+    if (job?.inbound?.botId) return String(job.inbound.botId);
+    if (job?.loop?.id) {
+      const loop = state.loops?.[job.loop.id];
+      if (loop) return loopBotId(loop);
+    }
+    const match = String(job?.key ?? "").match(/^slack-\d+-([a-z][a-z0-9-]{0,15})$/);
+    return match?.[1] ?? "pi";
   }
 
   function identityLines(job) {
@@ -268,6 +284,7 @@ export function createCore({ adapter, config, deps = {} }) {
       await notices.emit({
         title: NOTICE_TITLES.stall,
         group: SYSTEM_GROUP,
+        botId: botIdOfJob(job),
         text: prompts.loopRunning({
           job: jobLabel(job),
           identity: identityLines(job),
@@ -1019,18 +1036,37 @@ export function createCore({ adapter, config, deps = {} }) {
     idleTimers.set(key, timer);
   }
 
-  async function acquireWorker(key, session, chain) {
+  function workerFactoryFor(kind) {
+    if (deps.workerFactory) return deps.workerFactory;
+    return createWorkerFactory({ kind });
+  }
+
+  async function acquireWorker(key, session, chain, inbound = null) {
     clearIdleTimer(key);
     let worker = workers.get(key);
     if (worker && !worker.exited()) return worker;
     if (worker) workers.delete(key);
-    worker = workerFactory({
-      bin: adapter.piBin,
+    const botId = inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi";
+    const bot = adapter.bots?.[botId];
+    const bin = bot?.worker?.bin ?? adapter.piBin;
+    const kind = workerKindFromBin(bin);
+    const resumeSessionId = kind === "grok" ? state.convs?.[key]?.harnessSessionId ?? null : null;
+    worker = workerFactoryFor(kind)({
+      bin,
       session,
       cwd: config.cwd,
-      env: { ...process.env, AGENT_RELAY_KEY: key, AGENT_RELAY_SELF_CHAIN: String(chain ?? 0) },
+      env: {
+        ...process.env,
+        PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
+        AGENT_RELAY_KEY: key,
+        AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
+        AGENT_RELAY_BOT: botId,
+        ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
+        ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
+      },
       log,
       deps: { spawn },
+      ...(resumeSessionId ? { resumeSessionId } : {}),
     });
     workers.set(key, worker);
     children.set(key, worker);
@@ -1040,10 +1076,18 @@ export function createCore({ adapter, config, deps = {} }) {
       setTimeout(drainInbox, 0);
     });
     const snapshot = await worker.state();
-    if (snapshot?.sessionId && snapshot.sessionId !== session) {
+    if (kind === "pi" && snapshot?.sessionId && snapshot.sessionId !== session) {
       const file = sessionFileFor(session);
       if (file) await worker.command("switch_session", { sessionPath: file });
       else await worker.command("new_session", {});
+    }
+    if (kind === "grok" && snapshot?.sessionId) {
+      if (!state.convs[key]) state.convs[key] = { session: key };
+      if (state.convs[key].harnessSessionId !== snapshot.sessionId) {
+        state.convs[key].harnessSessionId = snapshot.sessionId;
+        save();
+        appendLog({ event: "acp-session", key, sessionId: snapshot.sessionId, resumed: Boolean(resumeSessionId) });
+      }
     }
     return worker;
   }
@@ -1054,7 +1098,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return (async () => {
       let worker;
       try {
-        worker = await acquireWorker(key, entry.session, job.chain);
+        worker = await acquireWorker(key, entry.session, job.chain, inbound);
       } catch (error) {
         log("error", "rpc-handshake", String(error?.message ?? error));
         scheduleIdleClose(key);
@@ -1449,7 +1493,7 @@ export function createCore({ adapter, config, deps = {} }) {
       return;
     }
     try {
-      await notices.emit({ text, group: SYSTEM_GROUP, reply: { mode: "conversation", key: job.key } });
+      await notices.emit({ text, group: SYSTEM_GROUP, botId: botIdOfJob(job), reply: { mode: "conversation", key: job.key } });
       appendLog({ event: "delivery-gave-up", job: job.id, key: job.key, notified: true, missing: missingParts(job).join(",") });
     } catch (error) {
       appendLog({ event: "delivery-notice-failed", job: job.id, key: job.key, error: String(error?.message ?? error) });
@@ -1842,9 +1886,10 @@ export function createCore({ adapter, config, deps = {} }) {
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, at);
     const source = resolveLoopPrompt(loop);
+    const ownerBot = loopBotId(loop);
     const job = acceptJob({
       key: runId,
-      session: adapter.sessionFor(runId),
+      session: adapter.sessionFor(runId, ownerBot),
       dedupeId: runId,
       text: header,
       rootText: header,
@@ -1853,6 +1898,7 @@ export function createCore({ adapter, config, deps = {} }) {
       threadId: null,
       replyTo: null,
       attachments: [],
+      botId: ownerBot,
     });
     job.kind = "loop";
     job.chain = 0;
@@ -1867,6 +1913,7 @@ export function createCore({ adapter, config, deps = {} }) {
       last: loopLastLine(loop),
       trigger,
       lateMs,
+      botId: ownerBot,
     };
     loop.lastRound = round;
     loop.lastRunId = runId;
@@ -1923,6 +1970,7 @@ export function createCore({ adapter, config, deps = {} }) {
           text,
           title: roundTitle(job.loop, job.loop.round),
           group: LOOP_GROUP,
+          botId: botIdOfJob(job),
           reply: { mode: "conversation", key: job.key },
         });
         job.noticeId = notice.id;
@@ -2068,6 +2116,8 @@ export function createCore({ adapter, config, deps = {} }) {
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
+      const botId = String(command.botId ?? "").trim();
+      if (!botId) return { op, refused: "bot-required" };
       loops[id] = createLoop({
         id,
         prompt: command.prompt,
@@ -2075,6 +2125,7 @@ export function createCore({ adapter, config, deps = {} }) {
         promptInline: allowInline,
         cron: command.cron ?? null,
         title: command.title ?? null,
+        botId,
         createdBy: command.createdBy ?? null,
         nowIso: isoNow(),
       });

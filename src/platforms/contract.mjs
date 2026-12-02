@@ -1,7 +1,7 @@
 export const PLATFORMS = ["slack"];
 
 const REQUIRED = { name: "string", start: "function", reply: "function", sessionFor: "function" };
-const OPTIONAL = ["postNotice", "postMedia", "edit", "onProgress", "onProgressDone", "addReceipt", "removeReceipt", "prune", "selfContext", "resolveThread", "locateReply"];
+const OPTIONAL = ["postNotice", "postMedia", "edit", "onProgress", "onProgressDone", "addReceipt", "removeReceipt", "prune", "selfContext", "resolveThread", "identityFor", "locateReply"];
 const VALUES = { piBin: "string" };
 
 export function definePlatform(platform) {
