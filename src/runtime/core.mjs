@@ -134,10 +134,15 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function hasSession(session) {
     try {
-      return readdirSync(config.sessionsDir).some((file) => file.endsWith(`_${session}.jsonl`));
-    } catch {
-      return false;
+      if (readdirSync(config.sessionsDir).some((file) => file.endsWith(`_${session}.jsonl`))) return true;
+    } catch {}
+    // Grok/ACP (and any harness that does not write pi jsonl): resume id on the conv entry.
+    const byKey = state.convs?.[session];
+    if (byKey?.harnessSessionId) return true;
+    for (const entry of Object.values(state.convs ?? {})) {
+      if (entry?.session === session && entry.harnessSessionId) return true;
     }
+    return false;
   }
 
   function sessionFileFor(session) {
@@ -1069,6 +1074,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const bot = adapter.bots?.[botId];
     const bin = bot?.worker?.bin ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
+    const resumeSessionId = kind === "grok" ? state.convs?.[key]?.harnessSessionId ?? null : null;
     worker = workerFactoryFor(kind)({
       bin,
       session,
@@ -1076,6 +1082,7 @@ export function createCore({ adapter, config, deps = {} }) {
       env: { ...process.env, AGENT_RELAY_KEY: key, AGENT_RELAY_SELF_CHAIN: String(chain ?? 0) },
       log,
       deps: { spawn },
+      ...(resumeSessionId ? { resumeSessionId } : {}),
     });
     workers.set(key, worker);
     children.set(key, worker);
@@ -1089,6 +1096,14 @@ export function createCore({ adapter, config, deps = {} }) {
       const file = sessionFileFor(session);
       if (file) await worker.command("switch_session", { sessionPath: file });
       else await worker.command("new_session", {});
+    }
+    if (kind === "grok" && snapshot?.sessionId) {
+      if (!state.convs[key]) state.convs[key] = { session: key };
+      if (state.convs[key].harnessSessionId !== snapshot.sessionId) {
+        state.convs[key].harnessSessionId = snapshot.sessionId;
+        save();
+        appendLog({ event: "acp-session", key, sessionId: snapshot.sessionId, resumed: Boolean(resumeSessionId) });
+      }
     }
     return worker;
   }

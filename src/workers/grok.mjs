@@ -17,6 +17,8 @@ export function createGrokWorker({
   deps = {},
   handshakeMs = HANDSHAKE_MS,
   args = null,
+  /** Prior ACP session id to `session/load`; omit to `session/new`. */
+  resumeSessionId = null,
 } = {}) {
   const spawn = deps.spawn ?? spawnProcess;
   const child = spawn(bin, args ?? ["--no-auto-update", "agent", "--always-approve", "stdio"], {
@@ -191,7 +193,21 @@ export function createGrokWorker({
       return null;
     });
     if (auth?.error) throw new Error(String(auth.error.message ?? auth.error));
-    const created = await request("session/new", { cwd: cwd ?? process.cwd(), mcpServers: [], _meta: { yoloMode: true } });
+    const workdir = cwd ?? process.cwd();
+    if (resumeSessionId) {
+      const loaded = await request("session/load", {
+        cwd: workdir,
+        sessionId: resumeSessionId,
+        mcpServers: [],
+      }).catch((error) => {
+        log("warn", "acp-load", String(error?.message ?? error));
+        return null;
+      });
+      sessionId = loaded?.sessionId ?? loaded?.session?.sessionId ?? resumeSessionId;
+      if (loaded && !loaded.error) return sessionId;
+      log("warn", "acp-load-fallback-new", resumeSessionId);
+    }
+    const created = await request("session/new", { cwd: workdir, mcpServers: [], _meta: { yoloMode: true } });
     sessionId = created?.sessionId ?? created?.session?.sessionId ?? null;
     if (!sessionId) throw new Error("acp session/new returned no sessionId");
     return sessionId;

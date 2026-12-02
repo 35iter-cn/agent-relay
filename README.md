@@ -280,6 +280,8 @@ whole file; no other key is read.
 
 A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a bare reply while that bot is the thread's exclusive speaker). `@` another bot in the same thread makes only the newly mentioned bot(s) wake — the prior speaker stays silent. `@` via the App entry (`B…`) or the member entry (`U…`) both count. `loop create` needs `--bot <id>`.
 
+Conversation turns: the first turn of a `(thread, bot)` session gets the composed system/rules prompt once; later turns send only the user message plus a Slack thread background block (`channel` / `thread_ts`, watermarked history via the bot token). Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+
 Listening is not the group table. The adapter accepts a message from any channel the
 bot is in, as long as the author is `allowedUser` and the channel is not in
 `listen.deny` — inviting the bot is what makes a channel usable, and a typo in `deny`

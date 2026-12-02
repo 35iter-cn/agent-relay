@@ -533,6 +533,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     },
     log,
     fetchFn,
+    tokenFor: ({ botId: id } = {}) => botOf(id)?.botToken ?? primary?.botToken ?? null,
   });
 
   function alertOnce(kind, text) {
@@ -808,6 +809,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           chatId: verdict.channel,
           afterTs,
           botUser: bot?.botUser,
+          botToken: bot?.botToken,
+          botId,
           excludeTs: new Set([event.ts]),
         });
         await onMessage({
