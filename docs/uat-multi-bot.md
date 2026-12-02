@@ -145,4 +145,4 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 | 日期 | commit / 版本 | 谁跑的 | 结论 | 备注 |
 | --- | --- | --- | --- | --- |
 | 2026-12-02 | `211cdbb` | pi | 路由 / 提示词 / grok 单句 PASS；预读 thread FAIL（PATH 指向主检出） | 修于 `211cdbb`、`e29738f` |
-| 2026-12-02 | `211cdbb` | pi | shim + grok 读 thread PASS；裸跟帖与 AC-12 未验（浏览器没发出去） | 待补跑 |
+| 2026-12-02 | `211cdbb` | pi | UAT-3/4/9/10 PASS：裸跟帖只 grok 回、@pi 只 pi 回；两个 bot 的 cursor 都落下；pi 准确复述 grok 的 `7F3A` | UAT-12 待 `e29738f` 重启后补跑 |
