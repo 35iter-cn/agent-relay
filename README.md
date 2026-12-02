@@ -267,11 +267,13 @@ whole file; no other key is read.
 
 | key | required | what it is |
 | --- | --- | --- |
-| `bots.<id>` | at startup | one entry per Slack app; id is `pi` or `grok` today |
+| `bots.<id>` | at startup | one entry per Slack app; wired harnesses today: `pi`, `grok`, `omp`, `opencode` |
 | `bots.<id>.appToken` | at startup | `xapp-…`, that app's Socket Mode connection |
 | `bots.<id>.botToken` | at startup | `xoxb-…`, posting / editing / reactions as that bot |
 | `bots.<id>.botUser` | at startup | that bot's user id (own messages are dropped) |
-| `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` or `grok`); defaults to `relay.worker.bin` |
+| `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` / `grok` / `omp` / `opencode`); defaults to `relay.worker.bin` |
+
+New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-bot/manifest.template.json) (includes `channels:join` so the bot can enter public channels itself). Steps: [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md).
 | `allowedUser` | at startup | the one Slack user id whose messages are accepted |
 | `cookies.xoxc` / `cookies.xoxd` | for file downloads only | the web session pair: `xoxc`, and the `d` cookie as `xoxd`. Thread reads use the bot token |
 | `defaultGroup` | no, `system` | the group a notice falls back to |

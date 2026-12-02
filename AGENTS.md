@@ -8,7 +8,9 @@ is not repeated here.
 
 - **Never commit to `main` directly.** Branch, push, open a PR, squash-merge.
 - **No secrets, no deployment identifiers in the sources.** Platform ids, channels,
-  tenant or host names live in `~/.config/agent-relay/`.
+  tenant or host names, and personal home-directory paths live in
+  `~/.config/agent-relay/` (or other local config) — never in this repository.
+  Slack App manifests ship only as the anonymous template under `docs/slack-bot/`.
 - **Configuration is the config file's job.** A new knob is a key in `config.json` — a
   default under `relay` in `src/config.mjs` when it needs a default — and never an
   environment variable. The only environment variables are process identity: `HOME`,
@@ -74,6 +76,9 @@ itself kills that platform's sessions, new messages included, until it is back.
 | `src/runtime/core.mjs` | job lifecycle, stall detection, termination, delivery |
 | `src/jobs/` | job model, leases, delivery planning, session signals |
 | `src/platforms/` | one adapter per IM platform |
+| `src/workers/` | harness adapters (`pi`, `grok`, `omp`, `opencode`); shared ACP in `acp.mjs` |
 | `src/prompts/` | prompt templates; a same-named file under `~/.config/agent-relay/prompts/` wins |
 | `src/state/`, `src/notices/` | state schema + atomic store, replyable notices |
+| `docs/slack-bot/` | default Slack App Manifest + how to create a bot |
+| `docs/uat-multi-bot.md` | live Slack Web UAT checklist (no platform ids in-repo) |
 | External binaries | Called by name from `PATH` (`pi`, `agent-relay`); the systemd user environment (`~/.config/environment.d/`) owns `PATH`, so neither the unit nor the sources set it |

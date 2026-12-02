@@ -55,7 +55,7 @@ test("TC-MD9 a bare url, a code span and a code fence are handed to Slack untouc
   for (const source of [
     "见 https://example.com/x。然后",
     "`MessageSource.App`",
-    "`git ls-remote http://192.168.3.52:2222/hao/repo.git` 直接失败",
+    "`git ls-remote http://192.0.2.10:2222/example/repo.git` 直接失败",
     "[文字](https://example.com/x)",
   ]) {
     assert.equal(normalizeSlackMarkdown(source), source);
