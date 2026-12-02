@@ -56,17 +56,24 @@ export function createOpencodeWorker({
     }
   }
 
+  /**
+   * @param {number | null | undefined} timeoutMs handshake default; `0` / `Infinity` / `null` = no wall clock
+   *   (same as grok: stall + `turn.roundMaxMs` are the round boundaries, not a per-prompt fuse).
+   */
   function request(method, params = {}, timeoutMs = handshakeMs) {
     if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const id = (seq += 1);
+    const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`acp-timeout ${method}`));
-      }, timeoutMs);
+      const timer = bounded
+        ? setTimeout(() => {
+            pending.delete(id);
+            reject(new Error(`acp-timeout ${method}`));
+          }, timeoutMs)
+        : null;
       pending.set(id, { resolve, reject, timer, method });
       if (!write({ jsonrpc: "2.0", id, method, params })) {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         pending.delete(id);
         reject(new Error("acp-stdin-closed"));
       }
@@ -251,11 +258,7 @@ export function createOpencodeWorker({
       turnOpen = false;
       promptBusy = true;
       emit({ type: "turn_start" });
-      const result = await request(
-        "session/prompt",
-        { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] },
-        Math.max(handshakeMs, 10 * 60_000),
-      );
+      const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(stopReason);
       return "started";
@@ -263,12 +266,12 @@ export function createOpencodeWorker({
     steer: async ({ text }) => {
       await ready;
       if (!promptBusy) {
-        await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, Math.max(handshakeMs, 10 * 60_000));
+        await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
       steerDegraded += 1;
       log("warn", "steer-degraded", session, `count=${steerDegraded}`);
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, Math.max(handshakeMs, 10 * 60_000)).catch((error) =>
+      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
         log("warn", "steer-queue", String(error?.message ?? error)),
       );
       return "queued";
