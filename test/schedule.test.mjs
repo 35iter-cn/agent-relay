@@ -310,8 +310,9 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
     },
     log: () => {},
   });
-  assert.deepEqual(slack.selfContext("1793850902.242119"), { chatId: "C1", threadId: null, replyTo: null, boundKey: "1793850902.242119" });
+  assert.deepEqual(slack.selfContext("1793850902.242119"), { chatId: "C1", threadId: null, replyTo: null, boundKey: "1793850902.242119", botId: "pi" });
   assert.deepEqual(slack.selfContext("sentry-fixer-slack-r82").boundKey, "sentry-fixer-slack-r82");
+  assert.equal(slack.selfContext("slack-1793850902242119-grok").botId, "grok");
   assert.equal(slack.resolveThread("1793850902.242119"), "1793850902.242119");
   assert.equal(slack.resolveThread("sentry-fixer-slack-r82"), null);
   assert.equal(slack.resolveThread("notice-ntc-166"), null);

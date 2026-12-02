@@ -73,5 +73,6 @@ export function ctxOf(job) {
     progress: job.progress,
     text: job.inbound.text,
     rootText: job.inbound.rootText,
+    botId: job.inbound.botId ?? null,
   };
 }

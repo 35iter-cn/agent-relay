@@ -27,6 +27,14 @@ test("mentions are stripped from the message text", () => {
 test("TC-MB3 threads map to dot-free session names keyed by bot", () => {
   assert.equal(sessionFor("1792558469.808939"), "slack-1792558469808939-pi");
   assert.equal(sessionFor("1792558469.808939", "grok"), "slack-1792558469808939-grok");
+  assert.equal(sessionFor("slack-1792558469808939-pi"), "slack-1792558469808939-pi");
+  assert.equal(sessionFor("slack-1792558469808939-pi", "grok"), "slack-1792558469808939-grok");
+});
+
+test("TC-MB3b sibling bot user ids are ignored as bots", () => {
+  const scope = { ...TEST_SCOPE, botUsers: new Set(["UBOT", "UGROK"]) };
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK" }, scope), { ok: false, why: "bot" });
+  assert.deepEqual(acceptsEvent(base, scope), { ok: true, thread: base.ts, channel: "CTEST" });
 });
 
 test("TC-10 the bot's own messages are ignored", () => {
@@ -136,7 +144,9 @@ test("slack announces readiness once and only from the start scope", () => {
   const helloBlock = source.slice(source.indexOf('if (envelope.type === "hello")'), source.indexOf('if (envelope.type === "disconnect")'));
   assert.doesNotMatch(helloBlock, /onReady/);
   assert.match(source, /let readyAnnounced = false;/);
-  assert.match(source, /if \(!readyAnnounced\) \{/);
+  assert.match(source, /const announceReady = \(\) => \{/);
+  assert.match(source, /if \(readyAnnounced\) return;/);
+  assert.match(source, /announceReady\(\)/);
 });
 
 function fakeApi(handlers = {}) {
@@ -559,6 +569,7 @@ test("AC-8 a file without a download url is resolved through files.info", async 
 test("AC-9 messages without files never download anything", () => {
   const source = readFileSync(new URL("../src/platforms/slack.mjs", import.meta.url), "utf8");
   assert.match(source, /event\.files\?\.length \? await downloadAttachments\(event\.files, verdict\.channel\)/);
+  assert.match(source, /downloadAttachmentsFor\(botId\)/);
   assert.equal(acceptsEvent({ ...base, text: "   " }, TEST_SCOPE).ok, false);
   assert.equal(acceptsEvent({ ...base, user: "U-stranger", files: [slackFile()] }, TEST_SCOPE).ok, false);
   assert.equal(acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE).ok, false);
@@ -591,6 +602,8 @@ export function slackConfig(section = {}) {
     configProblem: null,
     options: DEFAULTS,
     platform: (name) => (name === "slack" ? slack : null),
+    stateFile: (name) => `/tmp/relay-${name}.json`,
+    uploadsDir: "/tmp/uploads",
     log: () => {},
   };
 }
@@ -712,4 +725,191 @@ test("TC-17 a markdown table travels untouched inside the one markdown_text stri
   await runtime.reply(progressCtx(), answer);
   assert.equal(calls[0][1].markdown_text, answer, "表格不被拆分、格内加粗不被拍平");
   assert.equal(calls[0][1].blocks, undefined);
+});
+
+function dualBotSection() {
+  return {
+    bots: {
+      pi: { appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" },
+      grok: { appToken: "xapp-grok", botToken: "xoxb-grok", botUser: "UGROK" },
+    },
+  };
+}
+
+class FakeSocket {
+  constructor(url) {
+    this.url = url;
+    this.listeners = new Map();
+    queueMicrotask(() => {
+      this.#emit("open");
+      this.#emit("message", {
+        data: JSON.stringify({
+          type: "hello",
+          num_connections: 1,
+          debug_info: { approximate_connection_time: 3_600 },
+        }),
+      });
+    });
+  }
+  addEventListener(type, fn) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  send() {}
+  ping() {}
+  close() {
+    this.#emit("close");
+  }
+  terminate() {
+    this.#emit("close");
+  }
+  #emit(type, event) {
+    for (const fn of this.listeners.get(type) ?? []) fn(event);
+  }
+}
+
+test("TC-MB5 one process opens one Socket Mode connection per bot", async () => {
+  const opens = [];
+  const hellos = [];
+  const controller = new AbortController();
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) {
+      const auth = init?.headers?.Authorization ?? "";
+      opens.push(auth);
+      const bot = auth.includes("xapp-pi") ? "pi" : auth.includes("xapp-grok") ? "grok" : "unknown";
+      return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    return { ok: true, json: async () => ({ ok: false, error: "unexpected" }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: (level, event, ...rest) => {
+      if (event === "socket-hello") hellos.push(String(rest[0]));
+    },
+    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({
+    onMessage: async () => {},
+    onReady: () => {},
+    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+  });
+  const deadline = Date.now() + 2_000;
+  while (hellos.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  assert.equal(opens.length, 2);
+  assert.ok(opens.some((h) => h.includes("xapp-pi")));
+  assert.ok(opens.some((h) => h.includes("xapp-grok")));
+  assert.deepEqual([...hellos].sort(), ["grok", "pi"]);
+});
+
+test("TC-MB6 reply and postNotice use the bot token that owns the turn", async () => {
+  const auths = [];
+  const fetchFn = async (url, init) => {
+    const auth = init?.headers?.Authorization ?? "";
+    auths.push({ url: String(url), auth, body: init?.body });
+    if (String(url).includes("chat.postMessage")) {
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.000100" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
+  await adapter.reply({ botId: "pi", chatId: "CTEST", replyTo: "1.1" }, "from-pi");
+  await adapter.reply({ botId: "grok", chatId: "CTEST", replyTo: "1.1" }, "from-grok");
+  await adapter.postNotice("notice-pi", { botId: "pi" });
+  await adapter.postNotice("notice-grok", { botId: "grok" });
+  const posts = auths.filter((item) => item.url.includes("chat.postMessage"));
+  assert.equal(posts.length, 4);
+  assert.ok(posts[0].auth.includes("xoxb-pi"));
+  assert.ok(posts[1].auth.includes("xoxb-grok"));
+  assert.ok(posts[2].auth.includes("xoxb-pi"));
+  assert.ok(posts[3].auth.includes("xoxb-grok"));
+});
+
+test("TC-MB6b inbound events carry botId in the session key", async () => {
+  const messages = [];
+  const controller = new AbortController();
+  class EventSocket {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      const bot = String(url).includes("/grok") ? "grok" : "pi";
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
+        });
+        this.#emit("message", {
+          data: JSON.stringify({
+            envelope_id: `e-${bot}`,
+            type: "events_api",
+            payload: {
+              event: {
+                type: "message",
+                channel: "CTEST",
+                ts: bot === "pi" ? "1792558469.808939" : "1792558470.808939",
+                text: `hi-${bot}`,
+                user: "UTEST",
+              },
+            },
+          }),
+        });
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) {
+      const auth = init?.headers?.Authorization ?? "";
+      const bot = auth.includes("xapp-pi") ? "pi" : "grok";
+      return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    if (String(url).includes("conversations.replies")) {
+      return { ok: true, json: async () => ({ ok: true, messages: [{ text: "root" }] }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: EventSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+  });
+  const deadline = Date.now() + 2_000;
+  while (messages.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  assert.equal(messages.length, 2);
+  const byBot = Object.fromEntries(messages.map((m) => [m.botId, m]));
+  assert.equal(byBot.pi.key, "slack-1792558469808939-pi");
+  assert.equal(byBot.grok.key, "slack-1792558470808939-grok");
+  assert.equal(byBot.pi.session, byBot.pi.key);
+  assert.equal(byBot.grok.session, byBot.grok.key);
 });
