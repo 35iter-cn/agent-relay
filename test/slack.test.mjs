@@ -857,7 +857,7 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
                 type: "message",
                 channel: "CTEST",
                 ts: bot === "pi" ? "1792558469.808939" : "1792558470.808939",
-                text: `hi-${bot}`,
+                text: bot === "pi" ? "hi <@UPI>" : "hi <@UGROK>",
                 user: "UTEST",
               },
             },
@@ -887,6 +887,9 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
       const auth = init?.headers?.Authorization ?? "";
       const bot = auth.includes("xapp-pi") ? "pi" : "grok";
       return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    if (String(url).includes("conversations.members")) {
+      return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UGROK", "UTEST"] }) };
     }
     if (String(url).includes("conversations.replies")) {
       return { ok: true, json: async () => ({ ok: true, messages: [{ text: "root" }] }) };

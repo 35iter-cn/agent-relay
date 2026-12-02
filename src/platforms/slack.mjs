@@ -8,6 +8,11 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { createRootCache } from "./shared/root-cache.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
+import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+import { routeInbound } from "./slack-route.mjs";
+
+export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
+export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -448,6 +453,16 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     };
   }
 
+  const membership = createMemberCache({
+    bots,
+    listMembers: async (channelId) => {
+      const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
+      if (!token) throw new Error("no bot token for conversations.members");
+      return listConversationMembers(apiFor(token), channelId);
+    },
+    log,
+  });
+
   async function fetchRoot(thread, chatId = channel) {
     if (!cookies) throw new Error("no cookies");
     const url = new URL("https://slack.com/api/conversations.replies");
@@ -712,9 +727,23 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         log("error", "missing-cookies", config.configFile, String(error));
       }
       const handle = async (event, botId) => {
+        if (isMembershipEvent(event)) {
+          membership.apply(event);
+          return;
+        }
         const bot = botOf(botId);
         const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botUsers });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
+        const members = await membership.presentOrRefresh(verdict.channel);
+        const targets = routeInbound(event, {
+          bots,
+          members,
+          allowedUser,
+          threadOwner: (thread, id) => Boolean(state?.convs?.[sessionFor(thread, id)]),
+        });
+        if (!targets.some((target) => target.botId === botId)) {
+          return log("ignore", "route", event?.ts ?? "", botId);
+        }
         const thread = verdict.thread;
         const key = sessionFor(thread, botId);
         const stripped = stripMentions(event.text ?? "");
