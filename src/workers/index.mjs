@@ -1,11 +1,15 @@
 import { createPiWorker, expandAttachments } from "./pi.mjs";
+import { createGrokWorker } from "./grok.mjs";
 
 export { expandAttachments };
 
-/** Default factory: Pi RPC. Grok ACP lands in P-4 via `createGrokWorker`. */
+/** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
 export function createWorkerFactory({ kind = "pi" } = {}) {
   if (kind === "pi" || kind === undefined || kind === null) {
     return (opts) => createPiWorker(opts);
+  }
+  if (kind === "grok") {
+    return (opts) => createGrokWorker(opts);
   }
   throw new Error(`worker kind not registered: ${kind}`);
 }

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWorkerFactory, expandAttachments } from "../workers/index.mjs";
+import { createWorkerFactory, expandAttachments, workerKindFromBin } from "../workers/index.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
@@ -75,7 +75,6 @@ export function createCore({ adapter, config, deps = {} }) {
   const now = deps.now ?? (() => Date.now());
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;
-  const workerFactory = deps.workerFactory ?? createWorkerFactory({ kind: "pi" });
   const readStartTicks = deps.readStartTicks ?? readProcStartTicks;
   const readBootIdImpl = deps.readBootId ?? readBootId;
   const kill = deps.kill ?? ((target, signal) => process.kill(target, signal));
@@ -1056,13 +1055,22 @@ export function createCore({ adapter, config, deps = {} }) {
     idleTimers.set(key, timer);
   }
 
-  async function acquireWorker(key, session, chain) {
+  function workerFactoryFor(kind) {
+    if (deps.workerFactory) return deps.workerFactory;
+    return createWorkerFactory({ kind });
+  }
+
+  async function acquireWorker(key, session, chain, inbound = null) {
     clearIdleTimer(key);
     let worker = workers.get(key);
     if (worker && !worker.exited()) return worker;
     if (worker) workers.delete(key);
-    worker = workerFactory({
-      bin: adapter.piBin,
+    const botId = inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi";
+    const bot = adapter.bots?.[botId];
+    const bin = bot?.worker?.bin ?? adapter.piBin;
+    const kind = workerKindFromBin(bin);
+    worker = workerFactoryFor(kind)({
+      bin,
       session,
       cwd: config.cwd,
       env: { ...process.env, AGENT_RELAY_KEY: key, AGENT_RELAY_SELF_CHAIN: String(chain ?? 0) },
@@ -1077,7 +1085,7 @@ export function createCore({ adapter, config, deps = {} }) {
       setTimeout(drainInbox, 0);
     });
     const snapshot = await worker.state();
-    if (snapshot?.sessionId && snapshot.sessionId !== session) {
+    if (kind === "pi" && snapshot?.sessionId && snapshot.sessionId !== session) {
       const file = sessionFileFor(session);
       if (file) await worker.command("switch_session", { sessionPath: file });
       else await worker.command("new_session", {});
@@ -1091,7 +1099,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return (async () => {
       let worker;
       try {
-        worker = await acquireWorker(key, entry.session, job.chain);
+        worker = await acquireWorker(key, entry.session, job.chain, inbound);
       } catch (error) {
         log("error", "rpc-handshake", String(error?.message ?? error));
         scheduleIdleClose(key);
