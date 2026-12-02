@@ -10,9 +10,11 @@ import { createRootCache } from "./shared/root-cache.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound } from "./slack-route.mjs";
+import { advanceWatermark, createThreadDeltaReader, formatSlackDelta, mergePromptWithDelta } from "./slack-delta.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+export { advanceWatermark, createThreadDeltaReader, formatSlackDelta, mergePromptWithDelta, DELTA_HEADER } from "./slack-delta.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -487,6 +489,16 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     return rootCache.textFor(thread, key, chatId);
   }
 
+  const readThreadDelta = createThreadDeltaReader({
+    channel,
+    readCookies: () => {
+      if (!cookies) cookies = readCookies();
+      return cookies;
+    },
+    log,
+    fetchFn,
+  });
+
   function alertOnce(kind, text) {
     const now = Date.now();
     if (!alertAllowed(state.alerts, kind, now)) return log("info", "alert-suppressed", kind);
@@ -752,6 +764,14 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const text = composeText(stripped, parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
         const rootText = await rootTextFor(thread, key, verdict.channel);
+        const afterTs = state?.convs?.[key]?.slackReadTs ?? null;
+        const delta = await readThreadDelta({
+          thread,
+          chatId: verdict.channel,
+          afterTs,
+          botUser: bot?.botUser,
+          excludeTs: new Set([event.ts]),
+        });
         await onMessage({
           key,
           session: key,
@@ -765,6 +785,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           replyTo: thread,
           replyIds: [thread, event.thread_ts].filter(Boolean),
           attachments: parsed.saved,
+          slackDeltaText: delta.text || null,
+          slackReadThrough: delta.throughTs || event.ts,
         });
       };
 
