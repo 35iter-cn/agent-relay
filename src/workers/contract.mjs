@@ -8,4 +8,4 @@
  * Core must not import Pi RPC frame types; only this contract.
  */
 
-export const WORKER_KINDS = ["pi", "grok"];
+export const WORKER_KINDS = ["pi", "grok", "omp", "opencode"];

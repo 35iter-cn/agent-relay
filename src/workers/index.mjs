@@ -1,5 +1,7 @@
 import { createPiWorker, expandAttachments } from "./pi.mjs";
 import { createGrokWorker } from "./grok.mjs";
+import { createOmpWorker } from "./omp.mjs";
+import { createOpencodeWorker } from "./opencode.mjs";
 
 export { expandAttachments };
 
@@ -11,11 +13,19 @@ export function createWorkerFactory({ kind = "pi" } = {}) {
   if (kind === "grok") {
     return (opts) => createGrokWorker(opts);
   }
+  if (kind === "omp") {
+    return (opts) => createOmpWorker(opts);
+  }
+  if (kind === "opencode") {
+    return (opts) => createOpencodeWorker(opts);
+  }
   throw new Error(`worker kind not registered: ${kind}`);
 }
 
 export function workerKindFromBin(bin) {
   const name = String(bin ?? "").split(/[/\\]/).pop() ?? "";
+  if (name === "opencode" || name.startsWith("opencode")) return "opencode";
+  if (name === "omp" || name.startsWith("omp")) return "omp";
   if (name === "grok" || name.startsWith("grok")) return "grok";
   return "pi";
 }

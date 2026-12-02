@@ -1050,7 +1050,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const bot = adapter.bots?.[botId];
     const bin = bot?.worker?.bin ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
-    const resumeSessionId = kind === "grok" ? state.convs?.[key]?.harnessSessionId ?? null : null;
+    const resumeSessionId =
+      kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null : null;
+    const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
     worker = workerFactoryFor(kind)({
       bin,
       session,
@@ -1067,6 +1069,7 @@ export function createCore({ adapter, config, deps = {} }) {
       log,
       deps: { spawn },
       ...(resumeSessionId ? { resumeSessionId } : {}),
+      ...(resumeSessionFile ? { resumeSessionFile } : {}),
     });
     workers.set(key, worker);
     children.set(key, worker);
@@ -1081,12 +1084,20 @@ export function createCore({ adapter, config, deps = {} }) {
       if (file) await worker.command("switch_session", { sessionPath: file });
       else await worker.command("new_session", {});
     }
-    if (kind === "grok" && snapshot?.sessionId) {
+    if ((kind === "grok" || kind === "opencode") && snapshot?.sessionId) {
       if (!state.convs[key]) state.convs[key] = { session: key };
       if (state.convs[key].harnessSessionId !== snapshot.sessionId) {
         state.convs[key].harnessSessionId = snapshot.sessionId;
         save();
-        appendLog({ event: "acp-session", key, sessionId: snapshot.sessionId, resumed: Boolean(resumeSessionId) });
+        appendLog({ event: "acp-session", key, sessionId: snapshot.sessionId, resumed: Boolean(resumeSessionId), kind });
+      }
+    }
+    if (kind === "omp" && snapshot?.sessionFile) {
+      if (!state.convs[key]) state.convs[key] = { session: key };
+      if (state.convs[key].harnessSessionFile !== snapshot.sessionFile) {
+        state.convs[key].harnessSessionFile = snapshot.sessionFile;
+        save();
+        appendLog({ event: "omp-session", key, sessionFile: snapshot.sessionFile, resumed: Boolean(resumeSessionFile) });
       }
     }
     return worker;
