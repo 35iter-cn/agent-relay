@@ -91,10 +91,10 @@ test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
   const text = prompts.conversation({
     platform: "slack",
     adapter: adapterWithId,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", text: "hi" },
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
   });
   assert.match(text, /schedule --key slack-1-pi/);
-  assert.match(text, /thread read --channel C1 --thread T1 --bot pi/);
+  assert.match(text, /thread read --channel C1 --thread T1 --bot pi --through T2/);
   assert.doesNotMatch(text, /\{\{/);
 });
 
@@ -107,7 +107,18 @@ test("TC-P4 the platform block is the slack one", () => {
 
 test("TC-P5 the first turn still fits the budget", () => {
   for (const platform of ["slack"]) {
-    const text = render(platform, "conversation");
+    const text = builtin().conversation({
+      platform,
+      adapter,
+      inbound: {
+        key: "slack-1796000000000001-pi",
+        chatId: "C1",
+        replyTo: "1796000000000001",
+        botId: "pi",
+        messageId: "1796000000000009",
+        text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？",
+      },
+    });
     assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET, `${platform} rendered ${text.length} characters`);
     assert.doesNotMatch(text, /## 处置卡住的 job/);
     assert.doesNotMatch(text, /job list|job cancel|loop pause/);

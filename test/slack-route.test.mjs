@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMemberCache } from "../src/platforms/slack-membership.mjs";
-import { acceptsAuthor, mentionedUserIds, mentionsBot, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
+import { acceptsAuthor, mentionedUserIds, mentionsBot, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
@@ -168,4 +168,67 @@ test("TC-MB9b dual @ fans out to two route targets with the same thread", () => 
   assert.equal(targets.length, 2);
   assert.equal(targets[0].thread, targets[1].thread);
   assert.deepEqual(targets.map((t) => t.botId).sort(), ["grok", "pi"]);
+});
+
+test("TC-MB33 @ of a bot that is not in the channel wakes nobody", () => {
+  const one = routeInbound(
+    { ...base, text: "<@UGROK> 你看下这个" },
+    { bots, members: new Set(["pi"]), allowedUser: "UTEST" },
+  );
+  assert.deepEqual(one, [], "an absent bot's name is not a licence for the present one");
+
+  const two = routeInbound(
+    { ...base, text: "<@UGROK> 你看下这个", thread_ts: "1792558000.000100" },
+    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", threadOwner: () => true },
+  );
+  assert.deepEqual(two, [{ botId: "grok", thread: "1792558000.000100" }]);
+});
+
+test("TC-MB34 a configured bot wakes another bot only through an explicit @ with a body", () => {
+  const relayed = (text) =>
+    routeInbound(
+      { ...base, user: "UPI", text, thread_ts: "1792558000.000100" },
+      { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", relayed: true, threadOwner: () => true },
+    );
+
+  assert.deepEqual(relayed("<@UGROK> 你接着看"), [{ botId: "grok", thread: "1792558000.000100" }]);
+  assert.deepEqual(relayed("我改完了，你随意"), [], "bot chatter without @ wakes nobody");
+  assert.deepEqual(relayed("<@UPI> 我自己说"), [], "self mention is not a handoff");
+  assert.deepEqual(
+    routeInbound(
+      { ...base, user: "UPI", text: "<@UGROK> 继续" },
+      { bots, members: new Set(["grok"]), allowedUser: "UTEST", relayed: true },
+    ),
+    [{ botId: "grok", thread: base.ts }],
+  );
+});
+
+test("TC-MB35 a bot author never inherits a speaker or the single-bot fallback", () => {
+  const bare = routeInbound(
+    { ...base, user: "UPI", text: "继续", thread_ts: "1792558000.000100" },
+    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", relayed: true, threadOwner: () => true },
+  );
+  assert.deepEqual(bare, []);
+
+  const alone = routeInbound(
+    { ...base, user: "UPI", text: "继续" },
+    { bots, members: new Set(["grok"]), allowedUser: "UTEST", relayed: true },
+  );
+  assert.deepEqual(alone, [], "the single present bot must not answer another bot's idle chat");
+});
+
+test("TC-MB36 the relay budget counts one message once and stops after four", () => {
+  let held = null;
+  const hops = [];
+  for (let i = 1; i <= 5; i += 1) {
+    const verdict = relayHopVerdict(held, { ts: `1792559${i}.000100` });
+    hops.push(verdict.allowed);
+    held = verdict.next;
+  }
+  assert.deepEqual(hops, [true, true, true, true, false]);
+  assert.equal(held.count, 4, "a refused hop is not counted again");
+
+  const same = relayHopVerdict({ count: 2, ts: "1792559000.000100" }, { ts: "1792559000.000100" });
+  assert.equal(same.allowed, true);
+  assert.deepEqual(same.next, { count: 2, ts: "1792559000.000100" }, "the sibling socket does not double count");
 });

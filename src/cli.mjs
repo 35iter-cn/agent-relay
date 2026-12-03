@@ -32,14 +32,14 @@ export function usage(stream = process.stderr) {
     [
       "usage:",
       `  agent-relay serve <${PLATFORMS.join("|")}>`,
-      "  agent-relay notice emit --platform <p> (--text <text> | --text-file <path>) [--title <text>] [--to <group>] [--prompt <text> | --prompt-file <path>] [--reply-mode conversation --reply-key <key>]",
+      "  agent-relay notice emit --platform <p> (--text <text> | --text-file <path>) [--title <text>] [--to <group>] [--thread <ts>] [--prompt <text> | --prompt-file <path>] [--reply-mode conversation --reply-key <key>]",
       "  agent-relay notice get --platform <p> <id>",
       "  agent-relay schedule --platform <p> --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
       "  agent-relay schedule list|cancel|help …",
       "  agent-relay job help | agent-relay job list|cancel|restart|redeliver …",
       "  agent-relay restart [--wait <dur>|0] [--reason <text>] | agent-relay restart status|cancel|help",
       "  agent-relay loop help | agent-relay loop create|list|show|update|pause|resume|delete|run|log|show-run …",
-      "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>]  (defaults from AGENT_RELAY_CHANNEL/THREAD/BOT)",
+      "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]  (defaults from AGENT_RELAY_CHANNEL/THREAD/BOT)",
     ].join("\n") + "\n",
   );
   process.exit(2);
@@ -214,14 +214,14 @@ export function textFlag(flags, name) {
   return typeof flags[name] === "string" ? flags[name].trim() : "";
 }
 
-export async function emitNotice(config, platform, text, prompt = "", log = createLog(), reply = null, title = "", group = "") {
-  const sent = await sendCommand(config, platform, { op: "emit", text, prompt, reply, title, group }).catch((error) => {
+export async function emitNotice(config, platform, text, prompt = "", log = createLog(), reply = null, title = "", group = "", threadTs = null) {
+  const sent = await sendCommand(config, platform, { op: "emit", text, prompt, reply, title, group, threadTs }).catch((error) => {
     log("warn", "notice-command", String(error?.message ?? error));
     return { delivered: false };
   });
   if (sent.delivered) return { delivered: true };
   const adapter = await loadPlatform(platform, config, log);
-  const posted = await adapter.postNotice(withTitle(title, text), { group });
+  const posted = await adapter.postNotice(withTitle(title, text), { group, threadTs });
   return { delivered: false, messageId: posted?.messageId ?? null, chatId: posted?.chatId ?? null };
 }
 
@@ -905,7 +905,8 @@ export async function main(argv = process.argv.slice(2)) {
     const replyMode = typeof flags["reply-mode"] === "string" ? flags["reply-mode"] : "";
     const replyKey = typeof flags["reply-key"] === "string" ? flags["reply-key"] : "";
     const reply = replyMode ? { mode: replyMode, key: replyKey || undefined } : null;
-    const result = await emitNotice(config, platform, text, prompt, log, reply, title, group === "default" ? "" : group);
+    const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
+    const result = await emitNotice(config, platform, text, prompt, log, reply, title, group === "default" ? "" : group, threadTs || null);
     process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
     return;
   }

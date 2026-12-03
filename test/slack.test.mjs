@@ -916,3 +916,83 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   assert.equal(byBot.pi.session, byBot.pi.key);
   assert.equal(byBot.grok.session, byBot.grok.key);
 });
+
+test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting bot", async () => {
+  const controller = new AbortController();
+  let posted = 0;
+  const fetchFn = async (url) => {
+    if (String(url).includes("chat.postMessage")) {
+      posted += 1;
+      return { ok: true, json: async () => ({ ok: true, ts: `1792559000.00010${posted}` }) };
+    }
+    if (String(url).includes("apps.connections.open")) {
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const state = { convs: {}, alerts: {}, threadSpeak: {} };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  try {
+    const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
+    assert.equal(posted, 2, "the body is split at the chunk limit");
+    assert.equal(notice.messageId, "1792559000.000102");
+    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["grok"], "each root message belongs to the poster");
+    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["grok"]);
+  } finally {
+    controller.abort();
+    await started;
+  }
+});
+
+test("TC-MB41 acceptsEvent lets a configured bot hand off only by naming this bot, with a body", () => {
+  const scope = {
+    ...TEST_SCOPE,
+    botUser: "UBOT",
+    botId: "BBOT",
+    botUsers: new Set(["UBOT", "UGROK"]),
+    botIds: new Set(["BBOT", "BGROK"]),
+  };
+  assert.deepEqual(
+    acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT> 你看下这个" }, scope),
+    { ok: true, thread: base.ts, channel: "CTEST", relayed: true },
+  );
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "我改完了" }, scope), { ok: false, why: "bot" });
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT>" }, scope), { ok: false, why: "empty-text" });
+  assert.deepEqual(acceptsEvent({ ...base, user: "USTRANGERBOT", bot_id: "BX999" }, scope), { ok: false, why: "bot" });
+});
+
+test("TC-MB46 a notice posted into an existing thread neither threads itself nor takes the thread over", async () => {
+  const controller = new AbortController();
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.000201" }) };
+    }
+    if (String(url).includes("apps.connections.open")) {
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const state = { convs: {}, alerts: {}, threadSpeak: {} };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  try {
+    await adapter.postNotice("thread notice", { botId: "grok", threadTs: "1792558000.000100" });
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].thread_ts, "1792558000.000100", "the notice is posted inside the thread");
+    assert.deepEqual(state.threadSpeak, {}, "a threaded notice does not become the thread owner");
+  } finally {
+    controller.abort();
+    await started;
+  }
+});

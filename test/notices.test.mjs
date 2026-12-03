@@ -77,7 +77,7 @@ test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", as
     now: () => now(),
   });
   const notice = await service.emit({ text: "stall", title: "卡住", group: "system", botId: "grok" });
-  assert.deepEqual(options[0], { group: "system", botId: "grok" });
+  assert.deepEqual(options[0], { group: "system", botId: "grok", threadTs: null });
   assert.equal(notice.botId, "grok");
 });
 
@@ -150,19 +150,23 @@ test("emit fails loudly when the platform cannot post notices", async () => {
   await assert.rejects(() => service.emit({ text: "hi" }), /cannot post notices/);
 });
 
-test("TC-NT9 a notice is never threaded: its own ts has to stay the reply target", async () => {
+test("TC-NT9 a root notice keeps its own ts as the reply target; threading is opt-in", async () => {
   const state = emptyState();
   const calls = [];
   const adapter = {
     name: "slack",
     postNotice: async (...args) => {
       calls.push(args);
-      return { messageId: "m-7" };
+      return { messageId: `m-${calls.length}` };
     },
   };
   const service = createNoticeService({ state, save: () => {}, adapter, now });
   const notice = await service.emit({ text: "卡住了" });
-  assert.deepEqual(calls[0][1], { group: "" });
+  assert.deepEqual(calls[0][1], { group: "", threadTs: null });
   assert.equal(notice.thread, undefined);
   assert.equal(service.match([notice.messageId]).id, notice.id);
+
+  const threaded = await service.emit({ text: "thread 内提示", threadTs: "1792558000.000100" });
+  assert.deepEqual(calls[1][1], { group: "", threadTs: "1792558000.000100" });
+  assert.equal(service.match(["1792558000.000100"]), null, "a reply in that thread carries the root, not the notice's own ts");
 });

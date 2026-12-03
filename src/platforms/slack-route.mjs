@@ -33,34 +33,67 @@ export function repliesToBotMessage(event, botId, { threadOwner } = {}) {
 }
 
 /**
+ * Bot-to-bot handoff budget for one thread. `held` is `{count, ts}`; the same
+ * message is counted once even though every bot socket sees it. A person's
+ * message clears the budget in the adapter.
+ */
+export const MAX_RELAY_HOPS = 4;
+
+export function relayHopVerdict(held, { ts, max = MAX_RELAY_HOPS } = {}) {
+  if (!ts) return { allowed: true, next: held ?? null };
+  if (held?.ts === ts) return { allowed: true, next: held };
+  const count = Number(held?.count ?? 0);
+  if (count >= max) return { allowed: false, next: held };
+  return { allowed: true, next: { count: count + 1, ts } };
+}
+
+/**
  * Decide which configured bots should wake for one inbound event.
  * `members` is the set of bot ids present in the channel (bots ∩ channel members).
  * When membership is unknown, pass every configured bot id (multi-bot / require @).
+ * `relayed` means the author is a configured bot; the adapter has already checked
+ * that it mentions another configured bot with a real body.
  *
- * Multi-bot rules:
- * - any @ of present bots → only those mentioned bots (prior speaker shuts up)
- * - bare thread reply → only the exclusive speaker(s) from `threadOwner`
- * - dual @ still fans out to every mentioned bot
+ * Ownership, highest first:
+ * - explicit @ of a configured bot → only the mentioned bots present here; a
+ *   mention of a bot that is not in the channel wakes nobody (it is not our message)
+ * - the thread's current speakers from `threadOwner` (bare reply / notice handoff)
+ * - exactly one configured bot present → that bot
+ * - otherwise → nobody
+ *
+ * A bot author may only use the first rule: it never inherits a speaker and never
+ * gets the single-bot fallback, so two bots cannot keep a thread alive by chatting.
  */
-export function routeInbound(event, { bots, members, allowedUser, threadOwner } = {}) {
-  if (!event || !allowedUser) return [];
-  if (!acceptsAuthor(event, allowedUser)) return [];
+export function routeInbound(event, { bots, members, allowedUser, threadOwner, relayed = false } = {}) {
+  if (!event) return [];
 
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
   const present = [...catalog.keys()].filter((id) => members?.has?.(id));
   if (!present.length) return [];
 
   const thread = event.thread_ts ?? event.ts;
+  const authorBot = relayed
+    ? ([...catalog.entries()].find(([, bot]) => (event.user && bot?.botUser === event.user) || (event.bot_id && bot?.botId === event.bot_id))?.[0] ?? null)
+    : null;
 
-  if (present.length === 1) {
-    return [{ botId: present[0], thread }];
+  if (relayed) {
+    if (!authorBot) return [];
+    const aimed = [...catalog.entries()]
+      .filter(([id, bot]) => id !== authorBot && mentionsBot(event, bot))
+      .map(([id]) => id);
+    return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
   }
 
-  const mentioned = present.filter((id) => mentionsBot(event, catalog.get(id)));
-  if (mentioned.length) {
-    return mentioned.map((botId) => ({ botId, thread }));
-  }
+  if (!acceptsAuthor(event, allowedUser)) return [];
+
+  const aimed = [...catalog.entries()]
+    .filter(([, bot]) => mentionsBot(event, bot))
+    .map(([id]) => id);
+  if (aimed.length) return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
 
   const owned = present.filter((id) => repliesToBotMessage(event, id, { threadOwner }));
-  return owned.map((botId) => ({ botId, thread }));
+  if (owned.length) return owned.map((botId) => ({ botId, thread }));
+
+  if (present.length === 1) return [{ botId: present[0], thread }];
+  return [];
 }

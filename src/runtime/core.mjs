@@ -777,7 +777,7 @@ export function createCore({ adapter, config, deps = {} }) {
       let result = { ok: true };
       try {
         if (command.op === "emit") {
-          await notices.emit({ text: command.text, prompt: command.prompt ?? "", reply: command.reply ?? null, title: command.title ?? "", group: command.group ?? "" });
+          await notices.emit({ text: command.text, prompt: command.prompt ?? "", reply: command.reply ?? null, title: command.title ?? "", group: command.group ?? "", threadTs: command.threadTs ?? null });
         } else if (command.op === "schedule") {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
@@ -2012,7 +2012,7 @@ export function createCore({ adapter, config, deps = {} }) {
       return;
     }
     try {
-      await notices.emit({ text, group: SYSTEM_GROUP, botId: botIdOfJob(job), reply: { mode: "conversation", key: job.key } });
+      await notices.emit({ text, group: SYSTEM_GROUP, botId: botIdOfJob(job) });
       appendLog({ event: "delivery-gave-up", job: job.id, key: job.key, notified: true, missing: missingParts(job).join(",") });
     } catch (error) {
       appendLog({ event: "delivery-notice-failed", job: job.id, key: job.key, error: String(error?.message ?? error) });
@@ -2508,7 +2508,6 @@ export function createCore({ adapter, config, deps = {} }) {
           title: roundTitle(job.loop, job.loop.round),
           group: LOOP_GROUP,
           botId: botIdOfJob(job),
-          reply: { mode: "conversation", key: job.key },
         });
         job.noticeId = notice.id;
         job.parts = [{ i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
@@ -2784,13 +2783,15 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function handleNoticeReply(inbound, notice) {
     if (notice.reply?.mode === "conversation" && notice.reply.key) return handleBoundReply(inbound, notice.reply.key);
-    const key = `notice-${notice.id}`;
+    // A notice posted as a channel root is context, not a session: the reply joins
+    // the ordinary thread conversation keyed by that root and the bot that owns it.
+    const key = String(inbound.key ?? "") || `notice-${notice.id}`;
     const keyed = {
       ...inbound,
       key,
       session: adapter.sessionFor(key),
       noticeId: notice.id,
-      rootText: notice.text,
+      rootText: notice.text ?? inbound.text,
     };
     const job = acceptJob(keyed, { notice });
     if (running.size >= adapter.maxWorkers && state.inbox.length > adapter.queueDepth) {
@@ -2896,12 +2897,15 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function handle(inbound) {
-    if (adapter.allowedUser && inbound.authorId && inbound.authorId !== adapter.allowedUser) {
+    if (adapter.allowedUser && inbound.authorId && inbound.authorId !== adapter.allowedUser && !inbound.relayed) {
       log("ignore", "author", inbound.authorId);
       return "ignored";
     }
     const known = state.seen[inbound.dedupeId];
-    const notice = notices.match(inbound.replyIds ?? []);
+    // A root notice's owner is already in threadSpeak (the adapter writes it when
+    // posting). An explicit @ or a bot handoff must not inherit an older round key.
+    const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
+    const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
     const existing = known ? state.jobs[known] : null;
     if (existing && !isFinished(existing)) {
       log("ignore", "duplicate-in-flight", existing.id);

@@ -1357,7 +1357,7 @@ test("TC-ST3R a resume command is no longer an action the relay understands", as
   assert.equal(Object.values(core.state.jobs).filter((job) => job.auto === "stall-restart").length, 0);
 });
 
-test("TC-ST4 replying to a stall notice opens a notice-scoped conversation", async () => {
+test("TC-ST4 replying to a stall notice starts a conversation on the notice thread", async () => {
   const state = emptyState();
   state.notices["ntc-1"] = {
     id: "ntc-1",
@@ -1373,7 +1373,8 @@ test("TC-ST4 replying to a stall notice opens a notice-scoped conversation", asy
   assert.match(prompts()[0], /杀掉/);
   assert.doesNotMatch(prompts()[0], /任务疑似卡住/);
   const job = Object.values(core.state.jobs).find((item) => item.noticeId === "ntc-1");
-  assert.equal(job.key, "notice-ntc-1");
+  assert.equal(job.key, "th-abc", "the reply belongs to its own thread, not a notice-scoped session");
+  assert.equal(job.session, "fs-th-abc");
 });
 
 test("TC-ST5 an ordinary first message still uses the thread template", async () => {
@@ -2420,4 +2421,57 @@ test("TC-AD3 a prompt rejected with already processing parks the job instead of 
   assert.notEqual(job.status, "failed");
   assert.deepEqual(replies, [], "nothing is posted for a deferred prompt");
   assert.equal(core.state.seen.m1, job.id);
+});
+
+test("TC-MB38 an explicit @ in a bound notice thread does not inherit the old round key", async () => {
+  const state = emptyState();
+  state.notices["ntc-1"] = {
+    id: "ntc-1",
+    platform: "fake",
+    messageId: "m-notice",
+    sentAt: new Date().toISOString(),
+    reply: { mode: "conversation", key: "loop-fake-1-r1" },
+  };
+  const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
+  const result = await core.handle(
+    inbound({
+      key: "slack-1796000000000001-grok",
+      session: "fs-slack-1796000000000001-grok",
+      dedupeId: "m-reply",
+      text: "<@grok> 换你看",
+      mentioned: ["grok"],
+      replyIds: ["m-notice"],
+    }),
+  );
+  assert.equal(result, "accepted");
+  const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-reply");
+  assert.equal(job.key, "slack-1796000000000001-grok", "the @ target's own thread wins");
+  assert.equal(job.inbound.boundKey, null, "the old round key is not inherited");
+});
+
+test("TC-MB39 a configured bot author is accepted and never inherits a notice binding", async () => {
+  const state = emptyState();
+  state.notices["ntc-1"] = {
+    id: "ntc-1",
+    platform: "fake",
+    messageId: "m-notice",
+    sentAt: new Date().toISOString(),
+    reply: { mode: "conversation", key: "loop-fake-1-r1" },
+  };
+  const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
+  const accepted = await core.handle(
+    inbound({
+      key: "slack-1796000000000001-pi",
+      session: "fs-slack-1796000000000001-pi",
+      dedupeId: "m-bot",
+      authorId: "UOTHERBOT",
+      relayed: true,
+      text: "接手了",
+      replyIds: ["m-notice"],
+    }),
+  );
+  assert.equal(accepted, "accepted");
+  const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-bot");
+  assert.equal(job.key, "slack-1796000000000001-pi");
+  assert.equal(job.inbound.boundKey, null);
 });

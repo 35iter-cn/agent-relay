@@ -138,9 +138,8 @@ test("TC-LR1 a due loop starts a round in a fresh session and posts it to the ch
   assert.equal(replies[0].text, "📣📣📣 loop-fake-1 · 第 1 轮\n轮次输出");
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
   assert.equal(notice.messageId, replies[0].messageId);
-  assert.deepEqual(notice.reply, { mode: "conversation", key: "loop-fake-1-r1" });
-  assert.equal(notice.text, undefined, "a bound notice keeps no copy of the round output");
-  assert.equal(notice.prompt, undefined);
+  assert.equal(notice.reply, undefined, "a result notice is a handover, not a resumed round");
+  assert.match(notice.text, /轮次输出/, "an unbound notice keeps the delivered body");
   assert.equal(core.state.loops["loop-fake-1"].lastMessageId, replies[0].messageId);
 });
 
@@ -202,7 +201,7 @@ test("TC-LR2 the round prompt carries the loop prompt and never the previous out
   assert.equal(typeof adapter.sessionFor, "function");
 });
 
-test("TC-LR3 replying to a round message continues that round's session", async () => {
+test("TC-LR3 replying to a round message starts a new conversation on the notice thread", async () => {
   const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() } } });
   await core.startDueLoops();
   await settle();
@@ -221,10 +220,11 @@ test("TC-LR3 replying to a round message continues that round's session", async 
   await settle();
   const replyJob = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "reply-1");
   assert.ok(replyJob, "the reply became a job");
-  assert.equal(replyJob.key, roundKey);
-  assert.equal(replyJob.session, roundJob.session);
-  assert.equal(core.state.convs[roundKey].session, roundJob.session);
+  assert.equal(replyJob.key, "t-other-thread", "the reply joins the notice thread, not the round");
+  assert.equal(replyJob.session, "fs-t-other-thread");
+  assert.notEqual(replyJob.session, roundJob.session);
   assert.equal(replyJob.kind, "conversation");
+  assert.equal(replyJob.noticeId, Object.keys(core.state.notices)[0], "the notice stays as context");
 });
 
 test("TC-LR4 a round still running keeps the next tick from starting another one", async () => {

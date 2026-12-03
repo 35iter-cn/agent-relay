@@ -9,10 +9,11 @@ export const THREAD_ACTIONS = new Set(["read", "help"]);
 export function threadUsage() {
   return [
     "usage:",
-    "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>]",
+    "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]",
     "",
     "读一条 Slack thread 的增量：默认 JSON，默认已滤掉本 bot 自己发的消息。",
     "channel / thread / bot 缺省时取 AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT。",
+    "--through <ts> 读到这个消息为止（含）：唤醒轮只看触发它的那条及更早的消息。",
   ].join("\n");
 }
 
@@ -32,10 +33,11 @@ export function slackBotsOf(config) {
   return bots && typeof bots === "object" ? bots : {};
 }
 
-export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, log = () => {} } = {}) {
+export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, through = null, log = () => {} } = {}) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
   const since = newestTs(store.messages);
+  const bound = String(through ?? "").trim() || null;
   let stale = false;
   let error = null;
   try {
@@ -55,8 +57,8 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   if (!store.messages.length) return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
   const botUser = bots[botId]?.botUser ?? null;
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
-  const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser });
-  store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: newestTs(store.messages) });
+  const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser, through: bound });
+  store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: bound ?? newestTs(store.messages) });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
   return {
@@ -93,6 +95,7 @@ export async function handleThreadCommand(rest, config, log, deps = {}) {
   const env = deps.env ?? process.env;
   const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
   const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
+  const through = flagText(flags, "through");
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
   const botId = flagText(flags, "bot") || String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
@@ -101,6 +104,6 @@ export async function handleThreadCommand(rest, config, log, deps = {}) {
   if (!channel || !thread) return unreadable("no-thread-in-env");
   if (!botId) return unreadable("need-bot");
   if (!bots[botId]?.botToken) return unreadable(`no-bot-token ${botId}`);
-  const result = await readThread({ channel, thread, botId, bots, config, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  const result = await readThread({ channel, thread, botId, bots, config, through, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
