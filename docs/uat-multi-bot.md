@@ -146,3 +146,101 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 | --- | --- | --- | --- | --- |
 | 2026-12-02 | `211cdbb` | pi | 路由 / 提示词 / grok 单句 PASS；预读 thread FAIL（PATH 指向主检出） | 修于 `211cdbb`、`e29738f` |
 | 2026-12-02 | `211cdbb` | pi | UAT-3/4/9/10 PASS：裸跟帖只 grok 回、@pi 只 pi 回；两个 bot 的 cursor 都落下；pi 准确复述 grok 的 `7F3A` | UAT-12 待 `e29738f` 重启后补跑 |
+
+## 6. 池化 UAT（Spec 03）
+
+池化改变了 worker 生命周期和投递路径，跑法比多 bot 路由多两层：**怎么把 daemon 切到分支**，以及**切坏了怎么回来**。下面的步骤和 §0–§3 的用例分开，按需组合。
+
+### 6.1 切到分支（带安全网）
+
+不要改主检出的分支，用 systemd drop-in 指到 worktree：
+
+```bash
+# 1. 备份配置（回滚要用）
+cp ~/.config/agent-relay/config.json ~/.config/agent-relay/config.json.uat.bak
+
+# 2. 写 drop-in（%h 是 home；路径不要带空格）
+mkdir -p ~/.config/systemd/user/agent-relay@<platform>.service.d
+cat > ~/.config/systemd/user/agent-relay@<platform>.service.d/uat.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=%h/.bun/bin/bun <worktree>/src/cli.mjs serve <platform>
+UNIT
+
+# 3. 池化旋钮与短超时；UAT 只改这四个，回滚时整份还原
+#    relay.pool.enabled / maxSessions / maxAgeMs / firstFrameMs
+#    relay.worker.idleMs / worker.syntheticSettleMs
+#    （键名和默认值见 README 调优表；不要用环境变量）
+
+# 4. 先挂 10 分钟启动看门狗，再 daemon-reload
+systemd-run --user --on-active=10min --unit=uat-boot --collect <rollback.sh>
+systemctl --user daemon-reload
+```
+
+`rollback.sh` 必须幂等：删 drop-in、还原 `config.json.uat.bak`、`daemon-reload`、重启、验证
+`socket-hello` 和 `ps` 回到主检出。启动看门狗只负责“分支起不来”，冒烟通过就撤掉。
+
+**重启要留后手**：daemon 一重启，Slack 上的 agent 也会断，包括正在跟你对话的那个。用
+`agent-relay schedule --in 90s` 先排一个恢复任务（prompt 指向一份 PLAN 文件），重启后它会自己接上；
+同时 `touch` 一个 heartbeat 文件，挂 5 分钟一次的看门狗：heartbeat 超过 20 分钟没更新就回滚。
+20 分钟是**心跳间隔**，不是 UAT 总时长——每个用例结束重置一次，跑 90 分钟也没关系。
+
+### 6.2 恢复
+
+```bash
+rm -f ~/.config/systemd/user/agent-relay@<platform>.service.d/uat.conf
+cp ~/.config/agent-relay/config.json.uat.bak ~/.config/agent-relay/config.json
+systemctl --user stop uat-boot.timer uat-watchdog.timer
+systemctl --user daemon-reload
+systemctl --user restart agent-relay@<platform>
+# 验证：ps 回主检出、四个 bot 各一条 socket-hello、PATH shim 指回主检出
+```
+
+### 6.3 池化用例
+
+配置：`pool.enabled=true`、`maxSessions=3`、`maxAgeMs=60s`、`firstFrameMs=120s`、
+`worker.idleMs=120s`、`worker.syntheticSettleMs=20s`。所有用例带 `UAT-<n>` marker。
+
+- **UAT-13（AC-1）两个 thread 同 pid**：同 bot 两个新 thread 各问一句；`ps` 看一个 `agent-relay`
+  worker pid，日志 `acp-session` 两行同 `poolId`。
+- **UAT-14（AC-2）并发不串**：两个 thread 同时发 `sleep 8` 再回各自 marker；两个 thread 只收到自己的。
+- **UAT-15（AC-3）idle 关闭**：把 `maxAgeMs` 临时调大（否则 maxAge 先回收，掩盖 idle），
+  两个会话空闲超过 `idleMs`；日志应有 `pool-slot-close`（需要先加这个事件）、`session/close`
+  或 RPC 进程退出，最后一条摘掉后进程退出。
+- **UAT-16（AC-4）杀池后 load**：让 bot 记住一个数字；`kill -9` 池 pid；下一轮问同一个数字，应能答出。
+- **UAT-17（AC-5）取消单会话**：thread A 跑长任务，thread B 用 `job cancel` 取消 A 的 job；
+  A 收到停止通知，B 和同进程兄弟会话不受影响。
+- **UAT-18（AC-7）满槽开新池**：三个会话占满 `maxSessions` 后再开一个；日志出现第二个
+  `acp-pool-spawn`，两个 pid 并存。
+- **UAT-19（AC-8）maxAge 换血**：空闲池超过 `maxAgeMs` 消失；下一轮 `session/load` 后仍记得上下文。
+- **UAT-20（AC-9）thread read**：同一 bot 两个 thread 里让它读本 thread；必须用 prompt 里的
+  `--channel/--thread/--bot`，裸 `thread read` 在共享池里会读到进程 env 的第一条会话。
+- **UAT-21（AC-11）emoji 三态**：消息上 `inbox_tray` → `thinking_face` → 摘除；第二轮仍有
+  `turn_start`，失败/中断也摘干净。
+- **UAT-22（AC-13）schedule 的 key**：让 agent 按 prompt 里的 `--key` 排一轮；`scheduled.key`
+  等于本 thread 的 key，回复落回本 thread。
+- **UAT-23（AC-14）auto-wake**：让 grok 起一个宿主后台任务，settle 后看 wake 正文是否回原 thread；
+  无终端时等 `syntheticSettleMs` 兜底。只回 NOOP 的 wake 不能算通过。
+- **UAT-24（AC-15）RPC idle**：pi 或 omp 跑一轮，settle 后等 `idleMs`；进程应退出。跑超过
+  `idleMs` 的一轮不应被空闲时钟关掉。
+- **UAT-25（AC-10）重启孤儿池**：`KillMode=process` 下 SIGKILL daemon（不是 graceful restart），
+  让 worker 活过 daemon；新 daemon `recover()` 后旧池 10s 内消失、相关 job `interrupted`。
+- **UAT-26（AC-6）首帧**：`firstFrameMs` 调小，让一轮长时间不出首帧；stall 应在预算后触发，
+  首帧到了切回 silence。造不出慢首帧就记「未验」，不要拿单测冒充。
+
+### 6.4 池化专属坑
+
+| 现象 | 原因 / 处置 |
+| --- | --- |
+| 裸 `thread read` 读到别人的 thread | 共享进程的 env 只属于第一条会话；用 prompt 里的 `--channel/--thread/--bot` |
+| AC-3 等不到 idle 关闭 | `maxAgeMs` 比 `idleMs` 小，池先被 maxAge 回收；调大 `maxAgeMs` 再测 idle |
+| `session/close` 看不到回包 | 池只记录失败；应先加 `pool-slot-close` 事件再验收 |
+| `session/load` 后日志刷 `acp-pool-orphan-update` | 历史帧在 slot 注册前到达；不影响路由，可降级为 trace |
+| 线程内发消息静默失败 | 主/线程两个 composer；按 `aria-label` 选编辑器，再在同一个父容器里点 send |
+| wake 只有 NOOP | NOOP 抑制是对的；但 AC-14 要的是非 NOOP 正文，NOOP 不能算 PASS |
+
+### 6.5 执行记录
+
+| 日期 | commit / 版本 | 谁跑的 | 结论 | 备注 |
+| --- | --- | --- | --- | --- |
+| 2026-12-03 | `bbe2e21` | opencode | AC-1/2/4/5/7/8/9/10/13/15 PASS；AC-11 FAIL（`thinking_face` 残留）；AC-14 PARTIAL（wake 为 NOOP）；AC-3/AC-6 未验 | 证据 `assets/uat-03/`；笔记 `D-11` |
