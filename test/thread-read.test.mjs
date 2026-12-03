@@ -182,3 +182,74 @@ test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to 
   assert.equal(out.messages[0].author, "unknown:UHAO");
   assert.equal(out.messages[0].content, "@unknown:UGHOST 在吗");
 });
+
+test("TC-MB42 --through caps the window at the trigger and stops the cursor there", () => {
+  const messages = mergeMessages([msg("1.0", "一"), msg("2.0", "二"), msg("3.0", "三")]);
+  const window = selectWindow(messages, { cursor: "1.0", botUser: BOT, through: "2.0" });
+  assert.deepEqual(window.messages.map((m) => m.id), ["2.0"]);
+  assert.equal(window.latest, "2.0");
+});
+
+test("TC-MB43 a wake round reads up to A; a later round still sees B", async () => {
+  const config = fakeConfig();
+  const first = replyFetch([
+    { ok: true, messages: [msg("1796189699.000001", "A"), msg("1796189700.000002", "B")], has_more: false },
+  ]);
+  const one = await readThread({
+    channel: "C1",
+    thread: "1796189699.000001",
+    botId: "pi",
+    bots: config.platform().bots,
+    config,
+    through: "1796189699.000001",
+    fetchFn: first.fetchFn,
+  });
+  assert.deepEqual(one.messages.map((m) => m.content), ["A"], "B was sent later and is not this round's instruction");
+  assert.equal(one.latest, "1796189699.000001");
+  assert.equal(one.cursor, "1796189699.000001", "the cursor must not swallow B");
+
+  const second = replyFetch([{ ok: true, messages: [], has_more: false }]);
+  const two = await readThread({
+    channel: "C1",
+    thread: "1796189699.000001",
+    botId: "pi",
+    bots: config.platform().bots,
+    config,
+    through: "1796189700.000002",
+    fetchFn: second.fetchFn,
+  });
+  assert.deepEqual(two.messages.map((m) => m.content), ["B"], "B belongs to its own round");
+  assert.equal(two.latest, "1796189700.000002");
+});
+
+test("TC-MB44 an empty through window still returns the trigger message", () => {
+  const messages = mergeMessages([msg("1.0", "旧"), msg("2.0", "触发"), msg("3.0", "后来")]);
+  const window = selectWindow(messages, { cursor: "3.0", botUser: BOT, through: "2.0" });
+  assert.deepEqual(window.messages.map((m) => m.id), ["2.0"], "the agent must see what it is answering");
+  assert.equal(window.latest, "2.0");
+});
+
+test("TC-MB45 the CLI accepts --through and reports the bounded window", async () => {
+  const config = fakeConfig();
+  const { fetchFn } = replyFetch([
+    { ok: true, messages: [msg("1.0", "A"), msg("2.0", "B")], has_more: false },
+  ]);
+  const printed = [];
+  const original = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (chunk) => {
+    printed.push(String(chunk));
+    return true;
+  };
+  try {
+    await handleThreadCommand(["read", "--through", "1.0"], config, () => {}, {
+      env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+      fetchFn,
+    });
+    const out = JSON.parse(printed.pop());
+    assert.deepEqual(out.messages.map((m) => m.content), ["A"]);
+    assert.equal(out.latest, "1.0");
+    assert.equal(out.cursor, "1.0");
+  } finally {
+    process.stdout.write = original;
+  }
+});

@@ -8,7 +8,7 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
-import { routeInbound, mentionsBot } from "./slack-route.mjs";
+import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
@@ -23,6 +23,7 @@ const HEARTBEAT_LOG_EVERY = 3;
 const ALERT_COOLDOWN_MS = 30 * 60_000;
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
 const CHUNK_LIMIT = 8_000;
+const DUP_EVENT_TTL_MS = 10 * 60_000;
 const THREAD_RETENTION_MS = 30 * 86_400_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
 export const FILES_ALERT = "relay: Slack 附件下载失败，检查 app 是否有 files:read 且已 Reinstall";
@@ -296,15 +297,26 @@ export function denyProblem(list) {
   return bad === undefined ? null : `not a channel id: ${JSON.stringify(bad)}`;
 }
 
-export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null, botUsers = null } = {}) {
+export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null, botId = null, botUsers = null, botIds = null } = {}) {
   if (!event) return { ok: false, why: "empty" };
   if (!allowedUser) return { ok: false, why: "unconfigured" };
-  const ours = botUsers instanceof Set ? botUsers : new Set(botUser ? [botUser] : []);
-  if (ours.has(event.user)) return { ok: false, why: "bot" };
-  if (event.bot_id && event.user !== allowedUser) return { ok: false, why: "bot" };
-  if (event.user !== allowedUser) return { ok: false, why: "author" };
   if (denied?.has(event.channel)) return { ok: false, why: "deny" };
   if (event.subtype && !PASSING_SUBTYPES.includes(event.subtype)) return { ok: false, why: "subtype" };
+
+  const ours = botUsers instanceof Set ? botUsers : new Set(botUser ? [botUser] : []);
+  const ids = botIds instanceof Set ? botIds : new Set();
+  const authorIsBot = Boolean((event.user && ours.has(event.user)) || (event.bot_id && ids.has(event.bot_id)));
+  if (authorIsBot) {
+    // A configured bot may hand a thread to another configured bot: it has to
+    // name that bot and carry a real body. Self-mentions and bare bot chatter
+    // stay ignored, and the hop limit lives in the adapter (it needs state).
+    const self = new Set([botUser, botId].filter(Boolean));
+    if (![...mentionedUserIds(event.text)].some((id) => self.has(id))) return { ok: false, why: "bot" };
+    if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
+    return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel, relayed: true };
+  }
+  if (event.bot_id && event.user !== allowedUser) return { ok: false, why: "bot" };
+  if (event.user !== allowedUser) return { ok: false, why: "author" };
   if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
   return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel };
 }
@@ -425,6 +437,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   let state = null;
   let coreRef = null;
   let cookies = null;
+  const seenEvents = new Map();
 
   function botOf(botId) {
     return bots[botId] ?? primary;
@@ -460,12 +473,27 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     };
   }
 
+  // Some Web API methods (conversations.members) reject a JSON body with
+  // `invalid_arguments: missing required field: channel`; form encoding is the
+  // contract there, so those calls get their own client.
+  function apiFormFor(token) {
+    return async (method, params) => {
+      const res = await fetchFn(`https://slack.com/api/${method}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+        body: new URLSearchParams(params ?? {}).toString(),
+      });
+      const body = await res.json().catch(() => null);
+      return body ?? { ok: false, error: "unreadable-body" };
+    };
+  }
+
   const membership = createMemberCache({
     bots,
     listMembers: async (channelId) => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
       if (!token) throw new Error("no bot token for conversations.members");
-      return listConversationMembers(apiFor(token), channelId);
+      return listConversationMembers(apiFormFor(token), channelId);
     },
     log,
   });
@@ -474,6 +502,12 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   function threadSpeakers(thread) {
     const listed = state?.threadSpeak?.[thread];
     if (Array.isArray(listed) && listed.length) return listed.filter((id) => botIds.includes(id));
+    // Notices posted before this field existed (or through the CLI fallback)
+    // still name their owner: the notice records the bot that posted it.
+    const notice = Object.values(state?.notices ?? {}).find(
+      (item) => item?.botId && String(item.messageId ?? "") === String(thread),
+    );
+    if (notice) return botIds.includes(notice.botId) ? [notice.botId] : [];
     // Pre-field threads: only auto-claim when exactly one bot already has a conv.
     const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
     return owners.length === 1 ? owners : [];
@@ -486,6 +520,47 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!state.threadSpeak) state.threadSpeak = {};
     state.threadSpeak[thread] = next;
     coreRef?.save?.();
+  }
+
+  /**
+   * Bot-to-bot handoffs allowed in one thread before a person speaks again.
+   * Both bot sockets see the same event in this process, so one `ts` counts once.
+   */
+  function relayHopAllowed(thread, ts) {
+    if (!state || !thread || !ts) return true;
+    state.meta = state.meta ?? {};
+    const hops = (state.meta.threadRelayHops = state.meta.threadRelayHops ?? {});
+    const verdict = relayHopVerdict(hops[thread], { ts, max: MAX_RELAY_HOPS });
+    if (verdict.next !== hops[thread]) {
+      hops[thread] = verdict.next;
+      coreRef?.save?.();
+    }
+    return verdict.allowed;
+  }
+
+  function resetRelayHops(thread) {
+    if (!state?.meta?.threadRelayHops || !thread) return;
+    if (!(thread in state.meta.threadRelayHops)) return;
+    delete state.meta.threadRelayHops[thread];
+    coreRef?.save?.();
+  }
+
+  /**
+   * Slack can deliver the same Socket Mode event twice (a retry, or two
+   * overlapping connections during a refresh). Drop the second copy before
+   * routing so the hop budget and the journal see one message once. The key is
+   * per bot: an event delivered to two bots is two legitimate deliveries.
+   */
+  function firstDelivery(event, botId) {
+    const key = `${botId}:${event?.event_id ?? `${event?.channel ?? ""}:${event?.ts ?? ""}:${event?.subtype ?? "message"}`}`;
+    const at = Date.now();
+    const held = seenEvents.get(key);
+    if (held !== undefined && at - held < DUP_EVENT_TTL_MS) return false;
+    seenEvents.set(key, at);
+    if (seenEvents.size > 1_000) {
+      for (const [id, stamp] of seenEvents) if (at - stamp >= DUP_EVENT_TTL_MS) seenEvents.delete(id);
+    }
+    return true;
   }
 
   async function resolveSlackBotIds() {
@@ -754,20 +829,27 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           membership.apply(event);
           return;
         }
+        if (!firstDelivery(event, botId)) return log("ignore", "duplicate-event", event?.ts ?? "", botId);
         const bot = botOf(botId);
-        const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botUsers });
+        const allBotIds = new Set(Object.values(bots).map((item) => item?.botId).filter(Boolean));
+        const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
+        if (!verdict.relayed) resetRelayHops(verdict.thread);
         const members = await membership.presentOrRefresh(verdict.channel);
         const targets = routeInbound(event, {
           bots,
           members,
           allowedUser,
+          relayed: Boolean(verdict.relayed),
           threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
         });
         if (!targets.some((target) => target.botId === botId)) {
           return log("ignore", "route", event?.ts ?? "", botId);
         }
         const thread = verdict.thread;
+        if (verdict.relayed && !relayHopAllowed(thread, event.ts)) {
+          return log("ignore", "relay-hop", event?.ts ?? "", botId);
+        }
         const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
         if (mentioned.length) setThreadSpeakers(thread, mentioned);
         const key = sessionFor(thread, botId);
@@ -783,6 +865,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           dedupeId: `${botId}:${event.ts}`,
           messageId: event.ts,
           authorId: event.user,
+          relayed: Boolean(verdict.relayed),
+          mentioned,
           text,
           chatId: verdict.channel,
           rootText: text,
@@ -802,10 +886,14 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       setInterval(() => {
         const pruned = pruneThreads(state.convs);
         const dropped = Object.keys(state.convs).length - Object.keys(pruned).length;
-        if (dropped > 0) {
+        const speakBefore = Object.keys(state.threadSpeak ?? {}).length;
+        const speak = pruneThreadSpeak(state.threadSpeak, Date.now(), THREAD_RETENTION_MS);
+        const speakDropped = speakBefore - Object.keys(speak).length;
+        if (dropped > 0 || speakDropped > 0) {
           state.convs = pruned;
+          state.threadSpeak = speak;
           core.save();
-          log("info", "convs-pruned", `dropped=${dropped}`);
+          log("info", "convs-pruned", `dropped=${dropped}`, `threadSpeak=${speakDropped}`);
         }
       }, 86_400_000).unref();
 
@@ -921,21 +1009,28 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       return pruneUploads(config.uploadsDir);
     },
 
-    async postNotice(text, { group = "", botId = primaryId } = {}) {
+    async postNotice(text, { group = "", botId = primaryId, threadTs = null } = {}) {
       const bot = botOf(botId ?? primaryId);
       if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
       const target = groupChannel(section, group);
       if (target.refused) throw new Error(`postNotice ${target.refused}`);
       if (target.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);
+      const owner = botId ?? primaryId;
+      const thread = String(threadTs ?? "").trim() || null;
       const send = async (chatId) => {
         let last = null;
         for (const part of chunkText(text, CHUNK_LIMIT)) {
-          const res = await sendMarkdown(api, "chat.postMessage", { channel: chatId, text: part }, log);
+          const res = await sendMarkdown(api, "chat.postMessage", { channel: chatId, text: part, ...(thread ? { thread_ts: thread } : {}) }, log);
           if (!res.ok) {
             const error = Object.assign(new Error(`postNotice ${res.error}`), { slackError: res.error });
             throw error;
           }
+          // A notice posted as a channel root belongs to the bot that posted it:
+          // a bare reply in its thread is a reply to that bot, not a broadcast.
+          // A notice inside an existing thread is an ordinary message and does
+          // not take the thread over.
+          if (owner && res.ts && !thread) setThreadSpeakers(String(res.ts), [owner]);
           last = res.ts ?? last;
         }
         return { messageId: last, chatId };

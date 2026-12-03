@@ -51,6 +51,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     if (inbound?.chatId) parts.push(`--channel ${inbound.chatId}`);
     if (inbound?.replyTo || inbound?.threadId) parts.push(`--thread ${inbound.replyTo ?? inbound.threadId}`);
     if (inbound?.botId) parts.push(`--bot ${inbound.botId}`);
+    // A wake round answers one message; anything sent after it belongs to its own job.
+    if (inbound?.messageId) parts.push(`--through ${inbound.messageId}`);
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
