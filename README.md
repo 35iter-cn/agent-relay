@@ -309,6 +309,8 @@ you want to change, under `relay`:
 | --- | --- | --- |
 | `timeZone` | `""` | the zone cron, log days and upload folders are read in. `""` is this machine's zone; otherwise an IANA name such as `Asia/Shanghai` |
 | `worker.bin` | `pi` | worker executable |
+| `worker.idleMs` | 3h | a worker/session with no active job is closed after this (ACP `session/close`, RPC process exit; replaced the former hard-coded ~10m `RPC_IDLE_MS`) |
+| `worker.syntheticSettleMs` | 10m | host auto-wake delivery: after this much silence with no ACP terminal, flush the buffered closing message; an open tool pauses the silence timer, capped by `turn.roundMaxMs` |
 | `turn.roundMaxMs` | 90m | wall-clock budget of a conversation turn |
 | `queue.maxWorkers` / `queue.depth` | 5 / 3 | parallel workers, queue depth before "busy" |
 | `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
@@ -322,7 +324,7 @@ you want to change, under `relay`:
 | `pool.maxAgeMs` | 4h | idle pool recycle age (busy pools are not recycled) |
 | `pool.firstFrameMs` | 30m | stall budget while waiting for the first content frame (`turn_waiting`) |
 
-Hard-coded (not config keys): `WORKER_IDLE_MS` in `src/runtime/core.mjs` is **3 hours** — a worker/session with no active job is closed after that (replaced former ~10 minute `RPC_IDLE_MS`). `SYNTHETIC_SETTLE_MS` defaults to **10 minutes** (aligned with stall silence) for host auto-wake delivery when ACP sends no terminal; open tools pause that timer. Session-level delivery stays attached until idle close so auto-wake answers can still reach the original thread.
+Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. When the agent sends an ACP terminal the turn closes immediately; `worker.syntheticSettleMs` is only the fallback for a terminal that never arrives.
 
 A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
 `budget.keyWindowMs`, `budget.keyWindowMaxMs`) is refused at startup with its name

@@ -48,7 +48,7 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
   assert.deepEqual(options, DEFAULTS);
   assert.deepEqual(DEFAULTS.relay, {
     timeZone: "",
-    worker: { bin: "pi" },
+    worker: { bin: "pi", idleMs: 10_800_000, syntheticSettleMs: 600_000 },
     turn: { roundMaxMs: 5_400_000 },
     queue: { maxWorkers: 5, depth: 3 },
     stall: { silenceMs: 600_000, toolMs: 600_000, checkMs: 60_000 },

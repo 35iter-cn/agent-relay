@@ -142,8 +142,12 @@ export function createCore({ adapter, config, deps = {} }) {
   const sessionDelivery = new Map();
   /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
   const syntheticBuffers = new Map();
-  const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
-  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
+  const workerIdleMs = Number.isFinite(deps.workerIdleMs)
+    ? deps.workerIdleMs
+    : Number(opts.worker?.idleMs) || WORKER_IDLE_MS;
+  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
+    ? deps.syntheticSettleMs
+    : Number(opts.worker?.syntheticSettleMs) || SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir(adapter.name);
   ensurePrivateDir(logDir);
@@ -1330,7 +1334,18 @@ export function createCore({ adapter, config, deps = {} }) {
     if (type === "message_end" && record.message?.role === "assistant") {
       const reason = record.message?.stopReason ?? null;
       const body = assistantTextOf(record);
-      if (!isAnswerSegment(reason, body)) return; // pre-tool narration is not an answer
+      if (!isAnswerSegment(reason, body)) {
+        // A tool boundary ends a message but not the turn: drop the narration so a
+        // short settle timer can only ever flush the closing answer.
+        if (reason === "toolUse") {
+          const buf = syntheticBuffers.get(key);
+          if (buf) {
+            buf.text = "";
+            syntheticBuffers.set(key, buf);
+          }
+        }
+        return;
+      }
       const job = openSyntheticJob(key);
       if (!job) return;
       const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };

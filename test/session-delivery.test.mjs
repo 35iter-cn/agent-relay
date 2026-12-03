@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/core.mjs";
 import { emptyState } from "../src/state/schema.mjs";
+import { DEFAULTS } from "../src/config.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -58,7 +59,7 @@ function controllableWorker() {
   return worker;
 }
 
-function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {}) {
+function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000, configRelay = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-session-del-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -99,6 +100,7 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     envFile: (name) => join(configDir, name),
     stateFile: (platform) => join(configDir, `relay-${platform}.json`),
     commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    ...(configRelay ? { options: { relay: configRelay } } : {}),
   };
   writeJsonAtomic(config.stateFile("fake"), emptyState());
   const replies = [];
@@ -126,8 +128,7 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     deps: {
       workerFactory: () => w,
       log: () => {},
-      syntheticSettleMs,
-      workerIdleMs,
+      ...(configRelay ? {} : { syntheticSettleMs, workerIdleMs }),
     },
   });
   return { core, replies, worker: w };
@@ -281,4 +282,49 @@ test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle",
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(120);
   assert.ok(worker.closed >= 1, "idle worker closes after WORKER_IDLE_MS");
+});
+
+test("TC-AP15b worker idle and synthetic settle come from relay.worker config", async () => {
+  const relay = {
+    ...DEFAULTS.relay,
+    worker: { ...DEFAULTS.relay.worker, idleMs: 80, syntheticSettleMs: 20 },
+  };
+  const { core, replies, worker } = harness({ configRelay: relay });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "c1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake-config" }] } });
+  await tick(60);
+  assert.ok(replies.some((r) => r.text === "wake-config"), "syntheticSettleMs from config");
+  await tick(120);
+  assert.ok(worker.closed >= 1, "worker.idleMs from config");
+});
+
+test("TC-AP12f a tool boundary drops the narration and a later closing message is the only post", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "f1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+
+  // Orphan turn: narration, tool boundary, then the closing message.
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }], stopReason: "toolUse" } });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }], stopReason: "stop" } });
+  await tick(80);
+  assert.deepEqual(replies.slice(before).map((r) => r.text), ["closing-answer"]);
+
+  // Orphan turn that ends on the tool boundary with no closing text: nothing is flushed.
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "only-narration" }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "only-narration" }], stopReason: "toolUse" } });
+  const after = replies.length;
+  await tick(120);
+  assert.deepEqual(replies.slice(after).map((r) => r.text), []);
 });
