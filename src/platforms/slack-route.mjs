@@ -33,18 +33,23 @@ export function repliesToBotMessage(event, botId, { threadOwner } = {}) {
 }
 
 /**
- * Bot-to-bot handoff budget for one thread. `held` is `{count, ts}`; the same
- * message is counted once even though every bot socket sees it. A person's
- * message clears the budget in the adapter.
+ * Bot-to-bot handoff budget for one thread. `held` is `{count, ts, noticed}`;
+ * the same message is counted once even though every bot socket sees it. A
+ * person's message clears the budget in the adapter.
  */
-export const MAX_RELAY_HOPS = 4;
+export const MAX_RELAY_HOPS = 8;
 
 export function relayHopVerdict(held, { ts, max = MAX_RELAY_HOPS } = {}) {
-  if (!ts) return { allowed: true, next: held ?? null };
-  if (held?.ts === ts) return { allowed: true, next: held };
+  if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };
+  if (held?.ts === ts) return { allowed: true, next: held, firstBlock: false };
   const count = Number(held?.count ?? 0);
-  if (count >= max) return { allowed: false, next: held };
-  return { allowed: true, next: { count: count + 1, ts } };
+  if (count >= max) {
+    // The block is reported once per episode: every later relayed message in
+    // the same thread is refused, but only the first one tells the thread.
+    const firstBlock = !held.noticed;
+    return { allowed: false, next: firstBlock ? { ...held, noticed: true } : held, firstBlock };
+  }
+  return { allowed: true, next: { count: count + 1, ts }, firstBlock: false };
 }
 
 /**
