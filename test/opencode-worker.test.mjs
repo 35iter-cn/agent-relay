@@ -86,7 +86,7 @@ test("TC-OO4 opencode ACP handshakes with initialized, prompts, cancel is notifi
   await worker.close();
 });
 
-test("TC-OO5 opencode resumes with session/load; mid-turn steer is degraded", async () => {
+test("TC-OO5 opencode resumes with session/load; a mid-turn steer is refused, not faked", async () => {
   const child = fakeOpencodeChild();
   const logs = [];
   const worker = createOpencodeWorker({
@@ -133,7 +133,8 @@ test("TC-OO5 opencode resumes with session/load; mid-turn steer is degraded", as
   const promptPromise = busy.prompt({ text: "long" });
   await new Promise((r) => setTimeout(r, 20));
   const steer = await busy.steer({ text: "nudge" });
-  assert.equal(steer, "queued");
+  assert.equal(steer, null, "ACP refuses a second prompt; claiming queued loses the message");
+  assert.equal(held.filter((m) => m.method === "session/prompt").length, 1, "no second prompt is sent");
   assert.ok(busyLogs.some((line) => line.includes("steer-degraded")));
   // finish the held prompt so close can settle
   const pendingPrompt = held.find((m) => m.method === "session/prompt");

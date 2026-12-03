@@ -295,13 +295,13 @@ export function createAcpWorker({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      // ACP v1 allows one active prompt per session: a second `session/prompt` is
+      // refused, not queued. Do not send it and do not claim it landed — returning
+      // null hands the message back to core, which gives it its own round once this
+      // turn settles. Sending it anyway produced a log line and a lost message.
       steerDegraded += 1;
       log("warn", "steer-degraded", session, `count=${steerDegraded}`);
-      // Mid-turn prompt may queue on the harness; fire-and-forget and tell core it was accepted as queue.
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
-        log("warn", "steer-queue", String(error?.message ?? error)),
-      );
-      return "queued";
+      return null;
     },
     abort: async () => {
       notify("session/cancel", { sessionId });

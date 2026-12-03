@@ -438,11 +438,11 @@ export function createAcpPool({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      // ACP v1 allows one active prompt per session: a second `session/prompt` is
+      // refused, not queued. Return null so core queues a real round instead of
+      // recording a delivery that never happened.
       log("warn", "steer-degraded", sessionId);
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
-        log("warn", "steer-queue", String(error?.message ?? error)),
-      );
-      return "queued";
+      return null;
     },
     /** Cancel notification only: the turn settles when the agent sends its terminal. */
     cancelSession(sessionId) {
