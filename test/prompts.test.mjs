@@ -12,7 +12,8 @@ const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexist
 const adapter = { surface: "本 thread", chunkLimit: 3500 };
 const inbound = { key: "th-1", chatId: "chat-1", text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？" };
 
-const FIRST_TURN_PROMPT_BUDGET = 1200;
+// Raised for Spec 03: schedule --key {{key}} + thread read{{ctx_flags}} (C-5/C-9/C-10).
+const FIRST_TURN_PROMPT_BUDGET = 1400;
 
 function render(platform, entry, extra = {}) {
   const prompts = builtin();
@@ -77,9 +78,24 @@ test("TC-P3 the common block is platform neutral and lists the relay commands", 
   for (const command of ["schedule", "job", "loop", "thread read", "restart"]) {
     assert.match(common, new RegExp(`\\{\\{cli\\}\\} ${command.replace(" ", "\\s")}`), `${command} is listed`);
   }
+  assert.match(common, /schedule --key \{\{key\}\}/, "schedule carries the conversation key (C-9)");
+  assert.match(common, /thread read\{\{ctx_flags\}\}/, "thread read carries channel/thread/bot flags (C-5)");
   assert.match(common, /每轮开始先跑/, "reading the thread is an instruction, not a remark");
   assert.match(common, /首轮也一样/, "a single-message thread is not an excuse to skip the read");
   assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
+});
+
+test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
+  const adapterWithId = { ...adapter, identityFor: () => "pi:U1" };
+  const prompts = builtin();
+  const text = prompts.conversation({
+    platform: "slack",
+    adapter: adapterWithId,
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", text: "hi" },
+  });
+  assert.match(text, /schedule --key slack-1-pi/);
+  assert.match(text, /thread read --channel C1 --thread T1 --bot pi/);
+  assert.doesNotMatch(text, /\{\{/);
 });
 
 test("TC-P4 the platform block is the slack one", () => {

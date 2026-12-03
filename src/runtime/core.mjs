@@ -202,8 +202,10 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function checkStall(job) {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
-    // Before first content frame: only firstFrameMs applies (emoji stays inbox_tray).
-    if (job.waitingFirstFrame) {
+    const activity = progress(job, job.session);
+    // Before first content frame: firstFrameMs applies only when there is no real
+    // tool/entry activity yet (session-file or event). Pi e2e / RPC still stall on tools.
+    if (job.waitingFirstFrame && activity.kind === "fallback") {
       const waitingAt = Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
       const silenceMs = now() - waitingAt;
       if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
@@ -238,7 +240,7 @@ export function createCore({ adapter, config, deps = {} }) {
         return null;
       }
     }
-    const { kind, at, tool } = progress(job, job.session);
+    const { kind, at, tool } = activity;
     const silenceMs = now() - at;
     if (!Number.isFinite(silenceMs)) return null;
     const declared = declaredTimeoutMs(tool);
@@ -1552,9 +1554,10 @@ export function createCore({ adapter, config, deps = {} }) {
       job.updatedAt = isoNow();
       save();
       armStallTimer(job, key);
-      // Conversation: inbox_tray until turn_start; notice/loop keep thinking_face immediately.
+      // Conversation: inbox_tray until turn_start (ACP also emits turn_waiting for firstFrameMs).
+      // Notice/loop keep thinking_face immediately. Do not set waitingFirstFrame here — only
+      // the turn_waiting event does, so RPC/pi stall fallback (lease start) stays unchanged.
       if (kindOf(job) === "conversation") {
-        markTurnWaiting(job);
         await ensureAcceptedReceipt(job);
       } else {
         startProgress(job);

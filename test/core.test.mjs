@@ -1634,20 +1634,29 @@ test("TC-ST19 a restart cuts the old job at its last progress and leaves the new
   assert.equal(restarted.stallCancelled, undefined);
 });
 
-test("TC-ST20 a finished job clears its progress only after the reaction is done", async () => {
-  const seen = [];
+test("TC-ST20 a finished job clears accept receipt (and progress if any) after settle", async () => {
+  const receipts = [];
   const { core } = harness({
     adapterOverrides: {
-      onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "eyes" }),
-      onProgressDone: async (ctx) => { seen.push(ctx.progress); },
+      addReceipt: async ({ messageId }) => {
+        receipts.push({ op: "add", messageId });
+        return { messageId, name: "inbox_tray", chatId: "c1" };
+      },
+      removeReceipt: async ({ receipt }) => {
+        receipts.push({ op: "remove", messageId: receipt?.messageId });
+      },
+      onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "thinking_face" }),
+      onProgressDone: async () => {},
     },
   });
-  await core.handle(inbound());
+  await core.handle(inbound({ messageId: "m-1" }));
   await tick();
+  // Spec 03: conversation accept → inbox_tray; settle must clear it (thinking_face only after turn_start).
+  assert.ok(receipts.some((r) => r.op === "add" && r.messageId === "m-1"));
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc");
-  assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0], { mode: "reaction", messageId: "m-1", name: "eyes" });
   assert.equal(job.progress, null);
+  assert.deepEqual(job.receipts ?? [], []);
+  assert.ok(receipts.some((r) => r.op === "remove" && r.messageId === "m-1"));
 });
 
 test("TC-42 the first turn carries no stall section and no job list", async () => {
@@ -2139,8 +2148,10 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
   await tick();
   child.settle();
   await tick();
-  assert.deepEqual(receipts, ["m-2"]);
-  assert.deepEqual(removed, ["m-2"]);
+  // Accept receipt on m-1 plus steer receipt on m-2; both cleared on settle.
+  assert.deepEqual(receipts, ["m-1", "m-2"]);
+  assert.ok(removed.includes("m-1"));
+  assert.ok(removed.includes("m-2"));
   const job = Object.values(core.state.jobs)[0];
   assert.deepEqual(job.receipts, []);
   assert.equal(job.steers[0].messageId, "m-2");
@@ -2164,7 +2175,12 @@ test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not t
   await tick();
   child.settle();
   await tick();
-  assert.deepEqual(removed, [{ messageId: "m-2", chatId: "c-channel", receiptChatId: "c-channel" }]);
+  const steerRemoved = removed.find((row) => row.messageId === "m-2");
+  assert.deepEqual(steerRemoved, { messageId: "m-2", chatId: "c-channel", receiptChatId: "c-channel" });
+  assert.ok(
+    removed.every((row) => row.chatId === "c-channel" && row.receiptChatId === "c-channel"),
+    "accept + steer receipts leave in the channel they arrived in",
+  );
 });
 
 test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered message", async () => {
