@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWorkerFactory, expandAttachments, workerKindFromBin } from "../workers/index.mjs";
+import { createWorkerFactory, createPoolFactory, expandAttachments, isPoolableKind, workerKindFromBin } from "../workers/index.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
@@ -128,6 +128,10 @@ export function createCore({ adapter, config, deps = {} }) {
   const children = new Map();
   const stallTimers = new Map();
   const workers = new Map();
+  /** poolId → ACP pool (grok/opencode when relay.pool.enabled). */
+  const pools = new Map();
+  /** conversation key → { poolId, sessionId } — cross-pool unique. */
+  const poolByKey = new Map();
   const idleTimers = new Map();
   const notes = new Map();
   const runtimeInbounds = new Map();
@@ -1283,7 +1287,16 @@ export function createCore({ adapter, config, deps = {} }) {
       const worker = workers.get(key);
       if (!worker) return;
       workers.delete(key);
-      worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
+      children.delete(key);
+      const binding = poolByKey.get(key);
+      if (binding) {
+        const pool = pools.get(binding.poolId);
+        pool?.closeSession(binding.sessionId);
+        poolByKey.delete(key);
+        sweepPoolAge();
+      } else {
+        worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
+      }
       if (sessionDeliveryAttached.get(key) === worker) sessionDeliveryAttached.delete(key);
       sessionJobHandlers.delete(key);
       clearSyntheticBuffer(key);
@@ -1295,6 +1308,99 @@ export function createCore({ adapter, config, deps = {} }) {
   function workerFactoryFor(kind) {
     if (deps.workerFactory) return deps.workerFactory;
     return createWorkerFactory({ kind });
+  }
+
+  function poolFactoryFor(kind) {
+    if (deps.poolFactory) return deps.poolFactory;
+    return createPoolFactory({ kind });
+  }
+
+  function sweepPoolAge() {
+    for (const [poolId, pool] of [...pools.entries()]) {
+      if (pool.slots.size === 0) {
+        pool.close().catch((error) => log("warn", "pool-close", String(error?.message ?? error)));
+        pools.delete(poolId);
+        continue;
+      }
+      if (now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
+        pool.recycle().catch((error) => log("warn", "pool-recycle", String(error?.message ?? error)));
+        pools.delete(poolId);
+      }
+    }
+  }
+
+  function findPoolWithSlot(kind) {
+    for (const pool of pools.values()) {
+      if (pool.kind !== kind) continue;
+      if (pool.exited()) continue;
+      if (pool.slots.size < pool.maxSessions) return pool;
+    }
+    return null;
+  }
+
+  function workerEnv(key, chain, botId, inbound) {
+    return {
+      ...process.env,
+      PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
+      AGENT_RELAY_KEY: key,
+      AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
+      AGENT_RELAY_BOT: botId,
+      ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
+      ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
+    };
+  }
+
+  async function acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId) {
+    const existing = poolByKey.get(key);
+    if (existing) {
+      const pool = pools.get(existing.poolId);
+      if (pool && !pool.exited() && pool.slots.has(existing.sessionId)) {
+        const worker = pool.sessionWorker(existing.sessionId, key);
+        workers.set(key, worker);
+        children.set(key, worker);
+        attachSessionDelivery(key, worker);
+        return worker;
+      }
+      poolByKey.delete(key);
+    }
+    let pool = findPoolWithSlot(kind);
+    if (!pool) {
+      pool = poolFactoryFor(kind)({
+        bin,
+        cwd: config.cwd,
+        env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound),
+        log,
+        byKey: poolByKey,
+        deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
+      });
+      pools.set(pool.id, pool);
+      appendLog({ event: "acp-pool-spawn", poolId: pool.id, kind });
+    }
+    const opened = await pool.open({ resumeSessionId, key });
+    const worker = pool.sessionWorker(opened.sessionId, key);
+    workers.set(key, worker);
+    children.set(key, worker);
+    attachSessionDelivery(key, worker);
+    worker.onEvent((record) => {
+      if (record?.type !== "agent_settled") return;
+      if (!releaseWaiter(key)) return;
+      setTimeout(drainInbox, 0);
+    });
+    if (!state.convs[key]) state.convs[key] = { session: key };
+    if (state.convs[key].harnessSessionId !== opened.sessionId) {
+      state.convs[key].harnessSessionId = opened.sessionId;
+      save();
+      appendLog({
+        event: "acp-session",
+        key,
+        sessionId: opened.sessionId,
+        poolId: opened.poolId,
+        resumed: Boolean(resumeSessionId),
+        kind,
+      });
+    }
+    sweepPoolAge();
+    return worker;
   }
 
   async function acquireWorker(key, session, chain, inbound = null) {
@@ -1309,19 +1415,16 @@ export function createCore({ adapter, config, deps = {} }) {
     const resumeSessionId =
       kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null : null;
     const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
+
+    if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
+      return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId);
+    }
+
     worker = workerFactoryFor(kind)({
       bin,
       session,
       cwd: config.cwd,
-      env: {
-        ...process.env,
-        PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
-        AGENT_RELAY_KEY: key,
-        AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
-        AGENT_RELAY_BOT: botId,
-        ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
-        ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
-      },
+      env: workerEnv(key, chain, botId, inbound),
       log,
       deps: { spawn },
       ...(resumeSessionId ? { resumeSessionId } : {}),
@@ -1915,6 +2018,8 @@ export function createCore({ adapter, config, deps = {} }) {
     migrateScheduledPrompts();
     const canEdit = typeof adapter.edit === "function";
     let touched = 0;
+    /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
+    const orphanPoolPids = new Set();
     for (const job of Object.values(state.jobs)) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
@@ -1940,6 +2045,13 @@ export function createCore({ adapter, config, deps = {} }) {
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
+          touched += 1;
+          continue;
+        }
+        if (action.type === "interrupt-pooled") {
+          // Do not kill shared pid per job; collect once for orphan SIGTERM.
+          if (action.pid) orphanPoolPids.add(action.pid);
+          await interrupt(job);
           touched += 1;
           continue;
         }
@@ -1970,6 +2082,16 @@ export function createCore({ adapter, config, deps = {} }) {
         touched += 1;
       } catch (error) {
         log("error", "recover-job", job.id, String(error?.message ?? error));
+      }
+    }
+    for (const pid of orphanPoolPids) {
+      try {
+        kill(-pid, "SIGTERM");
+        appendLog({ event: "orphan-pool-term", pid });
+      } catch {
+        try {
+          kill(pid, "SIGTERM");
+        } catch {}
       }
     }
     pauseLegacySchedules();
@@ -2722,6 +2844,16 @@ export function createCore({ adapter, config, deps = {} }) {
     const child = children.get(key);
     if (!child) return Promise.resolve("absent");
     notes.set(key, note);
+    // Pooled session: abort the slot only — never SIGTERM the shared process (C-7).
+    if (child.poolId) {
+      return Promise.resolve()
+        .then(() => child.abort?.())
+        .then(() => "soft")
+        .catch((error) => {
+          log("warn", "pool-abort", String(error?.message ?? error));
+          return "soft";
+        });
+    }
     return new Promise((resolve) => {
       let done = false;
       const finish = (result) => {
