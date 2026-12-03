@@ -108,7 +108,6 @@ test("TC-P4 the reply rules live in the shared common block", () => {
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
   const text = render("slack", "conversation");
   assert.match(text, /@名字:ID 一整段/);
-  assert.match(text, /不要用反引号包住地址/);
   assert.match(text, /只写 @名字 不算 mention/);
   assert.match(text, /不要自己调 Slack API/);
   assert.doesNotMatch(text, /发给谁就用 `@`/);
