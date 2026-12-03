@@ -121,9 +121,13 @@ export function createAcpPool({
         promptBusy: false,
         turnOpen: false,
         firstContentAt: null,
+        lastActivityAt: null,
         running: false,
+        wake: false,
         assistantText: "",
         listeners: new Set(),
+        /** Resolved when the slot settles (terminal, cancel, or process exit). */
+        settleWaiters: new Set(),
       };
       pool.slots.set(sessionId, slot);
     } else if (key && !slot.key) {
@@ -142,33 +146,50 @@ export function createAcpPool({
     emitFor(sessionId, { type: "message_start", message: { role: "assistant" } });
   }
 
+  function touchActivity(sessionId) {
+    const slot = pool.slots.get(sessionId);
+    if (!slot) return;
+    slot.lastActivityAt = Date.now();
+    emitFor(sessionId, { type: "session_activity" });
+  }
+
+  /**
+   * Child-session frames are activity only: they must not be merged into the parent's
+   * assistant text (subagent narration is not the answer) and must not be delivered on
+   * their own. Unmapped child ids cannot be attributed, so they are logged and dropped.
+   */
   function handleUpdate(sessionId, update) {
-    const parentId = resolveParentSessionId(sessionId) ?? sessionId;
-    if (!pool.slots.has(parentId) && sessionId && sessionId !== parentId) {
-      // Child session update: activity only, no delivery (D-09).
-      pool.childToParent.set(sessionId, parentId);
+    if (!update) return;
+    const mappedParent = sessionId ? pool.childToParent.get(sessionId) : null;
+    if (mappedParent) {
+      touchActivity(mappedParent);
       return;
     }
-    const slot = pool.slots.get(parentId);
-    if (!slot) return;
-    if (!update) return;
-    const updateKind = sessionUpdateKind(update);
-    // Track child sessions from nested updates when parent is known.
-    if (update.sessionId && update.sessionId !== parentId && pool.slots.has(parentId)) {
-      pool.childToParent.set(update.sessionId, parentId);
+    const slot = sessionId ? pool.slots.get(sessionId) : null;
+    // Some agents nest the child id inside the update while params.sessionId is the parent.
+    if (slot && update.sessionId && update.sessionId !== sessionId) {
+      pool.childToParent.set(update.sessionId, sessionId);
+      touchActivity(sessionId);
+      return;
     }
+    if (!slot) {
+      log("debug", "acp-pool-orphan-update", String(sessionId ?? "none"));
+      return;
+    }
+    const updateKind = sessionUpdateKind(update);
     if (!isContentUpdate(updateKind)) return;
     if (isTextOpenUpdate(updateKind)) {
       const chunk = update.content?.text ?? update.text ?? update.content?.[0]?.text ?? "";
       if (!slot.turnOpen) {
         slot.turnOpen = true;
         slot.firstContentAt = Date.now();
-        emitFor(parentId, { type: "turn_start" });
-        emitFor(parentId, { type: "message_start", message: { role: "assistant" } });
+        emitFor(sessionId, { type: "turn_start" });
+        emitFor(sessionId, { type: "message_start", message: { role: "assistant" } });
       }
       if (chunk) {
         slot.assistantText += chunk;
-        emitFor(parentId, {
+        slot.lastActivityAt = Date.now();
+        emitFor(sessionId, {
           type: "message_update",
           message: { role: "assistant", content: [{ type: "text", text: slot.assistantText }] },
         });
@@ -176,21 +197,23 @@ export function createAcpPool({
       return;
     }
     if (updateKind === "tool_call" || updateKind === "tool_call_update") {
-      if (updateKind === "tool_call") closeAssistantMessage(slot, parentId, "toolUse");
+      if (updateKind === "tool_call") closeAssistantMessage(slot, sessionId, "toolUse");
       if (!slot.turnOpen) {
         slot.turnOpen = true;
         slot.firstContentAt = Date.now();
-        emitFor(parentId, { type: "turn_start" });
+        emitFor(sessionId, { type: "turn_start" });
       }
-      emitFor(parentId, { type: "message_update", message: { role: "assistant", content: [] }, tool: update });
+      slot.lastActivityAt = Date.now();
+      emitFor(sessionId, { type: "message_update", message: { role: "assistant", content: [] }, tool: update });
       return;
     }
     if (updateKind === "agent_thought_chunk" || updateKind === "plan") {
       if (!slot.turnOpen) {
         slot.turnOpen = true;
         slot.firstContentAt = Date.now();
-        emitFor(parentId, { type: "turn_start" });
+        emitFor(sessionId, { type: "turn_start" });
       }
+      slot.lastActivityAt = Date.now();
     }
   }
 
@@ -210,8 +233,10 @@ export function createAcpPool({
     slot.promptBusy = false;
     slot.running = false;
     slot.idleSince = Date.now();
+    slot.firstContentAt = null;
     slot.assistantText = "";
     emitFor(parentId, { type: "agent_settled", stopReason: reason });
+    for (const done of [...(slot.settleWaiters ?? [])]) done();
   }
 
   function handleMessage(msg) {
@@ -305,9 +330,10 @@ export function createAcpPool({
         setSessionId: () => {},
         pool: true,
       });
-      // Handshake may return capabilities; session open is separate.
+      // Handshake may return the initialize result; capabilities live under agentCapabilities.
       if (result && typeof result === "object") {
-        supportsClose = Boolean(result.sessionCapabilities?.close ?? result.capabilities?.close);
+        const caps = result.agentCapabilities ?? result;
+        supportsClose = Boolean(caps?.sessionCapabilities?.close ?? result.sessionCapabilities?.close);
       }
       return true;
     })();
@@ -376,6 +402,9 @@ export function createAcpPool({
     get maxSessions() {
       return pool.maxSessions;
     },
+    get bin() {
+      return pool.bin;
+    },
     get childToParent() {
       return pool.childToParent;
     },
@@ -412,10 +441,36 @@ export function createAcpPool({
       );
       return "queued";
     },
-    async abort({ sessionId }) {
+    /** Cancel notification only: the turn settles when the agent sends its terminal. */
+    cancelSession(sessionId) {
       notify("session/cancel", { sessionId });
-      settleTurn(sessionId, "cancelled");
       return { ok: true };
+    },
+    waitSettled(sessionId, timeoutMs = 30_000) {
+      const slot = pool.slots.get(sessionId);
+      if (!slot) return Promise.resolve(true);
+      if (!slot.running && !slot.promptBusy) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          slot.settleWaiters.delete(done);
+          resolve(true);
+        };
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          slot.settleWaiters.delete(done);
+          resolve(false);
+        }, Math.max(1, timeoutMs));
+        timer.unref?.();
+        slot.settleWaiters.add(done);
+      });
+    },
+    hasOtherRunning(sessionId) {
+      return [...pool.slots.entries()].some(([sid, slot]) => sid !== sessionId && (slot.running || slot.promptBusy || slot.wake));
     },
     async state({ sessionId } = {}) {
       await ensureProcess();
@@ -443,8 +498,12 @@ export function createAcpPool({
       }
       pool.slots.delete(sessionId);
     },
+    setWakeBusy(sessionId, busy) {
+      const slot = pool.slots.get(sessionId);
+      if (slot) slot.wake = Boolean(busy);
+    },
     busy() {
-      return [...pool.slots.values()].some((s) => s.running || s.promptBusy);
+      return [...pool.slots.values()].some((s) => s.running || s.promptBusy || s.wake);
     },
     recycle() {
       for (const sid of [...pool.slots.keys()]) api.closeSession(sid);
@@ -508,7 +567,10 @@ export function createAcpPool({
         state: async () => api.state({ sessionId }),
         prompt: async ({ text }) => api.prompt({ sessionId, text }),
         steer: async ({ text }) => api.steer({ sessionId, text }),
-        abort: async () => api.abort({ sessionId }),
+        abort: async () => api.cancelSession(sessionId),
+        waitSettled: (timeoutMs) => api.waitSettled(sessionId, timeoutMs),
+        hasOtherRunning: () => api.hasOtherRunning(sessionId),
+        setWakeBusy: (busy) => api.setWakeBusy(sessionId, busy),
         close: async () => {
           api.closeSession(sessionId);
         },

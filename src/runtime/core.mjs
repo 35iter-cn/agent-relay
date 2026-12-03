@@ -138,8 +138,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const running = new Set();
   /** Per-key job event handler while a user (or synthetic) job owns the session fanout. */
   const sessionJobHandlers = new Map();
-  /** key → worker instance that currently owns the durable delivery listener. */
-  const sessionDeliveryAttached = new Map();
+  /** key → { worker, off } for the durable per-session delivery listener. */
+  const sessionDelivery = new Map();
   /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
   const syntheticBuffers = new Map();
   const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
@@ -1125,11 +1125,15 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function attachSessionDelivery(key, worker) {
-    // Re-bind whenever acquireWorker installs a new process for this key.
-    if (sessionDeliveryAttached.get(key) === worker) return;
-    sessionDeliveryAttached.set(key, worker);
-    worker.onEvent((record) => {
-      if (sessionDeliveryAttached.get(key) !== worker) return; // stale process
+    // One durable consumer per key. A pooled session gets a fresh facade on every acquire,
+    // so drop the previous listener instead of stacking stale ones.
+    const previous = sessionDelivery.get(key);
+    if (previous?.worker === worker) return;
+    previous?.off?.();
+    const off = worker.onEvent((record) => {
+      const current = sessionDelivery.get(key);
+      if (!current || current.worker !== worker) return; // stale process
+      if (record?.type === "agent_settled" && releaseWaiter(key)) setTimeout(drainInbox, 0);
       const handler = sessionJobHandlers.get(key);
       if (handler) {
         handler(record);
@@ -1137,6 +1141,7 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       void handleSessionOrphanEvent(key, record).catch((error) => log("warn", "session-orphan", String(error?.message ?? error)));
     });
+    sessionDelivery.set(key, { worker, off });
   }
 
   function rememberDeliveryCtx(key, inbound) {
@@ -1174,14 +1179,43 @@ export function createCore({ adapter, config, deps = {} }) {
     };
   }
 
-  async function deliverSyntheticAnswer(key, text) {
-    if (keyIsBusy(key)) return;
+  function assistantTextOf(record) {
+    const content = Array.isArray(record?.message?.content) ? record.message.content : [];
+    return content
+      .filter((part) => part && part.type === "text")
+      .map((part) => part.text)
+      .join("");
+  }
+
+  function syntheticJobFor(key) {
+    const buf = syntheticBuffers.get(key);
+    const job = buf?.jobId ? state.jobs[buf.jobId] : null;
+    return job && !isFinished(job) ? job : null;
+  }
+
+  /**
+   * An auto-wake turn opens an ephemeral conversation job on its first assistant text frame.
+   * Owning state.convs[key].activeJob is what serialises the next user message behind it
+   * (drainInbox refuses a busy key) and keeps the idle clock from closing the session.
+   */
+  function openSyntheticJob(key) {
+    const existing = syntheticJobFor(key);
+    if (existing) return existing;
+    if (keyIsBusy(key)) return null;
     const inbound = deliveryInboundFor(key);
     const job = createJob(state, inbound, isoNow);
     job.ephemeral = true;
     job.status = "running";
     job.instanceId = instanceId;
-    job.lease = { pid: workers.get(key)?.pid ?? null, startTicks: null, startedAt: now() };
+    const worker = workers.get(key);
+    job.lease = {
+      pid: worker?.pid ?? null,
+      startTicks: null,
+      startedAt: now(),
+      poolId: worker?.poolId ?? null,
+      sessionId: worker?.acpSessionId ?? null,
+      instanceId,
+    };
     job.startedAt = now();
     job.updatedAt = isoNow();
     state.jobs[job.id] = job;
@@ -1189,12 +1223,27 @@ export function createCore({ adapter, config, deps = {} }) {
     entry.activeJob = job.id;
     state.convs[key] = entry;
     running.add(job.id);
+    const buf = syntheticBuffers.get(key);
+    if (buf) buf.deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    workers.get(key)?.setWakeBusy?.(true);
     save();
     appendLog({ event: "synthetic-open", job: job.id, key });
+    return job;
+  }
+
+  async function finishSyntheticJob(key) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf) return;
+    if (buf.timer) clearTimeout(buf.timer);
+    syntheticBuffers.delete(key);
+    const job = buf.jobId ? state.jobs[buf.jobId] : null;
+    if (!job) return;
+    const entry = state.convs[key];
+    const text = String(buf.text ?? "").trim();
     const run = { undelivered: [], sending: Promise.resolve() };
     try {
-      if (isQuietAnswer(text)) {
-        appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: String(text).length });
+      if (!text || isQuietAnswer(text)) {
+        appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
         job.status = "done";
         job.noop = true;
       } else {
@@ -1216,7 +1265,8 @@ export function createCore({ adapter, config, deps = {} }) {
       appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
     } finally {
       running.delete(job.id);
-      if (entry.activeJob === job.id) entry.activeJob = null;
+      workers.get(key)?.setWakeBusy?.(false);
+      if (entry?.activeJob === job.id) entry.activeJob = null;
       job.updatedAt = isoNow();
       job.elapsedMs = now() - (job.startedAt ?? now());
       save();
@@ -1228,53 +1278,80 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function armSyntheticSettle(key) {
     const buf = syntheticBuffers.get(key);
-    if (!buf || buf.openTool) return;
+    if (!buf || !buf.jobId) return;
     if (buf.timer) clearTimeout(buf.timer);
+    // An open tool pauses the silence timer, but roundMaxMs is a hard cap: an agent that
+    // never sends a terminal must not hold state.convs[key].activeJob forever.
+    const deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    buf.deadline = deadline;
+    const delay = buf.openTool ? Math.max(1, deadline - now()) : syntheticSettleMs;
     buf.timer = setTimeout(() => {
-      syntheticBuffers.delete(key);
-      const text = String(buf.text ?? "").trim();
-      if (!text) return;
-      void deliverSyntheticAnswer(key, text).catch((error) => log("warn", "synthetic-settle", String(error?.message ?? error)));
-    }, syntheticSettleMs);
+      if (buf.openTool && now() < deadline) {
+        armSyntheticSettle(key);
+        return;
+      }
+      void finishSyntheticJob(key).catch((error) => log("warn", "synthetic-settle", String(error?.message ?? error)));
+    }, delay);
     buf.timer.unref?.();
   }
 
+  function markSyntheticTool(key, open) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf) return; // no wake turn in flight yet
+    buf.openTool = Boolean(open);
+    syntheticBuffers.set(key, buf);
+    if (buf.jobId) armSyntheticSettle(key);
+  }
+
   async function handleSessionOrphanEvent(key, record) {
-    if (record?.type === "tool_execution_start") {
+    const type = record?.type;
+    if (type === "session_activity") {
+      // Child-session frames: activity only, never text and never a delivery.
+      if (syntheticBuffers.has(key)) armSyntheticSettle(key);
+      return;
+    }
+    if (type === "tool_execution_start") {
+      markSyntheticTool(key, true);
+      return;
+    }
+    if (type === "tool_execution_end") {
+      markSyntheticTool(key, false);
+      return;
+    }
+    if (type === "message_update" && record.tool) {
+      const status = String(record.tool?.status ?? record.tool?.toolCall?.status ?? "").toLowerCase();
+      markSyntheticTool(key, !["completed", "failed", "cancelled", "canceled"].includes(status));
+      return;
+    }
+    if (type === "agent_settled") {
+      await finishSyntheticJob(key);
+      return;
+    }
+    if (type === "message_end" && record.message?.role === "assistant") {
+      const reason = record.message?.stopReason ?? null;
+      const body = assistantTextOf(record);
+      if (!isAnswerSegment(reason, body)) return; // pre-tool narration is not an answer
+      const job = openSyntheticJob(key);
+      if (!job) return;
       const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
-      buf.openTool = true;
-      if (buf.timer) clearTimeout(buf.timer);
-      buf.timer = null;
+      buf.jobId = job.id;
+      buf.text = body;
+      buf.openTool = false;
       syntheticBuffers.set(key, buf);
+      await finishSyntheticJob(key);
       return;
     }
-    if (record?.type === "tool_execution_end") {
-      const buf = syntheticBuffers.get(key);
-      if (buf) {
-        buf.openTool = false;
-        syntheticBuffers.set(key, buf);
-        armSyntheticSettle(key);
-      }
-      return;
-    }
-    if (record?.type === "agent_settled") {
-      const buf = syntheticBuffers.get(key);
-      if (!buf) return;
-      if (buf.timer) clearTimeout(buf.timer);
-      syntheticBuffers.delete(key);
-      const text = String(buf.text ?? "").trim();
-      if (text) await deliverSyntheticAnswer(key, text);
-      return;
-    }
-    if (record?.type !== "message_end" || record.message?.role !== "assistant") return;
-    if (keyIsBusy(key)) return;
-    const content = Array.isArray(record.message.content) ? record.message.content : [];
-    const text = content.filter((part) => part && part.type === "text").map((part) => part.text).join("");
-    const body = String(text ?? "").trim();
-    if (!body) return;
-    // Buffer assistant text; agent_settled closes immediately when present, else SYNTHETIC_SETTLE_MS.
+    if (type === "turn_start" || type === "message_start") return;
+    if (type !== "message_update") return;
+    const text = assistantTextOf(record).trim();
+    if (!text) return;
+    // First assistant text frame of an unowned turn: this is the synthetic job's start.
+    const job = openSyntheticJob(key);
+    if (!job) return;
     const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
-    buf.text = body;
+    buf.jobId = job.id;
+    buf.text = text;
+    buf.openTool = false;
     syntheticBuffers.set(key, buf);
     armSyntheticSettle(key);
   }
@@ -1285,7 +1362,7 @@ export function createCore({ adapter, config, deps = {} }) {
       idleTimers.delete(key);
       const probed = await probe(key).catch(() => ({ kind: "stale" }));
       if (probed.kind === "busy") return scheduleIdleClose(key);
-      if (keyIsBusy(key)) return;
+      if (keyIsBusy(key)) return scheduleIdleClose(key);
       const worker = workers.get(key);
       if (!worker) return;
       workers.delete(key);
@@ -1299,7 +1376,8 @@ export function createCore({ adapter, config, deps = {} }) {
       } else {
         worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
       }
-      if (sessionDeliveryAttached.get(key) === worker) sessionDeliveryAttached.delete(key);
+      sessionDelivery.get(key)?.off?.();
+      sessionDelivery.delete(key);
       sessionJobHandlers.delete(key);
       clearSyntheticBuffer(key);
     }, workerIdleMs);
@@ -1331,9 +1409,10 @@ export function createCore({ adapter, config, deps = {} }) {
     }
   }
 
-  function findPoolWithSlot(kind) {
+  function findPoolWithSlot(kind, bin) {
     for (const pool of pools.values()) {
-      if (pool.kind !== kind) continue;
+      // Same kind is not enough: two bots may run the same harness from different binaries.
+      if (pool.kind !== kind || pool.bin !== bin) continue;
       if (pool.exited()) continue;
       if (pool.slots.size < pool.maxSessions) return pool;
     }
@@ -1365,7 +1444,7 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       poolByKey.delete(key);
     }
-    let pool = findPoolWithSlot(kind);
+    let pool = findPoolWithSlot(kind, bin);
     if (!pool) {
       pool = poolFactoryFor(kind)({
         bin,
@@ -1383,11 +1462,6 @@ export function createCore({ adapter, config, deps = {} }) {
     workers.set(key, worker);
     children.set(key, worker);
     attachSessionDelivery(key, worker);
-    worker.onEvent((record) => {
-      if (record?.type !== "agent_settled") return;
-      if (!releaseWaiter(key)) return;
-      setTimeout(drainInbox, 0);
-    });
     if (!state.convs[key]) state.convs[key] = { session: key };
     if (state.convs[key].harnessSessionId !== opened.sessionId) {
       state.convs[key].harnessSessionId = opened.sessionId;
@@ -1435,12 +1509,6 @@ export function createCore({ adapter, config, deps = {} }) {
     workers.set(key, worker);
     children.set(key, worker);
     attachSessionDelivery(key, worker);
-    // Keep waiter release on settle even when no job handler is attached.
-    worker.onEvent((record) => {
-      if (record?.type !== "agent_settled") return;
-      if (!releaseWaiter(key)) return;
-      setTimeout(drainInbox, 0);
-    });
     const snapshot = await worker.state();
     if (kind === "pi" && snapshot?.sessionId && snapshot.sessionId !== session) {
       const file = sessionFileFor(session);
@@ -1506,6 +1574,11 @@ export function createCore({ adapter, config, deps = {} }) {
         if (record.type === "tool_execution_start") {
           if (job.waitingFirstFrame) void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
           job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: headOfArgs(record.args), tools: [] } };
+          return;
+        }
+        if (record.type === "session_activity") {
+          // Child-session frames count as progress for stall detection, not as answer text.
+          job.activity = { at: now(), open: job.activity?.open ?? null };
           return;
         }
         if (record.type === "tool_execution_end") {
@@ -1992,7 +2065,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
-    if (!job.noticeSent) {
+    if (!job.noticeSent && !job.ephemeral) {
       try {
         await adapter.reply(sendContext(job), prompts.interrupt());
       } catch (error) {
@@ -2006,6 +2079,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.noticeSent = true;
     }
     clearTurnWaiting(job);
+    clearSyntheticBuffer(job.key);
     await dropReceipts(job);
     job.status = isScheduled(job) ? "cancelled" : "interrupted";
     job.error = isScheduled(job) ? "interrupted" : job.error;
@@ -2847,15 +2921,30 @@ export function createCore({ adapter, config, deps = {} }) {
     const child = children.get(key);
     if (!child) return Promise.resolve("absent");
     notes.set(key, note);
-    // Pooled session: abort the slot only — never SIGTERM the shared process (C-7).
+    // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
+    // kill the shared process only when no sibling turn is running.
     if (child.poolId) {
-      return Promise.resolve()
-        .then(() => child.abort?.())
-        .then(() => "soft")
-        .catch((error) => {
+      return (async () => {
+        try {
+          await child.abort?.();
+        } catch (error) {
           log("warn", "pool-abort", String(error?.message ?? error));
-          return "soft";
-        });
+        }
+        const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(() => false);
+        if (settled) return "soft";
+        if (child.hasOtherRunning?.()) {
+          appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
+          return "stuck";
+        }
+        try {
+          kill(-child.pid, "SIGKILL");
+        } catch {
+          try {
+            child.kill?.("SIGKILL");
+          } catch {}
+        }
+        return "hard";
+      })();
     }
     return new Promise((resolve) => {
       let done = false;

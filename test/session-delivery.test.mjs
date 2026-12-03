@@ -50,12 +50,15 @@ function controllableWorker() {
     emit(record) {
       for (const fn of [...listeners]) fn(record);
     },
-    close: async () => {},
+    closed: 0,
+    close: async () => {
+      worker.closed += 1;
+    },
   };
   return worker;
 }
 
-function harness({ worker, syntheticSettleMs = 30 } = {}) {
+function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-session-del-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -124,7 +127,7 @@ function harness({ worker, syntheticSettleMs = 30 } = {}) {
       workerFactory: () => w,
       log: () => {},
       syntheticSettleMs,
-      workerIdleMs: 60_000,
+      workerIdleMs,
     },
   });
   return { core, replies, worker: w };
@@ -221,4 +224,61 @@ test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", asyn
   // no agent_settled
   await tick(120);
   assert.ok(replies.some((r) => r.text === "late-wake"));
+});
+
+test("TC-AP12d orphan streaming frames open a synthetic job and hold the next user turn", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 60 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "s1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+
+  // A host auto-wake turn streams content but sends no terminal frame.
+  worker.emit({ type: "turn_start" });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake-body" }] } });
+  // The next user message must queue behind the wake, not start a turn.
+  const accepted = await core.handle({ ...base, dedupeId: "s2", messageId: "M2", text: "second question" });
+  assert.equal(accepted, "accepted");
+  await tick(30);
+  assert.equal(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), false, "user turn waits for the wake");
+
+  await tick(120);
+  assert.ok(replies.slice(before).some((r) => r.text === "wake-body"), "wake text is delivered from streaming frames");
+  await tick(60);
+  assert.ok(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), "user turn starts after the wake settles");
+});
+
+test("TC-AP12e pre-tool narration is not posted after settle", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 40 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "t1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }], stopReason: "toolUse" } });
+  await tick(150);
+  assert.deepEqual(replies.slice(before).map((r) => r.text), []);
+});
+
+test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle", async () => {
+  const { core, worker } = harness({ workerIdleMs: 60 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "i1", messageId: "M1", text: "first" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(40);
+  // A new turn arrives before the idle clock expires: it must not be closed.
+  await core.handle({ ...base, dedupeId: "i2", messageId: "M2", text: "second" });
+  await tick(90);
+  assert.equal(worker.closed, 0, "an active job keeps the worker alive");
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "second-answer" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(120);
+  assert.ok(worker.closed >= 1, "idle worker closes after WORKER_IDLE_MS");
 });

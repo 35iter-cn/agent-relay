@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
 
-function fakePoolChild({ sessions = {} } = {}) {
+function fakePoolChild({ sessions = {}, close = true } = {}) {
   const child = new EventEmitter();
   child.pid = 515151;
   child.stdout = new EventEmitter();
@@ -20,7 +20,17 @@ function fakePoolChild({ sessions = {} } = {}) {
         if (msg.method === "initialize") {
           child.stdout.emit(
             "data",
-            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, sessionCapabilities: { close: true } } })}\n`,
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: {
+                protocolVersion: 1,
+                agentCapabilities: {
+                  loadSession: true,
+                  sessionCapabilities: close ? { close: {} } : {},
+                },
+              },
+            })}\n`,
           );
         } else if (msg.method === "authenticate") {
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
@@ -111,6 +121,24 @@ test("TC-AP4 closeSession clears slot and byKey", async () => {
   pool.closeSession(sessionId);
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-close"), false);
+  // Real initialize nests close under agentCapabilities; the pool must send the notification.
+  assert.ok(child.written.some((msg) => msg.method === "session/close"), "session/close is written");
+});
+
+test("TC-AP4b an agent without close capability drops the slot without a session/close", async () => {
+  const child = fakePoolChild({ close: false });
+  const byKey = new Map();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey,
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-noclose" });
+  pool.closeSession(sessionId);
+  assert.equal(pool.slots.has(sessionId), false);
+  assert.equal(byKey.has("k-noclose"), false);
+  assert.equal(child.written.some((msg) => msg.method === "session/close"), false);
 });
 
 test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", async () => {
@@ -173,4 +201,29 @@ test("TC-AP7b child session updates do not deliver on unknown child id", async (
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(delivered.includes("turn_start"), false);
   assert.equal(delivered.includes("message_update"), false);
+});
+
+test("TC-AP14 nested child updates are activity only, not merged into the parent answer", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-parent2" });
+  const events = [];
+  pool.onEvent(sessionId, (r) => events.push(r));
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId, update: { sessionId: "child-1", sessionUpdate: "agent_message_chunk", content: { text: "subagent narration" } } },
+    })}\n`,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(pool.childToParent.get("child-1"), sessionId);
+  assert.ok(events.some((r) => r.type === "session_activity"), "child frame is activity");
+  assert.equal(events.some((r) => r.type === "message_update" && r.message?.content?.[0]?.text), false, "child text is not the parent answer");
+  assert.equal(events.some((r) => r.type === "turn_start"), false);
 });

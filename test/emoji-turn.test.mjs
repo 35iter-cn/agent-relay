@@ -201,3 +201,30 @@ test("TC-AP5b interrupt clears receipt and progress", async () => {
   assert.ok(["cancelled", "interrupted", "failed", "done"].includes(finished.status) || finished.progress == null);
   assert.deepEqual(finished.receipts ?? [], []);
 });
+
+test("TC-AP11 the second turn runs the same inbox_tray → thinking_face → cleared cycle", async () => {
+  const { core, reactions, worker } = harness();
+  const base = { key: "th-e2", session: "fs-th-e2", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "m-r1", messageId: "M-r1", text: "first" });
+  await tick(40);
+  worker.emit({ type: "turn_start" });
+  await tick(40);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "one" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+
+  const receiptsAdded = reactions.filter((r) => r.op === "add" && r.name === "inbox_tray").length;
+  const progressAdded = reactions.filter((r) => r.op === "add" && r.name === "thinking_face").length;
+
+  await core.handle({ ...base, dedupeId: "m-r2", messageId: "M-r2", text: "second" });
+  await tick(40);
+  const job = Object.values(core.state.jobs).find((j) => j.key === "th-e2" && j.status === "running");
+  assert.ok(job, "second turn is running");
+  assert.equal(job.waitingFirstFrame, true);
+  assert.equal(reactions.filter((r) => r.op === "add" && r.name === "inbox_tray").length, receiptsAdded + 1);
+
+  worker.emit({ type: "turn_start" });
+  await tick(40);
+  assert.equal(job.waitingFirstFrame, false);
+  assert.equal(reactions.filter((r) => r.op === "add" && r.name === "thinking_face").length, progressAdded + 1);
+});
