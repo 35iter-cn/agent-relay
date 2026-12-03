@@ -1,0 +1,176 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
+
+function fakePoolChild({ sessions = {} } = {}) {
+  const child = new EventEmitter();
+  child.pid = 515151;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.written = [];
+  let sessionSeq = 0;
+  child.stdin = {
+    writable: true,
+    write: (chunk) => {
+      const line = String(chunk).trim();
+      child.written.push(JSON.parse(line));
+      const msg = child.written.at(-1);
+      queueMicrotask(() => {
+        if (msg.method === "initialize") {
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, sessionCapabilities: { close: true } } })}\n`,
+          );
+        } else if (msg.method === "authenticate") {
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
+        } else if (msg.method === "session/new") {
+          sessionSeq += 1;
+          const sessionId = `sess-${sessionSeq}`;
+          sessions[sessionId] = true;
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`);
+        } else if (msg.method === "session/load") {
+          const sessionId = msg.params?.sessionId ?? "sess-loaded";
+          sessions[sessionId] = true;
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`);
+        } else if (msg.method === "session/prompt") {
+          const sid = msg.params?.sessionId;
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } } },
+            })}\n`,
+          );
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+        } else if (msg.method === "session/cancel" || msg.method === "session/close") {
+          // notifications / best-effort
+        }
+      });
+      return true;
+    },
+    end: () => {},
+  };
+  child.kill = () => child.emit("exit", 0, null);
+  return child;
+}
+
+test("TC-AP1 open two sessions on one pid; frames route by sessionId", async () => {
+  const child = fakePoolChild();
+  const byKey = new Map();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey,
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const a = await pool.open({ key: "k-a" });
+  const b = await pool.open({ key: "k-b" });
+  assert.notEqual(a.sessionId, b.sessionId);
+  assert.equal(pool.pid, 515151);
+  assert.equal(pool.slots.size, 2);
+  assert.equal(byKey.get("k-a").sessionId, a.sessionId);
+  assert.equal(byKey.get("k-b").sessionId, b.sessionId);
+
+  const eventsA = [];
+  const eventsB = [];
+  pool.onEvent(a.sessionId, (r) => eventsA.push(r.type));
+  pool.onEvent(b.sessionId, (r) => eventsB.push(r.type));
+  await pool.prompt({ sessionId: a.sessionId, text: "a" });
+  await pool.prompt({ sessionId: b.sessionId, text: "b" });
+  assert.ok(eventsA.includes("turn_waiting"));
+  assert.ok(eventsA.includes("turn_start"));
+  assert.ok(eventsA.includes("agent_settled"));
+  assert.ok(eventsB.includes("turn_start"));
+  assert.ok(eventsA.indexOf("turn_waiting") < eventsA.indexOf("turn_start"));
+});
+
+test("TC-AP2 maxSessions full refuses another open on same pool", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 1, maxAgeMs: 60_000 },
+  });
+  await pool.open({ key: "k1" });
+  await assert.rejects(() => pool.open({ key: "k2" }), /acp-pool-full/);
+});
+
+test("TC-AP4 closeSession clears slot and byKey", async () => {
+  const child = fakePoolChild();
+  const byKey = new Map();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey,
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-close" });
+  assert.equal(byKey.has("k-close"), true);
+  pool.closeSession(sessionId);
+  assert.equal(pool.slots.has(sessionId), false);
+  assert.equal(byKey.has("k-close"), false);
+});
+
+test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  await pool.open({ key: "k-r" });
+  const openedAt = pool.openedAt;
+  assert.ok(openedAt > 0);
+  assert.equal(pool.busy(), false);
+  await pool.recycle();
+  assert.equal(pool.slots.size, 0);
+  assert.equal(pool.pid, null);
+  // openedAt retained until next ensureProcess; recycle must not immediately respawn.
+  assert.equal(pool.openedAt, openedAt);
+});
+
+test("TC-AP7 sessionWorker facade exposes poolId and routes prompt", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-w" });
+  const worker = pool.sessionWorker(sessionId, "k-w");
+  assert.equal(worker.poolId, pool.id);
+  assert.equal(worker.acpSessionId, sessionId);
+  const events = [];
+  worker.onEvent((r) => events.push(r.type));
+  await worker.prompt({ text: "via-facade" });
+  assert.ok(events.includes("agent_settled"));
+});
+
+test("TC-AP7b child session updates do not deliver on unknown child id", async () => {
+  const child = fakePoolChild();
+  const pool = createAcpPool({
+    kind: "grok",
+    bin: "grok",
+    cwd: "/tmp",
+    defaultArgs: ["agent", "stdio"],
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+    handshake: async ({ request }) => request("initialize", { protocolVersion: 1 }),
+  });
+  const { sessionId } = await pool.open({ key: "k-parent" });
+  const delivered = [];
+  pool.onEvent(sessionId, (r) => delivered.push(r.type));
+  // Simulate child-session update that is not yet mapped — activity only, no delivery.
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "child-unknown", update: { sessionUpdate: "agent_message_chunk", content: { text: "secret" } } },
+    })}\n`,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(delivered.includes("turn_start"), false);
+  assert.equal(delivered.includes("message_update"), false);
+});

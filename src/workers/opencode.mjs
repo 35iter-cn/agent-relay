@@ -1,6 +1,7 @@
 import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "./acp.mjs";
+import { createOpencodePool } from "./acp-pool.mjs";
 
-export { HANDSHAKE_MS, STDERR_CAP };
+export { HANDSHAKE_MS, STDERR_CAP, createOpencodePool };
 
 /**
  * OpenCode ACP worker: `opencode acp`.
