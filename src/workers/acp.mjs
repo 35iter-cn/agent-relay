@@ -64,6 +64,7 @@ export function createAcpWorker({
   let turnOpen = false;
   let promptBusy = false;
   let activePrompt = null;
+  let steering = false;
   let steerDegraded = 0;
 
   function write(record) {
@@ -247,6 +248,9 @@ export function createAcpWorker({
       setSessionId: (id) => {
         sessionId = id;
       },
+      setSteering: (value) => {
+        steering = Boolean(value);
+      },
     });
     sessionId = id ?? sessionId;
     if (!sessionId) throw new Error("acp handshake returned no sessionId");
@@ -255,8 +259,10 @@ export function createAcpWorker({
 
   return {
     mode: "acp",
-    /** No mid-turn interjection: ACP refuses a second prompt on a live session. */
-    steerMode: "none",
+    /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+    get steerMode() {
+      return steering ? "native" : "none";
+    },
     kind,
     pid: child.pid ?? null,
     session,
@@ -305,10 +311,17 @@ export function createAcpWorker({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      const prompt = [{ type: "text", text: String(text ?? "") }];
+      if (steering) {
+        // Non-standard extension opencode advertises in `_meta.steering`: the text
+        // joins the running turn at the next step boundary. No cancel, no loss.
+        const result = await request("_session/steering", { sessionId, prompt }, 30_000);
+        return result?.outcome === "injected" ? "steered" : null;
+      }
       // ACP v1 allows one active prompt per session: a second `session/prompt` is
       // refused, not queued. Do not send it and do not claim it landed — returning
-      // null hands the message back to core, which gives it its own round once this
-      // turn settles. Sending it anyway produced a log line and a lost message.
+      // null hands the message back to core, which either cancels this turn
+      // (`steerMode: none`) or queues the message behind it.
       steerDegraded += 1;
       log("warn", "steer-degraded", session, `count=${steerDegraded}`);
       return null;

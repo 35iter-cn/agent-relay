@@ -150,3 +150,46 @@ test("TC-OO5 opencode resumes with session/load; a mid-turn steer is refused, no
   await busy.close();
   await worker.close();
 });
+
+test("TC-OO7 a harness that advertises steering takes the interjection instead of a second prompt", async () => {
+  const child = new EventEmitter();
+  child.pid = 616162;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.written = [];
+  const respond = (msg, result) =>
+    queueMicrotask(() => child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n`));
+  child.stdin = {
+    writable: true,
+    write: (chunk) => {
+      const msg = JSON.parse(String(chunk).trim());
+      child.written.push(msg);
+      if (msg.method === "initialize") return respond(msg, { protocolVersion: 1, _meta: { steering: { supported: true } } });
+      if (msg.method === "authenticate") return respond(msg, {});
+      if (msg.method === "session/new") return respond(msg, { sessionId: "ses_steer" });
+      if (msg.method === "session/prompt") return; // hold the turn open
+      if (msg.method === "_session/steering") return respond(msg, { outcome: "injected" });
+      return respond(msg, {});
+    },
+    end: () => {},
+  };
+  child.kill = () => child.emit("exit", 0, null);
+
+  const worker = createOpencodeWorker({
+    bin: "opencode",
+    session: "slack-steer-opencode",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
+  await worker.state();
+  assert.equal(worker.steerMode, "native", "the advertisement is read from initialize");
+  worker.prompt({ text: "long" }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+  const steer = await worker.steer({ text: "nudge" });
+  assert.equal(steer, "steered");
+  const steering = child.written.find((m) => m.method === "_session/steering");
+  assert.equal(steering?.params?.prompt?.[0]?.text, "nudge");
+  assert.equal(child.written.filter((m) => m.method === "session/prompt").length, 1, "no second prompt");
+  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", method: "session/cancel" })}\n`);
+  await worker.close();
+});

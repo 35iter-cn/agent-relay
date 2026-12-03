@@ -30,12 +30,13 @@ export function createOpencodeWorker({
     args,
     defaultArgs: ["acp"],
     resumeSessionId,
-    handshake: async ({ request, notify, log, cwd: workdir, resumeSessionId: resume, setSessionId }) => {
-      await request("initialize", {
+    handshake: async ({ request, notify, log, cwd: workdir, resumeSessionId: resume, setSessionId, setSteering }) => {
+      const init = await request("initialize", {
         protocolVersion: 1,
         clientInfo: { name: "agent-relay", version: "0" },
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
       });
+      setSteering?.(init?._meta?.steering?.supported);
       notify("initialized", {});
       await request("authenticate", { methodId: "opencode-login" }).catch((error) => {
         log("warn", "acp-auth", String(error?.message ?? error));

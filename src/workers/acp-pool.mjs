@@ -55,6 +55,7 @@ export function createAcpPool({
   let exited = null;
   let ready = null;
   let supportsClose = false;
+  let steeringSupported = false;
   let closed = false;
 
   function write(record) {
@@ -334,6 +335,7 @@ export function createAcpPool({
       if (result && typeof result === "object") {
         const caps = result.agentCapabilities ?? result;
         supportsClose = Boolean(caps?.sessionCapabilities?.close ?? result.sessionCapabilities?.close);
+        steeringSupported = Boolean(result?._meta?.steering?.supported);
       }
       return true;
     })();
@@ -405,6 +407,10 @@ export function createAcpPool({
     get supportsClose() {
       return supportsClose;
     },
+    /** True when the harness advertises `_meta.steering` (opencode does). */
+    get supportsSteering() {
+      return steeringSupported;
+    },
     get bin() {
       return pool.bin;
     },
@@ -438,8 +444,14 @@ export function createAcpPool({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      const prompt = [{ type: "text", text: String(text ?? "") }];
+      if (steeringSupported) {
+        // Non-standard extension opencode advertises in `_meta.steering`.
+        const result = await request("_session/steering", { sessionId, prompt }, 30_000);
+        return result?.outcome === "injected" ? "steered" : null;
+      }
       // ACP v1 allows one active prompt per session: a second `session/prompt` is
-      // refused, not queued. Return null so core queues a real round instead of
+      // refused, not queued. Return null so core cancels or queues instead of
       // recording a delivery that never happened.
       log("warn", "steer-degraded", sessionId);
       return null;
@@ -562,8 +574,10 @@ export function createAcpPool({
       const slot = ensureSlot(sessionId, key);
       return {
         mode: "acp",
-        /** No mid-turn interjection: ACP refuses a second prompt on a live session. */
-        steerMode: "none",
+        /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+        get steerMode() {
+          return api.supportsSteering ? "native" : "none";
+        },
         kind,
         pid: pool.pid,
         poolId: id,
