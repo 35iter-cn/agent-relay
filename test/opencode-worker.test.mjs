@@ -136,9 +136,16 @@ test("TC-OO5 opencode resumes with session/load; a mid-turn steer is refused, no
   assert.equal(steer, null, "ACP refuses a second prompt; claiming queued loses the message");
   assert.equal(held.filter((m) => m.method === "session/prompt").length, 1, "no second prompt is sent");
   assert.ok(busyLogs.some((line) => line.includes("steer-degraded")));
-  // finish the held prompt so close can settle
+  // cancel must wait for the harness to answer `cancelled`; a new prompt sent
+  // before that is refused as "already has an active prompt".
+  let abortDone = false;
+  const abortPromise = busy.abort().then(() => (abortDone = true));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(abortDone, false, "abort waits for the cancelled answer");
   const pendingPrompt = held.find((m) => m.method === "session/prompt");
-  hold.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: pendingPrompt.id, result: { stopReason: "end_turn" } })}\n`);
+  hold.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: pendingPrompt.id, result: { stopReason: "cancelled" } })}\n`);
+  await abortPromise;
+  assert.equal(abortDone, true);
   await promptPromise;
   await busy.close();
   await worker.close();

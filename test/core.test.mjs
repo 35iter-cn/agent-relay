@@ -2109,6 +2109,50 @@ test("TC-RPC43 a refused steer becomes its own round instead of a phantom delive
   assert.equal(jobs.some((job) => job.inbound?.messageId === "m-2"), true, "the message keeps its own round");
 });
 
+test("TC-RPC44 an ACP worker replaces the running turn instead of steering into it", async () => {
+  const worker = {
+    mode: "acp",
+    steerMode: "none",
+    pid: 4242,
+    prompts: [],
+    aborts: 0,
+    exited: () => false,
+    onEvent: () => () => {},
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses_acp", isStreaming: false }),
+    command: async () => ({}),
+    prompt: async ({ text }) => {
+      worker.prompts.push(text);
+      return "started";
+    },
+    steer: async () => null,
+    abort: async () => {
+      worker.aborts += 1;
+      return { ok: true };
+    },
+    kill() {},
+    stderrTail: () => "",
+  };
+  const { core, replies } = harness({
+    adapterOverrides: { worker: "opencode" },
+    deps: { workerFactory: () => worker },
+  });
+
+  await core.handle(inbound({ text: "第一句" }));
+  await tick();
+  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  for (let i = 0; i < 30 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+
+  const jobs = Object.values(core.state.jobs);
+  assert.equal(worker.aborts, 1, "the running ACP turn is stopped, not steered into");
+  assert.equal(jobs.length, 2, "the message gets its own round");
+  assert.equal(jobs.find((job) => job.inbound?.text === "第一句")?.status, "interrupted");
+  assert.equal(worker.prompts.length, 2, "the new text starts the next turn");
+  assert.match(worker.prompts[0], /第一句/);
+  assert.match(worker.prompts[1], /第二句/);
+  assert.equal(replies.some((row) => String(row.text).includes("INTERRUPTED")), false, "no restart notice: the new message is already in the thread");
+});
+
 test("TC-RPC14 a reply in a notice's thread interjects the running turn instead of queueing a second job", async () => {
   const child = fakeRpcChild({ answer: "答案", hold: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });

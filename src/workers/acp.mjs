@@ -3,6 +3,7 @@ import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-fram
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
+const ABORT_SETTLE_MS = 10_000;
 
 /**
  * Shared ACP worker: newline JSON-RPC over stdio, Pi-shaped events for core.
@@ -62,6 +63,7 @@ export function createAcpWorker({
   let assistantText = "";
   let turnOpen = false;
   let promptBusy = false;
+  let activePrompt = null;
   let steerDegraded = 0;
 
   function write(record) {
@@ -253,6 +255,8 @@ export function createAcpWorker({
 
   return {
     mode: "acp",
+    /** No mid-turn interjection: ACP refuses a second prompt on a live session. */
+    steerMode: "none",
     kind,
     pid: child.pid ?? null,
     session,
@@ -284,7 +288,13 @@ export function createAcpWorker({
       promptBusy = true;
       // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
       emit({ type: "turn_waiting" });
-      const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      activePrompt = request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      let result;
+      try {
+        result = await activePrompt;
+      } finally {
+        activePrompt = null;
+      }
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(stopReason);
       return "started";
@@ -304,8 +314,19 @@ export function createAcpWorker({
       return null;
     },
     abort: async () => {
+      const inflight = activePrompt;
       notify("session/cancel", { sessionId });
-      settleTurn("cancelled");
+      if (!inflight) {
+        settleTurn("cancelled");
+        return { ok: true };
+      }
+      // ACP answers the cancelled prompt with `cancelled`; wait for it before the
+      // next prompt goes out, or it is refused as "already has an active prompt".
+      const timedOut = await Promise.race([
+        inflight.then(() => false).catch(() => false),
+        new Promise((resolve) => setTimeout(() => resolve(true), ABORT_SETTLE_MS)),
+      ]);
+      if (timedOut) settleTurn("cancelled");
       return { ok: true };
     },
     close: async () => {

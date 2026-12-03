@@ -562,6 +562,8 @@ export function createAcpPool({
       const slot = ensureSlot(sessionId, key);
       return {
         mode: "acp",
+        /** No mid-turn interjection: ACP refuses a second prompt on a live session. */
+        steerMode: "none",
         kind,
         pid: pool.pid,
         poolId: id,
@@ -576,7 +578,12 @@ export function createAcpPool({
         state: async () => api.state({ sessionId }),
         prompt: async ({ text }) => api.prompt({ sessionId, text }),
         steer: async ({ text }) => api.steer({ sessionId, text }),
-        abort: async () => api.cancelSession(sessionId),
+        abort: async () => {
+          api.cancelSession(sessionId);
+          // Wait for the cancelled turn to answer; a new prompt before that is refused.
+          await api.waitSettled(sessionId, 10_000);
+          return { ok: true };
+        },
         waitSettled: (timeoutMs) => api.waitSettled(sessionId, timeoutMs),
         hasOtherRunning: () => api.hasOtherRunning(sessionId),
         setWakeBusy: (busy) => api.setWakeBusy(sessionId, busy),

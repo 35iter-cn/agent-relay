@@ -2101,19 +2101,19 @@ export function createCore({ adapter, config, deps = {} }) {
     }
   }
 
-  async function interrupt(job) {
+  async function interrupt(job, { notice = true } = {}) {
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
-    if (!job.noticeSent && !job.ephemeral) {
+    if (notice && !job.noticeSent && !job.ephemeral) {
       try {
         await adapter.reply(sendContext(job), prompts.interrupt());
       } catch (error) {
         log("error", "interrupt-reply", String(error?.message ?? error));
       }
-      await clearProgress(job);
       job.noticeSent = true;
     }
+    await clearProgress(job);
     clearTurnWaiting(job);
     clearSyntheticBuffer(job.key);
     await dropReceipts(job);
@@ -2576,7 +2576,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const keyed = { ...inbound, key, session: adapter.sessionFor(key), rootText: state.convs[key]?.rootText ?? inbound.text };
     // A reply in a notice's thread is still a word to the turn that thread belongs to:
     // while that turn runs it interjects, instead of queueing a second job behind it.
-    if (await deliveredAsSteer(keyed)) {
+    if (await replaceRunningTurn(keyed)) {
+      // Falls through to a job of its own.
+    } else if (await deliveredAsSteer(keyed)) {
       appendLog({ event: "bound-steer", job: state.seen[inbound.dedupeId] ?? null, key });
       return "steered";
     }
@@ -2873,6 +2875,28 @@ export function createCore({ adapter, config, deps = {} }) {
     return { job: target.job.id, outcome: "steered" };
   }
 
+  /**
+   * ACP refuses a second prompt on a live session, so a new message *replaces*
+   * the running turn instead of waiting behind it: stop the turn, then let the
+   * message become its own job. A harness with a native steer keeps steering.
+   */
+  async function replaceRunningTurn(inbound) {
+    const worker = workers.get(inbound.key);
+    if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
+    const activeId = state.convs[inbound.key]?.activeJob;
+    const active = activeId ? state.jobs[activeId] : null;
+    if (!active || isFinished(active)) return false;
+    appendLog({ event: "interject-cancel", job: active.id, key: inbound.key });
+    try {
+      await worker.abort?.();
+    } catch (error) {
+      log("warn", "interject-abort", String(error?.message ?? error));
+    }
+    // No "reply to continue" notice: the message that caused the stop is already here.
+    await interrupt(active, { notice: false });
+    return true;
+  }
+
   async function deliveredAsSteer(inbound) {
     const target = await steerTarget(inbound);
     if (!target) return false;
@@ -2920,7 +2944,9 @@ export function createCore({ adapter, config, deps = {} }) {
       return "duplicate";
     }
     if (notice) return handleNoticeReply(inbound, notice);
-    if (await deliveredAsSteer(inbound)) return "steered";
+    if (await replaceRunningTurn(inbound)) {
+      // Fall through: the new message becomes its own round, and the worker is idle now.
+    } else if (await deliveredAsSteer(inbound)) return "steered";
 
     const job = acceptJob(inbound);
     const live = workers.get(inbound.key);
