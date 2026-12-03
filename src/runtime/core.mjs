@@ -1104,6 +1104,17 @@ export function createCore({ adapter, config, deps = {} }) {
   async function applyWorkerResult(job, entry, inbound, { text, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false }) {
     disarmStallTimer(inbound.key);
     children.delete(inbound.key);
+    // A turn that was stopped on purpose still settles: its unfinished text (or an
+    // empty-run marker) must not be posted as an answer, and the interrupted status
+    // must not be overwritten. Keep the text for the record only.
+    if (isFinished(job)) {
+      if (text) job.raw = String(text);
+      job.updatedAt = isoNow();
+      save();
+      appendLog({ event: "late-result-dropped", job: job.id, key: inbound.key, chars: String(text ?? "").length, status });
+      runtimeInbounds.delete(job.id);
+      return;
+    }
     appendLog({ event: "done", job: job.id, key: inbound.key, session: entry.session, exit, killed, elapsedMs: now() - started, mode });
     const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
     if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
@@ -2887,13 +2898,16 @@ export function createCore({ adapter, config, deps = {} }) {
     const active = activeId ? state.jobs[activeId] : null;
     if (!active || isFinished(active)) return false;
     appendLog({ event: "interject-cancel", job: active.id, key: inbound.key });
+    // Mark the job interrupted *before* the worker settles: the cancelled turn emits
+    // its final message_end and agent_settled, and the stale result must find a
+    // finished job, not a live one.
+    // No "reply to continue" notice: the message that caused the stop is already here.
+    await interrupt(active, { notice: false });
     try {
       await worker.abort?.();
     } catch (error) {
       log("warn", "interject-abort", String(error?.message ?? error));
     }
-    // No "reply to continue" notice: the message that caused the stop is already here.
-    await interrupt(active, { notice: false });
     return true;
   }
 

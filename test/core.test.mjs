@@ -2110,6 +2110,8 @@ test("TC-RPC43 a refused steer becomes its own round instead of a phantom delive
 });
 
 test("TC-RPC44 an ACP worker replaces the running turn instead of steering into it", async () => {
+  const listeners = new Set();
+  let resolvePrompt = null;
   const worker = {
     mode: "acp",
     steerMode: "none",
@@ -2117,17 +2119,26 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
     prompts: [],
     aborts: 0,
     exited: () => false,
-    onEvent: () => () => {},
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     onExit: () => () => {},
     state: async () => ({ sessionId: "ses_acp", isStreaming: false }),
     command: async () => ({}),
-    prompt: async ({ text }) => {
+    prompt: ({ text }) => {
       worker.prompts.push(text);
-      return "started";
+      return new Promise((resolve) => (resolvePrompt = resolve));
     },
     steer: async () => null,
     abort: async () => {
       worker.aborts += 1;
+      const emit = (record) => {
+        for (const listener of [...listeners]) listener(record);
+      };
+      emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "半截回答" }], stopReason: "aborted" } });
+      emit({ type: "agent_settled", aborted: true });
+      resolvePrompt?.("started");
       return { ok: true };
     },
     kill() {},
@@ -2142,6 +2153,7 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
   await tick();
   await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
   for (let i = 0; i < 30 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
 
   const jobs = Object.values(core.state.jobs);
   assert.equal(worker.aborts, 1, "the running ACP turn is stopped, not steered into");
@@ -2150,6 +2162,7 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
   assert.equal(worker.prompts.length, 2, "the new text starts the next turn");
   assert.match(worker.prompts[0], /第一句/);
   assert.match(worker.prompts[1], /第二句/);
+  assert.equal(replies.some((row) => String(row.text).includes("半截回答")), false, "the cancelled turn's partial text is not posted");
   assert.equal(replies.some((row) => String(row.text).includes("INTERRUPTED")), false, "no restart notice: the new message is already in the thread");
 });
 
