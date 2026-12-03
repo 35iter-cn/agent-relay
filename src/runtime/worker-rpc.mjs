@@ -112,6 +112,8 @@ export function createRpcWorker({ bin, session, cwd, env = {}, log = () => {}, d
 
   return {
     mode: "rpc",
+    /** The harness takes a steer mid-turn. */
+    steerMode: "native",
     pid: child.pid ?? null,
     session,
     exited: () => exited,

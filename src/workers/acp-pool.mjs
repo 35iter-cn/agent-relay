@@ -55,6 +55,7 @@ export function createAcpPool({
   let exited = null;
   let ready = null;
   let supportsClose = false;
+  let steeringSupported = false;
   let closed = false;
 
   function write(record) {
@@ -334,6 +335,7 @@ export function createAcpPool({
       if (result && typeof result === "object") {
         const caps = result.agentCapabilities ?? result;
         supportsClose = Boolean(caps?.sessionCapabilities?.close ?? result.sessionCapabilities?.close);
+        steeringSupported = Boolean(result?._meta?.steering?.supported);
       }
       return true;
     })();
@@ -405,6 +407,10 @@ export function createAcpPool({
     get supportsClose() {
       return supportsClose;
     },
+    /** True when the harness advertises `_meta.steering` (opencode does). */
+    get supportsSteering() {
+      return steeringSupported;
+    },
     get bin() {
       return pool.bin;
     },
@@ -438,11 +444,17 @@ export function createAcpPool({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      const prompt = [{ type: "text", text: String(text ?? "") }];
+      if (steeringSupported) {
+        // Non-standard extension opencode advertises in `_meta.steering`.
+        const result = await request("_session/steering", { sessionId, prompt }, 30_000);
+        return result?.outcome === "injected" ? "steered" : null;
+      }
+      // ACP v1 allows one active prompt per session: a second `session/prompt` is
+      // refused, not queued. Return null so core cancels or queues instead of
+      // recording a delivery that never happened.
       log("warn", "steer-degraded", sessionId);
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
-        log("warn", "steer-queue", String(error?.message ?? error)),
-      );
-      return "queued";
+      return null;
     },
     /** Cancel notification only: the turn settles when the agent sends its terminal. */
     cancelSession(sessionId) {
@@ -562,6 +574,10 @@ export function createAcpPool({
       const slot = ensureSlot(sessionId, key);
       return {
         mode: "acp",
+        /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+        get steerMode() {
+          return api.supportsSteering ? "native" : "none";
+        },
         kind,
         pid: pool.pid,
         poolId: id,
@@ -576,7 +592,12 @@ export function createAcpPool({
         state: async () => api.state({ sessionId }),
         prompt: async ({ text }) => api.prompt({ sessionId, text }),
         steer: async ({ text }) => api.steer({ sessionId, text }),
-        abort: async () => api.cancelSession(sessionId),
+        abort: async () => {
+          api.cancelSession(sessionId);
+          // Wait for the cancelled turn to answer; a new prompt before that is refused.
+          await api.waitSettled(sessionId, 10_000);
+          return { ok: true };
+        },
         waitSettled: (timeoutMs) => api.waitSettled(sessionId, timeoutMs),
         hasOtherRunning: () => api.hasOtherRunning(sessionId),
         setWakeBusy: (busy) => api.setWakeBusy(sessionId, busy),

@@ -1799,7 +1799,7 @@ test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the 
   assert.notEqual(core.state.seen.b, "legacy");
 });
 
-function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null } = {}) {
+function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false } = {}) {
   const child = new EventEmitter();
   child.pid = 888001;
   child.written = [];
@@ -1831,7 +1831,14 @@ function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "�
         else setImmediate(settle);
         return;
       }
-      if (record.type === "steer") return respond({ disposition: "queued" });
+      if (record.type === "steer") {
+        if (refuseSteer) {
+          return setImmediate(() =>
+            child.stdout.emit("data", `${JSON.stringify({ id: record.id, type: "response", command: "steer", success: false, error: "Session already has an active prompt" })}\n`),
+          );
+        }
+        return respond({ disposition: "queued" });
+      }
       if (record.type === "clear_queue") return respond({ steering: [], followUp: [] });
       return respond({});
     },
@@ -2087,6 +2094,76 @@ test("TC-RPC9 a second message lands as a steer on the running job instead of a 
   assert.equal(jobs[0].steers[0].text, "第二句");
   assert.equal(child.written.filter((record) => record.type === "steer").length, 1);
   assert.equal(replies.length, 1);
+});
+
+test("TC-RPC43 a refused steer becomes its own round instead of a phantom delivery", async () => {
+  const child = fakeRpcChild({ answer: "答案", hold: true, refuseSteer: true });
+  const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "第一句" }));
+  await tick();
+  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  await tick();
+  const jobs = Object.values(core.state.jobs);
+  assert.equal(jobs.length, 2, "a refused steer must not be recorded as delivered");
+  assert.equal(jobs[0].steers?.length ?? 0, 0, "the running job keeps no steer it never took");
+  assert.equal(jobs.some((job) => job.inbound?.messageId === "m-2"), true, "the message keeps its own round");
+});
+
+test("TC-RPC44 an ACP worker replaces the running turn instead of steering into it", async () => {
+  const listeners = new Set();
+  let resolvePrompt = null;
+  const worker = {
+    mode: "acp",
+    steerMode: "none",
+    pid: 4242,
+    prompts: [],
+    aborts: 0,
+    exited: () => false,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses_acp", isStreaming: false }),
+    command: async () => ({}),
+    prompt: ({ text }) => {
+      worker.prompts.push(text);
+      return new Promise((resolve) => (resolvePrompt = resolve));
+    },
+    steer: async () => null,
+    abort: async () => {
+      worker.aborts += 1;
+      const emit = (record) => {
+        for (const listener of [...listeners]) listener(record);
+      };
+      emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "半截回答" }], stopReason: "aborted" } });
+      emit({ type: "agent_settled", aborted: true });
+      resolvePrompt?.("started");
+      return { ok: true };
+    },
+    kill() {},
+    stderrTail: () => "",
+  };
+  const { core, replies } = harness({
+    adapterOverrides: { worker: "opencode" },
+    deps: { workerFactory: () => worker },
+  });
+
+  await core.handle(inbound({ text: "第一句" }));
+  await tick();
+  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  for (let i = 0; i < 30 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
+
+  const jobs = Object.values(core.state.jobs);
+  assert.equal(worker.aborts, 1, "the running ACP turn is stopped, not steered into");
+  assert.equal(jobs.length, 2, "the message gets its own round");
+  assert.equal(jobs.find((job) => job.inbound?.text === "第一句")?.status, "interrupted");
+  assert.equal(worker.prompts.length, 2, "the new text starts the next turn");
+  assert.match(worker.prompts[0], /第一句/);
+  assert.match(worker.prompts[1], /第二句/);
+  assert.equal(replies.some((row) => String(row.text).includes("半截回答")), false, "the cancelled turn's partial text is not posted");
+  assert.equal(replies.some((row) => String(row.text).includes("INTERRUPTED")), false, "no restart notice: the new message is already in the thread");
 });
 
 test("TC-RPC14 a reply in a notice's thread interjects the running turn instead of queueing a second job", async () => {

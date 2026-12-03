@@ -58,6 +58,7 @@ export function createOmpWorker({
 
   return {
     mode: "rpc",
+    steerMode: "native",
     kind: "omp",
     pid: worker.pid,
     session,

@@ -33,11 +33,12 @@ export function createGrokWorker({
     resumeSessionId,
     // Grok also emits a vendor alias for prompt completion.
     promptCompleteMethods: ["session/prompt_complete", "_x.ai/session/prompt_complete"],
-    handshake: async ({ request, log, cwd: workdir, resumeSessionId: resume, setSessionId }) => {
-      await request("initialize", {
+    handshake: async ({ request, log, cwd: workdir, resumeSessionId: resume, setSessionId, setSteering }) => {
+      const init = await request("initialize", {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
       });
+      setSteering?.(init?._meta?.steering?.supported);
       const auth = await request("authenticate", { methodId: "cached_token", _meta: { headless: true } }).catch((error) => {
         log("warn", "acp-auth", String(error?.message ?? error));
         return null;

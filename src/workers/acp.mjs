@@ -3,6 +3,7 @@ import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-fram
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
+const ABORT_SETTLE_MS = 10_000;
 
 /**
  * Shared ACP worker: newline JSON-RPC over stdio, Pi-shaped events for core.
@@ -62,6 +63,8 @@ export function createAcpWorker({
   let assistantText = "";
   let turnOpen = false;
   let promptBusy = false;
+  let activePrompt = null;
+  let steering = false;
   let steerDegraded = 0;
 
   function write(record) {
@@ -245,6 +248,9 @@ export function createAcpWorker({
       setSessionId: (id) => {
         sessionId = id;
       },
+      setSteering: (value) => {
+        steering = Boolean(value);
+      },
     });
     sessionId = id ?? sessionId;
     if (!sessionId) throw new Error("acp handshake returned no sessionId");
@@ -253,6 +259,10 @@ export function createAcpWorker({
 
   return {
     mode: "acp",
+    /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+    get steerMode() {
+      return steering ? "native" : "none";
+    },
     kind,
     pid: child.pid ?? null,
     session,
@@ -284,7 +294,13 @@ export function createAcpWorker({
       promptBusy = true;
       // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
       emit({ type: "turn_waiting" });
-      const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      activePrompt = request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      let result;
+      try {
+        result = await activePrompt;
+      } finally {
+        activePrompt = null;
+      }
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(stopReason);
       return "started";
@@ -295,17 +311,35 @@ export function createAcpWorker({
         await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
         return "started";
       }
+      const prompt = [{ type: "text", text: String(text ?? "") }];
+      if (steering) {
+        // Non-standard extension opencode advertises in `_meta.steering`: the text
+        // joins the running turn at the next step boundary. No cancel, no loss.
+        const result = await request("_session/steering", { sessionId, prompt }, 30_000);
+        return result?.outcome === "injected" ? "steered" : null;
+      }
+      // ACP v1 allows one active prompt per session: a second `session/prompt` is
+      // refused, not queued. Do not send it and do not claim it landed — returning
+      // null hands the message back to core, which either cancels this turn
+      // (`steerMode: none`) or queues the message behind it.
       steerDegraded += 1;
       log("warn", "steer-degraded", session, `count=${steerDegraded}`);
-      // Mid-turn prompt may queue on the harness; fire-and-forget and tell core it was accepted as queue.
-      request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0).catch((error) =>
-        log("warn", "steer-queue", String(error?.message ?? error)),
-      );
-      return "queued";
+      return null;
     },
     abort: async () => {
+      const inflight = activePrompt;
       notify("session/cancel", { sessionId });
-      settleTurn("cancelled");
+      if (!inflight) {
+        settleTurn("cancelled");
+        return { ok: true };
+      }
+      // ACP answers the cancelled prompt with `cancelled`; wait for it before the
+      // next prompt goes out, or it is refused as "already has an active prompt".
+      const timedOut = await Promise.race([
+        inflight.then(() => false).catch(() => false),
+        new Promise((resolve) => setTimeout(() => resolve(true), ABORT_SETTLE_MS)),
+      ]);
+      if (timedOut) settleTurn("cancelled");
       return { ok: true };
     },
     close: async () => {
