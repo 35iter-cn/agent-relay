@@ -21,6 +21,13 @@ export const DEFAULTS = {
     budget: { graceMs: 10 * 60_000 },
     loop: { noticeMs: 45 * 60_000, renoticeMs: 2 * 3_600_000, noticeMax: 3, parkMs: 6 * 3_600_000 },
     restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
+    // ACP session pool (grok/opencode). Idle 3h is hard-coded in core, not here.
+    pool: {
+      enabled: false,
+      maxSessions: 3,
+      maxAgeMs: 4 * 3_600_000,
+      firstFrameMs: 30 * 60_000,
+    },
   },
 };
 
@@ -91,6 +98,12 @@ export function resolveOptions(section = {}) {
     if (typeof expected === "number") {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
         problems.push(`relay.${path}: expected a non-negative number, got ${JSON.stringify(value)}`);
+      }
+      continue;
+    }
+    if (typeof expected === "boolean") {
+      if (typeof value !== "boolean") {
+        problems.push(`relay.${path}: expected a boolean, got ${JSON.stringify(value)}`);
       }
       continue;
     }

@@ -35,6 +35,9 @@ function controllableWorker() {
     async state() {
       return { sessionId: "ses-test" };
     },
+    async command() {
+      return { sessionId: "ses-test" };
+    },
     async prompt(text) {
       worker.prompts.push(text);
       return "started";

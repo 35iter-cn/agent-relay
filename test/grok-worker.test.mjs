@@ -72,8 +72,11 @@ test("TC-MB13b grok ACP worker handshakes, prompts, and emits Pi-shaped settle e
 
   const disposition = await worker.prompt({ text: "hi" });
   assert.equal(disposition, "started");
+  assert.ok(events.includes("turn_waiting"), `expected turn_waiting before content, got ${events}`);
+  assert.ok(events.includes("turn_start"), `expected turn_start on first content, got ${events}`);
   assert.ok(events.includes("message_end"));
   assert.ok(events.includes("agent_settled"));
+  assert.ok(events.indexOf("turn_waiting") < events.indexOf("turn_start"));
   const prompt = child.written.find((m) => m.method === "session/prompt");
   assert.equal(prompt.params.sessionId, "sess-grok-1");
   assert.match(JSON.stringify(prompt.params.prompt), /hi/);

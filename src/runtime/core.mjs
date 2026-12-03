@@ -94,9 +94,16 @@ export function createCore({ adapter, config, deps = {} }) {
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const opts = config.options?.relay ?? DEFAULTS.relay;
+  const poolOpts = {
+    enabled: Boolean(opts.pool?.enabled),
+    maxSessions: opts.pool?.maxSessions ?? 3,
+    maxAgeMs: opts.pool?.maxAgeMs ?? 4 * 3_600_000,
+    firstFrameMs: opts.pool?.firstFrameMs ?? 30 * 60_000,
+  };
   const timingDefaults = {
     stallMs: opts.stall.silenceMs,
     toolStallMs: opts.stall.toolMs,
+    firstFrameMs: poolOpts.firstFrameMs,
     roundMaxMs: opts.turn.roundMaxMs,
     loopNoticeMs: opts.loop.noticeMs,
     loopRenoticeMs: opts.loop.renoticeMs,
@@ -191,6 +198,42 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function checkStall(job) {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
+    // Before first content frame: only firstFrameMs applies (emoji stays inbox_tray).
+    if (job.waitingFirstFrame) {
+      const waitingAt = Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
+      const silenceMs = now() - waitingAt;
+      if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
+      job.stallNotifiedAt = isoNow();
+      job.stallSilenceMs = silenceMs;
+      job.stallReason = "first_frame";
+      job.stallTool = null;
+      job.stallRunningMs = null;
+      job.lastActivityAt = isoAt(waitingAt);
+      save();
+      appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, pid: job.lease?.pid ?? null });
+      try {
+        return await notices.emit({
+          title: NOTICE_TITLES.stall,
+          group: SYSTEM_GROUP,
+          botId: botIdOfJob(job),
+          text: prompts.stallNotice({
+            task: oneLine(state.convs?.[job.key]?.rootText || job.inbound?.rootText || ""),
+            round: "",
+            stuck: stallStuckText({ silenceMs, reason: "silent" }),
+            job: jobLabel(job),
+            identity: identityLines(job),
+            lastProgress: localStamp(waitingAt),
+            silenceMinutes: Math.max(1, Math.round(silenceMs / 60_000)),
+            kind: kindOf(job),
+            roundCapMinutes: Math.round(timings.roundMaxMs / 60_000),
+            parkMinutes: Math.round(timings.loopParkMs / 60_000),
+          }),
+        });
+      } catch (error) {
+        log("error", "stall-notify", String(error?.message ?? error));
+        return null;
+      }
+    }
     const { kind, at, tool } = progress(job, job.session);
     const silenceMs = now() - at;
     if (!Number.isFinite(silenceMs)) return null;
@@ -914,6 +957,44 @@ export function createCore({ adapter, config, deps = {} }) {
     void progressPromise;
   }
 
+  /** Conversation emoji: accepted → inbox_tray until first content frame. */
+  function markTurnWaiting(job) {
+    job.waitingFirstFrame = true;
+    job.turnWaitingAt = now();
+    appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
+  }
+
+  async function ensureAcceptedReceipt(job) {
+    if ((job.receipts ?? []).length) return;
+    const inbound = job.inbound ?? runtimeInbound(job);
+    if (!inbound?.messageId) return;
+    const receipt = await addReceipt(inbound);
+    if (!receipt) return;
+    job.receipts = [...(job.receipts ?? []), receipt];
+    job.updatedAt = isoNow();
+    save();
+  }
+
+  /** Swap inbox_tray → thinking_face once turn_start / first content arrives. */
+  async function markTurnStarted(job) {
+    if (job.progress && !job.waitingFirstFrame) {
+      job.activity = { at: now(), open: job.activity?.open ?? null };
+      return;
+    }
+    const wasWaiting = Boolean(job.waitingFirstFrame);
+    job.waitingFirstFrame = false;
+    job.turnStartedAt = now();
+    if (wasWaiting) appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
+    await dropReceipts(job);
+    if (!job.progress) startProgress(job);
+    job.activity = { at: now(), open: job.activity?.open ?? null };
+  }
+
+  function clearTurnWaiting(job) {
+    job.waitingFirstFrame = false;
+    job.turnWaitingAt = null;
+  }
+
   function spawnWorker(job, entry, inbound, prompt, full) {
     appendLog({ event: "dispatch", job: job.id, key: inbound.key, session: entry.session, full, mode: "rpc" });
     return runRpcJob(job, entry, inbound, prompt, full);
@@ -1305,10 +1386,20 @@ export function createCore({ adapter, config, deps = {} }) {
       rememberDeliveryCtx(key, inbound);
       const onJobEvent = (record) => {
         if (record.type === "agent_settled") {
+          clearTurnWaiting(job);
           settle({ aborted: Boolean(record.aborted) });
           return;
         }
+        if (record.type === "turn_waiting") {
+          markTurnWaiting(job);
+          return;
+        }
+        if (record.type === "turn_start") {
+          void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
+          return;
+        }
         if (record.type === "tool_execution_start") {
+          if (job.waitingFirstFrame) void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
           job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: headOfArgs(record.args), tools: [] } };
           return;
         }
@@ -1316,8 +1407,12 @@ export function createCore({ adapter, config, deps = {} }) {
           job.activity = { at: now(), open: null };
           return;
         }
-        if (record.type === "turn_start" || record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
-          job.activity = { at: now(), open: job.activity?.open ?? null };
+        if (record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
+          if (job.waitingFirstFrame && (record.type === "message_start" || record.type === "message_update")) {
+            void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
+          } else {
+            job.activity = { at: now(), open: job.activity?.open ?? null };
+          }
           return;
         }
         if (record.type === "message_end" && record.message?.role === "assistant") {
@@ -1342,12 +1437,25 @@ export function createCore({ adapter, config, deps = {} }) {
       sessionJobHandlers.set(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle({ exit: true, code, signal }));
       children.set(key, worker);
-      job.lease = { pid: worker.pid ?? null, startTicks: worker.pid ? readStartTicks(worker.pid) : null, startedAt: now() };
+      job.lease = {
+        pid: worker.pid ?? null,
+        startTicks: worker.pid ? readStartTicks(worker.pid) : null,
+        startedAt: now(),
+        poolId: worker.poolId ?? null,
+        sessionId: worker.acpSessionId ?? null,
+        instanceId,
+      };
       job.startedAt = started;
       job.updatedAt = isoNow();
       save();
       armStallTimer(job, key);
-      startProgress(job);
+      // Conversation: inbox_tray until turn_start; notice/loop keep thinking_face immediately.
+      if (kindOf(job) === "conversation") {
+        markTurnWaiting(job);
+        await ensureAcceptedReceipt(job);
+      } else {
+        startProgress(job);
+      }
 
       let disposition = "started";
       try {
@@ -1791,6 +1899,8 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       job.noticeSent = true;
     }
+    clearTurnWaiting(job);
+    await dropReceipts(job);
     job.status = isScheduled(job) ? "cancelled" : "interrupted";
     job.error = isScheduled(job) ? "interrupted" : job.error;
     job.lease = null;

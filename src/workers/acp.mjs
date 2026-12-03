@@ -282,7 +282,8 @@ export function createAcpWorker({
       assistantText = "";
       turnOpen = false;
       promptBusy = true;
-      emit({ type: "turn_start" });
+      // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
+      emit({ type: "turn_waiting" });
       const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(stopReason);
