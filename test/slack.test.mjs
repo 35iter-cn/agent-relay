@@ -583,7 +583,9 @@ test("TC-12 the slack reply rules in common ask for a labelled link and leave th
   assert.doesNotMatch(rules, /表格/);
   assert.match(rules, /一行一个图片地址引用/);
   assert.match(rules, /`!\[\]\(\/绝对路径\.png\)`/);
-  assert.match(rules, /发给谁就用 `@`/);
+  assert.match(rules, /`@名字:ID`/);
+  assert.doesNotMatch(rules, /发给谁就用 `@`/);
+  assert.doesNotMatch(rules, /行首/);
 });
 
 export function slackConfig(section = {}) {

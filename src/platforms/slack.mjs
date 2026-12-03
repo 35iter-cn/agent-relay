@@ -6,6 +6,7 @@ import { deliveryError } from "../jobs/delivery.mjs";
 import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
+import { expandAddressMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
@@ -115,7 +116,7 @@ export function createMediaUploader({ channel, token, log = () => {}, reply, fet
 const MARKDOWN_REJECTED = new Set(["msg_too_long", "invalid_arguments", "invalid_blocks", "invalid_blocks_format", "msg_blocks_too_long"]);
 
 export async function sendMarkdown(api, method, { text, ...rest }, log = () => {}) {
-  const source = normalizeSlackMarkdown(text);
+  const source = normalizeSlackMarkdown(expandAddressMentions(text));
   const res = await api(method, { ...rest, markdown_text: source });
   if (res.ok || !MARKDOWN_REJECTED.has(res.error)) return res;
   log("warn", "markdown-rejected", method, res.error);
@@ -527,15 +528,16 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
    * Both bot sockets see the same event in this process, so one `ts` counts once.
    */
   function relayHopAllowed(thread, ts) {
-    if (!state || !thread || !ts) return true;
+    if (!state || !thread || !ts) return { allowed: true, firstBlock: false };
     state.meta = state.meta ?? {};
     const hops = (state.meta.threadRelayHops = state.meta.threadRelayHops ?? {});
-    const verdict = relayHopVerdict(hops[thread], { ts, max: MAX_RELAY_HOPS });
+    const max = Number(config?.options?.relay?.maxRelayHops ?? MAX_RELAY_HOPS);
+    const verdict = relayHopVerdict(hops[thread], { ts, max });
     if (verdict.next !== hops[thread]) {
       hops[thread] = verdict.next;
       coreRef?.save?.();
     }
-    return verdict.allowed;
+    return { allowed: verdict.allowed, firstBlock: verdict.firstBlock };
   }
 
   function resetRelayHops(thread) {
@@ -543,6 +545,19 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!(thread in state.meta.threadRelayHops)) return;
     delete state.meta.threadRelayHops[thread];
     coreRef?.save?.();
+  }
+
+  /** Tell the thread once that the bots stopped talking to each other. */
+  async function postHopNotice(botId, chatId, thread, ts) {
+    const max = Number(config?.options?.relay?.maxRelayHops ?? MAX_RELAY_HOPS);
+    try {
+      await runtimeFor({ botId }).reply(
+        { chatId, replyTo: thread, messageId: ts },
+        `（自动转交已连续 ${max} 次，先停在这里。用户回一句话就继续。）`,
+      );
+    } catch (error) {
+      log("warn", "relay-hop-notice", String(error?.message ?? error));
+    }
   }
 
   /**
@@ -847,8 +862,12 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           return log("ignore", "route", event?.ts ?? "", botId);
         }
         const thread = verdict.thread;
-        if (verdict.relayed && !relayHopAllowed(thread, event.ts)) {
-          return log("ignore", "relay-hop", event?.ts ?? "", botId);
+        if (verdict.relayed) {
+          const hop = relayHopAllowed(thread, event.ts);
+          if (!hop.allowed) {
+            if (hop.firstBlock) await postHopNotice(botId, verdict.channel, thread, event.ts);
+            return log("ignore", "relay-hop", event?.ts ?? "", botId);
+          }
         }
         const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
         if (mentioned.length) setThreadSpeakers(thread, mentioned);

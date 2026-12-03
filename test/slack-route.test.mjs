@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMemberCache } from "../src/platforms/slack-membership.mjs";
-import { acceptsAuthor, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
+import { MAX_RELAY_HOPS, acceptsAuthor, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
@@ -217,11 +217,11 @@ test("TC-MB35 a bot author never inherits a speaker or the single-bot fallback",
   assert.deepEqual(alone, [], "the single present bot must not answer another bot's idle chat");
 });
 
-test("TC-MB36 the relay budget counts one message once and stops after four", () => {
+test("TC-MB36 the relay budget counts one message once and stops after the budget", () => {
   let held = null;
   const hops = [];
   for (let i = 1; i <= 5; i += 1) {
-    const verdict = relayHopVerdict(held, { ts: `1792559${i}.000100` });
+    const verdict = relayHopVerdict(held, { ts: `1792559${i}.000100`, max: 4 });
     hops.push(verdict.allowed);
     held = verdict.next;
   }
@@ -231,6 +231,18 @@ test("TC-MB36 the relay budget counts one message once and stops after four", ()
   const same = relayHopVerdict({ count: 2, ts: "1792559000.000100" }, { ts: "1792559000.000100" });
   assert.equal(same.allowed, true);
   assert.deepEqual(same.next, { count: 2, ts: "1792559000.000100" }, "the sibling socket does not double count");
+});
+
+test("TC-MB36b the default budget is eight and the block is announced once", () => {
+  let held = null;
+  for (let i = 1; i <= MAX_RELAY_HOPS; i += 1) held = relayHopVerdict(held, { ts: `1792560${i}.000100` }).next;
+  assert.equal(held.count, MAX_RELAY_HOPS);
+  const first = relayHopVerdict(held, { ts: "1792561000.000100" });
+  const second = relayHopVerdict(first.next, { ts: "1792562000.000100" });
+  assert.equal(first.allowed, false);
+  assert.equal(first.firstBlock, true);
+  assert.equal(second.allowed, false);
+  assert.equal(second.firstBlock, false, "the thread is told once per episode, not per message");
 });
 
 test("TC-MB49 the membership cache refreshes after the TTL", async () => {
