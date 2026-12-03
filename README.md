@@ -316,6 +316,8 @@ you want to change, under `relay`:
 | `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
 
+Hard-coded (not a config key): `WORKER_IDLE_MS` in `src/runtime/core.mjs` is **3 hours** — a worker with no active job is closed after that. It replaced the former ~10 minute `RPC_IDLE_MS`. Session-level delivery stays attached until that close so host auto-wake answers can still reach the original thread.
+
 A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
 `budget.keyWindowMs`, `budget.keyWindowMaxMs`) is refused at startup with its name
 and why it went away — an old config fails loudly instead of quietly keeping a limit

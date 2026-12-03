@@ -29,7 +29,10 @@ import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
 import { appendRound, findRound, listRounds, pruneHistory } from "../loops/history.mjs";
 
 const RUNAWAY_PER_HOUR = 12;
-const RPC_IDLE_MS = 10 * 60_000;
+/** Hard-coded worker idle: no active job → close after 3h. Replaces former RPC_IDLE_MS (10m). Not a config knob. */
+export const WORKER_IDLE_MS = 3 * 60 * 60 * 1000;
+/** Synthetic auto-wake settle when ACP sends no terminal; aligns with stall.silence default (10m). Tool-open pauses the timer. */
+export const SYNTHETIC_SETTLE_MS = 10 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 2_000;
 const DEFER_RETRY_MS = 2_000;
 const DEFER_MAX_ATTEMPTS = 3;
@@ -122,6 +125,14 @@ export function createCore({ adapter, config, deps = {} }) {
   const notes = new Map();
   const runtimeInbounds = new Map();
   const running = new Set();
+  /** Per-key job event handler while a user (or synthetic) job owns the session fanout. */
+  const sessionJobHandlers = new Map();
+  /** key → worker instance that currently owns the durable delivery listener. */
+  const sessionDeliveryAttached = new Map();
+  /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
+  const syntheticBuffers = new Map();
+  const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
+  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir(adapter.name);
   ensurePrivateDir(logDir);
@@ -1020,6 +1031,167 @@ export function createCore({ adapter, config, deps = {} }) {
     idleTimers.delete(key);
   }
 
+  function clearSyntheticBuffer(key) {
+    const buf = syntheticBuffers.get(key);
+    if (buf?.timer) clearTimeout(buf.timer);
+    syntheticBuffers.delete(key);
+  }
+
+  function attachSessionDelivery(key, worker) {
+    // Re-bind whenever acquireWorker installs a new process for this key.
+    if (sessionDeliveryAttached.get(key) === worker) return;
+    sessionDeliveryAttached.set(key, worker);
+    worker.onEvent((record) => {
+      if (sessionDeliveryAttached.get(key) !== worker) return; // stale process
+      const handler = sessionJobHandlers.get(key);
+      if (handler) {
+        handler(record);
+        return;
+      }
+      void handleSessionOrphanEvent(key, record).catch((error) => log("warn", "session-orphan", String(error?.message ?? error)));
+    });
+  }
+
+  function rememberDeliveryCtx(key, inbound) {
+    const entry = state.convs[key];
+    if (!entry || !inbound) return;
+    entry.deliveryCtx = {
+      chatId: inbound.chatId ?? entry.chatId ?? null,
+      replyTo: inbound.replyTo ?? null,
+      messageId: inbound.messageId ?? null,
+      threadId: inbound.threadId ?? null,
+      botId: inbound.botId ?? null,
+      authorId: inbound.authorId ?? null,
+      channelPost: inbound.channelPost ?? null,
+    };
+    if (inbound.chatId) entry.chatId = inbound.chatId;
+  }
+
+  function deliveryInboundFor(key) {
+    const entry = state.convs[key];
+    const ctx = entry?.deliveryCtx ?? {};
+    return {
+      key,
+      session: entry?.session ?? key,
+      chatId: ctx.chatId ?? entry?.chatId ?? null,
+      replyTo: ctx.replyTo ?? null,
+      messageId: ctx.messageId ?? null,
+      threadId: ctx.threadId ?? null,
+      botId: ctx.botId ?? null,
+      authorId: ctx.authorId ?? null,
+      channelPost: ctx.channelPost ?? null,
+      text: "",
+      rootText: entry?.rootText ?? "",
+      dedupeId: `synthetic-${key}-${now()}`,
+      kind: "conversation",
+    };
+  }
+
+  async function deliverSyntheticAnswer(key, text) {
+    if (keyIsBusy(key)) return;
+    const inbound = deliveryInboundFor(key);
+    const job = createJob(state, inbound, isoNow);
+    job.ephemeral = true;
+    job.status = "running";
+    job.instanceId = instanceId;
+    job.lease = { pid: workers.get(key)?.pid ?? null, startTicks: null, startedAt: now() };
+    job.startedAt = now();
+    job.updatedAt = isoNow();
+    state.jobs[job.id] = job;
+    const entry = state.convs[key] ?? { session: key, rootText: inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
+    entry.activeJob = job.id;
+    state.convs[key] = entry;
+    running.add(job.id);
+    save();
+    appendLog({ event: "synthetic-open", job: job.id, key });
+    const run = { undelivered: [], sending: Promise.resolve() };
+    try {
+      if (isQuietAnswer(text)) {
+        appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: String(text).length });
+        job.status = "done";
+        job.noop = true;
+      } else {
+        const segment = { index: 1, text, stopReason: "stop" };
+        await sendAnswerSegment(job, segment, run);
+        await run.sending;
+        if (run.undelivered.length) {
+          job.answer = run.undelivered.join("\n\n");
+          job.status = "failed";
+          job.error = "synthetic-delivery";
+        } else {
+          job.status = "done";
+          job.answer = text;
+        }
+      }
+    } catch (error) {
+      job.status = "failed";
+      job.error = String(error?.message ?? error);
+      appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
+    } finally {
+      running.delete(job.id);
+      if (entry.activeJob === job.id) entry.activeJob = null;
+      job.updatedAt = isoNow();
+      job.elapsedMs = now() - (job.startedAt ?? now());
+      save();
+      appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
+      scheduleIdleClose(key);
+      drainInbox();
+    }
+  }
+
+  function armSyntheticSettle(key) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf || buf.openTool) return;
+    if (buf.timer) clearTimeout(buf.timer);
+    buf.timer = setTimeout(() => {
+      syntheticBuffers.delete(key);
+      const text = String(buf.text ?? "").trim();
+      if (!text) return;
+      void deliverSyntheticAnswer(key, text).catch((error) => log("warn", "synthetic-settle", String(error?.message ?? error)));
+    }, syntheticSettleMs);
+    buf.timer.unref?.();
+  }
+
+  async function handleSessionOrphanEvent(key, record) {
+    if (record?.type === "tool_execution_start") {
+      const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+      buf.openTool = true;
+      if (buf.timer) clearTimeout(buf.timer);
+      buf.timer = null;
+      syntheticBuffers.set(key, buf);
+      return;
+    }
+    if (record?.type === "tool_execution_end") {
+      const buf = syntheticBuffers.get(key);
+      if (buf) {
+        buf.openTool = false;
+        syntheticBuffers.set(key, buf);
+        armSyntheticSettle(key);
+      }
+      return;
+    }
+    if (record?.type === "agent_settled") {
+      const buf = syntheticBuffers.get(key);
+      if (!buf) return;
+      if (buf.timer) clearTimeout(buf.timer);
+      syntheticBuffers.delete(key);
+      const text = String(buf.text ?? "").trim();
+      if (text) await deliverSyntheticAnswer(key, text);
+      return;
+    }
+    if (record?.type !== "message_end" || record.message?.role !== "assistant") return;
+    if (keyIsBusy(key)) return;
+    const content = Array.isArray(record.message.content) ? record.message.content : [];
+    const text = content.filter((part) => part && part.type === "text").map((part) => part.text).join("");
+    const body = String(text ?? "").trim();
+    if (!body) return;
+    // Buffer assistant text; agent_settled closes immediately when present, else SYNTHETIC_SETTLE_MS.
+    const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+    buf.text = body;
+    syntheticBuffers.set(key, buf);
+    armSyntheticSettle(key);
+  }
+
   function scheduleIdleClose(key) {
     clearIdleTimer(key);
     const timer = setTimeout(async () => {
@@ -1030,8 +1202,11 @@ export function createCore({ adapter, config, deps = {} }) {
       const worker = workers.get(key);
       if (!worker) return;
       workers.delete(key);
-      worker.close().catch((error) => log("warn", "rpc-idle-close", String(error?.message ?? error)));
-    }, RPC_IDLE_MS);
+      worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
+      if (sessionDeliveryAttached.get(key) === worker) sessionDeliveryAttached.delete(key);
+      sessionJobHandlers.delete(key);
+      clearSyntheticBuffer(key);
+    }, workerIdleMs);
     timer.unref?.();
     idleTimers.set(key, timer);
   }
@@ -1073,6 +1248,8 @@ export function createCore({ adapter, config, deps = {} }) {
     });
     workers.set(key, worker);
     children.set(key, worker);
+    attachSessionDelivery(key, worker);
+    // Keep waiter release on settle even when no job handler is attached.
     worker.onEvent((record) => {
       if (record?.type !== "agent_settled") return;
       if (!releaseWaiter(key)) return;
@@ -1124,7 +1301,9 @@ export function createCore({ adapter, config, deps = {} }) {
       const deliverSegments = kindOf(job) === "conversation";
       let settle;
       const settled = new Promise((resolve) => (settle = resolve));
-      const offEvent = worker.onEvent((record) => {
+      clearSyntheticBuffer(key);
+      rememberDeliveryCtx(key, inbound);
+      const onJobEvent = (record) => {
         if (record.type === "agent_settled") {
           settle({ aborted: Boolean(record.aborted) });
           return;
@@ -1159,7 +1338,8 @@ export function createCore({ adapter, config, deps = {} }) {
           if (!deliverSegments) return;
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
         }
-      });
+      };
+      sessionJobHandlers.set(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle({ exit: true, code, signal }));
       children.set(key, worker);
       job.lease = { pid: worker.pid ?? null, startTicks: worker.pid ? readStartTicks(worker.pid) : null, startedAt: now() };
@@ -1174,7 +1354,7 @@ export function createCore({ adapter, config, deps = {} }) {
         disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments }));
       } catch (error) {
         if (isBusyError(error)) return deferJob(job, started);
-        offEvent();
+        sessionJobHandlers.delete(key);
         offExit();
         scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
@@ -1186,13 +1366,14 @@ export function createCore({ adapter, config, deps = {} }) {
       }
 
       if (disposition === "busy") {
-        offEvent();
+        sessionJobHandlers.delete(key);
         offExit();
         return deferJob(job, started);
       }
       const outcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
-      offEvent();
+      // Drop the job handler but keep the durable session delivery listener for auto-wake.
+      sessionJobHandlers.delete(key);
       offExit();
       scheduleIdleClose(key);
       const note = notes.get(key);

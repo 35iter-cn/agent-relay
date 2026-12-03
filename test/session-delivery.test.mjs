@@ -1,0 +1,221 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { EventEmitter } from "node:events";
+import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/core.mjs";
+import { emptyState } from "../src/state/schema.mjs";
+import { writeJsonAtomic } from "../src/shared/json.mjs";
+import { configureTimeZone } from "../src/shared/time.mjs";
+
+configureTimeZone("Asia/Shanghai");
+
+test("TC-AP15a WORKER_IDLE_MS is hard-coded to 3h", () => {
+  assert.equal(WORKER_IDLE_MS, 3 * 60 * 60 * 1000);
+  assert.equal(SYNTHETIC_SETTLE_MS, 10 * 60 * 1000);
+});
+
+function controllableWorker() {
+  const listeners = new Set();
+  const exitListeners = new Set();
+  const worker = {
+    mode: "rpc",
+    pid: 424242,
+    prompts: [],
+    exited: () => false,
+    onEvent(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onExit(fn) {
+      exitListeners.add(fn);
+      return () => exitListeners.delete(fn);
+    },
+    async state() {
+      return { sessionId: "ses-test" };
+    },
+    async prompt(text) {
+      worker.prompts.push(text);
+      return "started";
+    },
+    async steer() {
+      return "queued";
+    },
+    kill() {},
+    stderrTail: () => "",
+    emit(record) {
+      for (const fn of [...listeners]) fn(record);
+    },
+    close: async () => {},
+  };
+  return worker;
+}
+
+function harness({ worker, syntheticSettleMs = 30 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "relay-session-del-"));
+  const sessionsDir = join(dir, "sessions");
+  mkdirSync(sessionsDir, { recursive: true });
+  writeFileSync(join(sessionsDir, "2026-01-01T00-00-00_fs-th-abc.jsonl"), "{}\n");
+  const promptsDir = join(dir, "prompts");
+  mkdirSync(join(promptsDir, "sections"), { recursive: true });
+  writeFileSync(join(promptsDir, "sections", "10-common.md"), "COMMON {{user_message}}");
+  writeFileSync(join(promptsDir, "sections", "20-platform-fake.md"), "REPLY");
+  writeFileSync(join(promptsDir, "sections", "30-entry-conversation.md"), "CONV");
+  mkdirSync(join(promptsDir, "messages"), { recursive: true });
+  for (const [name, body] of [
+    ["stall-notice.md", "stall"],
+    ["restart.md", "restart"],
+    ["interrupt.md", "interrupt"],
+    ["empty-prompt.md", "EMPTY"],
+    ["budget-notice.md", "budget"],
+    ["budget-terminated.md", "capped"],
+    ["loop-running.md", "loop-run"],
+    ["loop-parked.md", "loop-park"],
+    ["terminated-cancel.md", "cancel"],
+    ["terminated-stalled.md", "stalled"],
+    ["terminated-restart.md", "re"],
+    ["terminated-loop.md", "tl"],
+  ]) writeFileSync(join(promptsDir, "messages", name), body);
+  const configDir = join(dir, ".config/agent-relay");
+  mkdirSync(configDir, { recursive: true });
+  const config = {
+    home: dir,
+    cwd: dir,
+    configDir,
+    logDir: join(dir, "logs"),
+    sessionsDir,
+    promptsDir,
+    userPromptsDir: join(configDir, "prompts"),
+    uploadsDir: join(configDir, "uploads"),
+    cli: "agent-relay",
+    readEnv: () => ({}),
+    envFile: (name) => join(configDir, name),
+    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
+    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  };
+  writeJsonAtomic(config.stateFile("fake"), emptyState());
+  const replies = [];
+  const adapter = {
+    name: "fake",
+    allowedUser: "u-ok",
+    chunkLimit: 2000,
+    timeoutMs: 1000,
+    maxWorkers: 2,
+    queueDepth: 2,
+    worker: "stub",
+    piBin: "/bin/true",
+    replyRules: "RULES",
+    sessionFor: (key) => `fs-${key}`,
+    reply: async (inbound, text) => {
+      replies.push({ key: inbound.key, text, chatId: inbound.chatId, replyTo: inbound.replyTo });
+      return { messageId: `m-${replies.length}` };
+    },
+    postNotice: async () => ({ messageId: "n1" }),
+  };
+  const w = worker ?? controllableWorker();
+  const core = createCore({
+    adapter,
+    config,
+    deps: {
+      workerFactory: () => w,
+      log: () => {},
+      syntheticSettleMs,
+      workerIdleMs: 60_000,
+    },
+  });
+  return { core, replies, worker: w };
+}
+
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+test("TC-AP12 settle then auto-wake assistant text reaches the original thread", async () => {
+  const { core, replies, worker } = harness();
+  const accepted = await core.handle({
+    key: "th-abc",
+    session: "fs-th-abc",
+    dedupeId: "m1",
+    authorId: "u-ok",
+    text: "hello",
+    chatId: "C1",
+    replyTo: "T1",
+    messageId: "M1",
+  });
+  assert.equal(accepted, "accepted");
+  await tick(30);
+  // Finish the user turn the way ACP does: message_end + agent_settled.
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  assert.ok(replies.some((r) => r.text === "first-answer"));
+
+  // Job settled: session listener must still deliver a later wake.
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "auto-wake-body" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+  const wake = replies.find((r) => r.text === "auto-wake-body");
+  assert.ok(wake, `expected auto-wake reply, got ${JSON.stringify(replies)}`);
+  assert.equal(wake.key, "th-abc");
+  assert.equal(wake.chatId, "C1");
+});
+
+test("TC-AP12b orphan NOOP after settle is not posted", async () => {
+  const { core, replies, worker } = harness();
+  await core.handle({
+    key: "th-abc",
+    session: "fs-th-abc",
+    dedupeId: "m2",
+    authorId: "u-ok",
+    text: "hi",
+    chatId: "C1",
+    replyTo: "T1",
+  });
+  await tick(30);
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  const before = replies.length;
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "NOOP" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+  assert.equal(replies.length, before);
+});
+
+test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 40 });
+  await core.handle({
+    key: "th-abc",
+    session: "fs-th-abc",
+    dedupeId: "m3",
+    authorId: "u-ok",
+    text: "hi",
+    chatId: "C1",
+    replyTo: "T1",
+  });
+  await tick(30);
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "late-wake" }], stopReason: "stop" },
+  });
+  // no agent_settled
+  await tick(120);
+  assert.ok(replies.some((r) => r.text === "late-wake"));
+});
