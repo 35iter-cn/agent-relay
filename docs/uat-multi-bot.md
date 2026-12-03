@@ -228,6 +228,16 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-26（AC-6）首帧**：`firstFrameMs` 调小，让一轮长时间不出首帧；stall 应在预算后触发，
   首帧到了切回 silence。造不出慢首帧就记「未验」，不要拿单测冒充。
 
+- **UAT-27（AC-16）RPC 工具后只投最终答复**：pi 做一件要调工具的事；Slack 只有最终答复，过程句不进。
+- **UAT-28（AC-16）pi steer**：pi 跑 `sleep 20`；期间同 thread 再发一句；收到插入回执，日志有 `steer`，
+  不排第二轮、不重复回答。
+- **UAT-29（AC-16）pi 活跃 job 不被 idle 关**：settle 后立刻起一个 `sleep 150` 的 turn；过了 `idleMs`
+  进程仍在，turn 正常结束。
+- **UAT-30（AC-16）pi 的 env 兜底**：pi 轮里 `thread read`（不带 flags）与 `schedule --key $AGENT_RELAY_KEY`
+  仍落到本 thread；这是单会话进程的兼容路径。
+- **UAT-31（AC-16）取消 pi job**：取消一个运行中的 pi job；停止通知出现，receipt/progress 摘干净。
+- **UAT-32（AC-16）omp 单轮 + idle**：omp 回一个 marker；settle 后等 `idleMs`，进程退出。
+
 ### 6.4 池化专属坑
 
 | 现象 | 原因 / 处置 |

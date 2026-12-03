@@ -402,6 +402,9 @@ export function createAcpPool({
     get maxSessions() {
       return pool.maxSessions;
     },
+    get supportsClose() {
+      return supportsClose;
+    },
     get bin() {
       return pool.bin;
     },
@@ -486,18 +489,23 @@ export function createAcpPool({
     },
     async closeSession(sessionId) {
       const slot = pool.slots.get(sessionId);
-      if (!slot) return;
+      if (!slot) return { sessionId, closed: false, supported: supportsClose };
       if (byKey && slot.key) byKey.delete(slot.key);
       for (const [childId, parentId] of [...pool.childToParent.entries()]) {
         if (parentId === sessionId || childId === sessionId) pool.childToParent.delete(childId);
       }
+      let closed = false;
       if (supportsClose) {
         // session/close is a JSON-RPC request in ACP: wait for the agent before dropping the slot.
-        await request("session/close", { sessionId }, 5_000).catch((error) => {
-          log("warn", "acp-pool-close", String(error?.message ?? error));
-        });
+        closed = await request("session/close", { sessionId }, 5_000)
+          .then(() => true)
+          .catch((error) => {
+            log("warn", "acp-pool-close", String(error?.message ?? error));
+            return false;
+          });
       }
       pool.slots.delete(sessionId);
+      return { sessionId, closed, supported: supportsClose };
     },
     setWakeBusy(sessionId, busy) {
       const slot = pool.slots.get(sessionId);

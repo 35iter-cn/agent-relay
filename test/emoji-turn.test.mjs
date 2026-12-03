@@ -51,7 +51,7 @@ function controllableWorker() {
   return worker;
 }
 
-function harness() {
+function harness({ progressDelay = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-emoji-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -117,6 +117,7 @@ function harness() {
       reactions.push({ op: "remove", name: receipt?.name ?? RECEIPT_EMOJI, messageId: receipt?.messageId });
     },
     onProgress: async ({ messageId }) => {
+      if (progressDelay) await new Promise((r) => setTimeout(r, progressDelay));
       reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId });
       return { mode: "reaction", messageId, name: PROGRESS_EMOJI };
     },
@@ -227,4 +228,21 @@ test("TC-AP11 the second turn runs the same inbox_tray → thinking_face → cle
   await tick(40);
   assert.equal(job.waitingFirstFrame, false);
   assert.equal(reactions.filter((r) => r.op === "add" && r.name === "thinking_face").length, progressAdded + 1);
+});
+
+
+test("TC-AP11b a delayed progress reaction is still removed when the turn finishes first", async () => {
+  const { core, reactions, worker } = harness({ progressDelay: 80 });
+  const base = { key: "th-fast", session: "fs-th-fast", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "m-f1", messageId: "M-f1", text: "quick" });
+  await tick(10);
+  worker.emit({ type: "turn_start" });
+  await tick(5);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(180);
+  assert.ok(reactions.some((r) => r.op === "add" && r.name === "thinking_face"), "progress added");
+  assert.ok(reactions.some((r) => r.op === "remove" && r.name === "thinking_face"), "progress removed after the delayed add");
+  const job = Object.values(core.state.jobs).find((j) => j.key === "th-fast");
+  assert.equal(job.progress, null);
 });

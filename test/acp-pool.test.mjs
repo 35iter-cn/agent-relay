@@ -120,10 +120,11 @@ test("TC-AP4 closeSession clears slot and byKey", async () => {
   });
   const { sessionId } = await pool.open({ key: "k-close" });
   assert.equal(byKey.has("k-close"), true);
-  await pool.closeSession(sessionId);
+  const closed = await pool.closeSession(sessionId);
+  assert.deepEqual(closed, { sessionId, closed: true, supported: true });
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-close"), false);
-  // Real initialize nests close under agentCapabilities; the pool must send the notification.
+  // Real initialize nests close under agentCapabilities; the pool must send the request.
   assert.ok(child.written.some((msg) => msg.method === "session/close"), "session/close is written");
 });
 
@@ -137,7 +138,8 @@ test("TC-AP4b an agent without close capability drops the slot without a session
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
   });
   const { sessionId } = await pool.open({ key: "k-noclose" });
-  await pool.closeSession(sessionId);
+  const closed = await pool.closeSession(sessionId);
+  assert.deepEqual(closed, { sessionId, closed: false, supported: false });
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-noclose"), false);
   assert.equal(child.written.some((msg) => msg.method === "session/close"), false);

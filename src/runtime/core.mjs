@@ -138,6 +138,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const running = new Set();
   /** Per-key job event handler while a user (or synthetic) job owns the session fanout. */
   const sessionJobHandlers = new Map();
+  /** jobId → in-flight progress reaction promise (not persisted on the job). */
+  const progressPromises = new Map();
   /** key → { worker, off } for the durable per-session delivery listener. */
   const sessionDelivery = new Map();
   /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
@@ -958,13 +960,31 @@ export function createCore({ adapter, config, deps = {} }) {
   function startProgress(job) {
     const progressPromise = Promise.resolve(adapter.onProgress?.(ctxOf(job)))
       .then((progress) => {
-        if (!progress) return;
+        if (!progress) return null;
         job.progress = progress;
         job.updatedAt = isoNow();
         save();
+        return progress;
       })
-      .catch((error) => log("warn", "progress", String(error?.message ?? error)));
+      .catch((error) => {
+        log("warn", "progress", String(error?.message ?? error));
+        return null;
+      });
+    progressPromises.set(job.id, progressPromise);
     void progressPromise;
+  }
+
+  /** A fast turn can finish before `onProgress` resolves; wait for it before removing. */
+  async function clearProgress(job) {
+    const pending = progressPromises.get(job.id);
+    if (pending) await pending.catch(() => null);
+    progressPromises.delete(job.id);
+    try {
+      await adapter.onProgressDone?.(ctxOf(job));
+    } catch (error) {
+      log("warn", "progress-done", String(error?.message ?? error));
+    }
+    job.progress = null;
   }
 
   /** Conversation emoji: accepted → inbox_tray until first content frame. */
@@ -1087,6 +1107,7 @@ export function createCore({ adapter, config, deps = {} }) {
     appendLog({ event: "done", job: job.id, key: inbound.key, session: entry.session, exit, killed, elapsedMs: now() - started, mode });
     const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
     if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
+      await clearProgress(job);
       job.answer = null;
       job.status = "done";
       job.lease = null;
@@ -1385,7 +1406,15 @@ export function createCore({ adapter, config, deps = {} }) {
       const binding = poolByKey.get(key);
       if (binding) {
         const pool = pools.get(binding.poolId);
-        await pool?.closeSession(binding.sessionId);
+        const closed = await pool?.closeSession(binding.sessionId);
+        appendLog({
+          event: "pool-slot-close",
+          key,
+          poolId: binding.poolId,
+          sessionId: binding.sessionId,
+          closed: Boolean(closed?.closed),
+          supported: Boolean(closed?.supported),
+        });
         poolByKey.delete(key);
         sweepPoolAge();
       } else {
@@ -1418,6 +1447,7 @@ export function createCore({ adapter, config, deps = {} }) {
         continue;
       }
       if (now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
+        appendLog({ event: "pool-recycle", poolId, slots: pool.slots.size });
         pool.recycle().catch((error) => log("warn", "pool-recycle", String(error?.message ?? error)));
         pools.delete(poolId);
       }
@@ -1897,12 +1927,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.deliveryError = undefined;
       job.deliveryRetryAt = undefined;
     }
-    try {
-      await adapter.onProgressDone?.(ctxOf(job));
-    } catch (error) {
-      log("warn", "progress-done", String(error?.message ?? error));
-    }
-    job.progress = null;
+    await clearProgress(job);
     if (failed && job.status === "answered") {
       const windowLeft = deliveryRetryWindowLeft(job);
       if (isRetryable(failure) && windowLeft > 0) {
@@ -2086,11 +2111,7 @@ export function createCore({ adapter, config, deps = {} }) {
       } catch (error) {
         log("error", "interrupt-reply", String(error?.message ?? error));
       }
-      try {
-        await adapter.onProgressDone?.(ctxOf(job));
-      } catch (error) {
-        log("warn", "progress-done", String(error?.message ?? error));
-      }
+      await clearProgress(job);
       job.noticeSent = true;
     }
     clearTurnWaiting(job);
