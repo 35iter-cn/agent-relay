@@ -54,8 +54,10 @@ function fakePoolChild({ sessions = {}, close = true } = {}) {
             })}\n`,
           );
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
-        } else if (msg.method === "session/cancel" || msg.method === "session/close") {
-          // notifications / best-effort
+        } else if (msg.method === "session/close") {
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
+        } else if (msg.method === "session/cancel") {
+          // notification
         }
       });
       return true;
@@ -118,7 +120,7 @@ test("TC-AP4 closeSession clears slot and byKey", async () => {
   });
   const { sessionId } = await pool.open({ key: "k-close" });
   assert.equal(byKey.has("k-close"), true);
-  pool.closeSession(sessionId);
+  await pool.closeSession(sessionId);
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-close"), false);
   // Real initialize nests close under agentCapabilities; the pool must send the notification.
@@ -135,7 +137,7 @@ test("TC-AP4b an agent without close capability drops the slot without a session
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
   });
   const { sessionId } = await pool.open({ key: "k-noclose" });
-  pool.closeSession(sessionId);
+  await pool.closeSession(sessionId);
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-noclose"), false);
   assert.equal(child.written.some((msg) => msg.method === "session/close"), false);

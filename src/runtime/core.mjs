@@ -1370,7 +1370,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const binding = poolByKey.get(key);
       if (binding) {
         const pool = pools.get(binding.poolId);
-        pool?.closeSession(binding.sessionId);
+        await pool?.closeSession(binding.sessionId);
         poolByKey.delete(key);
         sweepPoolAge();
       } else {

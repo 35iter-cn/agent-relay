@@ -484,7 +484,7 @@ export function createAcpPool({
         pendingMessageCount: 0,
       };
     },
-    closeSession(sessionId) {
+    async closeSession(sessionId) {
       const slot = pool.slots.get(sessionId);
       if (!slot) return;
       if (byKey && slot.key) byKey.delete(slot.key);
@@ -492,9 +492,10 @@ export function createAcpPool({
         if (parentId === sessionId || childId === sessionId) pool.childToParent.delete(childId);
       }
       if (supportsClose) {
-        try {
-          notify("session/close", { sessionId });
-        } catch {}
+        // session/close is a JSON-RPC request in ACP: wait for the agent before dropping the slot.
+        await request("session/close", { sessionId }, 5_000).catch((error) => {
+          log("warn", "acp-pool-close", String(error?.message ?? error));
+        });
       }
       pool.slots.delete(sessionId);
     },
@@ -505,8 +506,8 @@ export function createAcpPool({
     busy() {
       return [...pool.slots.values()].some((s) => s.running || s.promptBusy || s.wake);
     },
-    recycle() {
-      for (const sid of [...pool.slots.keys()]) api.closeSession(sid);
+    async recycle() {
+      for (const sid of [...pool.slots.keys()]) await api.closeSession(sid);
       return api.close();
     },
     async close() {
@@ -572,7 +573,7 @@ export function createAcpPool({
         hasOtherRunning: () => api.hasOtherRunning(sessionId),
         setWakeBusy: (busy) => api.setWakeBusy(sessionId, busy),
         close: async () => {
-          api.closeSession(sessionId);
+          await api.closeSession(sessionId);
         },
       };
     },
