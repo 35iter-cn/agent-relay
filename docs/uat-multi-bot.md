@@ -205,7 +205,7 @@ systemctl --user restart agent-relay@<platform>
   worker pid，日志 `acp-session` 两行同 `poolId`。
 - **UAT-14（AC-2）并发不串**：两个 thread 同时发 `sleep 8` 再回各自 marker；两个 thread 只收到自己的。
 - **UAT-15（AC-3）idle 关闭**：把 `maxAgeMs` 临时调大（否则 maxAge 先回收，掩盖 idle），
-  两个会话空闲超过 `idleMs`；日志应有 `pool-slot-close`（需要先加这个事件）、`session/close`
+  两个会话空闲超过 `idleMs`；日志应有 `pool-slot-close`（`closed:true`）、`session/close`
   或 RPC 进程退出，最后一条摘掉后进程退出。
 - **UAT-16（AC-4）杀池后 load**：让 bot 记住一个数字；`kill -9` 池 pid；下一轮问同一个数字，应能答出。
 - **UAT-17（AC-5）取消单会话**：thread A 跑长任务，thread B 用 `job cancel` 取消 A 的 job；
@@ -244,7 +244,7 @@ systemctl --user restart agent-relay@<platform>
 | --- | --- |
 | 裸 `thread read` 读到别人的 thread | 共享进程的 env 只属于第一条会话；用 prompt 里的 `--channel/--thread/--bot` |
 | AC-3 等不到 idle 关闭 | `maxAgeMs` 比 `idleMs` 小，池先被 maxAge 回收；调大 `maxAgeMs` 再测 idle |
-| `session/close` 看不到回包 | 池只记录失败；应先加 `pool-slot-close` 事件再验收 |
+| `session/close` 看不到回包 | 看 `pool-slot-close` 的 `closed` 字段；没有该事件时先升级分支 |
 | `session/load` 后日志刷 `acp-pool-orphan-update` | 历史帧在 slot 注册前到达；不影响路由，可降级为 trace |
 | 线程内发消息静默失败 | 主/线程两个 composer；按 `aria-label` 选编辑器，再在同一个父容器里点 send |
 | wake 只有 NOOP | NOOP 抑制是对的；但 AC-14 要的是非 NOOP 正文，NOOP 不能算 PASS |
@@ -254,3 +254,4 @@ systemctl --user restart agent-relay@<platform>
 | 日期 | commit / 版本 | 谁跑的 | 结论 | 备注 |
 | --- | --- | --- | --- | --- |
 | 2026-12-03 | `bbe2e21` | opencode | AC-1/2/4/5/7/8/9/10/13/15 PASS；AC-11 FAIL（`thinking_face` 残留）；AC-14 PARTIAL（wake 为 NOOP）；AC-3/AC-6 未验 | 证据 `assets/uat-03/`；笔记 `D-11` |
+| 2026-12-03 | `dcc046d` | opencode | AC-11/AC-3 PASS；AC-16（RPC 回归）PASS；AC-14 PARTIAL、AC-6 未验 | `assets/uat-03/round2/`；笔记 `D-12` |
