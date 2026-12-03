@@ -97,3 +97,18 @@ export function routeInbound(event, { bots, members, allowedUser, threadOwner, r
   if (present.length === 1) return [{ botId: present[0], thread }];
   return [];
 }
+
+/**
+ * Drop thread speakers whose root is older than the retention window. A notice
+ * seed is one entry per delivered root; without this the map grows with every
+ * notice for the life of the state file.
+ */
+export function pruneThreadSpeak(threadSpeak, now = Date.now(), retentionMs = 30 * 86_400_000) {
+  const kept = {};
+  for (const [thread, ids] of Object.entries(threadSpeak ?? {})) {
+    const seconds = Number(String(thread).split(".")[0]);
+    if (Number.isFinite(seconds) && now - seconds * 1000 > retentionMs) continue;
+    kept[thread] = ids;
+  }
+  return kept;
+}

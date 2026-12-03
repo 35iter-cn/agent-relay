@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMemberCache } from "../src/platforms/slack-membership.mjs";
-import { acceptsAuthor, mentionedUserIds, mentionsBot, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
+import { acceptsAuthor, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
@@ -231,4 +231,50 @@ test("TC-MB36 the relay budget counts one message once and stops after four", ()
   const same = relayHopVerdict({ count: 2, ts: "1792559000.000100" }, { ts: "1792559000.000100" });
   assert.equal(same.allowed, true);
   assert.deepEqual(same.next, { count: 2, ts: "1792559000.000100" }, "the sibling socket does not double count");
+});
+
+test("TC-MB49 the membership cache refreshes after the TTL", async () => {
+  let clock = 0;
+  let members = new Set(["UPI"]);
+  let fail = false;
+  const calls = [];
+  const cache = createMemberCache({
+    bots,
+    ttlMs: 1_000,
+    now: () => clock,
+    listMembers: async () => {
+      calls.push(1);
+      if (fail) throw new Error("missing_scope");
+      return members;
+    },
+  });
+
+  assert.deepEqual([...await cache.presentOrRefresh("CTEST")], ["pi"]);
+  members = new Set(["UPI", "UGROK"]);
+  clock = 500;
+  assert.deepEqual([...await cache.presentOrRefresh("CTEST")], ["pi"], "inside the TTL the cache answers");
+  assert.equal(calls.length, 1);
+
+  clock = 1_500;
+  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "a bot that joined later enters present");
+  assert.equal(calls.length, 2);
+
+  fail = true;
+  clock = 3_000;
+  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "a failure falls back to all bots");
+  assert.equal(cache.status("CTEST"), "unknown");
+  fail = false;
+  clock = 4_100;
+  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "an unknown entry is retried after the TTL");
+  assert.equal(cache.status("CTEST"), "ok");
+});
+
+test("TC-MB50 threadSpeak is pruned by the root's age", () => {
+  const now = 1_000_000;
+  const kept = pruneThreadSpeak(
+    { "1000.000001": ["pi"], "980.000001": ["grok"], "legacy": ["omp"] },
+    now,
+    10_000,
+  );
+  assert.deepEqual(Object.keys(kept).sort(), ["1000.000001", "legacy"], "old roots go, unparsable keys stay");
 });

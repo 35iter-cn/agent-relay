@@ -8,7 +8,7 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
-import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS } from "./slack-route.mjs";
+import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
@@ -23,6 +23,7 @@ const HEARTBEAT_LOG_EVERY = 3;
 const ALERT_COOLDOWN_MS = 30 * 60_000;
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
 const CHUNK_LIMIT = 8_000;
+const DUP_EVENT_TTL_MS = 10 * 60_000;
 const THREAD_RETENTION_MS = 30 * 86_400_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
 export const FILES_ALERT = "relay: Slack 附件下载失败，检查 app 是否有 files:read 且已 Reinstall";
@@ -436,6 +437,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   let state = null;
   let coreRef = null;
   let cookies = null;
+  const seenEvents = new Map();
 
   function botOf(botId) {
     return bots[botId] ?? primary;
@@ -471,12 +473,27 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     };
   }
 
+  // Some Web API methods (conversations.members) reject a JSON body with
+  // `invalid_arguments: missing required field: channel`; form encoding is the
+  // contract there, so those calls get their own client.
+  function apiFormFor(token) {
+    return async (method, params) => {
+      const res = await fetchFn(`https://slack.com/api/${method}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+        body: new URLSearchParams(params ?? {}).toString(),
+      });
+      const body = await res.json().catch(() => null);
+      return body ?? { ok: false, error: "unreadable-body" };
+    };
+  }
+
   const membership = createMemberCache({
     bots,
     listMembers: async (channelId) => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
       if (!token) throw new Error("no bot token for conversations.members");
-      return listConversationMembers(apiFor(token), channelId);
+      return listConversationMembers(apiFormFor(token), channelId);
     },
     log,
   });
@@ -526,6 +543,24 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!(thread in state.meta.threadRelayHops)) return;
     delete state.meta.threadRelayHops[thread];
     coreRef?.save?.();
+  }
+
+  /**
+   * Slack can deliver the same Socket Mode event twice (a retry, or two
+   * overlapping connections during a refresh). Drop the second copy before
+   * routing so the hop budget and the journal see one message once. The key is
+   * per bot: an event delivered to two bots is two legitimate deliveries.
+   */
+  function firstDelivery(event, botId) {
+    const key = `${botId}:${event?.event_id ?? `${event?.channel ?? ""}:${event?.ts ?? ""}:${event?.subtype ?? "message"}`}`;
+    const at = Date.now();
+    const held = seenEvents.get(key);
+    if (held !== undefined && at - held < DUP_EVENT_TTL_MS) return false;
+    seenEvents.set(key, at);
+    if (seenEvents.size > 1_000) {
+      for (const [id, stamp] of seenEvents) if (at - stamp >= DUP_EVENT_TTL_MS) seenEvents.delete(id);
+    }
+    return true;
   }
 
   async function resolveSlackBotIds() {
@@ -794,6 +829,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           membership.apply(event);
           return;
         }
+        if (!firstDelivery(event, botId)) return log("ignore", "duplicate-event", event?.ts ?? "", botId);
         const bot = botOf(botId);
         const allBotIds = new Set(Object.values(bots).map((item) => item?.botId).filter(Boolean));
         const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
@@ -850,10 +886,14 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       setInterval(() => {
         const pruned = pruneThreads(state.convs);
         const dropped = Object.keys(state.convs).length - Object.keys(pruned).length;
-        if (dropped > 0) {
+        const speakBefore = Object.keys(state.threadSpeak ?? {}).length;
+        const speak = pruneThreadSpeak(state.threadSpeak, Date.now(), THREAD_RETENTION_MS);
+        const speakDropped = speakBefore - Object.keys(speak).length;
+        if (dropped > 0 || speakDropped > 0) {
           state.convs = pruned;
+          state.threadSpeak = speak;
           core.save();
-          log("info", "convs-pruned", `dropped=${dropped}`);
+          log("info", "convs-pruned", `dropped=${dropped}`, `threadSpeak=${speakDropped}`);
         }
       }, 86_400_000).unref();
 

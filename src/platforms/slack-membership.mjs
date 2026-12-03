@@ -9,17 +9,21 @@ export function isMembershipEvent(event) {
   return MEMBERSHIP_TYPES.has(event?.type);
 }
 
+export const MEMBER_TTL_MS = 10 * 60_000;
+
 /**
  * Channel → present bot ids (configured bots ∩ channel members).
  * API failure marks the channel `unknown` and treats every configured bot as present (multi-bot / require @).
+ * A cached entry older than `ttlMs` is refreshed, so a bot that joined while the
+ * socket was offline still enters `present`.
  */
-export function createMemberCache({ bots, listMembers, log = () => {} }) {
+export function createMemberCache({ bots, listMembers, log = () => {}, ttlMs = MEMBER_TTL_MS, now = () => Date.now() }) {
   const botIds = Object.keys(bots ?? {});
   const userToBot = new Map();
   for (const [id, bot] of Object.entries(bots ?? {})) {
     if (bot?.botUser) userToBot.set(bot.botUser, id);
   }
-  /** @type {Map<string, { botIds: Set<string>, status: "ok" | "unknown" }>} */
+  /** @type {Map<string, { botIds: Set<string>, status: "ok" | "unknown", at: number }>} */
   const byChannel = new Map();
 
   function allBots() {
@@ -32,7 +36,7 @@ export function createMemberCache({ bots, listMembers, log = () => {} }) {
       const id = userToBot.get(user);
       if (id) present.add(id);
     }
-    byChannel.set(channelId, { botIds: present, status });
+    byChannel.set(channelId, { botIds: present, status, at: now() });
     return present;
   }
 
@@ -58,15 +62,15 @@ export function createMemberCache({ bots, listMembers, log = () => {} }) {
         return present;
       } catch (error) {
         log("warn", "members-failed", channelId, String(error?.message ?? error));
-        byChannel.set(channelId, { botIds: allBots(), status: "unknown" });
+        byChannel.set(channelId, { botIds: allBots(), status: "unknown", at: now() });
         return allBots();
       }
     },
 
-    /** Ensure a channel has been loaded; unknown/missing → multi-bot set. */
+    /** Ensure a channel is loaded and fresh; stale or unknown entries refresh. */
     async presentOrRefresh(channelId) {
       const held = byChannel.get(channelId);
-      if (held) return new Set(held.botIds);
+      if (held && now() - held.at < ttlMs) return new Set(held.botIds);
       return this.refresh(channelId);
     },
 
@@ -80,10 +84,11 @@ export function createMemberCache({ bots, listMembers, log = () => {} }) {
 
       let entry = byChannel.get(channelId);
       if (!entry) {
-        entry = { botIds: new Set(), status: "ok" };
+        entry = { botIds: new Set(), status: "ok", at: now() };
         byChannel.set(channelId, entry);
       }
       if (entry.status === "unknown") return false;
+      entry.at = now();
 
       if (event.type === "member_joined_channel" || event.type === "group_join") entry.botIds.add(botId);
       else entry.botIds.delete(botId);

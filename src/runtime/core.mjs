@@ -2782,7 +2782,11 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function handleNoticeReply(inbound, notice) {
-    if (notice.reply?.mode === "conversation" && notice.reply.key) return handleBoundReply(inbound, notice.reply.key);
+    // A loop round's legacy binding must not pull a reply back into that finished
+    // round: results are handovers now. An explicit CLI binding to a conversation
+    // key still steers that conversation.
+    const legacyRound = /-r\d+$/.test(String(notice.reply?.key ?? ""));
+    if (notice.reply?.mode === "conversation" && notice.reply.key && !legacyRound) return handleBoundReply(inbound, notice.reply.key);
     // A notice posted as a channel root is context, not a session: the reply joins
     // the ordinary thread conversation keyed by that root and the bot that owns it.
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;

@@ -996,3 +996,90 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
     await started;
   }
 });
+
+function dupSocketFactory(events) {
+  return class DupSocket {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+        });
+        for (const [index, event] of events.entries()) {
+          this.#emit("message", {
+            data: JSON.stringify({ type: "events_api", envelope_id: `e-${index}`, payload: { event } }),
+          });
+        }
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  };
+}
+
+async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
+  const messages = [];
+  const controller = new AbortController();
+  const adapter = createPlatform({
+    config: slackConfig({ ...dualBotSection(), bots: { pi: { appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" } } }),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: dupSocketFactory(events), abortSignal: controller.signal },
+  });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    onReady: () => {},
+    core: { state: { convs: {}, alerts: {}, threadSpeak: {} }, save: () => {} },
+  });
+  const deadline = Date.now() + wait;
+  while (!messages.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  return messages;
+}
+
+test("TC-MB47 a retried Socket Mode event reaches onMessage once per bot", async () => {
+  const event = { type: "message", event_id: "Ev-DUP-1", channel: "CTEST", ts: "1792558469.808939", text: "hi", user: "UTEST" };
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    if (String(url).includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const messages = await runSocketTest([event, event], fetchFn);
+  assert.equal(messages.length, 1, "the retry is dropped before routing");
+  assert.equal(messages[0].messageId, event.ts);
+});
+
+test("TC-MB48 conversations.members is called with a form-encoded body", async () => {
+  const memberCalls = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    if (String(url).includes("conversations.members")) {
+      memberCalls.push(init);
+      return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const messages = await runSocketTest([
+    { type: "message", event_id: "Ev-MEM-1", channel: "CTEST", ts: "1792558469.808939", text: "hi", user: "UTEST" },
+  ], fetchFn);
+  assert.equal(messages.length, 1);
+  assert.equal(memberCalls.length, 1);
+  assert.match(String(memberCalls[0].headers["Content-Type"]), /application\/x-www-form-urlencoded/);
+  assert.match(String(memberCalls[0].body), /channel=CTEST/);
+});

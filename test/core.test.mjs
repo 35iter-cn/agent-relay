@@ -2475,3 +2475,28 @@ test("TC-MB39 a configured bot author is accepted and never inherits a notice bi
   assert.equal(job.key, "slack-1796000000000001-pi");
   assert.equal(job.inbound.boundKey, null);
 });
+
+test("TC-MB51 a legacy loop-round binding does not pull the reply back into the round", async () => {
+  const state = emptyState();
+  state.notices["ntc-1"] = {
+    id: "ntc-1",
+    platform: "fake",
+    messageId: "m-notice",
+    sentAt: new Date().toISOString(),
+    reply: { mode: "conversation", key: "loop-fake-1-r3" },
+  };
+  const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
+  const result = await core.handle(
+    inbound({
+      key: "slack-1796000000000001-pi",
+      session: "fs-slack-1796000000000001-pi",
+      dedupeId: "m-reply",
+      text: "继续",
+      replyIds: ["m-notice"],
+    }),
+  );
+  assert.equal(result, "accepted");
+  const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-reply");
+  assert.equal(job.key, "slack-1796000000000001-pi");
+  assert.equal(job.inbound.boundKey, null);
+});
