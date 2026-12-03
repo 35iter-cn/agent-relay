@@ -48,6 +48,7 @@ for (const [name, body] of [
 
 const repliesPath = join(dir, "replies.jsonl");
 const progressSeen = [];
+const receiptsCleared = [];
 let workerPid = null;
 
 const adapter = {
@@ -66,7 +67,11 @@ const adapter = {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "eyes" }),
+  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "inbox_tray", chatId: "c1" }),
+  removeReceipt: async ({ receipt }) => {
+    receiptsCleared.push(receipt?.name ?? "inbox_tray");
+  },
+  onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "thinking_face" }),
   onProgressDone: async (ctx) => {
     progressSeen.push(ctx.progress);
   },
@@ -148,7 +153,7 @@ const alive = (pid) => {
 };
 
 skew = -JOB_START_SKEW_MS;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", chatId: "c1", messageId: "m-1" });
 skew = 0;
 
 const toolAt = Date.now();
@@ -207,7 +212,11 @@ check(
   `elapsedMs=${doneEvent?.elapsedMs} billed=${toolAt - (job?.startedAt ?? 0)}`,
 );
 check("E-5 the worker process is gone", Boolean(workerPid) && !alive(workerPid), `pid=${workerPid}`);
-check("E-6 progress is cleared after the reaction is done", job?.progress === null && progressSeen.length > 0 && Boolean(progressSeen[0]), `progress=${JSON.stringify(job?.progress)} seen=${JSON.stringify(progressSeen)}`);
+check(
+  "E-6 progress/receipts are cleared after the reaction is done",
+  job?.progress === null && (job?.receipts ?? []).length === 0 && (receiptsCleared.length > 0 || (progressSeen.length > 0 && Boolean(progressSeen[0]))),
+  `progress=${JSON.stringify(job?.progress)} receipts=${JSON.stringify(job?.receipts)} cleared=${JSON.stringify(receiptsCleared)} seen=${JSON.stringify(progressSeen)}`,
+);
 
 check("E-7 relay wrote no agent-hours ledger", !existsSync(join(dir, ".config/agent-hours")));
 

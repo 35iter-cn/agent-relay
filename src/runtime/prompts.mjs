@@ -46,6 +46,14 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return read(join(MESSAGES_DIR, name)).trim();
   }
 
+  function ctxFlags(inbound) {
+    const parts = [];
+    if (inbound?.chatId) parts.push(`--channel ${inbound.chatId}`);
+    if (inbound?.replyTo || inbound?.threadId) parts.push(`--thread ${inbound.replyTo ?? inbound.threadId}`);
+    if (inbound?.botId) parts.push(`--bot ${inbound.botId}`);
+    return parts.length ? ` ${parts.join(" ")}` : "";
+  }
+
   function values({ platform, adapter, inbound, notice = null, loop = null, extra = null }) {
     return {
       platform,
@@ -57,6 +65,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
       prompts_dir: dir,
+      key: inbound?.key ?? "",
+      ctx_flags: ctxFlags(inbound),
       ...(extra ?? {}),
     };
   }

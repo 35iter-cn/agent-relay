@@ -51,6 +51,14 @@ test("TC-18 nextAction settles every status", () => {
   const aliveLease = { pid: 42, startTicks: "9" };
   assert.deepEqual(nextAction(job({ status: "running", lease: aliveLease }), opts), { type: "reap-then-interrupt", pid: 42 });
 
+  const pooledLease = { pid: 42, startTicks: "9", poolId: "pool-1", sessionId: "sess-1" };
+  assert.deepEqual(nextAction(job({ status: "running", lease: pooledLease }), opts), {
+    type: "interrupt-pooled",
+    pid: 42,
+    poolId: "pool-1",
+    sessionId: "sess-1",
+  });
+
   const goneLease = { pid: 42, startTicks: "9" };
   const goneOpts = { ...opts, probeAlive: () => false, readStartTicks: () => null };
   assert.deepEqual(nextAction(job({ status: "running", lease: goneLease }), goneOpts), { type: "interrupt" });

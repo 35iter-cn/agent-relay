@@ -1,6 +1,7 @@
 import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "./acp.mjs";
+import { createGrokPool } from "./acp-pool.mjs";
 
-export { HANDSHAKE_MS, STDERR_CAP };
+export { HANDSHAKE_MS, STDERR_CAP, createGrokPool };
 
 /**
  * Grok ACP worker: `grok agent --always-approve stdio`.

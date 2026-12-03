@@ -1,4 +1,5 @@
 import { spawn as spawnProcess } from "node:child_process";
+import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-frames.mjs";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -148,8 +149,9 @@ export function createAcpWorker({
 
   function handleUpdate(update) {
     if (!update) return;
-    const updateKind = update.sessionUpdate ?? update.kind ?? update.type ?? null;
-    if (updateKind === "agent_message_chunk" || updateKind === "agent_message" || updateKind === "message") {
+    const updateKind = sessionUpdateKind(update);
+    if (!isContentUpdate(updateKind)) return;
+    if (isTextOpenUpdate(updateKind)) {
       const chunk = update.content?.text ?? update.text ?? update.content?.[0]?.text ?? "";
       if (!turnOpen) {
         turnOpen = true;
@@ -164,10 +166,19 @@ export function createAcpWorker({
     }
     if (updateKind === "tool_call" || updateKind === "tool_call_update") {
       if (updateKind === "tool_call") closeAssistantMessage("toolUse");
+      if (!turnOpen) {
+        turnOpen = true;
+        emit({ type: "turn_start" });
+      }
       emit({ type: "message_update", message: { role: "assistant", content: [] }, tool: update });
       return;
     }
-    if (updateKind === "agent_thought_chunk") return;
+    if (updateKind === "agent_thought_chunk" || updateKind === "plan") {
+      if (!turnOpen) {
+        turnOpen = true;
+        emit({ type: "turn_start" });
+      }
+    }
   }
 
   function settleTurn(stopReason = "end_turn") {
@@ -271,7 +282,8 @@ export function createAcpWorker({
       assistantText = "";
       turnOpen = false;
       promptBusy = true;
-      emit({ type: "turn_start" });
+      // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
+      emit({ type: "turn_waiting" });
       const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(stopReason);

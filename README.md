@@ -282,7 +282,9 @@ New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-b
 
 A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a bare reply while that bot is the thread's exclusive speaker). `@` another bot in the same thread makes only the newly mentioned bot(s) wake — the prior speaker stays silent. `@` via the App entry (`B…`) or the member entry (`U…`) both count. `loop create` needs `--bot <id>`.
 
-Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent its own identity (`<bot>:<user id>`) and to read the thread itself with `agent-relay thread read` — the relay does not fetch history or inject a transcript. That command takes no arguments inside a turn: the daemon hands the worker `AGENT_RELAY_CHANNEL`, `AGENT_RELAY_THREAD` and `AGENT_RELAY_BOT`, and the CLI answers in JSON with the messages after that bot's own cursor, its own messages filtered out, plus `latest` — the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent its own identity (`<bot>:<user id>`) and to read the thread itself with `agent-relay thread read --channel … --thread … --bot …` (rendered as `{{ctx_flags}}`) — the relay does not fetch history or inject a transcript. Single-session workers still receive `AGENT_RELAY_CHANNEL` / `AGENT_RELAY_THREAD` / `AGENT_RELAY_BOT` for compatibility; pooled ACP sessions must use the flags in the prompt because env alone is not unique per slot. `schedule` likewise carries `--key {{key}}`. The CLI answers in JSON with the messages after that bot's own cursor, its own messages filtered out, plus `latest` — the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+
+Slack reaction emoji for a conversation turn: `inbox_tray` from accept until the first content frame (`turn_start`), then `thinking_face`, then cleared on settle / fail / interrupt.
 
 Grok replies are cut at the same boundary as Pi's: text streamed before a tool call closes as `stopReason: toolUse` and never reaches Slack, so a turn posts only its closing message — the narration ("先查…再…") stays inside the session.
 
@@ -307,6 +309,8 @@ you want to change, under `relay`:
 | --- | --- | --- |
 | `timeZone` | `""` | the zone cron, log days and upload folders are read in. `""` is this machine's zone; otherwise an IANA name such as `Asia/Shanghai` |
 | `worker.bin` | `pi` | worker executable |
+| `worker.idleMs` | 3h | a worker/session with no active job is closed after this (ACP `session/close`, RPC process exit; replaced the former hard-coded ~10m `RPC_IDLE_MS`) |
+| `worker.syntheticSettleMs` | 10m | host auto-wake delivery: after this much silence with no ACP terminal, flush the buffered closing message; an open tool pauses the silence timer, capped by `turn.roundMaxMs` |
 | `turn.roundMaxMs` | 90m | wall-clock budget of a conversation turn |
 | `queue.maxWorkers` / `queue.depth` | 5 / 3 | parallel workers, queue depth before "busy" |
 | `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
@@ -315,6 +319,12 @@ you want to change, under `relay`:
 | `restart.waitMs` / `settleMs` / `healthMs` | 1h / 15s / 60s | default wait for an idle platform, quiet window, and how long the executor waits for a new `MainPID` |
 | `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
+| `pool.enabled` | `false` | when true, grok/opencode share ACP processes (`src/workers/acp-pool.mjs`); pi/omp stay 1:1 |
+| `pool.maxSessions` | 3 | max ACP sessions per pooled process |
+| `pool.maxAgeMs` | 4h | idle pool recycle age (busy pools are not recycled) |
+| `pool.firstFrameMs` | 30m | stall budget while waiting for the first content frame (`turn_waiting`) |
+
+Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. When the agent sends an ACP terminal the turn closes immediately; `worker.syntheticSettleMs` is only the fallback for a terminal that never arrives.
 
 A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
 `budget.keyWindowMs`, `budget.keyWindowMaxMs`) is refused at startup with its name

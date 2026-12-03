@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createWorkerFactory, expandAttachments, workerKindFromBin } from "../workers/index.mjs";
+import { createWorkerFactory, createPoolFactory, expandAttachments, isPoolableKind, workerKindFromBin } from "../workers/index.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
@@ -29,7 +29,10 @@ import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
 import { appendRound, findRound, listRounds, pruneHistory } from "../loops/history.mjs";
 
 const RUNAWAY_PER_HOUR = 12;
-const RPC_IDLE_MS = 10 * 60_000;
+/** Hard-coded worker idle: no active job → close after 3h. Replaces former RPC_IDLE_MS (10m). Not a config knob. */
+export const WORKER_IDLE_MS = 3 * 60 * 60 * 1000;
+/** Synthetic auto-wake settle when ACP sends no terminal; aligns with stall.silence default (10m). Tool-open pauses the timer. */
+export const SYNTHETIC_SETTLE_MS = 10 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 2_000;
 const DEFER_RETRY_MS = 2_000;
 const DEFER_MAX_ATTEMPTS = 3;
@@ -91,9 +94,16 @@ export function createCore({ adapter, config, deps = {} }) {
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const opts = config.options?.relay ?? DEFAULTS.relay;
+  const poolOpts = {
+    enabled: Boolean(opts.pool?.enabled),
+    maxSessions: opts.pool?.maxSessions ?? 3,
+    maxAgeMs: opts.pool?.maxAgeMs ?? 4 * 3_600_000,
+    firstFrameMs: opts.pool?.firstFrameMs ?? 30 * 60_000,
+  };
   const timingDefaults = {
     stallMs: opts.stall.silenceMs,
     toolStallMs: opts.stall.toolMs,
+    firstFrameMs: poolOpts.firstFrameMs,
     roundMaxMs: opts.turn.roundMaxMs,
     loopNoticeMs: opts.loop.noticeMs,
     loopRenoticeMs: opts.loop.renoticeMs,
@@ -118,10 +128,28 @@ export function createCore({ adapter, config, deps = {} }) {
   const children = new Map();
   const stallTimers = new Map();
   const workers = new Map();
+  /** poolId → ACP pool (grok/opencode when relay.pool.enabled). */
+  const pools = new Map();
+  /** conversation key → { poolId, sessionId } — cross-pool unique. */
+  const poolByKey = new Map();
   const idleTimers = new Map();
   const notes = new Map();
   const runtimeInbounds = new Map();
   const running = new Set();
+  /** Per-key job event handler while a user (or synthetic) job owns the session fanout. */
+  const sessionJobHandlers = new Map();
+  /** jobId → in-flight progress reaction promise (not persisted on the job). */
+  const progressPromises = new Map();
+  /** key → { worker, off } for the durable per-session delivery listener. */
+  const sessionDelivery = new Map();
+  /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
+  const syntheticBuffers = new Map();
+  const workerIdleMs = Number.isFinite(deps.workerIdleMs)
+    ? deps.workerIdleMs
+    : Number(opts.worker?.idleMs) || WORKER_IDLE_MS;
+  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
+    ? deps.syntheticSettleMs
+    : Number(opts.worker?.syntheticSettleMs) || SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir(adapter.name);
   ensurePrivateDir(logDir);
@@ -180,7 +208,45 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function checkStall(job) {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
-    const { kind, at, tool } = progress(job, job.session);
+    const activity = progress(job, job.session);
+    // Before first content frame: firstFrameMs applies only when there is no real
+    // tool/entry activity yet (session-file or event). Pi e2e / RPC still stall on tools.
+    if (job.waitingFirstFrame && activity.kind === "fallback") {
+      const waitingAt = Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
+      const silenceMs = now() - waitingAt;
+      if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
+      job.stallNotifiedAt = isoNow();
+      job.stallSilenceMs = silenceMs;
+      job.stallReason = "first_frame";
+      job.stallTool = null;
+      job.stallRunningMs = null;
+      job.lastActivityAt = isoAt(waitingAt);
+      save();
+      appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, pid: job.lease?.pid ?? null });
+      try {
+        return await notices.emit({
+          title: NOTICE_TITLES.stall,
+          group: SYSTEM_GROUP,
+          botId: botIdOfJob(job),
+          text: prompts.stallNotice({
+            task: oneLine(state.convs?.[job.key]?.rootText || job.inbound?.rootText || ""),
+            round: "",
+            stuck: stallStuckText({ silenceMs, reason: "silent" }),
+            job: jobLabel(job),
+            identity: identityLines(job),
+            lastProgress: localStamp(waitingAt),
+            silenceMinutes: Math.max(1, Math.round(silenceMs / 60_000)),
+            kind: kindOf(job),
+            roundCapMinutes: Math.round(timings.roundMaxMs / 60_000),
+            parkMinutes: Math.round(timings.loopParkMs / 60_000),
+          }),
+        });
+      } catch (error) {
+        log("error", "stall-notify", String(error?.message ?? error));
+        return null;
+      }
+    }
+    const { kind, at, tool } = activity;
     const silenceMs = now() - at;
     if (!Number.isFinite(silenceMs)) return null;
     const declared = declaredTimeoutMs(tool);
@@ -894,13 +960,69 @@ export function createCore({ adapter, config, deps = {} }) {
   function startProgress(job) {
     const progressPromise = Promise.resolve(adapter.onProgress?.(ctxOf(job)))
       .then((progress) => {
-        if (!progress) return;
+        if (!progress) return null;
         job.progress = progress;
         job.updatedAt = isoNow();
         save();
+        return progress;
       })
-      .catch((error) => log("warn", "progress", String(error?.message ?? error)));
+      .catch((error) => {
+        log("warn", "progress", String(error?.message ?? error));
+        return null;
+      });
+    progressPromises.set(job.id, progressPromise);
     void progressPromise;
+  }
+
+  /** A fast turn can finish before `onProgress` resolves; wait for it before removing. */
+  async function clearProgress(job) {
+    const pending = progressPromises.get(job.id);
+    if (pending) await pending.catch(() => null);
+    progressPromises.delete(job.id);
+    try {
+      await adapter.onProgressDone?.(ctxOf(job));
+    } catch (error) {
+      log("warn", "progress-done", String(error?.message ?? error));
+    }
+    job.progress = null;
+  }
+
+  /** Conversation emoji: accepted → inbox_tray until first content frame. */
+  function markTurnWaiting(job) {
+    job.waitingFirstFrame = true;
+    job.turnWaitingAt = now();
+    appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
+  }
+
+  async function ensureAcceptedReceipt(job) {
+    if ((job.receipts ?? []).length) return;
+    const inbound = job.inbound ?? runtimeInbound(job);
+    if (!inbound?.messageId) return;
+    const receipt = await addReceipt(inbound);
+    if (!receipt) return;
+    job.receipts = [...(job.receipts ?? []), receipt];
+    job.updatedAt = isoNow();
+    save();
+  }
+
+  /** Swap inbox_tray → thinking_face once turn_start / first content arrives. */
+  async function markTurnStarted(job) {
+    if (job.progress && !job.waitingFirstFrame) {
+      job.activity = { at: now(), open: job.activity?.open ?? null };
+      return;
+    }
+    const wasWaiting = Boolean(job.waitingFirstFrame);
+    job.waitingFirstFrame = false;
+    job.turnStartedAt = now();
+    if (wasWaiting) appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
+    await dropReceipts(job);
+    if (!job.progress) startProgress(job);
+    job.activity = { at: now(), open: job.activity?.open ?? null };
+  }
+
+  function clearTurnWaiting(job) {
+    job.waitingFirstFrame = false;
+    job.turnWaitingAt = null;
   }
 
   function spawnWorker(job, entry, inbound, prompt, full) {
@@ -985,6 +1107,7 @@ export function createCore({ adapter, config, deps = {} }) {
     appendLog({ event: "done", job: job.id, key: inbound.key, session: entry.session, exit, killed, elapsedMs: now() - started, mode });
     const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
     if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
+      await clearProgress(job);
       job.answer = null;
       job.status = "done";
       job.lease = null;
@@ -1020,18 +1143,288 @@ export function createCore({ adapter, config, deps = {} }) {
     idleTimers.delete(key);
   }
 
+  function clearSyntheticBuffer(key) {
+    const buf = syntheticBuffers.get(key);
+    if (buf?.timer) clearTimeout(buf.timer);
+    syntheticBuffers.delete(key);
+  }
+
+  function attachSessionDelivery(key, worker) {
+    // One durable consumer per key. A pooled session gets a fresh facade on every acquire,
+    // so drop the previous listener instead of stacking stale ones.
+    const previous = sessionDelivery.get(key);
+    if (previous?.worker === worker) return;
+    previous?.off?.();
+    const off = worker.onEvent((record) => {
+      const current = sessionDelivery.get(key);
+      if (!current || current.worker !== worker) return; // stale process
+      if (record?.type === "agent_settled" && releaseWaiter(key)) setTimeout(drainInbox, 0);
+      const handler = sessionJobHandlers.get(key);
+      if (handler) {
+        handler(record);
+        return;
+      }
+      void handleSessionOrphanEvent(key, record).catch((error) => log("warn", "session-orphan", String(error?.message ?? error)));
+    });
+    sessionDelivery.set(key, { worker, off });
+  }
+
+  function rememberDeliveryCtx(key, inbound) {
+    const entry = state.convs[key];
+    if (!entry || !inbound) return;
+    entry.deliveryCtx = {
+      chatId: inbound.chatId ?? entry.chatId ?? null,
+      replyTo: inbound.replyTo ?? null,
+      messageId: inbound.messageId ?? null,
+      threadId: inbound.threadId ?? null,
+      botId: inbound.botId ?? null,
+      authorId: inbound.authorId ?? null,
+      channelPost: inbound.channelPost ?? null,
+    };
+    if (inbound.chatId) entry.chatId = inbound.chatId;
+  }
+
+  function deliveryInboundFor(key) {
+    const entry = state.convs[key];
+    const ctx = entry?.deliveryCtx ?? {};
+    return {
+      key,
+      session: entry?.session ?? key,
+      chatId: ctx.chatId ?? entry?.chatId ?? null,
+      replyTo: ctx.replyTo ?? null,
+      messageId: ctx.messageId ?? null,
+      threadId: ctx.threadId ?? null,
+      botId: ctx.botId ?? null,
+      authorId: ctx.authorId ?? null,
+      channelPost: ctx.channelPost ?? null,
+      text: "",
+      rootText: entry?.rootText ?? "",
+      dedupeId: `synthetic-${key}-${now()}`,
+      kind: "conversation",
+    };
+  }
+
+  function assistantTextOf(record) {
+    const content = Array.isArray(record?.message?.content) ? record.message.content : [];
+    return content
+      .filter((part) => part && part.type === "text")
+      .map((part) => part.text)
+      .join("");
+  }
+
+  function syntheticJobFor(key) {
+    const buf = syntheticBuffers.get(key);
+    const job = buf?.jobId ? state.jobs[buf.jobId] : null;
+    return job && !isFinished(job) ? job : null;
+  }
+
+  /**
+   * An auto-wake turn opens an ephemeral conversation job on its first assistant text frame.
+   * Owning state.convs[key].activeJob is what serialises the next user message behind it
+   * (drainInbox refuses a busy key) and keeps the idle clock from closing the session.
+   */
+  function openSyntheticJob(key) {
+    const existing = syntheticJobFor(key);
+    if (existing) return existing;
+    if (keyIsBusy(key)) return null;
+    const inbound = deliveryInboundFor(key);
+    const job = createJob(state, inbound, isoNow);
+    job.ephemeral = true;
+    job.status = "running";
+    job.instanceId = instanceId;
+    const worker = workers.get(key);
+    job.lease = {
+      pid: worker?.pid ?? null,
+      startTicks: null,
+      startedAt: now(),
+      poolId: worker?.poolId ?? null,
+      sessionId: worker?.acpSessionId ?? null,
+      instanceId,
+    };
+    job.startedAt = now();
+    job.updatedAt = isoNow();
+    state.jobs[job.id] = job;
+    const entry = state.convs[key] ?? { session: key, rootText: inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
+    entry.activeJob = job.id;
+    state.convs[key] = entry;
+    running.add(job.id);
+    const buf = syntheticBuffers.get(key);
+    if (buf) buf.deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    workers.get(key)?.setWakeBusy?.(true);
+    save();
+    appendLog({ event: "synthetic-open", job: job.id, key });
+    return job;
+  }
+
+  async function finishSyntheticJob(key) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf) return;
+    if (buf.timer) clearTimeout(buf.timer);
+    syntheticBuffers.delete(key);
+    const job = buf.jobId ? state.jobs[buf.jobId] : null;
+    if (!job) return;
+    const entry = state.convs[key];
+    const text = String(buf.text ?? "").trim();
+    const run = { undelivered: [], sending: Promise.resolve() };
+    try {
+      if (!text || isQuietAnswer(text)) {
+        appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
+        job.status = "done";
+        job.noop = true;
+      } else {
+        const segment = { index: 1, text, stopReason: "stop" };
+        await sendAnswerSegment(job, segment, run);
+        await run.sending;
+        if (run.undelivered.length) {
+          job.answer = run.undelivered.join("\n\n");
+          job.status = "failed";
+          job.error = "synthetic-delivery";
+        } else {
+          job.status = "done";
+          job.answer = text;
+        }
+      }
+    } catch (error) {
+      job.status = "failed";
+      job.error = String(error?.message ?? error);
+      appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
+    } finally {
+      running.delete(job.id);
+      workers.get(key)?.setWakeBusy?.(false);
+      if (entry?.activeJob === job.id) entry.activeJob = null;
+      job.updatedAt = isoNow();
+      job.elapsedMs = now() - (job.startedAt ?? now());
+      save();
+      appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
+      scheduleIdleClose(key);
+      drainInbox();
+    }
+  }
+
+  function armSyntheticSettle(key) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf || !buf.jobId) return;
+    if (buf.timer) clearTimeout(buf.timer);
+    // An open tool pauses the silence timer, but roundMaxMs is a hard cap: an agent that
+    // never sends a terminal must not hold state.convs[key].activeJob forever.
+    const deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    buf.deadline = deadline;
+    const delay = buf.openTool ? Math.max(1, deadline - now()) : syntheticSettleMs;
+    buf.timer = setTimeout(() => {
+      if (buf.openTool && now() < deadline) {
+        armSyntheticSettle(key);
+        return;
+      }
+      void finishSyntheticJob(key).catch((error) => log("warn", "synthetic-settle", String(error?.message ?? error)));
+    }, delay);
+    buf.timer.unref?.();
+  }
+
+  function markSyntheticTool(key, open) {
+    const buf = syntheticBuffers.get(key);
+    if (!buf) return; // no wake turn in flight yet
+    buf.openTool = Boolean(open);
+    syntheticBuffers.set(key, buf);
+    if (buf.jobId) armSyntheticSettle(key);
+  }
+
+  async function handleSessionOrphanEvent(key, record) {
+    const type = record?.type;
+    if (type === "session_activity") {
+      // Child-session frames: activity only, never text and never a delivery.
+      if (syntheticBuffers.has(key)) armSyntheticSettle(key);
+      return;
+    }
+    if (type === "tool_execution_start") {
+      markSyntheticTool(key, true);
+      return;
+    }
+    if (type === "tool_execution_end") {
+      markSyntheticTool(key, false);
+      return;
+    }
+    if (type === "message_update" && record.tool) {
+      const status = String(record.tool?.status ?? record.tool?.toolCall?.status ?? "").toLowerCase();
+      markSyntheticTool(key, !["completed", "failed", "cancelled", "canceled"].includes(status));
+      return;
+    }
+    if (type === "agent_settled") {
+      await finishSyntheticJob(key);
+      return;
+    }
+    if (type === "message_end" && record.message?.role === "assistant") {
+      const reason = record.message?.stopReason ?? null;
+      const body = assistantTextOf(record);
+      if (!isAnswerSegment(reason, body)) {
+        // A tool boundary ends a message but not the turn: drop the narration so a
+        // short settle timer can only ever flush the closing answer.
+        if (reason === "toolUse") {
+          const buf = syntheticBuffers.get(key);
+          if (buf) {
+            buf.text = "";
+            syntheticBuffers.set(key, buf);
+          }
+        }
+        return;
+      }
+      const job = openSyntheticJob(key);
+      if (!job) return;
+      const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+      buf.jobId = job.id;
+      buf.text = body;
+      buf.openTool = false;
+      syntheticBuffers.set(key, buf);
+      await finishSyntheticJob(key);
+      return;
+    }
+    if (type === "turn_start" || type === "message_start") return;
+    if (type !== "message_update") return;
+    const text = assistantTextOf(record).trim();
+    if (!text) return;
+    // First assistant text frame of an unowned turn: this is the synthetic job's start.
+    const job = openSyntheticJob(key);
+    if (!job) return;
+    const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+    buf.jobId = job.id;
+    buf.text = text;
+    buf.openTool = false;
+    syntheticBuffers.set(key, buf);
+    armSyntheticSettle(key);
+  }
+
   function scheduleIdleClose(key) {
     clearIdleTimer(key);
     const timer = setTimeout(async () => {
       idleTimers.delete(key);
       const probed = await probe(key).catch(() => ({ kind: "stale" }));
       if (probed.kind === "busy") return scheduleIdleClose(key);
-      if (keyIsBusy(key)) return;
+      if (keyIsBusy(key)) return scheduleIdleClose(key);
       const worker = workers.get(key);
       if (!worker) return;
       workers.delete(key);
-      worker.close().catch((error) => log("warn", "rpc-idle-close", String(error?.message ?? error)));
-    }, RPC_IDLE_MS);
+      children.delete(key);
+      const binding = poolByKey.get(key);
+      if (binding) {
+        const pool = pools.get(binding.poolId);
+        const closed = await pool?.closeSession(binding.sessionId);
+        appendLog({
+          event: "pool-slot-close",
+          key,
+          poolId: binding.poolId,
+          sessionId: binding.sessionId,
+          closed: Boolean(closed?.closed),
+          supported: Boolean(closed?.supported),
+        });
+        poolByKey.delete(key);
+        sweepPoolAge();
+      } else {
+        worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
+      }
+      sessionDelivery.get(key)?.off?.();
+      sessionDelivery.delete(key);
+      sessionJobHandlers.delete(key);
+      clearSyntheticBuffer(key);
+    }, workerIdleMs);
     timer.unref?.();
     idleTimers.set(key, timer);
   }
@@ -1039,6 +1432,96 @@ export function createCore({ adapter, config, deps = {} }) {
   function workerFactoryFor(kind) {
     if (deps.workerFactory) return deps.workerFactory;
     return createWorkerFactory({ kind });
+  }
+
+  function poolFactoryFor(kind) {
+    if (deps.poolFactory) return deps.poolFactory;
+    return createPoolFactory({ kind });
+  }
+
+  function sweepPoolAge() {
+    for (const [poolId, pool] of [...pools.entries()]) {
+      if (pool.slots.size === 0) {
+        pool.close().catch((error) => log("warn", "pool-close", String(error?.message ?? error)));
+        pools.delete(poolId);
+        continue;
+      }
+      if (now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
+        appendLog({ event: "pool-recycle", poolId, slots: pool.slots.size });
+        pool.recycle().catch((error) => log("warn", "pool-recycle", String(error?.message ?? error)));
+        pools.delete(poolId);
+      }
+    }
+  }
+
+  function findPoolWithSlot(kind, bin) {
+    for (const pool of pools.values()) {
+      // Same kind is not enough: two bots may run the same harness from different binaries.
+      if (pool.kind !== kind || pool.bin !== bin) continue;
+      if (pool.exited()) continue;
+      if (pool.slots.size < pool.maxSessions) return pool;
+    }
+    return null;
+  }
+
+  function workerEnv(key, chain, botId, inbound) {
+    return {
+      ...process.env,
+      PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
+      AGENT_RELAY_KEY: key,
+      AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
+      AGENT_RELAY_BOT: botId,
+      ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
+      ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
+    };
+  }
+
+  async function acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId) {
+    const existing = poolByKey.get(key);
+    if (existing) {
+      const pool = pools.get(existing.poolId);
+      if (pool && !pool.exited() && pool.slots.has(existing.sessionId)) {
+        const worker = pool.sessionWorker(existing.sessionId, key);
+        workers.set(key, worker);
+        children.set(key, worker);
+        attachSessionDelivery(key, worker);
+        return worker;
+      }
+      poolByKey.delete(key);
+    }
+    let pool = findPoolWithSlot(kind, bin);
+    if (!pool) {
+      pool = poolFactoryFor(kind)({
+        bin,
+        cwd: config.cwd,
+        env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound),
+        log,
+        byKey: poolByKey,
+        deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
+      });
+      pools.set(pool.id, pool);
+      appendLog({ event: "acp-pool-spawn", poolId: pool.id, kind });
+    }
+    const opened = await pool.open({ resumeSessionId, key });
+    const worker = pool.sessionWorker(opened.sessionId, key);
+    workers.set(key, worker);
+    children.set(key, worker);
+    attachSessionDelivery(key, worker);
+    if (!state.convs[key]) state.convs[key] = { session: key };
+    if (state.convs[key].harnessSessionId !== opened.sessionId) {
+      state.convs[key].harnessSessionId = opened.sessionId;
+      save();
+      appendLog({
+        event: "acp-session",
+        key,
+        sessionId: opened.sessionId,
+        poolId: opened.poolId,
+        resumed: Boolean(resumeSessionId),
+        kind,
+      });
+    }
+    sweepPoolAge();
+    return worker;
   }
 
   async function acquireWorker(key, session, chain, inbound = null) {
@@ -1053,19 +1536,16 @@ export function createCore({ adapter, config, deps = {} }) {
     const resumeSessionId =
       kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null : null;
     const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
+
+    if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
+      return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId);
+    }
+
     worker = workerFactoryFor(kind)({
       bin,
       session,
       cwd: config.cwd,
-      env: {
-        ...process.env,
-        PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
-        AGENT_RELAY_KEY: key,
-        AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
-        AGENT_RELAY_BOT: botId,
-        ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
-        ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
-      },
+      env: workerEnv(key, chain, botId, inbound),
       log,
       deps: { spawn },
       ...(resumeSessionId ? { resumeSessionId } : {}),
@@ -1073,11 +1553,7 @@ export function createCore({ adapter, config, deps = {} }) {
     });
     workers.set(key, worker);
     children.set(key, worker);
-    worker.onEvent((record) => {
-      if (record?.type !== "agent_settled") return;
-      if (!releaseWaiter(key)) return;
-      setTimeout(drainInbox, 0);
-    });
+    attachSessionDelivery(key, worker);
     const snapshot = await worker.state();
     if (kind === "pi" && snapshot?.sessionId && snapshot.sessionId !== session) {
       const file = sessionFileFor(session);
@@ -1124,21 +1600,42 @@ export function createCore({ adapter, config, deps = {} }) {
       const deliverSegments = kindOf(job) === "conversation";
       let settle;
       const settled = new Promise((resolve) => (settle = resolve));
-      const offEvent = worker.onEvent((record) => {
+      clearSyntheticBuffer(key);
+      rememberDeliveryCtx(key, inbound);
+      const onJobEvent = (record) => {
         if (record.type === "agent_settled") {
+          clearTurnWaiting(job);
           settle({ aborted: Boolean(record.aborted) });
           return;
         }
+        if (record.type === "turn_waiting") {
+          markTurnWaiting(job);
+          return;
+        }
+        if (record.type === "turn_start") {
+          void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
+          return;
+        }
         if (record.type === "tool_execution_start") {
+          if (job.waitingFirstFrame) void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
           job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: headOfArgs(record.args), tools: [] } };
+          return;
+        }
+        if (record.type === "session_activity") {
+          // Child-session frames count as progress for stall detection, not as answer text.
+          job.activity = { at: now(), open: job.activity?.open ?? null };
           return;
         }
         if (record.type === "tool_execution_end") {
           job.activity = { at: now(), open: null };
           return;
         }
-        if (record.type === "turn_start" || record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
-          job.activity = { at: now(), open: job.activity?.open ?? null };
+        if (record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
+          if (job.waitingFirstFrame && (record.type === "message_start" || record.type === "message_update")) {
+            void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
+          } else {
+            job.activity = { at: now(), open: job.activity?.open ?? null };
+          }
           return;
         }
         if (record.type === "message_end" && record.message?.role === "assistant") {
@@ -1159,22 +1656,37 @@ export function createCore({ adapter, config, deps = {} }) {
           if (!deliverSegments) return;
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
         }
-      });
+      };
+      sessionJobHandlers.set(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle({ exit: true, code, signal }));
       children.set(key, worker);
-      job.lease = { pid: worker.pid ?? null, startTicks: worker.pid ? readStartTicks(worker.pid) : null, startedAt: now() };
+      job.lease = {
+        pid: worker.pid ?? null,
+        startTicks: worker.pid ? readStartTicks(worker.pid) : null,
+        startedAt: now(),
+        poolId: worker.poolId ?? null,
+        sessionId: worker.acpSessionId ?? null,
+        instanceId,
+      };
       job.startedAt = started;
       job.updatedAt = isoNow();
       save();
       armStallTimer(job, key);
-      startProgress(job);
+      // Conversation: inbox_tray until turn_start (ACP also emits turn_waiting for firstFrameMs).
+      // Notice/loop keep thinking_face immediately. Do not set waitingFirstFrame here — only
+      // the turn_waiting event does, so RPC/pi stall fallback (lease start) stays unchanged.
+      if (kindOf(job) === "conversation") {
+        await ensureAcceptedReceipt(job);
+      } else {
+        startProgress(job);
+      }
 
       let disposition = "started";
       try {
         disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments }));
       } catch (error) {
         if (isBusyError(error)) return deferJob(job, started);
-        offEvent();
+        sessionJobHandlers.delete(key);
         offExit();
         scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
@@ -1186,13 +1698,14 @@ export function createCore({ adapter, config, deps = {} }) {
       }
 
       if (disposition === "busy") {
-        offEvent();
+        sessionJobHandlers.delete(key);
         offExit();
         return deferJob(job, started);
       }
       const outcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
-      offEvent();
+      // Drop the job handler but keep the durable session delivery listener for auto-wake.
+      sessionJobHandlers.delete(key);
       offExit();
       scheduleIdleClose(key);
       const note = notes.get(key);
@@ -1414,12 +1927,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.deliveryError = undefined;
       job.deliveryRetryAt = undefined;
     }
-    try {
-      await adapter.onProgressDone?.(ctxOf(job));
-    } catch (error) {
-      log("warn", "progress-done", String(error?.message ?? error));
-    }
-    job.progress = null;
+    await clearProgress(job);
     if (failed && job.status === "answered") {
       const windowLeft = deliveryRetryWindowLeft(job);
       if (isRetryable(failure) && windowLeft > 0) {
@@ -1597,19 +2105,18 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
-    if (!job.noticeSent) {
+    if (!job.noticeSent && !job.ephemeral) {
       try {
         await adapter.reply(sendContext(job), prompts.interrupt());
       } catch (error) {
         log("error", "interrupt-reply", String(error?.message ?? error));
       }
-      try {
-        await adapter.onProgressDone?.(ctxOf(job));
-      } catch (error) {
-        log("warn", "progress-done", String(error?.message ?? error));
-      }
+      await clearProgress(job);
       job.noticeSent = true;
     }
+    clearTurnWaiting(job);
+    clearSyntheticBuffer(job.key);
+    await dropReceipts(job);
     job.status = isScheduled(job) ? "cancelled" : "interrupted";
     job.error = isScheduled(job) ? "interrupted" : job.error;
     job.lease = null;
@@ -1624,6 +2131,8 @@ export function createCore({ adapter, config, deps = {} }) {
     migrateScheduledPrompts();
     const canEdit = typeof adapter.edit === "function";
     let touched = 0;
+    /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
+    const orphanPoolPids = new Set();
     for (const job of Object.values(state.jobs)) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
@@ -1649,6 +2158,13 @@ export function createCore({ adapter, config, deps = {} }) {
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
+          touched += 1;
+          continue;
+        }
+        if (action.type === "interrupt-pooled") {
+          // Do not kill shared pid per job; collect once for orphan SIGTERM.
+          if (action.pid) orphanPoolPids.add(action.pid);
+          await interrupt(job);
           touched += 1;
           continue;
         }
@@ -1679,6 +2195,16 @@ export function createCore({ adapter, config, deps = {} }) {
         touched += 1;
       } catch (error) {
         log("error", "recover-job", job.id, String(error?.message ?? error));
+      }
+    }
+    for (const pid of orphanPoolPids) {
+      try {
+        kill(-pid, "SIGTERM");
+        appendLog({ event: "orphan-pool-term", pid });
+      } catch {
+        try {
+          kill(pid, "SIGTERM");
+        } catch {}
       }
     }
     pauseLegacySchedules();
@@ -2431,6 +2957,31 @@ export function createCore({ adapter, config, deps = {} }) {
     const child = children.get(key);
     if (!child) return Promise.resolve("absent");
     notes.set(key, note);
+    // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
+    // kill the shared process only when no sibling turn is running.
+    if (child.poolId) {
+      return (async () => {
+        try {
+          await child.abort?.();
+        } catch (error) {
+          log("warn", "pool-abort", String(error?.message ?? error));
+        }
+        const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(() => false);
+        if (settled) return "soft";
+        if (child.hasOtherRunning?.()) {
+          appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
+          return "stuck";
+        }
+        try {
+          kill(-child.pid, "SIGKILL");
+        } catch {
+          try {
+            child.kill?.("SIGKILL");
+          } catch {}
+        }
+        return "hard";
+      })();
+    }
     return new Promise((resolve) => {
       let done = false;
       const finish = (result) => {

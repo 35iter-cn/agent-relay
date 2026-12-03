@@ -8,6 +8,12 @@ export function nextAction(job, { canEdit = false, chunkLimit, media = null, rea
     case "queued":
       return { type: "rerun" };
     case "running":
+      // Pooled ACP leases share a pid across sessions — never SIGTERM by pid alone (C-7).
+      if (job.lease?.poolId) {
+        return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
+          ? { type: "interrupt-pooled", pid: job.lease.pid, poolId: job.lease.poolId, sessionId: job.lease.sessionId ?? null }
+          : { type: "interrupt" };
+      }
       return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
         ? { type: "reap-then-interrupt", pid: job.lease.pid }
         : { type: "interrupt" };

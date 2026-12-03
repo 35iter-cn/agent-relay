@@ -48,13 +48,14 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
   assert.deepEqual(options, DEFAULTS);
   assert.deepEqual(DEFAULTS.relay, {
     timeZone: "",
-    worker: { bin: "pi" },
+    worker: { bin: "pi", idleMs: 10_800_000, syntheticSettleMs: 600_000 },
     turn: { roundMaxMs: 5_400_000 },
     queue: { maxWorkers: 5, depth: 3 },
     stall: { silenceMs: 600_000, toolMs: 600_000, checkMs: 60_000 },
     budget: { graceMs: 600_000 },
     loop: { noticeMs: 2_700_000, renoticeMs: 7_200_000, noticeMax: 3, parkMs: 21_600_000 },
     restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
+    pool: { enabled: false, maxSessions: 3, maxAgeMs: 14_400_000, firstFrameMs: 1_800_000 },
   });
 });
 
