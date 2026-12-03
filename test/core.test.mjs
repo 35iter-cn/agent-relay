@@ -136,7 +136,7 @@ test("TC-1 first turn injects the rendered prompt template", async () => {
   await tick();
   assert.equal(prompts().length, 1);
   assert.match(prompts()[0], /COMMON user=/);
-  assert.match(prompts()[0], /REPLY/);
+  assert.match(prompts()[0], /CONV platform=/);
   assert.doesNotMatch(prompts()[0], /\{\{/);
 });
 test("TC-2b an empty first-turn prompt fails the job instead of spawning a blind worker", async () => {

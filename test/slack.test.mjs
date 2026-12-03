@@ -575,14 +575,15 @@ test("AC-9 messages without files never download anything", () => {
   assert.equal(acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE).ok, false);
 });
 
-test("TC-12 the slack reply section asks for a labelled link and leaves the rest to the renderer", () => {
-  const rules = readFileSync(new URL("../src/prompts/sections/20-platform-slack.md", import.meta.url), "utf8");
+test("TC-12 the slack reply rules in common ask for a labelled link and leave the rest to the renderer", () => {
+  const rules = readFileSync(new URL("../src/prompts/sections/10-common.md", import.meta.url), "utf8");
   assert.match(rules, /\[文字\]\(https:\/\/…\)/);
   assert.match(rules, /GitHub 引用算链接/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /表格/);
   assert.match(rules, /一行一个图片地址引用/);
   assert.match(rules, /`!\[\]\(\/绝对路径\.png\)`/);
+  assert.match(rules, /发给谁就用 `@`/);
 });
 
 export function slackConfig(section = {}) {

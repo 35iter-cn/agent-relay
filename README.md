@@ -115,7 +115,7 @@ Every round is a **fresh session**: the round's conversation key is `<loopId>-r<
 
 A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state file is rewritten on every job change.
 
-An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The rule is one line in `src/prompts/sections/10-common.md` — the reply body is the message, and a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike — and the kernel's own `[无输出]` marker never posts as written. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
+An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/sections/32-entry-loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike — and the kernel's own `[无输出]` marker never posts as written. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
 The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (last 50 rounds, 90 days); a round never receives the previous output — it is told to read it with `loop log` / `loop show-run`.
 
@@ -136,7 +136,7 @@ src/
 ├── loops/                  loop model, cron schedule, rounds, history, help
 ├── runtime/                core loop, prompts, stall notice, instance lock
 ├── notices/                notice service (emit / match / prune)
-├── prompts/                sections/ (common, platform, entry) + messages/
+├── prompts/                sections/ (common + entry) + messages/
 └── platforms/              slack adapter + shared helpers
 ```
 
@@ -148,10 +148,9 @@ Design rules:
   `src/platforms/<name>.mjs`; shared behaviour (root-text cache, conversation
   pruning) lives in `src/platforms/shared/`.
 - **User-initiated versus relay-initiated** live in one set of section files
-  (`src/prompts/sections/NN-<name>.md`); `src/runtime/prompts.mjs` renders
-  `10-common` → the platform file → the entry file (`30`/`31`/`32`). Rules live in
-  the common file, wording differences in the platform file, and the entry file only
-  says what this turn is.
+  (`src/prompts/sections/NN-<name>.md`); `src/runtime/prompts.mjs` renders the
+  entry file then, for conversation/notice, the shared `10-common` Slack block.
+  Loop rounds render only `32-entry-loop` (quiet-word + the loop's own prompt).
 - **The ledger is not relay's.** Relay decides which job runs when and how it
   stops; the pi extension and the agent-hours service own every ledger row.
 - **A conversation key is the name a message will share with its own thread.** A root

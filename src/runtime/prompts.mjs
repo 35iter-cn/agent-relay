@@ -6,7 +6,6 @@ export const SECTIONS_DIR = "sections";
 export const MESSAGES_DIR = "messages";
 
 export const COMMON_FILE = "10-common.md";
-export const PLATFORM_FILE = { slack: "20-platform-slack.md" };
 export const ENTRY_FILE = {
   conversation: "30-entry-conversation.md",
   notice: "31-entry-notice.md",
@@ -79,18 +78,17 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
-  // The numbers name the layer, not the order: the task opens the prompt, the shared
-  // rules sit in the middle, and the platform's reply rules close it.
+  // Entry opens the prompt; conversation/notice then append the shared Slack common
+  // block. Loop rounds are only the loop entry (quiet-word + the loop's own prompt).
   function compose({ entry, platform, adapter, inbound, notice = null, loop = null }) {
-    const platformFile = PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`;
-    const parts = [ENTRY_FILE[entry], COMMON_FILE, platformFile].map(section).filter(Boolean);
-    return render(parts.join("\n\n"), values({ platform, adapter, inbound, notice, loop }), entry);
+    const parts = entry === "loop" ? [ENTRY_FILE.loop] : [ENTRY_FILE[entry], COMMON_FILE];
+    return render(parts.map(section).filter(Boolean).join("\n\n"), values({ platform, adapter, inbound, notice, loop }), entry);
   }
 
   function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
     const task = [String(head ?? "").trim(), String(brief ?? "").trim()].filter(Boolean).join("\n\n");
     if (!full) return task;
-    const rules = [COMMON_FILE, PLATFORM_FILE[platform] ?? `20-platform-${platform}.md`].map(section).filter(Boolean).join("\n\n");
+    const rules = section(COMMON_FILE);
     return render([task, rules].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
   }
 
