@@ -17,9 +17,18 @@ test("TC-AD3 a bare @name is not an address", () => {
   assert.equal(expandAddressMentions("我 @pi 说过了"), "我 @pi 说过了");
 });
 
-test("TC-AD4 fenced code keeps its text", () => {
+test("TC-AD4 code keeps its text — fenced blocks and inline spans", () => {
   const fenced = ["例子：", "```", "@pi:UPI12345 只是示例", "```", "结束"].join("\n");
   assert.equal(expandAddressMentions(fenced), fenced);
+  assert.equal(expandAddressMentions("`@pi:UPI12345` 升成了"), "`@pi:UPI12345` 升成了");
+  assert.equal(expandAddressMentions("先看 ``@pi:UPI12345`` 再说话"), "先看 ``@pi:UPI12345`` 再说话");
+});
+
+test("TC-AD6 prose around an inline span still expands", () => {
+  assert.equal(
+    expandAddressMentions("@Hao:UHAO1234 看 `code` 和 @pi:UPI12345"),
+    "<@UHAO1234> 看 `code` 和 <@UPI12345>",
+  );
 });
 
 test("TC-AD5 an existing tag is left alone", () => {
