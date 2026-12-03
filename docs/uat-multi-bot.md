@@ -134,7 +134,7 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 | --- | --- |
 | 打开 Slack 就跳「正在启动桌面应用」 | 用了 `/archives/…` 链接；改用 `app.slack.com/client/…` |
 | 多 bot 频道里 `@` 了却没反应 | 要写 `@名字:ID`（relay 发出去时换成 `<@U…>`），纯文本 `@name` 不算 mention |
-| 代码块里的 `<@U…>` 显示成字面量 | Slack 不解析代码片段里的 mention；relay 也不展开代码块里的 `名字:ID`——要举例就写不带 @ 的 `名字:ID` |
+| 代码块/行内代码里的 `<@U…>` 显示成字面量 | Slack 不解析代码里的 mention；relay 也不展开代码里的 `名字:ID`——地址不要用反引号包 |
 | 浏览器里「发出去了」，Slack 却没有 | 线程面板可能还在加载或焦点错位；用 API 复核 `conversations.replies`，必要时点发送按钮再按 Enter |
 | worker 里 `agent-relay` 没有新子命令 | daemon 跑 worktree，但 PATH 先命中主检出；检查 `~/.config/agent-relay/bin/agent-relay` 是否指向当前 cli.mjs |
 | 同一轮读两次 `thread read`，第二次是空的 | 游标读后即前移；这是设计，不是 bug |

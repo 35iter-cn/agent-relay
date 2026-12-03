@@ -79,7 +79,7 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   assert.match(common, /schedule --key \{\{key\}\}/, "schedule carries the conversation key (C-9)");
   assert.match(common, /thread read\{\{ctx_flags\}\}/, "thread read carries channel/thread/bot flags (C-5)");
   assert.match(common, /开始前必须用/, "reading the thread is an instruction, not a remark");
-  assert.match(common, /写 `@名字:ID`/, "the mention form is stated, not implied");
+  assert.match(common, /写成 @名字:ID 一整段/, "the mention form is stated, not implied");
   assert.match(common, /!\[\]\(\/绝对路径\.png\)/);
   assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
   assert.doesNotMatch(common, /NOOP/, "the quiet word is loop-entry only");
@@ -107,8 +107,8 @@ test("TC-P4 the reply rules live in the shared common block", () => {
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
   const text = render("slack", "conversation");
-  assert.match(text, /`@名字:ID`/);
-  assert.match(text, /只写 `@名字` 不算 mention/);
+  assert.match(text, /@名字:ID 一整段/);
+  assert.match(text, /只写 @名字 不算 mention/);
   assert.match(text, /不要自己调 Slack API/);
   assert.doesNotMatch(text, /发给谁就用 `@`/);
   assert.doesNotMatch(text, /行首/);
