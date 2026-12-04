@@ -379,7 +379,7 @@ you want to change, under `relay`:
 | `queue.maxWorkers` | 5 | parallel workers. Messages always queue, and scheduling a due turn never pushes a user message out; a 200-message backlog is a circuit breaker that posts one `N4001` |
 | `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
 | `budget.graceMs` | 10m | how long a round that is mid-tool may overrun its budget |
-| `maxRelayHops` | 8 | bot→bot handoffs allowed in one thread before a person speaks again; the first refused handoff posts one visible notice in the thread |
+| `maxRelayHops` | 16 | bot→bot handoffs allowed in one thread before a person speaks again; the first refused handoff posts one visible notice in the thread |
 | `loop.noticeMs` / `renoticeMs` / `noticeMax` / `parkMs` | 45m / 2h / 3 / 6h | a loop round's running notice, reminder, count and park |
 | `restart.waitMs` / `settleMs` / `healthMs` | 1h / 15s / 60s | default wait for an idle platform, quiet window, and how long the executor waits for a new `MainPID` |
 | `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |

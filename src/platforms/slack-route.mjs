@@ -37,7 +37,7 @@ export function repliesToBotMessage(event, botId, { threadOwner } = {}) {
  * the same message is counted once even though every bot socket sees it. A
  * person's message clears the budget in the adapter.
  */
-export const MAX_RELAY_HOPS = 8;
+export const MAX_RELAY_HOPS = 16;
 
 export function relayHopVerdict(held, { ts, max = MAX_RELAY_HOPS } = {}) {
   if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };

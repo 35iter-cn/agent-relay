@@ -233,7 +233,7 @@ test("TC-MB36 the relay budget counts one message once and stops after the budge
   assert.deepEqual(same.next, { count: 2, ts: "1792559000.000100" }, "the sibling socket does not double count");
 });
 
-test("TC-MB36b the default budget is eight and the block is announced once", () => {
+test("TC-MB36b the default budget is sixteen and the block is announced once", () => {
   let held = null;
   for (let i = 1; i <= MAX_RELAY_HOPS; i += 1) held = relayHopVerdict(held, { ts: `1792560${i}.000100` }).next;
   assert.equal(held.count, MAX_RELAY_HOPS);
