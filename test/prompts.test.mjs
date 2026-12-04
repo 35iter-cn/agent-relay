@@ -82,7 +82,7 @@ test("TC-P16 reply rules teach bot→bot every-message @ and wake without hop nu
   assert.match(reply, /已是该 thread 发言人/);
   assert.match(reply, /人说话会清零 hop 预算/);
   assert.match(reply, /一跳多点/);
-  assert.doesNotMatch(common, /\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
+  assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
 });
 
 test("TC-AP10 rendered prompts expand key and ctx_flags", () => {

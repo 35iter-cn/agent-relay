@@ -264,7 +264,7 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-33（AC-4）根通知的裸回帖归发帖 bot。** 让一个 bot 在频道根发一条通知（loop 结果或 `notice emit`），不带 `@` 回一句。预期：发帖 bot 醒；`job list` 里会话键是 `slack-<通知ts>-<bot>`，不是 `notice-<id>`；journal 没有 `ignore route`。
 - **UAT-34（AC-5）通知 thread 内 @ 另一个 bot。** 在上一条的通知 thread 里 `@` 另一个 bot 提问。预期：只醒被 @ 的 bot，会话键是 `slack-<通知ts>-<被@bot>`；原来的发帖 bot 不接这条。
 - **UAT-35（AC-7）bot→bot 一跳。** 让 pi 在 thread 里发一条带 `<@grok>` 的正文（例如人让 pi「把结论交给 grok」）。预期：grok 醒，journal 有 `accepted`，回复落同一 thread。
-- **UAT-36（AC-14）接力熔断。** 让两个 bot 连续互相 @ 超过 16 跳；第 17 跳应静默，journal 有 `ignore relay-hop`。人再发一句话后预算清零。
+- **UAT-36（AC-14）接力熔断。** 让两个 bot 连续互相 @ 超过 60 跳；第 61 跳应静默，journal 有 `ignore relay-hop`。人再发一句话后预算清零。
 - **UAT-37（AC-11 / AC-15）连发 A 再 B。** 同一 thread 先发 A，再立刻发 B（两条都能醒同一个 bot）。预期：A 轮 `thread read` 的 `latest` 是 A、窗口不含 B；B 轮仍能看到 B；A 轮结束后该 bot 的 cursor 等于 A，不是 B。
 - **UAT-38（AC-13）stall 根通知的回帖。** 触发一条 stall 通知，回一句「kill」。预期：进入 `slack-<stall ts>-<bot>` 新会话，通知正文里的 job id 能被读到，`job cancel <id>` 真的终止那一轮。
 - **UAT-39（AC-6）thread 内通知不抢 thread。** `notice emit --thread <已有 thread 的根 ts>`。预期：消息落在该 thread 内；该 thread 的 speaker 不变；后续裸跟帖仍归原 speaker。
