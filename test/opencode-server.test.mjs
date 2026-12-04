@@ -551,6 +551,25 @@ test("TC-OS17 core routes opencode through one shared server and reuses the sess
   }
 });
 
+test("TC-OS19 a 401 while acquiring the server ends the turn as E2001 with the auth reason", async () => {
+  const server = fakeOpencodeServer({ infoStatus: 401 });
+  const spawner = fakeSpawner(server);
+  const relay = { ...DEFAULTS.relay, opencode: { transport: "http" } };
+  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, relay, deps: { spawn: spawner.spawn } });
+  try {
+    await core.handle(inbound());
+    assert.ok(await until(() => replies.length > 0), `expected a failure reply, got ${JSON.stringify(replies)}`);
+    const job = Object.values(core.state.jobs)[0];
+    assert.equal(job.status, "failed");
+    assert.equal(job.code, "E2001");
+    assert.match(job.raw, /401 auth/);
+    assert.match(replies.map((row) => row.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没开起来$/m);
+  } finally {
+    await resetOpencodeServerManagers();
+    server.stop();
+  }
+});
+
 test("TC-OS12 a server-initiated turn with no active job becomes one synthetic delivery", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
