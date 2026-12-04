@@ -210,7 +210,7 @@ check(
 
 mode = "outage";
 clock.now += 1_000;
-const toldBefore = readReplies().filter((item) => item.text.includes("没送到")).length;
+const toldBefore = readReplies().filter((item) => String(item.text).startsWith("E4001:")).length;
 await core.handle({ key: KEY, session: SESSION, dedupeId: "m5", authorId: "u-1", text: "e2e delivery gives up", chatId: "c1" });
 await tick(600);
 clock.now += 5 * 60_000 + 1;
@@ -218,11 +218,11 @@ await core.startDueDeliveries();
 await tick(200);
 
 const gaveUp = jobFor(KEY);
-const told = readReplies().filter((item) => item.text.includes("没送到")).slice(toldBefore);
+const told = readReplies().filter((item) => String(item.text).startsWith("E4001:")).slice(toldBefore);
 check(
-  "E-9 past the five-minute window the job fails and the owner is told once, with the redeliver command",
-  gaveUp?.status === "failed" && gaveUp?.error === "reply-failed" && told.length === 1 && told[0].text.includes("job redeliver"),
-  JSON.stringify({ status: gaveUp?.status, error: gaveUp?.error, told: told.length }),
+  "E-9 past the five-minute window the job fails and says E4001 once",
+  gaveUp?.status === "failed" && gaveUp?.error === "reply-failed" && gaveUp?.code === "E4001" && told.length === 1 && told[0].text.includes("有内容没有送达"),
+  JSON.stringify({ status: gaveUp?.status, error: gaveUp?.error, code: gaveUp?.code, told: told.length }),
 );
 
 if (failures.length) {

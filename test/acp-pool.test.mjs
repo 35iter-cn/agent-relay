@@ -155,7 +155,10 @@ test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", a
   await pool.open({ key: "k-r" });
   const openedAt = pool.openedAt;
   assert.ok(openedAt > 0);
-  assert.equal(pool.busy(), false);
+  assert.equal(pool.busy(), true, "an opened, unprompted slot is still claimed by this acquire");
+  const sessionId = [...pool.slots.keys()][0];
+  await pool.prompt({ sessionId, text: "hi" });
+  assert.equal(pool.busy(), false, "prompt takes over the claim; the turn is settled");
   await pool.recycle();
   assert.equal(pool.slots.size, 0);
   assert.equal(pool.pid, null);

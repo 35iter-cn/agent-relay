@@ -224,15 +224,15 @@ test("TC-SJ7 a job past its grace expires without starting", async () => {
   assert.equal(prompts.length, 0);
 });
 
-test("TC-SJ8 a scheduled turn with no output posts nothing and finishes", async () => {
+test("TC-SJ8 a scheduled turn with no output ends as E3001 instead of a silent receipt", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
-  const { core, replies, logs } = harness({ clock, spawn: () => fakeChild({ stdout: "", code: 0 }) });
+  const { core, replies } = harness({ clock, spawn: () => fakeChild({ stdout: "", code: 0 }) });
   const job = await core.scheduleJob({ ...brief({ name: "quiet" }), dueAt: null });
   await tick();
-  assert.deepEqual(replies, []);
-  assert.equal(core.state.jobs[job.job].status, "done");
-  assert.equal(core.state.jobs[job.job].answer, null);
-  assert.equal(core.state.jobs[job.job].answer, null);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].text, /^E3001:.* 这次没有回答$/m);
+  assert.equal(core.state.jobs[job.job].status, "failed");
+  assert.equal(core.state.jobs[job.job].code, "E3001");
 });
 
 test("TC-SJ15 a scheduled turn that answers the quiet word posts nothing and finishes", async () => {
@@ -247,14 +247,15 @@ test("TC-SJ15 a scheduled turn that answers the quiet word posts nothing and fin
   }
 });
 
-test("TC-SJ9 a scheduled turn that exits non-zero posts one line", async () => {
+test("TC-SJ9 a scheduled turn that exits non-zero posts E2002", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, replies } = harness({ clock, spawn: () => fakeChild({ stdout: "", code: 1 }) });
   const job = await core.scheduleJob({ ...brief({ name: "boom" }), dueAt: null });
   await tick();
   assert.equal(replies.length, 1);
-  assert.match(replies[0].text, /自己退出了/);
+  assert.match(replies[0].text, /^E2002:.* 中途断开了$/m);
   assert.equal(core.state.jobs[job.job].status, "failed");
+  assert.equal(core.state.jobs[job.job].code, "E2002");
 });
 
 test("TC-SJ10 a scheduled turn sends the origin line and the brief, no template", async () => {

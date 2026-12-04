@@ -135,7 +135,7 @@ test("TC-LR1 a due loop starts a round in a fresh session and posts it to the ch
   assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "ok");
   assert.equal(replies.length, 1);
   assert.equal(replies[0].key, "notice");
-  assert.equal(replies[0].text, "📣📣📣 loop-fake-1 · 第 1 轮\n轮次输出");
+  assert.equal(replies[0].text, "loop-fake-1 · 第 1 轮\n轮次输出");
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
   assert.equal(notice.messageId, replies[0].messageId);
   assert.equal(notice.reply, undefined, "a result notice is a handover, not a resumed round");
@@ -260,8 +260,9 @@ test("TC-LR5 three failed rounds pause the loop and raise one notice", async () 
   const loop = core.state.loops["loop-fake-1"];
   assert.equal(loop.failStreak, 3);
   assert.equal(loop.state, "paused");
-  const pauseNotices = Object.values(core.state.notices).filter((notice) => /连续 3 轮失败/.test(notice.text ?? ""));
+  const pauseNotices = Object.values(core.state.notices).filter((notice) => notice.code === "N2001");
   assert.equal(pauseNotices.length, 1);
+  assert.match(pauseNotices[0].text, /^N2001:.* loop 已暂停\nloop-fake-1$/m);
 });
 
 test("TC-LR6 a round whose notice has no message id is failed and never bound", async () => {
@@ -666,13 +667,13 @@ test("TC-LR22 the delivered header names the loop by its title, and the header a
   await core.startDueLoops();
   await settle();
   assert.equal(replies.length, 1);
-  assert.equal(replies[0].text, "📣📣📣 每日简报 · 第 1 轮\n轮次输出");
+  assert.equal(replies[0].text, "每日简报 · 第 1 轮\n轮次输出");
   assert.equal(calls.length, 0, "the header no longer names a thread");
 
   const cleared = harness({ state: { loops: { "loop-fake-1": seededLoop({ title: null }) } } });
   await cleared.core.startDueLoops();
   await settle();
-  assert.equal(cleared.replies[0].text, "📣📣📣 loop-fake-1 · 第 1 轮\n轮次输出", "no title falls back to the id");
+  assert.equal(cleared.replies[0].text, "loop-fake-1 · 第 1 轮\n轮次输出", "no title falls back to the id");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
@@ -726,12 +727,13 @@ test("TC-LR23 a loop stored without a cron expression is paused once at boot, ne
   await settle();
   const loop = core.state.loops["loop-fake-1"];
   assert.equal(loop.state, "paused");
-  const told = Object.values(core.state.notices).filter((notice) => /已移除的 every \/ at/.test(notice.text ?? ""));
+  const told = Object.values(core.state.notices).filter((notice) => notice.code === "N2001");
   assert.equal(told.length, 1, "one notice tells the owner why the loop stopped");
+  assert.match(told[0].text, /^N2001:.* loop 已暂停\nloop-fake-1$/m);
 
   await core.recover();
   await settle();
-  const again = Object.values(core.state.notices).filter((notice) => /已移除的 every \/ at/.test(notice.text ?? ""));
+  const again = Object.values(core.state.notices).filter((notice) => notice.code === "N2001");
   assert.equal(again.length, 1, "a restart does not repeat the notice");
 });
 
@@ -775,6 +777,17 @@ test("TC-GR2 a reply to the round returns to the group recorded on the conversat
   const reply = replies.find((item) => item.key === "loop-fake-1-r1");
   assert.ok(reply, "the wake was answered");
   assert.equal(reply.chatId, "CLOOP");
+});
+
+test("TC-LR23b the hourly round limit posts N2002 with the skipped loop's id", async () => {
+  const stamps = Array.from({ length: LOOP_ROUNDS_PER_HOUR }, () => new Date().toISOString());
+  const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() }, meta: { loopRoundStamps: stamps } } });
+  assert.equal(await core.startDueLoops(), 0, "a throttled trigger starts no round");
+  await settle();
+  const notice = replies.find((item) => item.key === "notice");
+  assert.ok(notice);
+  assert.match(notice.text, /^N2002:.* loop 触发限速$/m);
+  assert.match(notice.text, /^loop-fake-1$/m);
 });
 
 test("TC-LR24 prose that is not the bare word is content, so the round still posts", async () => {
@@ -939,23 +952,14 @@ test("TC-GR2 a reply to the round returns to the group recorded on the conversat
   assert.equal(reply.chatId, "CLOOP");
 });
 
-test("TC-LR27 an empty run marker stays quiet and a marker line carries no delivery meaning any more", async () => {
-  const empty = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
-    spawn: () => fakeChild({ stdout: "[无输出] stop=stop" }),
-  });
-  await empty.core.startDueLoops();
-  await settle();
-  assert.equal(empty.replies.length, 0, `the kernel's own empty marker is quiet: ${JSON.stringify(empty.replies)}`);
-  assert.equal(empty.core.state.loops["loop-fake-1"].lastOutcome, "noop");
-
+test("TC-LR27 a marker-looking line is plain text, never a delivery signal", async () => {
   const marked = harness({
     state: { loops: { "loop-fake-1": seededLoop() } },
-    spawn: () => fakeChild({ stdout: "先查台账\n<<<relay>>>\nreview-fixer backend#1441 已请求 zce 复审" }),
+    spawn: () => fakeChild({ stdout: "先查台账\n[无输出] stop=stop\nreview-fixer backend#1441 已请求 zce 复审" }),
   });
   await marked.core.startDueLoops();
   await settle();
   assert.equal(marked.replies.length, 1);
-  assert.match(marked.replies[0].text, /<<<relay>>>/, "the marker is plain text now, not a split point");
+  assert.match(marked.replies[0].text, /\[无输出\] stop=stop/, "the old marker is delivered as the model wrote it");
   assert.match(marked.replies[0].text, /先查台账/);
 });

@@ -19,7 +19,7 @@ test("the built-in prompts directory is the one that ships with the sources", ()
   for (const file of ["sections/10-common.md", "sections/30-entry-conversation.md", "sections/31-entry-notice.md", "sections/32-entry-loop.md"]) {
     assert.equal(existsSync(join(config.promptsDir, file)), true, file);
   }
-  for (const file of ["messages/stall-notice.md", "messages/restart.md", "messages/interrupt.md", "messages/empty-prompt.md"]) {
+  for (const file of ["messages/restart.md"]) {
     assert.equal(existsSync(join(config.promptsDir, file)), true, file);
   }
 });
@@ -50,7 +50,7 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
     timeZone: "",
     worker: { bin: "pi", idleMs: 10_800_000, syntheticSettleMs: 600_000 },
     turn: { roundMaxMs: 5_400_000 },
-    queue: { maxWorkers: 5, depth: 3 },
+    queue: { maxWorkers: 5 },
     stall: { silenceMs: 600_000, toolMs: 600_000, checkMs: 60_000 },
     budget: { graceMs: 600_000 },
     maxRelayHops: 8,
@@ -61,12 +61,11 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
 });
 
 test("TC-CFG11 a configured key overrides only itself", () => {
-  const { options, problems } = resolveOptions({ stall: { silenceMs: 1_000 }, queue: { depth: 1 } });
+  const { options, problems } = resolveOptions({ stall: { silenceMs: 1_000 }, queue: { maxWorkers: 2 } });
   assert.deepEqual(problems, []);
   assert.equal(options.relay.stall.silenceMs, 1_000);
   assert.equal(options.relay.stall.toolMs, DEFAULTS.relay.stall.toolMs);
-  assert.equal(options.relay.queue.depth, 1);
-  assert.equal(options.relay.queue.maxWorkers, 5);
+  assert.equal(options.relay.queue.maxWorkers, 2);
 });
 
 test("TC-CFG12 bad values, unknown keys and removed keys are refused with their key", () => {
@@ -78,6 +77,7 @@ test("TC-CFG12 bad values, unknown keys and removed keys are refused with their 
     [{ worker: { steer: true } }, "relay.worker.steer"],
     [{ turn: { timeoutMs: 1 } }, "relay.turn.timeoutMs"],
     [{ stall: { actionMs: 1 } }, "relay.stall.actionMs"],
+    [{ queue: { depth: 1 } }, "relay.queue.depth"],
     [{ budget: { keyWindowMaxMs: 1 } }, "relay.budget.keyWindowMaxMs"],
   ];
   for (const [section, key] of cases) {

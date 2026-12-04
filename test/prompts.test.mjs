@@ -36,22 +36,7 @@ test("TC-P1 the prompt tree is four numbered sections and the messages the relay
     "32-entry-loop.md",
   ]);
   const messages = readdirSync(join(PROMPTS, "messages")).sort();
-  assert.deepEqual(messages, [
-    "budget-notice.md",
-    "budget-terminated.md",
-    "empty-prompt.md",
-    "interrupt.md",
-    "loop-parked.md",
-    "loop-running.md",
-    "restart-expired.md",
-    "restart-failed.md",
-    "restart.md",
-    "stall-notice.md",
-    "terminated-cancel.md",
-    "terminated-loop.md",
-    "terminated-restart.md",
-    "terminated-stalled.md",
-  ]);
+  assert.deepEqual(messages, ["restart.md"]);
 });
 
 test("TC-P2 conversation and notice open with the task, then the shared Slack common block", () => {
@@ -190,23 +175,17 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("## 回复规则"), "the task comes before the rules it is run under");
 });
 
-test("TC-P10 the stall notice is a sentence plus one identity line, and empty parts leave no blank labels", () => {
+test("TC-P10 every message the relay says is a code, not a prompt template", () => {
   const prompts = builtin();
-  const text = prompts.stallNotice({ task: "VPS 报告", stuck: "已经 5 分钟没有进展", job: "job-2300（vps-renew）", lastProgress: "11-14 23:00" });
-  assert.match(text, /^⏸ 任务「VPS 报告」没动静了：已经 5 分钟没有进展。$/m);
-  assert.match(text, /^job-2300（vps-renew）$/m);
-  assert.doesNotMatch(text, /^[^：:\n]+：\s*$/m, "an empty label line is dropped, not left behind");
-  assert.doesNotMatch(text, /Default restart prompt/, "the restart prompt is the agent's, not the reader's");
-  assert.match(text, /回话不会续上这一轮——「kill」只停/);
-  assert.doesNotMatch(text, /计入|入账|billed/);
+  for (const name of ["stallNotice", "loopRunning", "loopParked", "terminated", "budgetNotice", "budgetTerminated", "interrupt", "emptyRunReply", "busyReply", "emptyPrompt", "restartExpired", "restartFailed"]) {
+    assert.equal(typeof prompts[name], "undefined", `${name} belongs to the code table now`);
+  }
 });
 
-test("TC-P11 messages render without leftovers and carry their own text", () => {
+test("TC-P11 the restart template still carries its own text", () => {
   const prompts = builtin("/srv/relay-config");
   assert.match(prompts.restartPrompt(), /^上一轮被中断/);
-  assert.match(prompts.interrupt(), /^⏸ relay 重启，这一轮中断了/);
-  assert.match(prompts.emptyPrompt(), /sections\/ 和 messages\//);
-  assert.doesNotMatch(prompts.emptyPrompt(), /\{\{/);
+  assert.doesNotMatch(prompts.restartPrompt(), /\{\{/);
 });
 
 test("TC-P12 a user prompt directory overrides the built-in file", () => {
@@ -226,33 +205,17 @@ test("TC-P12 a user prompt directory overrides the built-in file", () => {
   assert.doesNotMatch(text, /20-platform/);
 });
 
-test("TC-P13 a terminated receipt carries facts only: no stall claim, no billing", () => {
-  const prompts = builtin();
-  const idle = prompts.terminated({ action: "cancel", kind: "conversation", stalled: false, job: "job-7", elapsedMinutes: 1, from: "20:39:15", to: "20:40:34" });
-  assert.match(idle, /^⏹ 按你的要求停了，跑了 1 分钟：回答丢了，会话还在，回一句接着来。job-7$/);
-  assert.doesNotMatch(idle, /billed|计入/);
-
-  const stalled = prompts.terminated({ action: "cancel", kind: "conversation", stalled: true, job: "job-8", elapsedMinutes: 8, from: "19:50:05", to: "19:58:12", lastProgress: "19:58:12" });
-  assert.match(stalled, /^⏹ 卡住之后停的，跑了 8 分钟，最后一次动静 19:58:12/);
-  assert.doesNotMatch(stalled, /billed|计入/);
-
-  const restarted = prompts.terminated({ action: "restart", kind: "conversation", stalled: false, job: "job-9", elapsedMinutes: 12, from: "20:28:40", to: "20:40:34" });
-  assert.match(restarted, /^🔄 停了上一轮并已在同一会话重开；它跑了 12 分钟/);
-
-  const loopRound = prompts.terminated({ action: "cancel", kind: "loop", stalled: false, job: "job-10", elapsedMinutes: 5, from: "21:55:02", to: "22:00:11" });
-  assert.match(loopRound, /下一轮照常触发，这轮算失败，连败 3 次暂停 loop/);
-
-  for (const text of [idle, stalled, restarted, loopRound]) assert.doesNotMatch(text, /\{\{/);
+test("TC-P13 a terminated round has no receipt template left", () => {
+  assert.equal(readdirSync(join(PROMPTS, "messages")).some((name) => name.startsWith("terminated-")), false);
 });
 
-test("TC-P14 an empty override falls back to the built-in message", () => {
+test("TC-P14 an empty override still falls back to the built-in restart file", () => {
   const root = mkdtempSync(join(tmpdir(), "relay-prompts-empty-"));
   const userDir = join(root, "user", "messages");
   mkdirSync(userDir, { recursive: true });
-  writeFileSync(join(userDir, "terminated-cancel.md"), "   \n");
+  writeFileSync(join(userDir, "restart.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
-  const text = prompts.terminated({ action: "cancel", kind: "conversation", stalled: false, job: "job-11", elapsedMinutes: 0, from: "20:40:00", to: "20:40:00" });
-  assert.match(text, /^⏹ 按你的要求停了/);
+  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
 });
 
 test("TC-P15 the restart entry says the command waits, not the model", () => {
