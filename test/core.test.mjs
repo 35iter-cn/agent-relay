@@ -1219,6 +1219,14 @@ test("TC-ST14 a stall action with nothing running replies instead of staying sil
   assert.equal(replies.length, 0);
 });
 
+test("TC-ST34 a cancel on a lease without a child answers E1002", async () => {
+  const state = jobState({ status: "running", lease: { pid: null, startTicks: null, startedAt: Date.now() } });
+  const built = harness({ state });
+  const outcome = await built.core.cancelJob({ job: jobIdOf(built.core) });
+  assert.equal(outcome.outcome, "nothing-to-cancel");
+  assert.match(built.replies[0].text, /^E1002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没有可停的轮次$/);
+});
+
 test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   const state = jobState({ status: "done", lease: null });
   state.convs["th-abc"].activeJob = null;

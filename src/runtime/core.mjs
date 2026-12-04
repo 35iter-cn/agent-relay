@@ -729,7 +729,7 @@ export function createCore({ adapter, config, deps = {} }) {
             reply: command.reply ?? null,
             group: command.group ?? "",
             threadTs: command.threadTs ?? null,
-            at: writtenAt,
+            at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
           });
         } else if (command.op === "schedule") {
           const outcome = await scheduleJob(command);
