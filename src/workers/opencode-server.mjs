@@ -140,6 +140,7 @@ export function createOpencodeServerManager({
         listeners: new Set(),
         exitListeners: new Set(),
         waiters: new Set(),
+        toolNames: new Map(),
         lastActivityEmittedAt: 0,
       };
       sessions.set(sessionId, state);
@@ -262,6 +263,7 @@ export function createOpencodeServerManager({
 
     if (type === "session.execution.started") {
       state.turn = null;
+      state.toolNames.clear();
       beginTurn(state, true);
       return;
     }
@@ -292,24 +294,33 @@ export function createOpencodeServerManager({
       finishTurn(state, state.aborting ? "aborted" : "stop");
       return;
     }
+    if (type === "session.tool.input.started") {
+      // The call's name lives here; `session.tool.called` carries the input but not the name.
+      if (data.id) state.toolNames.set(String(data.id), data.name ?? null);
+      touch(state, { activity: true });
+      return;
+    }
     if (type === "session.tool.called") {
       touch(state, { activity: true });
+      const toolCallId = data.id ?? null;
       emitFor(state, {
         type: "tool_execution_start",
-        toolName: data.name ?? null,
-        toolCallId: data.id ?? null,
+        toolName: data.name ?? (toolCallId ? state.toolNames.get(String(toolCallId)) : null) ?? null,
+        toolCallId,
         args: data.input,
       });
       return;
     }
     if (type === "session.tool.success" || type === "session.tool.failed") {
       touch(state, { activity: true });
+      const toolCallId = data.id ?? null;
       emitFor(state, {
         type: "tool_execution_end",
-        toolName: data.name ?? null,
-        toolCallId: data.id ?? null,
+        toolName: data.name ?? (toolCallId ? state.toolNames.get(String(toolCallId)) : null) ?? null,
+        toolCallId,
         isError: type === "session.tool.failed",
       });
+      if (toolCallId) state.toolNames.delete(String(toolCallId));
       return;
     }
     if (ACTIVITY_TYPES.has(type)) touch(state, { activity: true });

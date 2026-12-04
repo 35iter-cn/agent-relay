@@ -341,6 +341,33 @@ test("TC-OS10 a server exit marks facades exited, notifies onExit and rejects a 
   }
 });
 
+test("TC-OS18 a tool call maps to tool_execution_start/end with the name from input.started", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_18", "key-18");
+  const events = [];
+  facade.onEvent((record) => events.push(record));
+  try {
+    await facade.state();
+    await facade.prompt({ text: "run a tool" });
+    server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_18" } });
+    server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", name: "bash" } });
+    server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", input: { command: "echo hi" } } });
+    server.state.push({ type: "session.tool.success", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", content: [] } });
+    await tick(40);
+    const start = events.find((record) => record.type === "tool_execution_start");
+    const end = events.find((record) => record.type === "tool_execution_end");
+    assert.equal(start.toolCallId, "call_18");
+    assert.equal(start.toolName, "bash", "the name comes from session.tool.input.started");
+    assert.deepEqual(start.args, { command: "echo hi" });
+    assert.equal(end.toolName, "bash");
+    assert.equal(end.isError, false);
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
 test("TC-OS14 two sessions prompt at once and each answer stays on its own facade", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
