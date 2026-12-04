@@ -23,7 +23,9 @@ export const DEFAULTS = {
     maxRelayHops: 8,
     loop: { noticeMs: 45 * 60_000, renoticeMs: 2 * 3_600_000, noticeMax: 3, parkMs: 6 * 3_600_000 },
     restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
-    // ACP session pool (grok/opencode). Worker idle/synthetic settle defaults live under relay.worker.
+    // opencode talks to a private `opencode serve` over HTTP/SSE; `acp` is the rollback.
+    opencode: { transport: "http" },
+    // ACP session pool (grok). Worker idle/synthetic settle defaults live under relay.worker.
     pool: {
       enabled: false,
       maxSessions: 3,
@@ -113,6 +115,12 @@ export function resolveOptions(section = {}) {
     if (path === "timeZone") {
       if (!isTimeZone(value)) {
         problems.push(`relay.timeZone: expected "" or an IANA zone name, got ${JSON.stringify(value)}`);
+      }
+      continue;
+    }
+    if (path === "opencode.transport") {
+      if (value !== "http" && value !== "acp") {
+        problems.push(`relay.opencode.transport: expected "http" or "acp", got ${JSON.stringify(value)}`);
       }
       continue;
     }
