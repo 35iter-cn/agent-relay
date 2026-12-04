@@ -76,7 +76,7 @@ itself kills that platform's sessions, new messages included, until it is back.
 | `src/runtime/core.mjs` | job lifecycle, stall detection, termination, delivery |
 | `src/jobs/` | job model, leases, delivery planning, session signals |
 | `src/platforms/` | one adapter per IM platform |
-| `src/workers/` | harness adapters (`pi`, `grok`, `omp`, `opencode`); shared ACP in `acp.mjs` |
+| `src/workers/` | harness adapters (`pi`, `grok`, `omp`, `opencode`); shared ACP in `acp.mjs`, the opencode HTTP client in `opencode-server.mjs` |
 | `src/prompts/` | prompt templates; a same-named file under `~/.config/agent-relay/prompts/` wins |
 | `src/state/`, `src/notices/` | state schema + atomic store, replyable notices |
 | `docs/slack-bot/` | default Slack App Manifest + how to create a bot |

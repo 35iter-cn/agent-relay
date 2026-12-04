@@ -652,29 +652,4 @@ export function createGrokPool(opts = {}) {
   });
 }
 
-/** Build an opencode-configured ACP pool. */
-export function createOpencodePool(opts = {}) {
-  return createAcpPool({
-    ...opts,
-    kind: "opencode",
-    bin: opts.bin ?? "opencode",
-    defaultArgs: opts.defaultArgs ?? ["acp"],
-    handshake:
-      opts.handshake ??
-      (async ({ request, notify, log, cwd }) => {
-        const init = await request("initialize", {
-          protocolVersion: 1,
-          clientInfo: { name: "agent-relay", version: "0" },
-          clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
-        });
-        notify("initialized", {});
-        await request("authenticate", { methodId: "opencode-login" }).catch((error) => {
-          log("warn", "acp-auth", String(error?.message ?? error));
-          return null;
-        });
-        return init;
-      }),
-  });
-}
-
 export { acpLoadOrNewSession, HANDSHAKE_MS, STDERR_CAP };

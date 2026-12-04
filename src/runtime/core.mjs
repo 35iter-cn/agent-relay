@@ -73,6 +73,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const opts = config.options?.relay ?? DEFAULTS.relay;
+  /** opencode: `http` = private `opencode serve` client (default), `acp` = one-release rollback. */
+  const opencodeTransport = opts.opencode?.transport === "acp" ? "acp" : "http";
   const poolOpts = {
     enabled: Boolean(opts.pool?.enabled),
     maxSessions: opts.pool?.maxSessions ?? 3,
@@ -107,7 +109,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const children = new Map();
   const stallTimers = new Map();
   const workers = new Map();
-  /** poolId → ACP pool (grok/opencode when relay.pool.enabled). */
+  /** poolId → ACP pool (grok when relay.pool.enabled). */
   const pools = new Map();
   /** conversation key → { poolId, sessionId } — cross-pool unique. */
   const poolByKey = new Map();
@@ -1424,7 +1426,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function workerFactoryFor(kind) {
     if (deps.workerFactory) return deps.workerFactory;
-    return createWorkerFactory({ kind });
+    return createWorkerFactory({ kind, transport: opencodeTransport });
   }
 
   function poolFactoryFor(kind) {
@@ -1542,7 +1544,8 @@ export function createCore({ adapter, config, deps = {} }) {
       cwd: config.cwd,
       env: workerEnv(key, chain, botId, inbound),
       log,
-      deps: { spawn },
+      deps: { spawn, ...(deps.fetch ? { fetch: deps.fetch } : {}) },
+      idleMs: workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),
       ...(resumeSessionFile ? { resumeSessionFile } : {}),
     });

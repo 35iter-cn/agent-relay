@@ -2,12 +2,13 @@ import { createPiWorker, expandAttachments } from "./pi.mjs";
 import { createGrokWorker } from "./grok.mjs";
 import { createOmpWorker } from "./omp.mjs";
 import { createOpencodeWorker } from "./opencode.mjs";
-import { createGrokPool, createOpencodePool } from "./acp-pool.mjs";
+import { createOpencodeServerWorker } from "./opencode-server.mjs";
+import { createGrokPool } from "./acp-pool.mjs";
 
-export { expandAttachments, createGrokPool, createOpencodePool };
+export { expandAttachments, createGrokPool };
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
-export function createWorkerFactory({ kind = "pi" } = {}) {
+export function createWorkerFactory({ kind = "pi", transport = "http" } = {}) {
   if (kind === "pi" || kind === undefined || kind === null) {
     return (opts) => createPiWorker(opts);
   }
@@ -18,20 +19,20 @@ export function createWorkerFactory({ kind = "pi" } = {}) {
     return (opts) => createOmpWorker(opts);
   }
   if (kind === "opencode") {
-    return (opts) => createOpencodeWorker(opts);
+    if (transport === "acp") return (opts) => createOpencodeWorker(opts);
+    return (opts) => createOpencodeServerWorker(opts);
   }
   throw new Error(`worker kind not registered: ${kind}`);
 }
 
-/** ACP pool factory for grok / opencode when relay.pool.enabled. */
+/** ACP pool factory; only grok still pools. */
 export function createPoolFactory({ kind } = {}) {
   if (kind === "grok") return (opts) => createGrokPool(opts);
-  if (kind === "opencode") return (opts) => createOpencodePool(opts);
   throw new Error(`pool kind not registered: ${kind}`);
 }
 
 export function isPoolableKind(kind) {
-  return kind === "grok" || kind === "opencode";
+  return kind === "grok";
 }
 
 export function workerKindFromBin(bin) {
