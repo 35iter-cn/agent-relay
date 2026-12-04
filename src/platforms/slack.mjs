@@ -10,6 +10,7 @@ import { expandAddressMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
+import { replyText } from "../runtime/replies.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
@@ -31,7 +32,7 @@ export const FILES_ALERT = "relay: Slack 附件下载失败，检查 app 是否�
 
 export const PROGRESS_EMOJI = "thinking_face";
 export const RECEIPT_EMOJI = "inbox_tray";
-const PLACEHOLDER_TEXT = "⏳ 正在处理…";
+const PLACEHOLDER_TEXT = "正在处理…";
 const ROUTE_FALLBACK_ERRORS = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
 const PERMANENT_REPLY_ERRORS = new Set([
   "invalid_thread_ts",
@@ -94,7 +95,8 @@ export function createMediaUploader({ channel, token, log = () => {}, reply, fet
 
   async function degrade(ctx, files, reason) {
     alertOnce("media", MEDIA_ALERT);
-    await reply(ctx, `（${files.length} 张图片未能上传：${reason}）`);
+    log("warn", "postMedia-degrade", `${files.length} file(s): ${reason}`);
+    await reply(ctx, replyText("E4001", Date.now()));
     return { messageId: null, degraded: true };
   }
 
@@ -791,7 +793,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     allowedUser,
     chunkLimit: CHUNK_LIMIT,
     maxWorkers: config.options.relay.queue.maxWorkers,
-    queueDepth: config.options.relay.queue.depth,
     piBin: primary?.worker?.bin ?? config.options.relay.worker.bin,
     bots,
     sessionFor,

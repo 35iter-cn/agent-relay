@@ -1,8 +1,13 @@
 import { isoAt } from "../shared/time.mjs";
-import { withTitle } from "./title.mjs";
+import { withHead } from "./title.mjs";
 
 export const MAX_PROMPT_BYTES = 8 * 1024;
 export const REPLY_MODES = new Set(["prompt", "conversation"]);
+
+/** The bare code at the start of a head, if the head has one. */
+export function headCode(head) {
+  return /^([EN]\d{4}):/.exec(String(head ?? "").trim())?.[1] ?? null;
+}
 
 export function truncatePrompt(prompt, limit = MAX_PROMPT_BYTES) {
   const text = String(prompt ?? "");
@@ -43,23 +48,26 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     return adapter.postNotice(text, { group, threadTs, ...(botId ? { botId } : {}) });
   }
 
-  async function emit({ text = "", prompt = "", reply = null, title = "", group = "", botId = null, threadTs = null } = {}) {
+  async function emit({ head = "", text = "", prompt = "", reply = null, group = "", botId = null, threadTs = null, at = null } = {}) {
     const binding = normalizeReply(reply);
     const bound = binding?.mode === "conversation";
     const body = String(text ?? "").trim();
-    if (!body) throw new Error("notice needs text");
-    const shown = withTitle(title, body);
+    if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
+    const sentAtMs = at ?? now();
+    const shown = withHead(head, body);
     const kept = bound ? { prompt: "", truncated: false } : truncatePrompt(prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
     const sent = await post(shown, { group, botId: owner, threadTs });
     const seq = Number(state.meta.noticeSeq ?? 0) + 1;
     state.meta.noticeSeq = seq;
+    const code = headCode(head);
     const notice = {
       id: `ntc-${seq}`,
       platform: adapter.name,
       messageId: sent?.messageId ? String(sent.messageId) : null,
-      sentAt: isoAt(now()),
+      sentAt: isoAt(sentAtMs),
+      ...(code ? { code } : {}),
       ...(owner ? { botId: owner } : {}),
     };
     if (bound) notice.reply = binding;
@@ -69,7 +77,7 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     }
     state.notices[notice.id] = notice;
     save();
-    log("info", "notice", notice.id, notice.messageId ?? "-", bound ? `bound:${binding.key}` : `${body.length} chars`, group || "-");
+    log("info", "notice", notice.id, notice.messageId ?? "-", bound ? `bound:${binding.key}` : `${shown.length} chars`, group || "-");
     return { ...notice, chatId: sent?.chatId ? String(sent.chatId) : null };
   }
 

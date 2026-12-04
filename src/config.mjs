@@ -16,7 +16,7 @@ export const DEFAULTS = {
     timeZone: "",
     worker: { bin: "pi", idleMs: 3 * 3_600_000, syntheticSettleMs: 10 * 60_000 },
     turn: { roundMaxMs: 90 * 60_000 },
-    queue: { maxWorkers: 5, depth: 3 },
+    queue: { maxWorkers: 5 },
     stall: { silenceMs: 10 * 60_000, toolMs: 10 * 60_000, checkMs: 60_000 },
     budget: { graceMs: 10 * 60_000 },
     /** Bot→bot handoffs allowed in one thread before a person speaks again. */
@@ -41,6 +41,7 @@ export const REMOVED_KEYS = {
   "relay.stall.actionMs": "卡住通知不会自动终止任务",
   "relay.budget.keyWindowMs": "会话不再有滚动窗口用量，预算只按单轮算",
   "relay.budget.keyWindowMaxMs": "会话不再有滚动窗口用量，预算只按单轮算",
+  "relay.queue.depth": "消息一律排队，积压由内核熔断（BACKLOG_LIMIT），不再有可配的队列深度",
 };
 
 // "" means the machine's zone; anything else has to be one Intl accepts, so a typo
