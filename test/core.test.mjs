@@ -1229,7 +1229,7 @@ test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   assert.equal(outcome.outcome, "cancelled");
   assert.equal(core.state.jobs["job-2"].status, "cancelled");
   assert.deepEqual(core.state.inbox, []);
-  assert.match(replies[0].text, /丢掉了这个还没开始的排队轮次/);
+  assert.match(replies[0].text, /^E1003:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 排队的轮次已撤掉$/);
 });
 
 test("TC-40 attachments become @refs ahead of the prompt", async () => {

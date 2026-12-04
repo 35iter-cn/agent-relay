@@ -45,6 +45,8 @@ The complete code table:
 | code | surface | message | identifier line | raised when |
 | --- | --- | --- | --- | --- |
 | `E1001` | conversation | 启动配置不完整 | — | the prompt template is missing or empty |
+| `E1002` | conversation | 这次没有可停的轮次 | — | `job restart` finds nothing running |
+| `E1003` | conversation | 排队的轮次已撤掉 | — | a cancel or restart drops rounds that had not started |
 | `E2001` | conversation | 这次没开起来 | — | `acquireWorker` throws: pool full, pool closed, process won't start |
 | `E2002` | conversation | 中途断开了 | — | the worker process exits before the turn ends |
 | `E3001` | conversation | 这次没有回答 | — | empty answer, prompt error, turn aborted with nothing to deliver |

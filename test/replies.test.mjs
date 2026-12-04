@@ -16,6 +16,8 @@ const AT = Date.parse("2026-12-04T01:12:33Z");
 test("TC-REPLY1 the table holds the fifteen codes the runtime can say", () => {
   assert.deepEqual(Object.keys(MESSAGES).sort(), [
     "E1001",
+    "E1002",
+    "E1003",
     "E2001",
     "E2002",
     "E3001",
@@ -31,7 +33,7 @@ test("TC-REPLY1 the table holds the fifteen codes the runtime can say", () => {
     "N4001",
     "N9000",
   ]);
-  assert.equal(new Set(Object.keys(MESSAGES)).size, 15);
+  assert.equal(new Set(Object.keys(MESSAGES)).size, 17);
 });
 
 test("TC-REPLY2 every head is code, local time with an offset, and one short sentence", () => {

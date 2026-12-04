@@ -44,8 +44,6 @@ const SEEN_RETENTION_MS = 72 * 3_600_000;
 const MAX_SEEN = 5000;
 const COMMAND_TTL_MS = 10 * 60_000;
 
-const STATUS_TEXT = { done: "结束", failed: "失败", retrying: "重试中", cancelled: "已取消", interrupted: "被打断", queued: "排队中", scheduled: "已排期" };
-const ACTION_TEXT = { cancel: "取消", restart: "重启" };
 const PROMPT_MAX_BYTES = 8 * 1024;
 const DEFAULT_GRACE_MS = 6 * 3_600_000;
 const REAP_POLL_MS = 50;
@@ -436,9 +434,8 @@ export function createCore({ adapter, config, deps = {} }) {
     return dropped;
   }
 
-  function notRunningText(action, job) {
-    const status = STATUS_TEXT[job?.status] ?? "结束";
-    return `没有在跑的：最近一轮（${job.id}）状态是${status}，${ACTION_TEXT[action] ?? action}无事可做。`;
+  function notRunningText() {
+    return replyText("E1002", now());
   }
 
   async function finishStalled({ key, action, text }) {
@@ -450,12 +447,12 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!dropped.length) {
         const target = active ?? latestJobFor(key);
         appendLog({ event: "action", action, key, job: target?.id ?? null, note: "not-running" });
-        if (target) await replyToJob(target, notRunningText(action, target));
+        if (target) await replyToJob(target, notRunningText());
         return false;
       }
       appendLog({ event: "action", action, key, job: dropped.join(","), note: "dequeued" });
       if (action !== "restart") {
-        await replyToJob(active ?? latestJobFor(key), `丢掉了 ${dropped.length} 个还没开始的排队轮次。`);
+        await replyToJob(active ?? latestJobFor(key), replyText("E1003", now()));
         return true;
       }
     }
@@ -681,7 +678,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = "cancelled";
       job.updatedAt = isoNow();
       save();
-      await replyToJob(job, "丢掉了这个还没开始的排队轮次。");
+      await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { outcome: "nothing-to-cancel", job: job.id };
