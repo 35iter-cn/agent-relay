@@ -42,3 +42,15 @@ export function localStamp(ms) {
 export function isoAt(ms) {
   return new Date(ms).toISOString();
 }
+
+function zoneOffset(ms) {
+  const name = zoneFormatter("en-US", { timeZoneName: "longOffset" })
+    .formatToParts(new Date(ms))
+    .find((part) => part.type === "timeZoneName")?.value ?? "GMT";
+  return name.replace("GMT", "") || "+00:00";
+}
+
+/** `YYYY-MM-DDTHH:mm:ss±HH:MM` in the relay zone: no `Z`, always an offset. */
+export function localIso(ms) {
+  return `${localStamp(ms).replace(" ", "T")}${zoneOffset(ms)}`;
+}

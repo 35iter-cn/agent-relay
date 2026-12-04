@@ -234,7 +234,7 @@ test("AC-3 a missing scope falls back to a placeholder the answer replaces", asy
   const progress = await runtime.onProgress(progressCtx());
   assert.deepEqual(progress, { mode: "placeholder", messageId: "1792559000.000001", pending: true });
   assert.equal(calls[1][0], "chat.postMessage");
-  assert.equal(calls[1][1].text, "⏳ 正在处理…");
+  assert.equal(calls[1][1].text, "正在处理…");
   assert.equal(calls[1][1].markdown_text, undefined, "占位消息是纯文本");
 
   const sent = await runtime.reply(progressCtx({ progress }), "答案");
@@ -696,7 +696,9 @@ test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one a
 
   assert.equal(result.degraded, true);
   assert.deepEqual(alerts, ["media"]);
-  assert.deepEqual(replies, [{ replyTo: "1792.0001", text: "（2 张图片未能上传：Slack 授权缺少 files:write）" }]);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].replyTo, "1792.0001");
+  assert.match(replies[0].text, /^E4001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 有内容没有送达$/);
   assert.equal(MEDIA_ALERT.includes("files:write"), true);
   assert.equal(posts.length, 1, "only the rejected ticket request is attempted");
 });
@@ -708,7 +710,8 @@ test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
   const result = await postMedia({ replyTo: "1" }, [shotFile()]);
   assert.deepEqual(result, { messageId: null, degraded: true });
   assert.deepEqual(alerts, ["media"]);
-  assert.deepEqual(replies, ["（1 张图片未能上传：缺少 bot token）"]);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /^E4001:.* 有内容没有送达$/);
 });
 
 test("TC-MEDIA4 a transient upload failure is rethrown so the job retries it", async () => {

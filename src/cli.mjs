@@ -16,7 +16,8 @@ import { validatePromptFile } from "./loops/prompt.mjs";
 import { loopHelp } from "./loops/help.mjs";
 import { jobHelp, scheduleHelp } from "./jobs/help.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
-import { withTitle } from "./notices/title.mjs";
+import { withHead } from "./notices/title.mjs";
+import { messageText } from "./runtime/replies.mjs";
 import { restartHelp } from "./restart/help.mjs";
 import { createSystemctl, executeRestart, spawnDetachedRestart } from "./restart/execute.mjs";
 import { handleThreadCommand } from "./threads/cli.mjs";
@@ -32,7 +33,7 @@ export function usage(stream = process.stderr) {
     [
       "usage:",
       `  agent-relay serve <${PLATFORMS.join("|")}>`,
-      "  agent-relay notice emit --platform <p> (--text <text> | --text-file <path>) [--title <text>] [--to <group>] [--thread <ts>] [--prompt <text> | --prompt-file <path>] [--reply-mode conversation --reply-key <key>]",
+      "  agent-relay notice emit --platform <p> (--text <text> | --text-file <path>) [--code <code>] [--title <text>] [--to <group>] [--thread <ts>] [--prompt <text> | --prompt-file <path>] [--reply-mode conversation --reply-key <key>]",
       "  agent-relay notice get --platform <p> <id>",
       "  agent-relay schedule --platform <p> --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
       "  agent-relay schedule list|cancel|help …",
@@ -88,7 +89,7 @@ export async function sendCommand(config, platform, command, { waitMs = COMMAND_
   const dir = ensurePrivateDir(config.commandDir(platform));
   const file = join(dir, `${Date.now()}-${process.pid}.json`);
   const resultFile = `${file}.result`;
-  writeFileSync(file, `${JSON.stringify({ ...command, at: new Date().toISOString() })}\n`, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, { encoding: "utf8", mode: 0o600 });
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline && !existsSync(resultFile)) await sleep(COMMAND_POLL_MS);
   let result = null;
@@ -214,14 +215,16 @@ export function textFlag(flags, name) {
   return typeof flags[name] === "string" ? flags[name].trim() : "";
 }
 
-export async function emitNotice(config, platform, text, prompt = "", log = createLog(), reply = null, title = "", group = "", threadTs = null) {
-  const sent = await sendCommand(config, platform, { op: "emit", text, prompt, reply, title, group, threadTs }).catch((error) => {
+export async function emitNotice(config, platform, text, prompt = "", log = createLog(), reply = null, title = "", group = "", threadTs = null, code = "N9000", at = Date.now()) {
+  const head = messageText(code, at, title ? { title } : {});
+  const sentAt = new Date(at).toISOString();
+  const sent = await sendCommand(config, platform, { op: "emit", head, text, prompt, reply, group, threadTs, at: sentAt }).catch((error) => {
     log("warn", "notice-command", String(error?.message ?? error));
     return { delivered: false };
   });
   if (sent.delivered) return { delivered: true };
   const adapter = await loadPlatform(platform, config, log);
-  const posted = await adapter.postNotice(withTitle(title, text), { group, threadTs });
+  const posted = await adapter.postNotice(withHead(head, text), { group, threadTs });
   return { delivered: false, messageId: posted?.messageId ?? null, chatId: posted?.chatId ?? null };
 }
 
@@ -413,10 +416,8 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
       process.exitCode = 0;
       return;
     }
-    const { createPrompts } = await import("./runtime/prompts.mjs");
-    const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log });
     if (platform) {
-      await emitNotice(config, platform, prompts.restartFailed({ request, unit }), "", log, null, "restart", "system").catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
+      await emitNotice(config, platform, "", "", log, null, "", "system", null, "E6001").catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
     }
     process.stderr.write(`restart failed (request ${request}): ${unit} is not active or MainPID did not change\n`);
     process.exitCode = 1;
@@ -895,6 +896,7 @@ export async function main(argv = process.argv.slice(2)) {
     const text = textFlag(flags, "text");
     const prompt = textFlag(flags, "prompt");
     const title = typeof flags.title === "string" ? flags.title : "";
+    const code = typeof flags.code === "string" && flags.code.trim() ? flags.code.trim() : "N9000";
     const group = typeof flags.to === "string" ? flags.to.trim() : "";
     if (!isPlatform(platform) || !text) usage();
     if (group && group !== "default" && !GROUP_PATTERN.test(group)) {
@@ -906,7 +908,7 @@ export async function main(argv = process.argv.slice(2)) {
     const replyKey = typeof flags["reply-key"] === "string" ? flags["reply-key"] : "";
     const reply = replyMode ? { mode: replyMode, key: replyKey || undefined } : null;
     const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
-    const result = await emitNotice(config, platform, text, prompt, log, reply, title, group === "default" ? "" : group, threadTs || null);
+    const result = await emitNotice(config, platform, text, prompt, log, reply, title, group === "default" ? "" : group, threadTs || null, code);
     process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
     return;
   }

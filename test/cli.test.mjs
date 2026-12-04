@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { JOB_ACTIONS, dueFrom, durationMs, jobArgs, jobCancelName, listJobs, main, parseFlags, precheckSchedule, sendCommand, textFlag } from "../src/cli.mjs";
+import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobArgs, jobCancelName, listJobs, main, parseFlags, precheckSchedule, sendCommand, textFlag } from "../src/cli.mjs";
 import { readEnvFile } from "../src/config.mjs";
+import { configureTimeZone } from "../src/shared/time.mjs";
 
 test("readEnv parses KEY=value lines and ignores comments", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-env-"));
@@ -161,4 +162,42 @@ test("TC-ST21 stall is gone and points at job cancel/restart", async () => {
   assert.match(text, /job cancel/);
   assert.match(text, /job restart/);
   assert.doesNotMatch(text, /stall <platform>/);
+});
+
+test("TC-NT10 notice emit builds --code and --title into the head", async () => {
+  configureTimeZone("Asia/Shanghai");
+  const dir = mkdtempSync(join(tmpdir(), "relay-notice-emit-"));
+  const config = { commandDir: (platform) => join(dir, platform) };
+  const written = [];
+  const seen = new Set();
+  const timer = setInterval(() => {
+    let names = [];
+    try {
+      names = readdirSync(join(dir, "slack"));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!name.endsWith(".json") || seen.has(name)) continue;
+      const file = join(dir, "slack", name);
+      seen.add(name);
+      written.push(JSON.parse(readFileSync(file, "utf8")));
+      writeFileSync(`${file}.result`, JSON.stringify({ ok: true }));
+    }
+  }, 5);
+  try {
+    const at = Date.parse("2026-12-04T01:00:00Z");
+    const sent = await emitNotice(config, "slack", "累计 8h20m", "", () => {}, null, "工时", "system", null, "N9000", at);
+    assert.equal(sent.delivered, true);
+    const coded = await emitNotice(config, "slack", "", "", () => {}, null, "", "system", null, "N2001", at);
+    assert.equal(coded.delivered, true);
+  } finally {
+    clearInterval(timer);
+  }
+  assert.equal(written.length, 2);
+  assert.equal(written[0].head, "N9000:2026-12-04T09:00:00+08:00 工时");
+  assert.equal(written[0].text, "累计 8h20m");
+  assert.equal(written[0].at, "2026-12-04T01:00:00.000Z");
+  assert.equal(written[1].head, "N2001:2026-12-04T09:00:00+08:00 loop 已暂停");
+  assert.equal(written[1].text, "");
 });

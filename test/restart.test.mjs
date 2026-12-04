@@ -170,7 +170,7 @@ test("TC-RS5 a request that never finds an idle platform expires and restarts no
   clock.now += 61 * 60_000;
   assert.equal(await core.checkRestart(), "expired");
   assert.equal(core.state.restart.status, "expired");
-  assert.match(noticeText(notices), /没重启：等了 61 分钟还有 1 轮在跑/);
+  assert.match(noticeText(notices), /^E6001:.* 重启失败$/m);
   assert.ok(notices.some((item) => item.group === "system"), "expiry goes to the system group");
   assert.equal(spawned.length, 0);
 });
@@ -231,7 +231,7 @@ test("TC-RS9 the boot notice closes a requested restart", async () => {
   await send({ op: "restart", waitMs: 3_600_000 });
   await core.checkRestart();
   assert.equal(await core.onReady(), true);
-  assert.match(noticeText(notices), /relay 起来了[\s\S]*重启请求 1 完成（等了 0 分钟，0 轮跑完）/);
+  assert.match(noticeText(notices), /^N1001:.* relay 已启动$/m);
   assert.equal(core.state.restart.status, "done");
 });
 
@@ -364,8 +364,8 @@ test("TC-RS15 the restart shows a human two messages, both in the system group a
   for (const row of rows) assert.match(row.text, /[\u4e00-\u9fff]/);
 
   const templates = readdirSync(join(PROMPTS, "messages")).filter((name) => name.startsWith("restart-"));
-  assert.deepEqual(templates.sort(), ["restart-expired.md", "restart-failed.md"], "only what needs a human is a template");
-  for (const name of templates) assert.match(readFileSync(join(PROMPTS, "messages", name), "utf8"), /[\u4e00-\u9fff]/, `${name} is Chinese`);
+  assert.deepEqual(templates, [], "restart expiry and failure are codes now, not templates");
+  assert.match(readFileSync(join(PROMPTS, "messages", "restart.md"), "utf8"), /上一轮被中断/, "the resume prompt is the only message template left");
 });
 
 test("TC-RS16 the help says the command returns before the restart happens", () => {

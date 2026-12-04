@@ -1,18 +1,7 @@
-export const NOTICE_TITLES = {
-  boot: "boot",
-  stall: "stalled",
-  round: "round",
-  pause: "auto-paused",
-  throttle: "throttled",
-  notice: "notice",
-  restart: "restart",
-};
-
-export const TITLE_MARK = "📣📣📣";
-
-export function withTitle(title, text) {
-  const label = String(title ?? "").trim() || NOTICE_TITLES.notice;
+// A notice head is the relay's own line: `{code}:{localIso} {body}`. The payload the
+// sender attached sits on the line below it.
+export function withHead(head, text) {
+  const label = String(head ?? "").trim();
   const body = String(text ?? "").trim();
-  const head = `${TITLE_MARK} ${label}`;
-  return body ? `${head}\n${body}` : head;
+  return body ? `${label}\n${body}` : label;
 }

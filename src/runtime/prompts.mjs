@@ -13,9 +13,6 @@ export const ENTRY_FILE = {
 };
 
 
-
-const EMPTY_LABEL_LINE = /^[^：:]+[：:]\s*$/;
-
 export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }) {
   const cache = new Map();
 
@@ -92,147 +89,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return render([task, rules].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
   }
 
-  // Only the two restart messages a human has to act on are notices; the request's
-  // lifecycle goes to the log, because the caller already saw it on stdout.
-  function restartExpired({ request = 0, active = 0, waited = 0 } = {}) {
-    return render(message("restart-expired.md"), { request: String(request), active: String(active), waited: String(waited) }, "restart-expired").trim();
-  }
-
-  function restartFailed({ request = 0, unit = "" } = {}) {
-    return render(message("restart-failed.md"), { request: String(request), unit }, "restart-failed").trim();
-  }
-
-  function budgetNotice({ minutes = 0, left = 0, job = "" } = {}) {
-    return render(message("budget-notice.md"), { minutes: String(minutes), left: String(left), job }, "budget-notice").trim();
-  }
-
-  function budgetTerminated({ minutes = 0, job = "" } = {}) {
-    return render(message("budget-terminated.md"), { minutes: String(minutes), job }, "budget-terminated").trim();
-  }
-
-  // The receipt for a terminated round. Facts only: which round, how long it ran,
-  // and whether the stop was cut at the last progress or at the stop itself.
-  function terminated({ action = "cancel", kind = "conversation", stalled = false, job = "", elapsedMinutes = 0, from = "", to = "", lastProgress = "" } = {}) {
-    const name = action === "restart" ? "terminated-restart.md" : kind === "loop" ? "terminated-loop.md" : stalled ? "terminated-stalled.md" : "terminated-cancel.md";
-    const text = render(
-      message(name),
-      {
-        job,
-        elapsed_minutes: String(elapsedMinutes),
-        from,
-        to,
-        last_progress: lastProgress,
-      },
-      name,
-    );
-    return text.trim();
-  }
-
+  // Only one message template is left: the restart prompt the kernel prepends to a
+  // resumed round. Everything the relay says about a failure is a code (replies.mjs).
   function restartPrompt() {
     return message("restart.md");
-  }
-
-  function identityLine(job, identity = {}) {
-    const parts = [job];
-    if (identity.loop) parts.push(`${identity.loop} 第 ${identity.round} 轮`);
-    if (identity.elapsedMinutes) parts.push(`已跑 ${identity.elapsedMinutes} 分钟`);
-    return parts.filter(Boolean).join(" · ");
-  }
-
-  function stallNotice({ task = "", round = "", stuck = "", job = "", identity = {}, lastProgress = "", silenceMinutes = 0, kind = "conversation", roundCapMinutes = 0, parkMinutes = 0 } = {}) {
-    const text = render(
-      message("stall-notice.md"),
-      {
-        task,
-        round,
-        stuck,
-        job,
-        loop: identity.loop ?? "",
-        round_label: identity.round ?? "",
-        key: identity.key ?? "",
-        session: identity.session ?? "",
-        started: identity.started ?? "",
-        elapsed_minutes: identity.elapsedMinutes ?? "",
-        last_progress: lastProgress,
-        silence_minutes: String(silenceMinutes),
-        disposition: stallDisposition({ kind, roundCapMinutes, parkMinutes }),
-        identity_line: identityLine(job, identity),
-      },
-      "stall-notice",
-    );
-    return dropEmptyLabels(text);
-  }
-
-  function stallDisposition({ kind = "conversation", roundCapMinutes = 0, parkMinutes = 0 } = {}) {
-    if (kind === "loop") {
-      return `这条通知不停这一轮：它跑到 ${parkMinutes} 分钟会被停，会话保留，随后给一条可续的通知。`;
-    }
-    return `这条通知不停这一轮：它还有 ${roundCapMinutes} 分钟上限，到点就停并记下停止时间。`;
-  }
-
-  function loopRunning({ job = "", identity = {}, elapsedMinutes = "", parkMinutes = "", count = "" } = {}) {
-    const text = render(
-      message("loop-running.md"),
-      {
-        job,
-        loop: identity.loop ?? "",
-        round_label: identity.round ?? "",
-        key: identity.key ?? "",
-        session: identity.session ?? "",
-        started: identity.started ?? "",
-        elapsed_minutes: elapsedMinutes,
-        park_minutes: parkMinutes,
-        park_line: parkMinutes > 0 ? `没人管它就到 ${parkMinutes} 分钟被停，会话保留，随后给一条可续的通知。` : "没人管它就一直跑。",
-        notice_count: count,
-        identity_line: identityLine(job, identity),
-      },
-      "loop-running",
-    );
-    return dropEmptyLabels(text);
-  }
-
-  function loopParked({ job = "", identity = {}, elapsedMinutes = "", billedMinutes = "", lastProgress = "" } = {}) {
-    const text = render(
-      message("loop-parked.md"),
-      {
-        job,
-        loop: identity.loop ?? "",
-        round_label: identity.round ?? "",
-        key: identity.key ?? "",
-        session: identity.session ?? "",
-        started: identity.started ?? "",
-        elapsed_minutes: elapsedMinutes,
-        billed_minutes: billedMinutes,
-        last_progress: lastProgress,
-        identity_line: identityLine(job, identity),
-      },
-      "loop-parked",
-    );
-    return dropEmptyLabels(text);
-  }
-
-  function dropEmptyLabels(text) {
-    return text
-      .split("\n")
-      .filter((line) => !EMPTY_LABEL_LINE.test(line))
-      .join("\n")
-      .trim();
-  }
-
-  function emptyRunReply() {
-    return "这条没跑完，再发一次我来接着做。";
-  }
-
-  function busyReply() {
-    return "没排上：这个会话一直忙，重试停了；过会儿再发，或回一句继续。";
-  }
-
-  function interrupt() {
-    return message("interrupt.md");
-  }
-
-  function emptyPrompt() {
-    return render(message("empty-prompt.md"), { prompts_dir: dir }, "empty-prompt");
   }
 
   return {
@@ -242,18 +102,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     compose,
     scheduled,
     restartPrompt,
-    stallNotice,
-    loopRunning,
-    loopParked,
-    terminated,
-    restartExpired,
-    restartFailed,
-    budgetNotice,
-    budgetTerminated,
-    interrupt,
-    emptyRunReply,
-    busyReply,
-    emptyPrompt,
     conversation: (args) => compose({ ...args, entry: "conversation" }),
     noticeReply: (args) => compose({ ...args, entry: "notice" }),
     loopRound: (args) => compose({ ...args, entry: "loop" }),

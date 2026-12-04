@@ -31,6 +31,8 @@ export function createAcpPool({
   const spawn = deps.spawn ?? spawnProcess;
   const maxSessions = Number(deps.maxSessions ?? 3);
   const maxAgeMs = Number(deps.maxAgeMs ?? 4 * 3_600_000);
+  /** A slot between open() and prompt() belongs to this acquire, not to recycling. */
+  const CLAIM_TTL_MS = 60_000;
   const completeMethods = new Set(promptCompleteMethods);
   const id = poolId ?? `pool-${kind}-${randomUUID().slice(0, 8)}`;
 
@@ -57,6 +59,7 @@ export function createAcpPool({
   let supportsClose = false;
   let steeringSupported = false;
   let closed = false;
+  let pendingOpens = 0;
 
   function write(record) {
     if (exited || !child?.stdin?.writable) return false;
@@ -343,47 +346,53 @@ export function createAcpPool({
   }
 
   async function open({ resumeSessionId = null, key = null } = {}) {
-    if (pool.slots.size >= maxSessions && !resumeSessionId) {
-      throw new Error(`acp-pool-full maxSessions=${maxSessions}`);
-    }
-    await ensureProcess();
-    // If resuming an already-open slot, reuse.
-    if (resumeSessionId && pool.slots.has(resumeSessionId)) {
-      const slot = pool.slots.get(resumeSessionId);
-      if (key) slot.key = key;
-      slot.idleSince = Date.now();
-      if (byKey && key) byKey.set(key, { poolId: id, sessionId: resumeSessionId });
-      return { sessionId: resumeSessionId, poolId: id };
-    }
-    let sessionId = null;
-    if (resumeSessionId) {
-      const loaded = await request("session/load", {
-        cwd: cwd ?? process.cwd(),
-        sessionId: resumeSessionId,
-        mcpServers: [],
-      }).catch((error) => {
-        log("warn", "acp-pool-load", String(error?.message ?? error));
-        return null;
-      });
-      if (loaded && !loaded.error) {
-        sessionId = loaded.sessionId ?? loaded.session?.sessionId ?? resumeSessionId;
-      } else {
-        log("warn", "acp-pool-load-fallback-new", resumeSessionId);
+    pendingOpens += 1;
+    try {
+      if (pool.slots.size >= maxSessions && !resumeSessionId) {
+        throw new Error(`acp-pool-full maxSessions=${maxSessions}`);
       }
+      await ensureProcess();
+      // If resuming an already-open slot, reuse.
+      if (resumeSessionId && pool.slots.has(resumeSessionId)) {
+        const slot = pool.slots.get(resumeSessionId);
+        if (key) slot.key = key;
+        slot.idleSince = Date.now();
+        slot.claimedAt = Date.now();
+        if (byKey && key) byKey.set(key, { poolId: id, sessionId: resumeSessionId });
+        return { sessionId: resumeSessionId, poolId: id };
+      }
+      let sessionId = null;
+      if (resumeSessionId) {
+        const loaded = await request("session/load", {
+          cwd: cwd ?? process.cwd(),
+          sessionId: resumeSessionId,
+          mcpServers: [],
+        }).catch((error) => {
+          log("warn", "acp-pool-load", String(error?.message ?? error));
+          return null;
+        });
+        if (loaded && !loaded.error) {
+          sessionId = loaded.sessionId ?? loaded.session?.sessionId ?? resumeSessionId;
+        } else {
+          log("warn", "acp-pool-load-fallback-new", resumeSessionId);
+        }
+      }
+      if (!sessionId) {
+        // Prefer harness-specific session/new via handshake helper shape.
+        const created = await request("session/new", {
+          cwd: cwd ?? process.cwd(),
+          mcpServers: [],
+          ...(kind === "grok" ? { _meta: { yoloMode: true } } : {}),
+        });
+        sessionId = created?.sessionId ?? created?.session?.sessionId ?? null;
+      }
+      if (!sessionId) throw new Error("acp pool open returned no sessionId");
+      ensureSlot(sessionId, key).claimedAt = Date.now();
+      if (byKey && key) byKey.set(key, { poolId: id, sessionId });
+      return { sessionId, poolId: id };
+    } finally {
+      pendingOpens -= 1;
     }
-    if (!sessionId) {
-      // Prefer harness-specific session/new via handshake helper shape.
-      const created = await request("session/new", {
-        cwd: cwd ?? process.cwd(),
-        mcpServers: [],
-        ...(kind === "grok" ? { _meta: { yoloMode: true } } : {}),
-      });
-      sessionId = created?.sessionId ?? created?.session?.sessionId ?? null;
-    }
-    if (!sessionId) throw new Error("acp pool open returned no sessionId");
-    ensureSlot(sessionId, key);
-    if (byKey && key) byKey.set(key, { poolId: id, sessionId });
-    return { sessionId, poolId: id };
   }
 
   const api = {
@@ -424,6 +433,7 @@ export function createAcpPool({
       await ensureProcess();
       const slot = pool.slots.get(sessionId);
       if (!slot) throw new Error(`acp-pool unknown session ${sessionId}`);
+      slot.claimedAt = null;
       slot.assistantText = "";
       slot.turnOpen = false;
       slot.firstContentAt = null;
@@ -524,7 +534,14 @@ export function createAcpPool({
       if (slot) slot.wake = Boolean(busy);
     },
     busy() {
-      return [...pool.slots.values()].some((s) => s.running || s.promptBusy || s.wake);
+      if (pendingOpens > 0) return true;
+      return [...pool.slots.values()].some(
+        (slot) =>
+          slot.running ||
+          slot.promptBusy ||
+          slot.wake ||
+          Boolean(slot.claimedAt && Date.now() - slot.claimedAt < CLAIM_TTL_MS),
+      );
     },
     async recycle() {
       for (const sid of [...pool.slots.keys()]) await api.closeSession(sid);

@@ -10,7 +10,7 @@ import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
 import { pruneState } from "../state/prune.mjs";
-import { bootNoticeText, readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
+import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { spawnDetachedRestart } from "../restart/execute.mjs";
 import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
 import { readProcStartTicks } from "../jobs/lease.mjs";
@@ -20,7 +20,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { createNoticeService } from "../notices/service.mjs";
-import { NOTICE_TITLES } from "../notices/title.mjs";
+import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
 import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
@@ -34,8 +34,8 @@ export const WORKER_IDLE_MS = 3 * 60 * 60 * 1000;
 /** Synthetic auto-wake settle when ACP sends no terminal; aligns with stall.silence default (10m). Tool-open pauses the timer. */
 export const SYNTHETIC_SETTLE_MS = 10 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 2_000;
-const DEFER_RETRY_MS = 2_000;
-const DEFER_MAX_ATTEMPTS = 3;
+const DEFER_RETRY_MS = 30_000;
+const BACKLOG_LIMIT = 200;
 
 const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
@@ -44,33 +44,12 @@ const SEEN_RETENTION_MS = 72 * 3_600_000;
 const MAX_SEEN = 5000;
 const COMMAND_TTL_MS = 10 * 60_000;
 
-const STALL_SUBJECT_CHARS = 80;
-const STALL_COMMAND_CHARS = 120;
-
-export function oneLine(value, limit = STALL_SUBJECT_CHARS) {
-  const line = String(value ?? "")
-    .split("\n")
-    .map((item) => item.trim())
-    .find((item) => item.length > 0) ?? "";
-  const flat = line.replace(/\s+/g, " ");
-  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
-}
-
-export function stallStuckText({ silenceMs = 0, reason = "silent", tool = null } = {}) {
-  const minutes = Math.max(1, Math.round(Number(silenceMs) / 60_000));
-  if (reason !== "tool" || !tool) return `已经 ${minutes} 分钟没有进展`;
-  const detail = tool.head ? `（${oneLine(tool.head, STALL_COMMAND_CHARS)}）` : "";
-  return `工具 ${tool.name ?? "unknown"} 跑了 ${minutes} 分钟还没返回${detail}`;
-}
-const STATUS_TEXT = { done: "结束", failed: "失败", retrying: "重试中", cancelled: "已取消", interrupted: "被打断", queued: "排队中", scheduled: "已排期" };
-const ACTION_TEXT = { cancel: "取消", restart: "重启" };
 const PROMPT_MAX_BYTES = 8 * 1024;
 const DEFAULT_GRACE_MS = 6 * 3_600_000;
 const REAP_POLL_MS = 50;
 const MAX_DELIVERY_ATTEMPTS = 3;
 const QUIET_WORD = "NOOP";
 const QUIET_DECORATION = /[`*_~]/g;
-const EMPTY_RUN_PREFIX = "[无输出]";
 export const DELIVERY_BACKOFF_MS = [1_500, 5_000, 15_000];
 export const SYSTEM_GROUP = "system";
 export const LOOP_GROUP = "loop";
@@ -156,6 +135,39 @@ export function createCore({ adapter, config, deps = {} }) {
   ensurePrivateDir(commandDir);
 
   const isoNow = () => isoAt(now());
+  const backlogLimit = Number(deps.backlogLimit ?? BACKLOG_LIMIT);
+  let backlogNotified = false;
+
+  /**
+   * A backlog is a circuit breaker, not a tuning knob: normal bursts never reach it.
+   * The incident drops exactly one message and tells the system group once.
+   */
+  function guardBacklog(job) {
+    if (state.inbox.length < backlogLimit) {
+      backlogNotified = false;
+      return false;
+    }
+    appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: state.inbox.length });
+    if (!backlogNotified) {
+      backlogNotified = true;
+      const at = now();
+      void notices.emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at }).catch((error) =>
+        log("warn", "queue-backlog-notice", String(error?.message ?? error)),
+      );
+    }
+    return true;
+  }
+
+  /** The bare identifier line under a notice: job id, plus the loop round when there is one. */
+  function identifierLine(job) {
+    const loop = job?.loop;
+    if (!loop?.id) return String(job?.id ?? "");
+    return `${job.id} · ${loop.id} 第 ${loop.round} 轮`;
+  }
+
+  function terminationCode(job) {
+    return kindOf(job) === "loop" ? "E5002" : "E5001";
+  }
 
   function appendLog(record) {
     appendDailyJsonl(logDir, record, { now });
@@ -224,22 +236,13 @@ export function createCore({ adapter, config, deps = {} }) {
       save();
       appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, pid: job.lease?.pid ?? null });
       try {
+        const noticedAt = now();
         return await notices.emit({
-          title: NOTICE_TITLES.stall,
+          head: messageText("N3001", noticedAt),
+          text: identifierLine(job),
           group: SYSTEM_GROUP,
           botId: botIdOfJob(job),
-          text: prompts.stallNotice({
-            task: oneLine(state.convs?.[job.key]?.rootText || job.inbound?.rootText || ""),
-            round: "",
-            stuck: stallStuckText({ silenceMs, reason: "silent" }),
-            job: jobLabel(job),
-            identity: identityLines(job),
-            lastProgress: localStamp(waitingAt),
-            silenceMinutes: Math.max(1, Math.round(silenceMs / 60_000)),
-            kind: kindOf(job),
-            roundCapMinutes: Math.round(timings.roundMaxMs / 60_000),
-            parkMinutes: Math.round(timings.loopParkMs / 60_000),
-          }),
+          at: noticedAt,
         });
       } catch (error) {
         log("error", "stall-notify", String(error?.message ?? error));
@@ -260,31 +263,14 @@ export function createCore({ adapter, config, deps = {} }) {
     job.lastActivityAt = isoAt(at);
     save();
     appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, tool: job.stallTool, callIds: tool?.callIds ?? [], runningMs: job.stallRunningMs, pid: job.lease?.pid ?? null });
-    const fields = {
-      task: state.convs?.[job.key]?.rootText || job.inbound?.rootText || "",
-      round: job.inbound?.text ?? "",
-      silenceMs,
-      local: localStamp(at),
-      reason: job.stallReason,
-      tool,
-    };
     try {
+      const noticedAt = now();
       const notice = await notices.emit({
-        title: NOTICE_TITLES.stall,
+        head: messageText("N3001", noticedAt),
+        text: identifierLine(job),
         group: SYSTEM_GROUP,
         botId: botIdOfJob(job),
-        text: prompts.stallNotice({
-          task: oneLine(fields.task),
-          round: fields.round && fields.round !== fields.task ? oneLine(fields.round) : "",
-          stuck: stallStuckText(fields),
-          job: jobLabel(job),
-          identity: identityLines(job),
-          lastProgress: fields.local,
-          silenceMinutes: Math.max(1, Math.round(silenceMs / 60_000)),
-          kind: kindOf(job),
-          roundCapMinutes: Math.round(timings.roundMaxMs / 60_000),
-          parkMinutes: Math.round(timings.loopParkMs / 60_000),
-        }),
+        at: noticedAt,
       });
       save();
       return notice;
@@ -298,10 +284,6 @@ export function createCore({ adapter, config, deps = {} }) {
     return job.lease?.startedAt ?? job.startedAt ?? Date.parse(job.createdAt);
   }
 
-  function jobLabel(job) {
-    return `${job.id}（${job.inbound?.name ?? "-"}）`;
-  }
-
   function botIdOfJob(job) {
     if (job?.inbound?.botId) return String(job.inbound.botId);
     if (job?.loop?.id) {
@@ -310,21 +292,6 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const match = String(job?.key ?? "").match(/^slack-\d+-([a-z][a-z0-9-]{0,15})$/);
     return match?.[1] ?? "pi";
-  }
-
-  function identityLines(job) {
-    const loopId = job.loop?.id ?? null;
-    const loop = loopId ? state.loops?.[loopId] ?? null : null;
-    const started = roundStartedAt(job);
-    const elapsedMinutes = Math.max(1, Math.round((now() - started) / 60_000));
-    return {
-      loop: loop ? `${loop.title || loopId}（${loopId}）` : "",
-      round: job.loop ? String(job.loop.round) : "",
-      key: job.key ?? "",
-      session: job.session ?? "",
-      started: localStamp(started),
-      elapsedMinutes: String(elapsedMinutes),
-    };
   }
 
   function repliedSince(job) {
@@ -347,17 +314,13 @@ export function createCore({ adapter, config, deps = {} }) {
     save();
     appendLog({ event: "loop-running-notice", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, count: job.loopNoticeCount });
     try {
+      const noticedAt = now();
       await notices.emit({
-        title: NOTICE_TITLES.stall,
+        head: messageText("N3002", noticedAt),
+        text: identifierLine(job),
         group: SYSTEM_GROUP,
         botId: botIdOfJob(job),
-        text: prompts.loopRunning({
-          job: jobLabel(job),
-          identity: identityLines(job),
-          elapsedMinutes: String(Math.round(elapsed / 60_000)),
-          parkMinutes: String(Math.round(timings.loopParkMs / 60_000)),
-          count: String(job.loopNoticeCount),
-        }),
+        at: noticedAt,
       });
     } catch (error) {
       log("error", "loop-running-notice", String(error?.message ?? error));
@@ -375,14 +338,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.cutoffAt = isoAt(lastAt);
     save();
     appendLog({ event: "loop-parked", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, minutes: billedMinutes });
-    const parkedNotice = prompts.loopParked({
-      job: jobLabel(job),
-      identity: identityLines(job),
-      elapsedMinutes: String(Math.round(elapsed / 60_000)),
-      billedMinutes: String(billedMinutes),
-      lastProgress: localStamp(lastAt),
-    });
-    await terminate(job.key, parkedNotice);
+    await terminate(job.key, "E5002");
     return "parked";
   }
 
@@ -404,10 +360,12 @@ export function createCore({ adapter, config, deps = {} }) {
         save();
         appendLog({ event: "budget-notice", job: job.id, key: job.key, elapsedMs: elapsed, budgetMs: budget });
         try {
+          const noticedAt = now();
           await notices.emit({
-            title: NOTICE_TITLES.stall,
+            head: messageText("N3002", noticedAt),
+            text: identifierLine(job),
             group: SYSTEM_GROUP,
-            text: prompts.budgetNotice({ minutes: Math.round(budget / 60_000), left: Math.max(1, Math.round((budget - elapsed) / 60_000)), job: job.id }),
+            at: noticedAt,
           });
         } catch (error) {
           log("error", "budget-notice", String(error?.message ?? error));
@@ -429,7 +387,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.cutoffAt = isoAt(now());
     save();
     appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
-    await terminate(job.key, prompts.budgetTerminated({ minutes: Math.round(budget / 60_000), job: job.id }));
+    await terminate(job.key, "E5001");
     return "terminated";
   }
 
@@ -476,9 +434,8 @@ export function createCore({ adapter, config, deps = {} }) {
     return dropped;
   }
 
-  function notRunningText(action, job) {
-    const status = STATUS_TEXT[job?.status] ?? "结束";
-    return `没有在跑的：最近一轮（${job.id}）状态是${status}，${ACTION_TEXT[action] ?? action}无事可做。`;
+  function notRunningText() {
+    return replyText("E1002", now());
   }
 
   async function finishStalled({ key, action, text }) {
@@ -490,12 +447,12 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!dropped.length) {
         const target = active ?? latestJobFor(key);
         appendLog({ event: "action", action, key, job: target?.id ?? null, note: "not-running" });
-        if (target) await replyToJob(target, notRunningText(action, target));
+        if (target) await replyToJob(target, notRunningText());
         return false;
       }
       appendLog({ event: "action", action, key, job: dropped.join(","), note: "dequeued" });
       if (action !== "restart") {
-        await replyToJob(active ?? latestJobFor(key), `丢掉了 ${dropped.length} 个还没开始的排队轮次。`);
+        await replyToJob(active ?? latestJobFor(key), replyText("E1003", now()));
         return true;
       }
     }
@@ -506,23 +463,11 @@ export function createCore({ adapter, config, deps = {} }) {
       const notifiedAt = Date.parse(job.stallNotifiedAt ?? "");
       const stalled = [lastAt, notifiedAt].some(Number.isFinite);
       const at = stalled ? [lastAt, notifiedAt].find(Number.isFinite) : now();
-      const from = roundStartedAt(job);
-      const minutes = Math.max(0, Math.round((at - from) / 60_000));
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";
       save();
-      const note = prompts.terminated({
-        action,
-        kind: kindOf(job),
-        stalled,
-        job: job.id,
-        elapsedMinutes: minutes,
-        from: localStamp(from),
-        to: localStamp(at),
-        lastProgress: localStamp(at),
-      });
-      outcome = await terminate(key, note);
+      outcome = await terminate(key, terminationCode(job));
       job.updatedAt = isoNow();
       save();
       appendLog({ event: "action", action, key, job: job.id, outcome });
@@ -624,10 +569,11 @@ export function createCore({ adapter, config, deps = {} }) {
     return Object.values(state.jobs ?? {}).filter((job) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
   }
 
-  async function noticeRestart(text, event, fields = {}) {
+  async function noticeRestart(code, event, fields = {}) {
     appendLog({ event, ...fields });
     try {
-      await notices.emit({ title: NOTICE_TITLES.restart, group: SYSTEM_GROUP, text });
+      const at = now();
+      await notices.emit({ head: messageText(code, at), group: SYSTEM_GROUP, at });
     } catch (error) {
       log("warn", "restart-notice", String(error?.message ?? error));
     }
@@ -691,11 +637,10 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!req || req.status !== "pending") return null;
     const at = now();
     if (req.deadlineAt && at >= Date.parse(req.deadlineAt)) {
-      const busy = busyCounts();
       req.status = "expired";
       req.waitedMs = at - Date.parse(req.requestedAt);
       save();
-      await noticeRestart(prompts.restartExpired({ request: req.seq, active: busy.active, waited: Math.round(req.waitedMs / 60_000) }), "restart-expired", {
+      await noticeRestart("E6001", "restart-expired", {
         request: req.seq,
         waitedMs: req.waitedMs,
       });
@@ -733,7 +678,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = "cancelled";
       job.updatedAt = isoNow();
       save();
-      await replyToJob(job, "丢掉了这个还没开始的排队轮次。");
+      await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { outcome: "nothing-to-cancel", job: job.id };
@@ -777,7 +722,15 @@ export function createCore({ adapter, config, deps = {} }) {
       let result = { ok: true };
       try {
         if (command.op === "emit") {
-          await notices.emit({ text: command.text, prompt: command.prompt ?? "", reply: command.reply ?? null, title: command.title ?? "", group: command.group ?? "", threadTs: command.threadTs ?? null });
+          await notices.emit({
+            head: command.head ?? "",
+            text: command.text ?? "",
+            prompt: command.prompt ?? "",
+            reply: command.reply ?? null,
+            group: command.group ?? "",
+            threadTs: command.threadTs ?? null,
+            at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
+          });
         } else if (command.op === "schedule") {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
@@ -930,11 +883,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const run = (prompt) => {
       if (String(prompt ?? "").trim()) return spawnWorker(job, entry, inbound, prompt, true);
       appendLog({ event: "empty-prompt", job: job.id, key: inbound.key });
-      job.status = "failed";
       job.error = "empty-prompt";
-      job.updatedAt = isoNow();
       save();
-      return adapter.reply(sendContext(job), prompts.emptyPrompt()).catch((error) => log("error", "empty-prompt", String(error?.message ?? error)));
+      return applyWorkerResult(job, entry, inbound, { code: "E1001", raw: "empty-prompt", status: "failed", started: now(), mode: "rpc" });
     };
     if (typeof built?.then === "function") return built.then(run);
     return run(built);
@@ -1075,47 +1026,50 @@ export function createCore({ adapter, config, deps = {} }) {
     throw failure;
   }
 
-  function codeFor(text) {
-    const body = String(text ?? "");
-    if (!body) return null;
-    if (body.startsWith(`${EMPTY_RUN_PREFIX} stop=rpc-prompt`)) return "busy";
-    if (body.startsWith(`${EMPTY_RUN_PREFIX} stop=rpc-handshake`)) return "worker-down";
-    if (body.startsWith(`${EMPTY_RUN_PREFIX} exit=`)) return "worker-exit";
-    if (body.startsWith(EMPTY_RUN_PREFIX)) return "empty-run";
-    return null;
-  }
-
-  function outboundText(job, text, delivered = false) {
-    const body = String(text ?? "");
-    if (kindOf(job) === "loop") return body || null;
-    if (body && !body.startsWith(EMPTY_RUN_PREFIX)) return body;
-    if (delivered) return null;
-    const code = codeFor(text);
-    if (code === "worker-exit") {
-      const exit = /exit=([^\s]+)/.exec(body)?.[1] ?? "unknown";
-      return `这一轮自己退出了（exit ${exit}）：做完的都在，回一句接着来。`;
-    }
-    if (code === "worker-down") return "worker 没起来，已记录；再发一次重试。";
-    if (code === "busy") return prompts.busyReply();
-    if (kindOf(job) === "conversation") return prompts.emptyRunReply();
-    return null;
-  }
-
-  async function applyWorkerResult(job, entry, inbound, { text, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false }) {
+  async function applyWorkerResult(
+    job,
+    entry,
+    inbound,
+    { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false, handled = false },
+  ) {
     disarmStallTimer(inbound.key);
     children.delete(inbound.key);
-    // A turn that was stopped on purpose still settles: its unfinished text (or an
-    // empty-run marker) must not be posted as an answer, and the interrupted status
-    // must not be overwritten. Keep the text for the record only.
+    // A turn that was stopped on purpose still settles: its unfinished text must not be
+    // posted as an answer, and the interrupted status must not be overwritten. Keep the
+    // text for the record only.
+    const record = String(text ?? raw ?? "");
     if (isFinished(job)) {
-      if (text) job.raw = String(text);
+      if (record) job.raw = record;
       job.updatedAt = isoNow();
       save();
-      appendLog({ event: "late-result-dropped", job: job.id, key: inbound.key, chars: String(text ?? "").length, status });
+      appendLog({ event: "late-result-dropped", job: job.id, key: inbound.key, chars: record.length, status });
       runtimeInbounds.delete(job.id);
       return;
     }
-    appendLog({ event: "done", job: job.id, key: inbound.key, session: entry.session, exit, killed, elapsedMs: now() - started, mode });
+    appendLog({
+      event: "done",
+      job: job.id,
+      key: inbound.key,
+      session: entry.session,
+      code,
+      exit,
+      killed,
+      elapsedMs: now() - started,
+      mode,
+      ...(handled ? { handled: true } : {}),
+    });
+    // A pi extension command answers through its own output; the round is simply done.
+    if (handled) {
+      await clearProgress(job);
+      job.answer = null;
+      job.status = "done";
+      job.lease = null;
+      job.updatedAt = isoNow();
+      save();
+      appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
+      runtimeInbounds.delete(job.id);
+      return;
+    }
     const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
     if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
       await clearProgress(job);
@@ -1129,10 +1083,38 @@ export function createCore({ adapter, config, deps = {} }) {
       runtimeInbounds.delete(job.id);
       return;
     }
-    const outbound = outboundText(job, text, delivered);
-    job.answer = outbound;
-    job.raw = String(text ?? "") || null;
-    job.code = job.code ?? codeFor(text);
+    // A terminated loop round has no result to deliver: it becomes one E5002 in the
+    // system group, and the loop channel stays empty for that round.
+    if (kindOf(job) === "loop" && code) {
+      await clearProgress(job);
+      job.answer = null;
+      job.raw = record || job.raw || null;
+      job.code = code;
+      job.status = status;
+      job.lease = null;
+      job.loopOutput = null;
+      job.loopRoundStatus = status;
+      job.updatedAt = isoNow();
+      save();
+      try {
+        const at = now();
+        await notices.emit({
+          head: messageText(code, at),
+          text: identifierLine(job),
+          group: SYSTEM_GROUP,
+          botId: botIdOfJob(job),
+          at,
+        });
+      } catch (error) {
+        log("warn", "round-terminated-notice", String(error?.message ?? error));
+      }
+      runtimeInbounds.delete(job.id);
+      await finishRound(job);
+      return;
+    }
+    job.answer = code ? replyText(code, now()) : text;
+    job.raw = record || null;
+    if (code) job.code = code;
     job.status = status;
     job.lease = null;
     job.updatedAt = isoNow();
@@ -1458,9 +1440,9 @@ export function createCore({ adapter, config, deps = {} }) {
         continue;
       }
       if (now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
+        pools.delete(poolId);
         appendLog({ event: "pool-recycle", poolId, slots: pool.slots.size });
         pool.recycle().catch((error) => log("warn", "pool-recycle", String(error?.message ?? error)));
-        pools.delete(poolId);
       }
     }
   }
@@ -1500,6 +1482,9 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       poolByKey.delete(key);
     }
+    // Sweep before choosing: a pool this round is about to open must not be recycled
+    // out from under the new session.
+    sweepPoolAge();
     let pool = findPoolWithSlot(kind, bin);
     if (!pool) {
       pool = poolFactoryFor(kind)({
@@ -1531,7 +1516,6 @@ export function createCore({ adapter, config, deps = {} }) {
         kind,
       });
     }
-    sweepPoolAge();
     return worker;
   }
 
@@ -1601,7 +1585,8 @@ export function createCore({ adapter, config, deps = {} }) {
         log("error", "rpc-handshake", String(error?.message ?? error));
         scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
-          text: `[无输出] stop=rpc-handshake\n${String(error?.message ?? error)}`,
+          code: "E2001",
+          raw: String(error?.message ?? error),
           status: "failed",
           started,
           mode: "rpc",
@@ -1696,23 +1681,19 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments }));
       } catch (error) {
-        if (isBusyError(error)) return deferJob(job, started);
+        if (isBusyError(error)) return deferJob(job);
         sessionJobHandlers.delete(key);
         offExit();
         scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
-          text: `[无输出] stop=rpc-prompt\n${String(error?.message ?? error)}`,
+          code: "E3001",
+          raw: String(error?.message ?? error),
           status: "failed",
           started,
           mode: "rpc",
         });
       }
 
-      if (disposition === "busy") {
-        sessionJobHandlers.delete(key);
-        offExit();
-        return deferJob(job, started);
-      }
       const outcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
       // Drop the job handler but keep the durable session delivery listener for auto-wake.
@@ -1722,28 +1703,45 @@ export function createCore({ adapter, config, deps = {} }) {
       const note = notes.get(key);
       notes.delete(key);
       await drainUnconsumedSteers(job, worker);
-      if (note) return applyWorkerResult(job, entry, inbound, { text: note, status: "cancelled", started, mode: "rpc" });
-      if (outcome.handled) return applyWorkerResult(job, entry, inbound, { text: "[无输出] stop=handled", status: "answered", started, mode: "rpc", empty: true });
+      if (note) return applyWorkerResult(job, entry, inbound, { code: note, status: "cancelled", started, mode: "rpc" });
+      if (outcome.handled) return applyWorkerResult(job, entry, inbound, { status: "answered", started, mode: "rpc", handled: true });
       if (outcome.exit) {
         const tail = worker.stderrTail().trim().split("\n").slice(-10).join("\n");
-        const text = `[无输出] exit=${outcome.code ?? "signal"}${tail ? `\n${tail}` : ""}`;
-        return applyWorkerResult(job, entry, inbound, { text, status: "failed", started, mode: "rpc", exit: outcome.code ?? null, killed: true });
+        return applyWorkerResult(job, entry, inbound, { code: "E2002", raw: tail || null, status: "failed", started, mode: "rpc", exit: outcome.code ?? null, killed: true });
       }
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
       const quietSegments = deliveredSegments && run.segments.every((segment) => segment.quiet);
       if (outcome.aborted || run.stopReason === "error") {
+        if (pendingAnswer) {
+          return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
+        }
+        // What was already delivered is not followed by a code; a turn that produced
+        // nothing at all ends with E3001 and keeps the reason in job.raw.
+        if (deliveredSegments) {
+          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true, quietBody: quietSegments });
+        }
         return applyWorkerResult(job, entry, inbound, {
-          text: pendingAnswer || (deliveredSegments ? null : run.text || `[无输出] stop=${run.stopReason ?? "aborted"}`),
+          code: "E3001",
+          raw: run.text || `stop=${run.stopReason ?? "aborted"}`,
           status: "failed",
           started,
           mode: "rpc",
-          delivered: deliveredSegments,
         });
       }
       if (pendingAnswer) return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "answered", started, mode: "rpc" });
       if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true, quietBody: quietSegments });
-      if (!run.text) return applyWorkerResult(job, entry, inbound, { text: `[无输出] stop=${run.stopReason ?? "stop"}`, status: "answered", started, mode: "rpc", empty: true });
+      if (!run.text) {
+        // A loop round with nothing to say is a quiet round, not a failure.
+        if (kindOf(job) === "loop") return applyWorkerResult(job, entry, inbound, { text: "", status: "answered", started, mode: "rpc" });
+        return applyWorkerResult(job, entry, inbound, {
+          code: "E3001",
+          raw: `stop=${run.stopReason ?? "stop"}`,
+          status: "failed",
+          started,
+          mode: "rpc",
+        });
+      }
       return applyWorkerResult(job, entry, inbound, { text: run.text, status: "answered", started, mode: "rpc" });
     })();
   }
@@ -1752,26 +1750,20 @@ export function createCore({ adapter, config, deps = {} }) {
     return /already processing|rpc-timeout prompt/i.test(String(error?.message ?? error));
   }
 
-  function deferJob(job, started) {
-    const attempts = Number(job.attempts ?? 1);
-    appendLog({ event: "deferred", job: job.id, key: job.key, attempts });
-    if (attempts >= DEFER_MAX_ATTEMPTS) {
-      job.code = "busy";
-      return applyWorkerResult(job, state.convs[job.key], runtimeInbound(job), {
-        text: null,
-        status: "failed",
-        started,
-        mode: "rpc",
-      });
-    }
+  // A harness that says "still processing" never costs the message: the job goes back
+  // to queued, retries after a backoff, and produces no conversation text at all.
+  function deferJob(job) {
     job.status = "queued";
-    job.waitFor = "settled";
-    job.attempts = attempts + 1;
-    job.retryAt = now() + DEFER_RETRY_MS;
+    delete job.waitFor;
+    job.attempts = Number(job.attempts ?? 0) + 1;
+    job.retryAt = isoAt(now() + DEFER_RETRY_MS);
     job.lease = null;
     job.updatedAt = isoNow();
     if (state.convs[job.key]?.activeJob === job.id) state.convs[job.key].activeJob = null;
+    if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
     save();
+    appendLog({ event: "deferred", job: job.id, key: job.key, attempts: job.attempts, retryAt: job.retryAt });
+    setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
     return job;
   }
 
@@ -1883,8 +1875,13 @@ export function createCore({ adapter, config, deps = {} }) {
           appendLog({ event: canLocate ? "delivery-locate-missed" : "delivery-no-locator", job: job.id, key: job.key, part: step.i });
         }
         if (step.kind === "media") {
-          await adapter.postMedia(sendContext(job), step.files);
+          const posted = await adapter.postMedia(sendContext(job), step.files);
           job.parts = [...job.parts.filter((part) => part.i !== step.i), { i: step.i, kind: "media", messageId: null, hash: step.hash, sentAt: isoNow() }];
+          if (posted?.degraded) {
+            // The adapter already put the note in the thread; the log names what was lost.
+            job.code = "E4001";
+            appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
+          }
         } else if (step.action === "edit") {
           const ok = await adapter.edit(sendContext(job), step.messageId, step.text);
           if (!ok) {
@@ -1926,7 +1923,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.deliveryFailedAt = job.deliveryFailedAt ?? isoNow();
         job.deliveryError = describeDeliveryFailure(error);
         save();
-        appendLog({ event: "delivery-failed", job: job.id, key: job.key, attempt, part: uncertainPartOf(job), retryable: isRetryable(error), error: String(error?.message ?? error) });
+        appendLog({ event: "delivery-failed", code: "E4001", job: job.id, key: job.key, attempt, part: uncertainPartOf(job), scope: deliveryScope(job), retryable: isRetryable(error), error: String(error?.message ?? error) });
         if (!isRetryable(error)) break;
         if (attempt < MAX_DELIVERY_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0));
       }
@@ -2002,32 +1999,44 @@ export function createCore({ adapter, config, deps = {} }) {
     return retryPolicy(job).windowMs - (now() - firstFailedAt);
   }
 
-  function undeliveredText(job) {
+  // E4001 goes into the conversation first; only a thread that cannot be reached
+  // at all falls back to the system group.
+  async function postUndelivered(job) {
+    const at = now();
+    const text = replyText("E4001", at);
+    try {
+      const sent = await adapter.reply(sendContext(job), text);
+      if (!sent?.messageId) throw deliveryError("reply returned no messageId", { code: "no-message-id" });
+      job.code = "E4001";
+      return "thread";
+    } catch (error) {
+      log("warn", "e4001-thread", String(error?.message ?? error));
+      try {
+        await notices.emit({ head: messageText("E4001", at), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
+        job.code = "E4001";
+        return "system";
+      } catch (noticeError) {
+        log("warn", "e4001-system", String(noticeError?.message ?? noticeError));
+        job.code = "E4001";
+        return "none";
+      }
+    }
+  }
+
+  function deliveryScope(job) {
     const missing = missingParts(job);
-    const what =
-      missing.length === 0
-        ? ""
-        : missing.includes("media") && missing.includes("text")
-          ? "回复和它的图片附件"
-          : missing.includes("media")
-            ? "图片附件"
-            : "回复";
-    if (!what) return "";
-    return `上一轮没送到：${what}（${job.deliveryError ?? "平台连接失败"}）。正文还在，跑 \`agent-relay job redeliver ${job.key}\` 重发。`;
+    if (missing.includes("media") && missing.includes("text")) return "both";
+    return missing[0] ?? "text";
   }
 
   async function announceUndelivered(job) {
-    const text = undeliveredText(job);
-    if (!text) {
-      appendLog({ event: "delivery-gave-up", job: job.id, key: job.key, notified: false, note: "nothing-missing" });
+    const missing = missingParts(job);
+    if (!missing.length) {
+      appendLog({ event: "delivery-gave-up", code: "E4001", job: job.id, key: job.key, scope: "none", landed: "none", note: "nothing-missing" });
       return;
     }
-    try {
-      await notices.emit({ text, group: SYSTEM_GROUP, botId: botIdOfJob(job) });
-      appendLog({ event: "delivery-gave-up", job: job.id, key: job.key, notified: true, missing: missingParts(job).join(",") });
-    } catch (error) {
-      appendLog({ event: "delivery-notice-failed", job: job.id, key: job.key, error: String(error?.message ?? error) });
-    }
+    const landed = await postUndelivered(job);
+    appendLog({ event: "delivery-gave-up", code: "E4001", job: job.id, key: job.key, scope: deliveryScope(job), landed, error: job.deliveryError ?? null });
   }
 
   function startJob(job) {
@@ -2037,6 +2046,7 @@ export function createCore({ adapter, config, deps = {} }) {
     state.convs[job.key] = entry;
     job.status = "running";
     job.instanceId = instanceId;
+    delete job.retryAt;
     job.lease = { pid: null, startTicks: null, startedAt: now() };
     job.updatedAt = isoNow();
     running.add(job.id);
@@ -2104,6 +2114,8 @@ export function createCore({ adapter, config, deps = {} }) {
         const job = state.jobs[id];
         if (!job || job.status !== "queued") return false;
         if (job.waitFor === "settled") return false;
+        const retryAt = Date.parse(job.retryAt ?? "");
+        if (Number.isFinite(retryAt) && retryAt > now()) return false;
         return !keyIsBusy(job.key);
       });
       if (index < 0) return;
@@ -2117,10 +2129,17 @@ export function createCore({ adapter, config, deps = {} }) {
       job.noticeSent = true;
     }
     if (notice && !job.noticeSent && !job.ephemeral) {
+      const at = now();
+      const code = terminationCode(job);
       try {
-        await adapter.reply(sendContext(job), prompts.interrupt());
+        if (kindOf(job) === "loop") {
+          await notices.emit({ head: messageText(code, at), text: identifierLine(job), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
+        } else {
+          await adapter.reply(sendContext(job), replyText(code, at));
+        }
+        job.code = code;
       } catch (error) {
-        log("error", "interrupt-reply", String(error?.message ?? error));
+        log("error", kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply", String(error?.message ?? error));
       }
       job.noticeSent = true;
     }
@@ -2229,8 +2248,9 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!legacy.length) return 0;
     for (const loop of legacy) {
       loop.state = "paused";
+      const at = now();
       notices
-        .emit({ text: `${loop.id} 用的是已移除的 every / at schedule，已暂停；用 --cron 重建后再 loop resume。`, title: NOTICE_TITLES.pause, group: SYSTEM_GROUP })
+        .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
         .catch((error) => log("warn", "legacy-schedule-notice", String(error?.message ?? error)));
     }
     save();
@@ -2251,14 +2271,8 @@ export function createCore({ adapter, config, deps = {} }) {
     return req;
   }
 
-  function restartLineFor(req) {
-    if (!req) return "";
-    const waited = Math.max(0, Math.round((Number(req.waitedMs) || 0) / 60_000));
-    return `重启请求 ${req.seq} 完成（等了 ${waited} 分钟，${Number(req.finishedJobs) || 0} 轮跑完）`;
-  }
-
   async function onReady() {
-    const pending = closeRestartSlot();
+    closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();
     if (!bootId) {
@@ -2266,10 +2280,10 @@ export function createCore({ adapter, config, deps = {} }) {
       return false;
     }
     if (!shouldAnnounceBoot(state.meta.bootNotice?.bootId, bootId)) return false;
-    const at = new Date(now());
+    const at = now();
     try {
-      const notice = await notices.emit({ text: bootNoticeText(at, localStamp, { restartLine: restartLineFor(pending) }), title: NOTICE_TITLES.boot, group: SYSTEM_GROUP });
-      state.meta.bootNotice = { bootId, at: at.toISOString(), noticeId: notice.id };
+      const notice = await notices.emit({ head: messageText("N1001", at), group: SYSTEM_GROUP, at });
+      state.meta.bootNotice = { bootId, at: isoAt(at), noticeId: notice.id };
       save();
       log("info", "boot-notice", bootId, notice.id);
       return true;
@@ -2367,7 +2381,6 @@ export function createCore({ adapter, config, deps = {} }) {
         const steered = await steerIntoRunning(inbound, join ? "wake" : "scheduled");
         if (steered) return steered;
       }
-      if (running.size >= adapter.maxWorkers && state.inbox.length >= adapter.queueDepth) return { rejected: "queue-full" };
       const started = acceptJob(inbound);
       started.kind = join ? "wake" : "scheduled";
       started.chain = caller.depth;
@@ -2487,17 +2500,15 @@ export function createCore({ adapter, config, deps = {} }) {
   function isQuietBody(text) {
     const body = String(text ?? "");
     if (!body.trim()) return true;
-    if (body.trim().startsWith(EMPTY_RUN_PREFIX)) return true;
     return isQuietAnswer(body);
   }
 
   // The quiet word on its own is not a message, wherever it is written: a loop
-  // round, a scheduled turn, or a reply in a conversation. A body that is blank
-  // or the kernel's own marker is not "quiet" here — those have their own
-  // fallbacks (`emptyRunReply`, the exit/busy receipts).
+  // round, a scheduled turn, or a reply in a conversation. A blank body is not
+  // "quiet" here; an empty answer is a failed round with its own code.
   function isQuietAnswer(text) {
     const body = String(text ?? "").trim();
-    if (!body || body.startsWith(EMPTY_RUN_PREFIX)) return false;
+    if (!body) return false;
     return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
   }
 
@@ -2515,8 +2526,8 @@ export function createCore({ adapter, config, deps = {} }) {
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
         const notice = await notices.emit({
+          head: roundTitle(job.loop, job.loop.round),
           text,
-          title: roundTitle(job.loop, job.loop.round),
           group: LOOP_GROUP,
           botId: botIdOfJob(job),
         });
@@ -2561,8 +2572,9 @@ export function createCore({ adapter, config, deps = {} }) {
       loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
       if (loop.failStreak >= 3 && loop.state === "armed") {
         loop.state = "paused";
+        const at = now();
         notices
-          .emit({ text: `${loop.id} 连续 ${loop.failStreak} 轮失败，已暂停：${job.error ?? outcome}`, title: NOTICE_TITLES.pause, group: SYSTEM_GROUP })
+          .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
           .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
       }
     }
@@ -2594,28 +2606,28 @@ export function createCore({ adapter, config, deps = {} }) {
       return "steered";
     }
     const job = acceptJob(keyed);
-    if (running.size >= adapter.maxWorkers && state.inbox.length > adapter.queueDepth) {
+    if (guardBacklog(job)) {
       state.inbox = state.inbox.filter((id) => id !== job.id);
       job.status = "failed";
-      job.error = "queue-full";
+      job.error = "queue-backlog";
       job.updatedAt = isoNow();
       delete state.seen[keyed.dedupeId];
       save();
-      log("ignore", "queue-full", job.id);
-      return "busy";
+      return "backlog";
     }
     appendLog({ event: "bound-reply", job: job.id, key });
     drainInbox();
     return "accepted";
   }
 
-  function throttleNotice() {
+  function throttleNotice(loopId = "") {
     const at = Date.parse(state.meta.loopThrottleAt ?? "");
     if (Number.isFinite(at) && now() - at < 3_600_000) return;
-    state.meta.loopThrottleAt = isoAt(now());
+    const noticedAt = now();
+    state.meta.loopThrottleAt = isoAt(noticedAt);
     save();
     notices
-      .emit({ text: `本平台这一小时的 loop 轮数已到上限（${LOOP_ROUNDS_PER_HOUR}），后面的轮次跳过。`, title: NOTICE_TITLES.throttle, group: SYSTEM_GROUP })
+      .emit({ head: messageText("N2002", noticedAt), text: String(loopId ?? ""), group: SYSTEM_GROUP, at: noticedAt })
       .catch((error) => log("warn", "loop-throttle-notice", String(error?.message ?? error)));
   }
 
@@ -2633,7 +2645,7 @@ export function createCore({ adapter, config, deps = {} }) {
         hourLimit: LOOP_ROUNDS_PER_HOUR,
       });
       if (reason === "throttled") {
-        throttleNotice();
+        throttleNotice(loop.id);
         continue;
       }
       if (reason === "busy") {
@@ -2811,20 +2823,14 @@ export function createCore({ adapter, config, deps = {} }) {
       rootText: notice.text ?? inbound.text,
     };
     const job = acceptJob(keyed, { notice });
-    if (running.size >= adapter.maxWorkers && state.inbox.length > adapter.queueDepth) {
+    if (guardBacklog(job)) {
       state.inbox = state.inbox.filter((id) => id !== job.id);
       job.status = "failed";
-      job.error = "queue-full";
+      job.error = "queue-backlog";
       job.updatedAt = isoNow();
       delete state.seen[keyed.dedupeId];
       save();
-      log("ignore", "queue-full", job.id);
-      try {
-        await adapter.reply(runtimeInbound(job), "当前繁忙：已有任务在跑且排队已满，稍后再发一次。");
-      } catch (error) {
-        log("error", "busy-reply", String(error?.message ?? error));
-      }
-      return "busy";
+      return "backlog";
     }
     drainInbox();
     return "accepted";
@@ -2966,20 +2972,14 @@ export function createCore({ adapter, config, deps = {} }) {
     const live = workers.get(inbound.key);
     const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") job.waitFor = "settled";
-    if (running.size >= adapter.maxWorkers && state.inbox.length > adapter.queueDepth) {
+    if (guardBacklog(job)) {
       state.inbox = state.inbox.filter((id) => id !== job.id);
       job.status = "failed";
-      job.error = "queue-full";
+      job.error = "queue-backlog";
       job.updatedAt = isoNow();
       delete state.seen[inbound.dedupeId];
       save();
-      log("ignore", "queue-full", job.id);
-      try {
-        await adapter.reply(runtimeInbound(job), "当前繁忙：已有任务在跑且排队已满，稍后再发一次。");
-      } catch (error) {
-        log("error", "busy-reply", String(error?.message ?? error));
-      }
-      return "busy";
+      return "backlog";
     }
     drainInbox();
     return "accepted";
@@ -3001,10 +3001,10 @@ export function createCore({ adapter, config, deps = {} }) {
     return "hard";
   }
 
-  function terminate(key, note, { graceMs = stallGraceMs } = {}) {
+  function terminate(key, code, { graceMs = stallGraceMs } = {}) {
     const child = children.get(key);
     if (!child) return Promise.resolve("absent");
-    notes.set(key, note);
+    notes.set(key, code);
     // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
     // kill the shared process only when no sibling turn is running.
     if (child.poolId) {
@@ -3065,9 +3065,11 @@ export function createCore({ adapter, config, deps = {} }) {
     });
   }
 
-  function cancel(key, note = "已按指令终止本轮") {
+  function cancel(key) {
     if (!children.has(key)) return false;
-    terminate(key, note).catch((error) => log("warn", "cancel-stop", String(error?.message ?? error)));
+    const activeId = state.convs?.[key]?.activeJob;
+    const job = activeId ? state.jobs[activeId] : latestJobFor(key);
+    terminate(key, terminationCode(job)).catch((error) => log("warn", "cancel-stop", String(error?.message ?? error)));
     return true;
   }
 

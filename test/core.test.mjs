@@ -9,9 +9,7 @@ import { emptyState, SCHEMA_VERSION } from "../src/state/schema.mjs";
 import { renderPrompt } from "../src/shared/prompt.mjs";
 import { pruneOldFiles } from "../src/shared/retention.mjs";
 import { readJson, writeJsonAtomic } from "../src/shared/json.mjs";
-import { createPrompts } from "../src/runtime/prompts.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
-import { oneLine, stallStuckText } from "../src/runtime/core.mjs";
 import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -139,7 +137,7 @@ test("TC-1 first turn injects the rendered prompt template", async () => {
   assert.match(prompts()[0], /CONV platform=/);
   assert.doesNotMatch(prompts()[0], /\{\{/);
 });
-test("TC-2b an empty first-turn prompt fails the job instead of spawning a blind worker", async () => {
+test("TC-2b an empty first-turn prompt becomes E1001 instead of spawning a blind worker", async () => {
   let spawned = 0;
   const built = harness({ spawn: () => (spawned += 1, fakeChild({ stdout: "ok" })) });
   const sectionsDir = join(built.dir, "prompts", "sections");
@@ -147,9 +145,12 @@ test("TC-2b an empty first-turn prompt fails the job instead of spawning a blind
   await built.core.handle(inbound({ text: "第一条" }));
   await tick();
   assert.equal(spawned, 0);
-  assert.match(built.replies.map((item) => item.text).join("\n"), /EMPTY/);
-  assert.equal(Object.values(built.core.state.jobs)[0].status, "failed");
-  assert.equal(Object.values(built.core.state.jobs)[0].error, "empty-prompt");
+  const posted = built.replies.map((item) => item.text).join("");
+  assert.match(posted, /^E1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 启动配置不完整$/);
+  const job = Object.values(built.core.state.jobs)[0];
+  assert.equal(job.status, "failed");
+  assert.equal(job.error, "empty-prompt");
+  assert.equal(job.code, "E1001");
 });
 
 test("TC-2 a message with an existing session sends only the raw text", async () => {
@@ -178,7 +179,7 @@ test("author outside the allow list is ignored", async () => {
   assert.deepEqual(core.state.convs, {});
 });
 
-test("TC-4 queue rejects beyond maxWorkers plus queueDepth", async () => {
+test("TC-4 more messages than workers plus backlog still queue instead of being refused", async () => {
   const blockers = [];
   const { core, replies } = harness({
     spawn: () => {
@@ -187,18 +188,47 @@ test("TC-4 queue rejects beyond maxWorkers plus queueDepth", async () => {
       return child;
     },
   });
-  const never = () => new Promise(() => {});
-  void never;
   const accepted = await Promise.all([
     core.handle(inbound({ dedupeId: "a", key: "k1", session: "fs-k1" })),
     core.handle(inbound({ dedupeId: "b", key: "k2", session: "fs-k2" })),
     core.handle(inbound({ dedupeId: "c", key: "k3", session: "fs-k3" })),
     core.handle(inbound({ dedupeId: "d", key: "k4", session: "fs-k4" })),
   ]);
-  assert.deepEqual(accepted, ["accepted", "accepted", "accepted", "busy"]);
-  assert.equal(replies.at(-1).text.includes("当前繁忙"), true);
-  assert.deepEqual(core.stats(), { running: 2, pending: 1 });
+  assert.deepEqual(accepted, ["accepted", "accepted", "accepted", "accepted"]);
+  assert.deepEqual(core.stats(), { running: 2, pending: 2 });
+  assert.equal(replies.length, 0, "a queued message gets no busy text");
+  assert.equal(core.state.inbox.length, 2, "both wait their turn");
   blockers.forEach((child) => child.emit("close", 0));
+});
+
+test("TC-4b a worker that cannot be acquired ends as E2001", async () => {
+  const { core, replies } = harness({
+    adapterOverrides: { worker: "opencode" },
+    deps: { workerFactory: () => { throw new Error("acp-pool-full maxSessions=1"); } },
+  });
+  await core.handle(inbound());
+  await tick();
+  const job = core.state.jobs[core.state.seen.m1];
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E2001");
+  assert.match(replies.map((item) => item.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没开起来$/);
+  assert.match(job.raw, /acp-pool-full/, "the reason stays in job.raw");
+});
+
+test("AC-2 a two-hundred-message backlog breaks once, then again after it recovers", async () => {
+  const { core, replies } = harness({ adapterOverrides: { maxWorkers: 0 }, deps: { backlogLimit: 2 } });
+  assert.equal(await core.handle(inbound({ dedupeId: "a", key: "k1", session: "fs-k1" })), "accepted");
+  assert.equal(await core.handle(inbound({ dedupeId: "b", key: "k2", session: "fs-k2" })), "backlog");
+  assert.equal(core.state.inbox.length, 1, "the incident message is not queued");
+  const notices = replies.filter((item) => item.key === "notice");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].text, /^N4001:.* 队列积压，暂停接单$/m);
+  assert.equal(notices[0].group, "system");
+
+  core.state.inbox = [];
+  assert.equal(await core.handle(inbound({ dedupeId: "c", key: "k3", session: "fs-k3" })), "accepted");
+  assert.equal(await core.handle(inbound({ dedupeId: "d", key: "k4", session: "fs-k4" })), "backlog");
+  assert.equal(replies.filter((item) => item.key === "notice").length, 2, "a new incident notifies again");
 });
 
 test("TC-6 state writes are atomic and leave no temp files behind", async () => {
@@ -399,13 +429,14 @@ test("TC-27 a done job drops the answer body but keeps its parts", async () => {
   assert.equal(onDisk.jobs[core.state.seen.m1].answer, undefined);
 });
 
-test("TC-27 a failed job keeps its answer for diagnosis", async () => {
+test("TC-27 a failed job keeps its code and the exit in the log", async () => {
   const { core } = harness({ spawn: () => fakeChild({ stdout: "", code: 2 }) });
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "failed");
-  assert.match(job.raw, /无输出/);
+  assert.equal(job.code, "E2002");
+  assert.match(job.answer, /^E2002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 中途断开了$/);
 });
 
 test("TC-23 every delivered chunk is committed to parts with its hash", async () => {
@@ -510,9 +541,9 @@ test("TC-DL1 a reply that returns no message id counts as a failure and is retri
   assert.ok(job.parts[0].uncertainSince, "它带着 uncertainSince，下一次投递先查后发，不会当成已发送跳过");
 });
 
-test("TC-DL2 a failure that cannot succeed on a retry is attempted exactly once", async () => {
+test("TC-DL2 a failure that cannot succeed on a retry is attempted once and says E4001", async () => {
   let calls = 0;
-  const { core } = harness({
+  const { core, replies } = harness({
     spawn: () => fakeChild({ stdout: "答案" }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
@@ -525,10 +556,12 @@ test("TC-DL2 a failure that cannot succeed on a retry is attempted exactly once"
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(calls, 1);
+  assert.equal(calls, 2, "the body once, then the E4001 thread attempt");
   assert.equal(job.status, "failed");
   assert.equal(job.deliveryAttempts, 1);
   assert.equal(job.deliveryError, "invalid_thread_ts");
+  assert.equal(job.code, "E4001");
+  assert.equal(replies.filter((item) => item.key === "notice").length, 1, "the thread is unreachable, so E4001 lands in system");
 });
 
 test("TC-DL3 a failed chunk is retried without resending the chunks before it", async () => {
@@ -690,7 +723,8 @@ test("TC-RT2 the window closes after five minutes and the owner is told once", a
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
-        if (text.includes("没送到")) return { messageId: "m-notice" };
+        replies.push({ key: ctx.key, text });
+        if (String(text).startsWith("E4001:")) return { messageId: "m-notice" };
         return null;
       },
       postNotice: async (text) => (replies.push({ key: "notice", text }), { messageId: "notice-1" }),
@@ -706,13 +740,13 @@ test("TC-RT2 the window closes after five minutes and the owner is told once", a
 
   assert.equal(job.status, "failed");
   assert.equal(job.error, "reply-failed");
-  const told = replies.filter((reply) => reply.text.includes("没送到"));
-  assert.equal(told.length, 1, "只告知一次");
-  assert.match(told[0].text, /上一轮没送到：回复（/);
-  assert.match(told[0].text, /job redeliver th-abc/);
+  const told = replies.filter((reply) => String(reply.text).startsWith("E4001:"));
+  assert.equal(told.length, 1, "only one E4001");
+  assert.match(told[0].text, / 有内容没有送达$/);
+  assert.equal(job.code, "E4001");
 });
 
-test("TC-MS1 a failed attachment gets its own window and names itself", async () => {
+test("TC-MS1 a failed attachment gets its own window and ends as E4001", async () => {
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let shot = null;
   const { core, replies, dir } = harness({
@@ -720,7 +754,8 @@ test("TC-MS1 a failed attachment gets its own window and names itself", async ()
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
-        if (text.includes("没送到")) return { messageId: "m-notice" };
+        replies.push({ key: ctx.key, text });
+        if (String(text).startsWith("E4001:")) return { messageId: "m-notice" };
         return { messageId: "m-text" };
       },
       postMedia: async () => {
@@ -742,10 +777,10 @@ test("TC-MS1 a failed attachment gets its own window and names itself", async ()
   clock.now = Date.parse(job.deliveryFailedAt) + 15 * 60_000 + 1;
   await core.startDueDeliveries();
   assert.equal(job.status, "failed");
-  const told = replies.filter((reply) => String(reply.text ?? "").includes("没送到"));
+  const told = replies.filter((reply) => String(reply.text).startsWith("E4001:"));
   assert.equal(told.length, 1);
-  assert.match(told[0].text, /上一轮没送到：图片附件（ECONNRESET）/);
-  assert.doesNotMatch(told[0].text, /the reply \(/);
+  assert.equal(job.code, "E4001");
+  assert.doesNotMatch(told[0].text, /ECONNRESET/);
 });
 
 test("TC-MS2 a reply that never arrived and its attachment are both named", async () => {
@@ -770,6 +805,8 @@ test("TC-MS2 a reply that never arrived and its attachment are both named", asyn
   assert.equal(job.status, "failed");
   const logged = core.state.jobs[core.state.seen.m1];
   assert.equal(logged.error, "reply-failed");
+  assert.equal(logged.code, "E4001");
+  assert.equal(replies.filter((item) => item.key === "notice").length, 1, "E4001 falls back to system when the thread cannot be reached");
 });
 
 test("TC-RT3 a delivery waits while the same key is busy", async () => {
@@ -914,11 +951,10 @@ test("TC-21 a restart reports an interrupted run instead of rerunning it", async
   assert.equal(await core.recover(), 1);
   assert.equal(spawned, 0, "an interrupted run is never rerun automatically");
   assert.equal(replies.length, 1);
-  assert.match(replies[0].text, /^INTERRUPTED/);
-  assert.match(replies[0].text, /reply to this message to carry on/);
-  assert.doesNotMatch(replies[0].text, /\/重跑/);
+  assert.match(replies[0].text, /^E5001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次被中止了$/);
   const job = core.state.jobs["job-1"];
   assert.equal(job.status, "interrupted");
+  assert.equal(job.code, "E5001");
   assert.equal(job.noticeSent, true);
 
   assert.equal(await core.recover(), 0, "the second restart stays quiet");
@@ -1183,6 +1219,14 @@ test("TC-ST14 a stall action with nothing running replies instead of staying sil
   assert.equal(replies.length, 0);
 });
 
+test("TC-ST34 a cancel on a lease without a child answers E1002", async () => {
+  const state = jobState({ status: "running", lease: { pid: null, startTicks: null, startedAt: Date.now() } });
+  const built = harness({ state });
+  const outcome = await built.core.cancelJob({ job: jobIdOf(built.core) });
+  assert.equal(outcome.outcome, "nothing-to-cancel");
+  assert.match(built.replies[0].text, /^E1002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没有可停的轮次$/);
+});
+
 test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   const state = jobState({ status: "done", lease: null });
   state.convs["th-abc"].activeJob = null;
@@ -1193,7 +1237,7 @@ test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   assert.equal(outcome.outcome, "cancelled");
   assert.equal(core.state.jobs["job-2"].status, "cancelled");
   assert.deepEqual(core.state.inbox, []);
-  assert.match(replies[0].text, /丢掉了这个还没开始的排队轮次/);
+  assert.match(replies[0].text, /^E1003:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 排队的轮次已撤掉$/);
 });
 
 test("TC-40 attachments become @refs ahead of the prompt", async () => {
@@ -1219,10 +1263,11 @@ test("TC-BOOT a new boot id posts one boot notice and records it", async () => {
   assert.equal(await core.onReady(), true);
   assert.equal(await core.onReady(), false);
   assert.equal(replies.filter((item) => item.key === "notice").length, 1);
-  assert.match(replies[0].text, /relay 起来了/);
+  assert.match(replies[0].text, /^N1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} relay 已启动$/);
   assert.equal(core.state.meta.bootNotice.bootId, "b1");
   const boot = core.state.notices[core.state.meta.bootNotice.noticeId];
-  assert.match(boot.text, /^📣📣📣 boot\nrelay 起来了/);
+  assert.match(boot.text, /^N1001:.* relay 已启动$/);
+  assert.equal(boot.code, "N1001");
   assert.equal(boot.prompt, "");
 });
 
@@ -1241,47 +1286,24 @@ function jobIdOf(core) {
   return job.id;
 }
 
-const builtinPrompts = createPrompts({ dir: join(import.meta.dirname, "..", "src", "prompts"), userDir: "/nonexistent" });
-
-function stallText({ task = "", round = "", reason = "silent", tool = null, silenceMs = 0, local = "" } = {}) {
-  const subject = oneLine(task);
-  const thisRound = oneLine(round);
-  return builtinPrompts.stallNotice({
-    task: subject,
-    round: thisRound && thisRound !== subject ? thisRound : "",
-    stuck: stallStuckText({ reason, tool, silenceMs }),
-    job: "job-7（demo）",
-    lastProgress: local,
-  });
-}
-
-test("TC-ST1 stall notice is one sentence about the task, then one identity line", () => {
-  const text = stallText({
-    task: "实施 owner portal 门户可见性 specs 01",
-    round: "按计划，我授权你 op 可以一次将所有任务都执行完。",
-    silenceMs: 12 * 60_000,
-    local: "2026-10-26 15:20:12",
-  });
-  assert.match(text, /^⏸ 任务「实施 owner portal 门户可见性 specs 01」没动静了：已经 12 分钟没有进展。$/m);
-  assert.match(text, /^job-7（demo）$/m);
-  assert.doesNotMatch(text, /按计划，我授权你/, "the round's own text is noise twice over: the task already names it");
-  assert.doesNotMatch(text, /^Session: \S|^Key: \S|pid:|th-abc|fs-th-abc/m);
-  assert.doesNotMatch(text, /Default restart prompt/);
-  assert.match(text, /回话不会续上这一轮——「kill」只停/);
-  assert.doesNotMatch(text, /入账|billed|计入/);
+test("TC-ST1 the stall notice is a code, a time and one bare job line", async () => {
+  const { core, replies, sessionsDir, clock, job } = await runningJob();
+  writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1" }])]);
+  await core.checkStall(job);
+  const text = replies.map((reply) => reply.text).join("\n");
+  assert.match(text, /^N3001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 任务卡住了$/m);
+  assert.match(text, new RegExp(`^${job.id}$`, "m"), "the identifier line is the bare job id");
+  assert.doesNotMatch(text, /Session: \S|Key: \S|pid:|th-abc|fs-th-abc/m);
+  assert.doesNotMatch(text, /工具|分钟|md run/, "the reason and evidence stay in the log");
 });
 
-test("TC-ST22 the notice body stays readable: one line per subject, capped", () => {
-  const text = stallText({
-    task: "x".repeat(200),
-    round: "\n\n  first line  \nsecond line\n",
-    silenceMs: 3 * 60_000,
-    local: "2026-10-26 15:20:12",
-  });
-  const head = text.split("\n")[0];
-  assert.equal(head, `⏸ 任务「${"x".repeat(80)}…」没动静了：已经 3 分钟没有进展。`);
-  assert.equal(text.split("\n").filter((line) => line.startsWith("⏸")).length, 1, "one line per subject");
-  assert.doesNotMatch(text, /first line/, "the round is not repeated as its own line");
+test("TC-ST22 the stall notice body carries no reason, path or next step", async () => {
+  const { core, replies, sessionsDir, clock, job } = await runningJob();
+  writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1", arguments: { command: "dotnet build --no-restore" } }])]);
+  await core.checkStall(job);
+  const text = replies.map((reply) => reply.text).join("\n");
+  assert.equal(text.split("\n").length, 2, "one head and one identifier line");
+  assert.doesNotMatch(text, /dotnet|build|重启|journalctl|redeliver|job restart/);
 });
 
 test("TC-ST2 a graceful terminate lets the plugin write the row and only posts the note", async () => {
@@ -1310,7 +1332,7 @@ test("TC-ST2 a graceful terminate lets the plugin write the row and only posts t
   writeFileSync(join(cmdDir, "1-cancel.json"), JSON.stringify({ op: "cancel-job", job: jobIdOf(core), at: new Date().toISOString() }));
   assert.equal(await core.drainCommands(), 1);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.match(replies.map((reply) => reply.text).join(""), /TERMINATED-ON-REQUEST|INTERRUPTED/);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E5001:.* 这次被中止了$/m);
   const rows = readFileSync(join(ledger, `${sessionId}.jsonl`), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(rows.filter((row) => row.salvaged).length, 0);
   void first;
@@ -1448,8 +1470,8 @@ test("TC-ST6 an unclosed tool call over the threshold notifies once with the too
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1", arguments: { command: "dotnet build\n--no-restore" } }])]);
   await core.checkStall(job);
   const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /工具 bash 跑了 12 分钟还没返回/);
-  assert.match(text, /（dotnet build）/);
+  assert.match(text, /^N3001:.* 任务卡住了$/m);
+  assert.match(text, new RegExp(`^${job.id}$`, "m"));
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallTool, "bash");
   assert.equal(job.stallRunningMs, 12 * 60_000);
@@ -1483,7 +1505,7 @@ test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool fr
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallRunningMs, 12 * 60_000);
-  assert.match(replies[0].text, /工具 bash 跑了 12 分钟还没返回/);
+  assert.match(replies[0].text, /^N3001:.* 任务卡住了$/m);
 });
 
 test("TC-ST8 a silent session notifies from the session signal alone", async () => {
@@ -1493,8 +1515,8 @@ test("TC-ST8 a silent session notifies from the session signal alone", async () 
   await core.checkStall(job);
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "silent");
-  assert.match(replies[0].text, /已经 11 分钟没有进展/);
-  assert.doesNotMatch(replies[0].text, /工具 [a-z]/);
+  assert.match(replies[0].text, /^N3001:.* 任务卡住了$/m);
+  assert.doesNotMatch(replies[0].text, /分钟|工具/);
 });
 
 test("TC-ST9 a missing session file falls back to the lease start", async () => {
@@ -1567,10 +1589,8 @@ test("TC-ST16 a stall cancel bills to the last progress, not to the notice", asy
   writeFileSync(join(cmdDir, "1-cancel.json"), JSON.stringify({ op: "cancel-job", job: jobIdOf(core), at: isoAt(clock.now) }));
   await core.drainCommands();
   await tick();
-  const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /TERMINATED-AFTER-STALL/);
-  assert.match(text, /last progress 2026-10-26 21:08:00; 8 min, /);
-  assert.doesNotMatch(text, /billed|计入|stall cancel/);
+  const text = replies.map((reply) => reply.text).join("");
+  assert.match(text, /E5001:.* 这次被中止了/);
   assert.equal(job.cutoffAt, isoAt(toolAt));
   assert.equal(job.cutoffBasis, "progress");
   assert.equal(job.stallCancelled, true);
@@ -1594,9 +1614,8 @@ test("TC-ST17 a silent stall cancel bills to the last session entry", async () =
   writeFileSync(join(cmdDir, "1-cancel.json"), JSON.stringify({ op: "cancel-job", job: jobIdOf(core), at: isoAt(clock.now) }));
   await core.drainCommands();
   await tick();
-  const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /TERMINATED-AFTER-STALL/);
-  assert.match(text, /last progress 2026-10-26 21:09:00; 9 min, /);
+  const text = replies.map((reply) => reply.text).join("");
+  assert.match(text, /E5001:.* 这次被中止了/);
   assert.equal(job.cutoffAt, isoAt(finishedAt));
   assert.equal(job.cutoffBasis, "progress");
 });
@@ -1606,10 +1625,9 @@ test("TC-ST18 a cancel without a stall record falls back to now", async () => {
   clock.now = Date.parse("2026-10-26T13:10:00.000Z");
   assert.equal((await core.cancelJob({ job: jobIdOf(core) })).outcome, "cancelled");
   await tick();
-  const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text.replace(/\n/g, ""), /TERMINATED-ON-REQUEST/);
-  assert.match(text, /10 min, /);
-  assert.doesNotMatch(text, /last progress|stall|billed|计入/);
+  const text = replies.map((reply) => reply.text).join("");
+  assert.match(text, /E5001:.* 这次被中止了/);
+  assert.doesNotMatch(text, /分钟|last progress|stall|billed|计入/);
   assert.equal(job.cutoffAt, isoAt(clock.now));
   assert.equal(job.cutoffBasis, "stop");
 });
@@ -1767,15 +1785,17 @@ test("TC-31 an adapter without postMedia keeps the image line as plain text", as
   assert.equal(job.parts.every((part) => part.kind === undefined), true, "no media step is planned");
 });
 
-test("TC-NT7 an emit command carries its title into the posted body", async () => {
+test("TC-NT7 an emit command carries its head into the posted body", async () => {
   const { core, replies, dir } = harness();
   const cmdDir = join(dir, ".config/agent-relay/relay-fake.cmd");
   mkdirSync(cmdDir, { recursive: true });
-  writeFileSync(join(cmdDir, "1-emit.json"), JSON.stringify({ op: "emit", text: "今日累计 8 小时", title: "工时", at: new Date().toISOString() }));
+  const head = "N9000:2026-12-04T18:00:31+08:00 工时";
+  writeFileSync(join(cmdDir, "1-emit.json"), JSON.stringify({ op: "emit", head, text: "今日累计 8 小时", at: new Date().toISOString() }));
   assert.equal(await core.drainCommands(), 1);
-  assert.equal(replies[0].text, "📣📣📣 工时\n今日累计 8 小时");
+  assert.equal(replies[0].text, `${head}\n今日累计 8 小时`);
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
-  assert.equal(notice.text, "📣📣📣 工时\n今日累计 8 小时");
+  assert.equal(notice.text, `${head}\n今日累计 8 小时`);
+  assert.equal(notice.code, "N9000");
 });
 
 test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the running turn", async () => {
@@ -1920,8 +1940,6 @@ test("TC-ST23 an rpc worker's open tool carries the command head, so the notice 
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.activity.open.head, "md run --stack hao-local-debug");
-  const text = stallText({ reason: "tool", tool: job.activity.open, silenceMs: 11 * 60_000, local: "2026-11-13 17:15:46" });
-  assert.match(text, /工具 bash 跑了 11 分钟还没返回（md run --stack hao-local-debug）/);
   child.settle();
   await tick();
 });
@@ -1974,7 +1992,7 @@ test("TC-RPC32 a run that produced nothing still reaches a conversation as a rec
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /这条没跑完/, "the kernel's own empty-run marker is not the quiet word");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m, "an empty run is a failed round, not a prompt receipt");
 });
 
 test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () => {
@@ -1990,8 +2008,11 @@ test("TC-RPC23 an error frame is never delivered as an answer segment", async ()
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "做点事" }));
   await tick();
-  assert.equal(replies.length, 1, "the failure path still reports one message");
-  assert.equal(replies[0].text, "供应商拒答");
+  const text = replies.map((reply) => reply.text).join("");
+  assert.match(text, /^E3001:.* 这次没有回答$/);
+  assert.doesNotMatch(text, /供应商拒答/, "the raw error stays in job.raw");
+  const job = core.state.jobs[core.state.seen.m1];
+  assert.match(job.raw, /供应商拒答/);
 });
 
 test("TC-RPC24 a scheduled job keeps one message per run", async () => {
@@ -2067,12 +2088,13 @@ test("TC-RPC7 images travel as image blocks with an untouched body; other files 
   assert.doesNotMatch(prompt.message, /a\.png/);
 });
 
-test("TC-RPC8 an empty run reports the stop reason and an aborted run fails", async () => {
+test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered text", async () => {
   const empty = fakeRpcChild({ answer: null });
   const first = harness({ spawn: () => empty, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await first.core.handle(inbound({ text: "做点事" }));
   await tick();
-  assert.match(first.replies.map((reply) => reply.text).join(""), /这条没跑完/);
+  assert.match(first.replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  assert.equal(first.core.state.jobs[first.core.state.seen.m1].status, "failed");
 
   const aborted = fakeRpcChild({ answer: "一半", aborted: true });
   const second = harness({ spawn: () => aborted, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
@@ -2297,7 +2319,7 @@ test("TC-ST23 a notice stays at the channel top so its reply can reach the stuck
   await built.core.checkStall(job);
   const notice = built.replies.find((reply) => reply.key === "notice");
   assert.equal(notice.thread, null);
-  const stored = Object.values(built.core.state.notices).find((item) => item.text?.includes("stalled") || item.text?.includes("Stuck:"));
+  const stored = Object.values(built.core.state.notices).find((item) => item.code === "N3001");
   assert.equal(stored?.thread, undefined);
   const reply = await built.core.handle({
     ...inbound({ text: "杀掉", dedupeId: "m-reply", replyIds: [stored.messageId] }),
@@ -2306,14 +2328,14 @@ test("TC-ST23 a notice stays at the channel top so its reply can reach the stuck
   assert.equal(Object.values(built.core.state.convs).some((entry) => entry.noticeId === stored.id), true);
 });
 
-test("TC-ST27 the round budget warns at three quarters and terminates at the cap", async () => {
+test("TC-ST27 the round budget warns with N3002 and terminates with E5001", async () => {
   const { core, replies, sessionsDir, clock, job } = await runningJob({ spawn: closingSpawn(), adapterOverrides: { chunkLimit: 1000 } });
   const startedAt = Number(job.startedAt ?? clock.now);
   clock.now = startedAt + 68 * 60_000;
   await core.checkBudget(job);
   const warned = replies.filter((reply) => reply.key === "notice").map((reply) => reply.text).join("\n");
-  assert.match(warned, /75%/);
-  assert.match(warned, /about 22 min left/);
+  assert.match(warned, /^N3002:.* 这一轮跑得久$/m);
+  assert.match(warned, new RegExp(`^${job.id}$`, "m"));
   clock.now = startedAt + 69 * 60_000;
   await core.checkBudget(job);
   assert.equal(replies.filter((reply) => reply.key === "notice").length, 1);
@@ -2321,7 +2343,7 @@ test("TC-ST27 the round budget warns at three quarters and terminates at the cap
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 60_000, [{ id: "c1" }]), sessionToolResult(clock.now - 30_000, "c1")]);
   await core.checkBudget(job);
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /STOPPED-AT-CAP 90 \(/);
+  assert.match(replies.map((reply) => reply.text).join(""), /E5001:.* 这次被中止了/);
   assert.ok(job.budgetEndedAt);
 });
 
@@ -2365,17 +2387,17 @@ test("TC-ST30 an unanswered stall notice is no longer a fuse: the round keeps ru
   assert.equal(job.status, "running");
 });
 
-test("TC-ST31 the stall notice names the loop, the round, the job, the key and how long the round has run", async () => {
+test("TC-ST31 the loop running notice names the job, the loop and the round on a bare line", async () => {
   const { core, replies, clock, job } = await loopRoundJob();
   clock.now = job.startedAt + 12 * 60_000;
   await core.checkStall(job);
   const text = noticesOf(replies).at(-1);
-  assert.match(text, new RegExp(`^${job.id}（.*） · 每日简报（daily-briefing-slack） 第 8 轮 · 已跑 12 分钟$`, "m"), "one line names the job, the loop and how long it has run");
-  assert.doesNotMatch(text, /^Key: |^Session: |^Started: /m, "ids nobody acts on are gone");
-  assert.match(text, /跑到 360 分钟会被停/);
+  assert.match(text, /^N3001:.* 任务卡住了$/m);
+  assert.match(text, new RegExp(`^${job.id} · daily-briefing-slack 第 8 轮$`, "m"), "one bare line names the job and the round");
+  assert.doesNotMatch(text, /每日简报|Key: |Session: |Started: |已跑/, "titles, ids and clocks nobody acts on are gone");
 });
 
-test("TC-ST32 a loop round earns its first notice at 45 minutes, then one every two hours, three times at most", async () => {
+test("TC-ST32 a loop round earns its first N3002 at 45 minutes, then one every two hours, three times at most", async () => {
   const { core, replies, clock, job } = await loopRoundJob();
   const startedAt = job.startedAt;
   const at = async (minutes) => {
@@ -2389,11 +2411,12 @@ test("TC-ST32 a loop round earns its first notice at 45 minutes, then one every 
   assert.equal(await at(284), null);
   assert.equal(await at(285), "noticed");
   assert.equal(job.loopNoticeCount, 3);
-  assert.equal(noticesOf(replies).filter((text) => text.includes("这一轮已经")).length, 3);
+  assert.equal(noticesOf(replies).filter((text) => text.includes("N3002:")).length, 3);
+  assert.equal(noticesOf(replies).filter((text) => text.includes(`${job.id} · daily-briefing-slack 第 8 轮`)).length, 3);
   assert.equal(job.status, "running");
 });
 
-test("TC-ST33 six hours in, a stuck loop round is parked with its session kept, and job restart resumes it", async () => {
+test("TC-ST33 six hours in, a stuck loop round is parked as E5002 in the system group, and job restart resumes it", async () => {
   const { core, replies, clock, job } = await loopRoundJob();
   job.activity = { at: job.startedAt + 300 * 60_000, open: null };
   clock.now = job.startedAt + 6 * 3_600_000;
@@ -2402,10 +2425,13 @@ test("TC-ST33 six hours in, a stuck loop round is parked with its session kept, 
   assert.ok(job.loopParkedAt);
   assert.notEqual(job.status, "running");
   const parked = noticesOf(replies).at(-1);
-  assert.match(parked, /跑满 360 分钟越过上限，已停，会话还在。/);
+  assert.match(parked, /^E5002:.* 这轮 loop 被中止了$/m);
+  assert.match(parked, new RegExp(`^${job.id} · daily-briefing-slack 第 8 轮$`, "m"));
+  const parkedRow = replies.filter((item) => item.key === "notice").at(-1);
+  assert.equal(parkedRow.group, "system", "a stopped round goes to the system group");
+  assert.equal(replies.filter((item) => item.key === "notice" && item.group === "loop").length, 0, "the loop channel gets nothing for that round");
+  assert.doesNotMatch(parked, /360|继续|会话还在/);
   assert.equal(job.parkedRoundMinutes, 300, "the round bills to its last progress, not to the park");
-  assert.match(parked, /回「continue <改什么>」接着跑/);
-  assert.match(parked, /会话还在/);
   const resumed = await core.restartJob({ job: job.id, text: "先只看 Slack" });
   assert.equal(resumed.outcome, "restarted");
   const next = core.state.jobs[resumed.next];
@@ -2489,15 +2515,34 @@ test("TC-AD3 a prompt rejected with already processing parks the job instead of 
     on: () => {},
   };
   child.kill = () => {};
-  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  const clock = { value: Date.parse("2026-12-04T10:00:00Z") };
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" }, deps: { now: () => clock.value } });
   await core.handle(inbound({ dedupeId: "m1", text: "问一句" }));
   await tick();
   await tick();
-  const job = Object.values(core.state.jobs).at(-1);
-  assert.equal(job.waitFor, "settled", "the job waits for the running turn");
+  const jobId = Object.values(core.state.jobs).at(-1).id;
+  let job = core.state.jobs[jobId];
+  assert.equal(job.status, "queued", "a deferred job goes back to the queue");
+  assert.equal(job.waitFor, undefined, "it no longer waits on a settle that may never come");
+  assert.ok(job.retryAt, "it carries the backoff time");
+  assert.equal(Date.parse(job.retryAt) - clock.value, 30_000, "the backoff is 30 seconds");
+  assert.equal(job.attempts, 2, "one initial attempt plus one defer");
   assert.notEqual(job.status, "failed");
-  assert.deepEqual(replies, [], "nothing is posted for a deferred prompt");
   assert.equal(core.state.seen.m1, job.id);
+  assert.equal(core.state.inbox.includes(job.id), true, "the message is not lost");
+
+  for (let round = 0; round < 4; round += 1) {
+    clock.value += 30_000;
+    await core.startDueJobs();
+    await tick();
+    await tick();
+    job = core.state.jobs[jobId];
+    assert.equal(job.status, "queued", `defer ${round + 2} keeps the job queued`);
+    assert.equal(job.attempts, 3 + round, "there is no attempt cap");
+    assert.equal(Date.parse(job.retryAt) - clock.value, 30_000, "each refusal backs off again");
+  }
+  assert.deepEqual(replies, [], "repeated refusals never post conversation text");
+  assert.equal(child.prompted, 5, "the job was retried, not dropped");
 });
 
 test("TC-MB38 an explicit @ in a bound notice thread does not inherit the old round key", async () => {

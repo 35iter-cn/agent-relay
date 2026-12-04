@@ -14,8 +14,3 @@ export function shouldAnnounceBoot(previousId, currentId) {
   if (!currentId) return false;
   return previousId !== currentId;
 }
-
-export function bootNoticeText(date, format, { restartLine = "" } = {}) {
-  const head = `relay 起来了，可以干活了\n启动时间：${format(date)}`;
-  return restartLine ? `${head}\n${restartLine}` : head;
-}
