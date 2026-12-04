@@ -12,8 +12,9 @@ const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexist
 const adapter = { surface: "本 thread", chunkLimit: 3500 };
 const inbound = { key: "th-1", chatId: "chat-1", text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？" };
 
-// Slack-only common (platform folded in) + @ handoff; measured ~779 on the sample turn.
-const FIRST_TURN_PROMPT_BUDGET = 1400;
+// Slack-only common (platform folded in) + @ handoff + dispatch surface; measured ~1119 on the sample turn.
+// Raised 1400 → 1600 with Spec 08 dispatch rules so the guard is not what decides capacity.
+const FIRST_TURN_PROMPT_BUDGET = 1600;
 
 function render(platform, entry, extra = {}) {
   const prompts = builtin();
@@ -50,6 +51,7 @@ test("TC-P2 conversation and notice open with the task, then the shared Slack co
     assert.ok(head.trim().length > 0, `${entry} starts with the task, not the rules`);
     assert.ok(position >= head.length && tools > position && rules > tools, `${entry} ordering`);
     assert.doesNotMatch(text, /\{\{/);
+    assert.doesNotMatch(text, /## 派发规则/, `${entry} folds dispatch into 回复规则`);
   }
 });
 
@@ -68,6 +70,19 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   assert.match(common, /!\[\]\(\/绝对路径\.png\)/);
   assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
   assert.doesNotMatch(common, /NOOP/, "the quiet word is loop-entry only");
+  assert.doesNotMatch(common, /maxRelayHops|threadSpeak|acceptsEvent/, "dispatch surface stays operational, not kernel internals");
+});
+
+test("TC-P16 reply rules teach bot→bot every-message @ and wake without hop numbers", () => {
+  const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
+  const reply = common.slice(common.indexOf("## 回复规则"));
+  assert.doesNotMatch(common, /## 派发规则/);
+  assert.match(reply, /bot 给 bot：每一条消息都必须带 `@对方:ID`/);
+  assert.match(reply, /被 `@名字:ID` 点名/);
+  assert.match(reply, /已是该 thread 发言人/);
+  assert.match(reply, /人说话会清零 hop 预算/);
+  assert.match(reply, /一跳多点/);
+  assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
 });
 
 test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
