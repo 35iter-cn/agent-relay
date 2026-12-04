@@ -1,6 +1,7 @@
 /**
  * Worker harness surface used by runtime/core.
- * Implementations: `pi.mjs` (Pi RPC), `grok.mjs` (ACP; P-4).
+ * Implementations: `pi.mjs` (Pi RPC), `grok.mjs` (ACP), `opencode-server.mjs`
+ * (private `opencode serve` over HTTP/SSE) and `opencode.mjs` (ACP rollback).
  *
  * A worker exposes:
  * - prompt / steer / abort / state / command / close

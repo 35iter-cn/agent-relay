@@ -1,11 +1,11 @@
 import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "./acp.mjs";
-import { createOpencodePool } from "./acp-pool.mjs";
 
-export { HANDSHAKE_MS, STDERR_CAP, createOpencodePool };
+export { HANDSHAKE_MS, STDERR_CAP };
 
 /**
- * OpenCode ACP worker: `opencode acp`.
- * Same shared ACP surface as grok; cancel is a notification; mid-turn steer is degraded.
+ * OpenCode ACP worker: `opencode acp` — the rollback path behind
+ * `relay.opencode.transport=acp`. The default transport is the HTTP server client
+ * in `opencode-server.mjs`.
  */
 export function createOpencodeWorker({
   bin = "opencode",
