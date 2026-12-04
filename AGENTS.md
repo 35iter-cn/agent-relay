@@ -21,10 +21,13 @@ is not repeated here.
 - **`bun test` green before a push.** `bun run e2e` green when the change touches
   stall handling or termination.
 
-- **Anything the relay says on its own initiative goes through the notice entry**, and a notice posted at the channel top is a handover: it belongs to the bot that posted it, and a reply opens the ordinary conversation on that root (`slack-<notice ts>-<bot>`), with the notice body as context. `reply: { mode: "conversation", key }` is the opt-in exception for a notice that must steer a conversation already running (a CLI emitter passing `--reply-mode conversation --reply-key`), not for delivered results. A delivered result is finished work; the reply is a new conversation. An explicit `@` in the notice thread hands the conversation to the mentioned bot, and a bot→bot handoff never inherits an older conversation key.
+- **Anything the relay says on its own initiative goes through the notice entry**, and a notice posted at the channel top is a handover: it belongs to the bot that posted it, and a reply opens the ordinary conversation on that root (`slack-<notice ts>-<bot>`), with the notice body as context. A `reply: { mode: "conversation", key }` binding is the opt-in exception for a notice that must steer a conversation already running; it is set through the notice service, never by `notice emit`. A delivered result is finished work; the reply is a new conversation. An explicit `@` in the notice thread hands the conversation to the mentioned bot, and a bot→bot handoff never inherits an older conversation key.
 - **A notice names its group.** The group table is configuration (`config.json`),
   never a constant in the sources; a group that is not configured falls back to
-  `defaultGroup` with one warning instead of dropping the notice.
+  `defaultGroup` with one warning instead of dropping the notice. `notice emit`
+  targets with `--channel`: a configured group name goes to that group's channel, a
+  channel id goes there directly, a bare `--thread` must resolve to the thread's own
+  channel (conversation state, then the thread cache) and refuses when it cannot.
 - **Notices are not pruned, and a bound notice carries no payload.** `emit` stores `text`/`prompt` only for prompt-mode notices; a bound one keeps `{messageId, reply}` alone, because the state file is rewritten on every job change and the body already exists elsewhere.
 
 ## Tests
