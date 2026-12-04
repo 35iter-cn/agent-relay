@@ -11,7 +11,8 @@ export function threadUsage() {
     "usage:",
     "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]",
     "",
-    "读一条 Slack thread 的增量：默认 JSON，默认已滤掉本 bot 自己发的消息。",
+    "读一条 Slack thread 的增量：默认 JSON，默认返回 thread 里的全部消息，含 bot 自身。",
+    "每条消息带 author 与 self（true = 本 bot 发的），按这两个字段区分谁说的。",
     "channel / thread / bot 缺省时取 AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT。",
     "--through <ts> 读到这个消息为止（含）：唤醒轮只看触发它的那条及更早的消息。",
   ].join("\n");
@@ -73,7 +74,7 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
       window.messages.map(async (message) => ({
         id: message.id,
         author: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
-        self: botUser ? message.author === botUser : false,
+        self: Boolean(message.self),
         content: await identity.clean(message.content, { botToken: bots[botId]?.botToken }),
       })),
     ),
