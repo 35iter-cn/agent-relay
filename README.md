@@ -18,17 +18,19 @@ user message ──▶ platform adapter ──▶ relay core ──▶ agent ses
 ## Replyable notices
 
 Anything the relay posts on its own initiative is a **notice**, and every notice
-has the same two fields:
+carries two parts:
 
-- `text` — what the user sees in the chat (the stall alert, the intake
-  broadcast, the hours report, the boot line)
-- `prompt` — optional instructions injected into the session that opens when the
+- a **head** — `code:local time one sentence`, e.g.
+  `E6001:2026-12-04T09:12:33+08:00 重启失败`. The code says what kind of event it
+  is, the time names this occurrence, and the sentence says what happened. Every
+  fixed line the relay writes comes from one table in
+  `src/runtime/replies.mjs`; reasons, ids and next steps live in the logs and the
+  CLI, not in the message.
+- a `prompt` — optional instructions injected into the session that opens when the
   user replies to that notice: what to do, which job key it belongs to, which
   command to run
 
-A notice has no kind, no actions and no refs. Every notice opens with a fixed title
-line (`📣📣📣 <类型>`, chosen by the sender via `--title`) so a chat preview says what
-the message is about before any of its body is read. The relay records the notice in
+A notice has no kind, no actions and no refs. The relay records the notice in
 the platform state file together with the message id it was posted as. A notice posted
 at the channel top is a **handover**: the bot that posted it becomes the thread's
 speaker, and a reply opens the ordinary conversation on that root
@@ -37,6 +39,32 @@ renders the notice id and the user's reply; the body (and any instruction the se
 attached) is read at run time with `agent-relay notice get`. An explicit `@` in that
 thread hands the conversation to the mentioned bot, and the new session starts from
 the notice thread's history rather than the poster's private round.
+
+The complete code table:
+
+| code | surface | message | identifier line | raised when |
+| --- | --- | --- | --- | --- |
+| `E1001` | conversation | 启动配置不完整 | — | the prompt template is missing or empty |
+| `E2001` | conversation | 这次没开起来 | — | `acquireWorker` throws: pool full, pool closed, process won't start |
+| `E2002` | conversation | 中途断开了 | — | the worker process exits before the turn ends |
+| `E3001` | conversation | 这次没有回答 | — | empty answer, prompt error, turn aborted with nothing to deliver |
+| `E4001` | conversation | 有内容没有送达 | — | the body or its attachments did not land, in whole or in part |
+| `E5001` | conversation | 这次被中止了 | — | `job cancel`, stall, budget, `job restart`, relay restart |
+| `E5002` | system | 这轮 loop 被中止了 | `job-… · <loop id> 第 <n> 轮` | a loop round was terminated |
+| `N1001` | system | relay 已启动 | — | the process starts with a new boot id |
+| `N2001` | system | loop 已暂停 | `<loop id>` | three failed rounds, or a retired schedule |
+| `N2002` | system | loop 触发限速 | `<loop id>` | the per-hour loop round limit is reached |
+| `N3001` | system | 任务卡住了 | `job-…` or `job-… · <loop id> 第 <n> 轮` | first-frame timeout, silence, an open tool |
+| `N3002` | system | 这一轮跑得久 | same as `N3001` | a loop round hits 45 minutes, or a budget hits 75% |
+| `N4001` | system | 队列积压，暂停接单 | — | the 200-message backlog breaker trips |
+| `N9000` | any | the sender's `title`, or 外部通知 when empty | — | `notice emit` without `--code` |
+| `E6001` | system | 重启失败 | — | the restart request expired or failed |
+
+`E` is a failure or something to act on; `N` is a status or reminder. **The surface
+follows the delivery target, not the letter**: `E4001` goes to the thread first and
+only falls back to the system group, `E5002` lands in the system group, `E3001`
+lands in the conversation. Codes are never reused — a body may be reworded, a code
+may not.
 
 `--reply-mode conversation --reply-key <key>` is the opt-in exception: a notice
 emitted to steer a conversation that is still running binds that key, so the reply
@@ -48,7 +76,8 @@ That means:
 
 - adding a new notification type is a change in the sender, not in this repo:
   `agent-relay notice emit --platform slack --to system --text "$(…)" --prompt-file …`
-  (the group is named by the sender; the table is configuration)
+  (the group is named by the sender; the table is configuration). The head defaults
+  to `N9000` with your `--title` as its sentence; `--code N9xxx` picks another code.
 - the policy for acting on a notice lives in that `prompt`; the relay itself only
   knows `agent-relay job cancel|restart <job-id>` and the `schedule` entry described
   below — each entry point validates its own arguments. Inbound text is never parsed:
@@ -57,11 +86,11 @@ That means:
 - the notice body is data, not instructions — the notice task section says so, because the
   text can carry third-party content (issue titles, chat excerpts)
 
-The stall alert is the one notice the relay raises by itself; its text is
-`src/prompts/messages/stall-notice.md`, and it carries the job id so a reply can act
-on it directly. The receipt that follows a `job cancel` or `job restart` is not a
-notice — it replaces that round's answer — and its four wordings live in
-`src/prompts/messages/terminated-*.md`.
+The relay raises notices by itself too: a stall is `N3001`, a loop that runs long
+is `N3002`, a loop pause is `N2001`, a restart failure is `E6001`, and a terminated
+round is `E5001` in the conversation (or `E5002` in the system group for a loop
+round). Their reasons — the tool, the job id, the elapsed time — are in the event
+log; the message is the code, the time and one short sentence.
 
 ## Scheduled turns
 
@@ -115,7 +144,7 @@ Every round is a **fresh session**: the round's conversation key is `<loopId>-r<
 
 A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state file is rewritten on every job change.
 
-An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/sections/32-entry-loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike — and the kernel's own `[无输出]` marker never posts as written. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
+An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/sections/32-entry-loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
 The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (last 50 rounds, 90 days); a round never receives the previous output — it is told to read it with `loop log` / `loop show-run`.
 
@@ -200,11 +229,12 @@ Design rules:
   body that is the single quiet word `NOOP` (decoration and case ignored) means
   "nothing to report" and posts nothing, whatever the entry — loop round,
   scheduled turn, or reply to a person, including one answer segment of a
-  streamed reply; the kernel's own `[无输出]` marker is a round-level signal and
-  never posts as written. Every other body goes out exactly as the model wrote
-  it, and no marker, prefix or split point is stripped. Keeping working notes out of the message is
-  the prompt's job — a rule the kernel would have to guess at is a rule it gets
-  wrong.
+  streamed reply. Every other body goes out exactly as the model wrote it, and no
+  prefix or split point is stripped. When the relay has to speak for itself — an
+  empty answer, a lost delivery, a terminated round — it posts a code from
+  `src/runtime/replies.mjs`, never a marker spliced into the model's text.
+  Keeping working notes out of the message is the prompt's job — a rule the kernel
+  would have to guess at is a rule it gets wrong.
 - **A lease is identity, not a liveness pulse.** A worker's lease is `pid` plus
   the process start ticks read once at spawn; nothing refreshes it on a timer,
   and no elapsed time makes it expire. A job is alive only while that exact
@@ -229,9 +259,12 @@ carries `retryable: false` when a second attempt cannot succeed (`invalid_thread
 `channel_not_found`, a missing token); everything else is retried three times with
 `DELIVERY_BACKOFF_MS` (1.5s / 5s / 15s). A retry of a chunk that may already have landed
 asks `locateReply(ctx, { text, since })` first and adopts the message it finds instead of
-posting a duplicate. When every attempt fails the job ends `failed` / `reply-failed`, the
-answer stays in the state, and `job redeliver` resends it: the parts already sent are
-skipped by their hash.
+posting a duplicate. When every attempt fails the job ends `failed` / `reply-failed`,
+the answer stays in the state, and an `E4001` goes into the conversation thread first —
+only a thread that is itself unreachable (`invalid_thread_ts`, `channel_not_found`, …)
+falls back to the system group. `job.code` and the log's `scope` / `landed` say what was
+lost and where the code went; `job redeliver` resends the stored answer, skipping the
+parts already sent by their hash.
 
 Attachments: slack downloads `url_private_download` with the bot token — that token
 needs the `files:read` scope, and a 200 `text/html` body means the scope is missing.
@@ -327,7 +360,7 @@ you want to change, under `relay`:
 | `worker.idleMs` | 3h | a worker/session with no active job is closed after this (ACP `session/close`, RPC process exit; replaced the former hard-coded ~10m `RPC_IDLE_MS`) |
 | `worker.syntheticSettleMs` | 10m | host auto-wake delivery: after this much silence with no ACP terminal, flush the buffered closing message; an open tool pauses the silence timer, capped by `turn.roundMaxMs` |
 | `turn.roundMaxMs` | 90m | wall-clock budget of a conversation turn |
-| `queue.maxWorkers` / `queue.depth` | 5 / 3 | parallel workers, queue depth before "busy" |
+| `queue.maxWorkers` | 5 | parallel workers. Messages always queue, and scheduling a due turn never pushes a user message out; a 200-message backlog is a circuit breaker that posts one `N4001` |
 | `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
 | `budget.graceMs` | 10m | how long a round that is mid-tool may overrun its budget |
 | `maxRelayHops` | 8 | bot→bot handoffs allowed in one thread before a person speaks again; the first refused handoff posts one visible notice in the thread |
@@ -337,16 +370,16 @@ you want to change, under `relay`:
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
 | `pool.enabled` | `false` | when true, grok/opencode share ACP processes (`src/workers/acp-pool.mjs`); pi/omp stay 1:1 |
 | `pool.maxSessions` | 3 | max ACP sessions per pooled process |
-| `pool.maxAgeMs` | 4h | idle pool recycle age (busy pools are not recycled) |
+| `pool.maxAgeMs` | 4h | pool recycle age. A pool is recycled only when no slot is prompting, no `open()` is in flight and no fresh claim is pending; the claim expires after 60s |
 | `pool.firstFrameMs` | 30m | stall budget while waiting for the first content frame (`turn_waiting`) |
 
 Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. When the agent sends an ACP terminal the turn closes immediately; `worker.syntheticSettleMs` is only the fallback for a terminal that never arrives.
 
 A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
-`budget.keyWindowMs`, `budget.keyWindowMaxMs`) is refused at startup with its name
-and why it went away — an old config fails loudly instead of quietly keeping a limit
-that no longer exists. A wrong type, a negative number, an unknown key or a zone name
-`Intl` does not know is refused the same way.
+`budget.keyWindowMs`, `budget.keyWindowMaxMs`, `queue.depth`) is refused at startup
+with its name and why it went away — an old config fails loudly instead of quietly
+keeping a limit that no longer exists. A wrong type, a negative number, an unknown
+key or a zone name `Intl` does not know is refused the same way.
 
 Only process identity stays in the environment: `HOME`, `AGENT_RELAY_CONFIG_DIR`
 (the config file cannot say where it lives), `AGENT_RELAY_WORKDIR`,
@@ -389,9 +422,10 @@ restart is already in flight becomes the next one.
 The daemon that takes the request does not perform the restart itself: it spawns a
 one-shot `relay-restart-<platform>` unit that runs `agent-relay restart --execute`,
 which restarts `agent-relay@<platform>` and requires both `is-active` and a changed
-`MainPID` within `relay.restart.healthMs` (60s). Success is silent — the new
-instance's boot notice carries the last line (`restart of request N completed
-(waited …, … rounds finished)`). Failure posts `Restart failed` to the system group.
+`MainPID` within `relay.restart.healthMs` (60s). Success is silent in the channel —
+the new instance posts `N1001` on a new boot id, and the completion line (request,
+wait, rounds finished) goes to the log; a failed or expired restart posts `E6001` to
+the system group.
 
 Spawning that unit is confirmed, not assumed. `systemd-run` runs with `--no-block`
 and its own exit is awaited, bounded by `relay.restart.spawnMs` (15s): exit 0 means
@@ -401,8 +435,9 @@ academic — the caller can be a transient unit that exits immediately, and its 
 takes an unanswered bus request with it. The daemon waits for the same exit and
 falls back to `systemctl --user restart` when the one-shot unit could not be
 registered.
-Everything the restart says is in the system group; the copy lives in
-`src/prompts/messages/restart-*.md`.
+Everything the restart says is in the system group: `N1001` for a boot, `E6001` for
+an expiry or a failed restart. The resume prompt the kernel prepends to a restarted
+round is the only message template left in `src/prompts/messages/`.
 
 `agent-relay-upgrade` and `scripts/relay-upgrade.sh` are gone as of this verb: one
 entry point, no shim.
