@@ -1029,19 +1029,20 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       return pruneUploads(config.uploadsDir);
     },
 
-    async postNotice(text, { group = "", botId = primaryId, threadTs = null } = {}) {
+    async postNotice(text, { chatId = null, group = "", botId = primaryId, threadTs = null } = {}) {
       const bot = botOf(botId ?? primaryId);
       if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
-      const target = groupChannel(section, group);
-      if (target.refused) throw new Error(`postNotice ${target.refused}`);
-      if (target.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
+      const explicit = String(chatId ?? "").trim();
+      const target = explicit ? null : groupChannel(section, group);
+      if (target?.refused) throw new Error(`postNotice ${target.refused}`);
+      if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);
       const owner = botId ?? primaryId;
       const thread = String(threadTs ?? "").trim() || null;
-      const send = async (chatId) => {
+      const send = async (channelId) => {
         let last = null;
         for (const part of chunkText(text, CHUNK_LIMIT)) {
-          const res = await sendMarkdown(api, "chat.postMessage", { channel: chatId, text: part, ...(thread ? { thread_ts: thread } : {}) }, log);
+          const res = await sendMarkdown(api, "chat.postMessage", { channel: channelId, text: part, ...(thread ? { thread_ts: thread } : {}) }, log);
           if (!res.ok) {
             const error = Object.assign(new Error(`postNotice ${res.error}`), { slackError: res.error });
             throw error;
@@ -1053,8 +1054,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           if (owner && res.ts && !thread) setThreadSpeakers(String(res.ts), [owner]);
           last = res.ts ?? last;
         }
-        return { messageId: last, chatId };
+        return { messageId: last, chatId: channelId };
       };
+      // An explicit chatId is the sender's answer: never reroute it to a group.
+      if (explicit) return send(explicit);
       try {
         return await send(target.chatId);
       } catch (error) {

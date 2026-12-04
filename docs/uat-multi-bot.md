@@ -261,7 +261,7 @@ systemctl --user restart agent-relay@<platform>
 
 这一节验的是「一条消息该叫醒谁」和「唤醒轮读到哪一条」。daemon 切换和回滚同 §6.1 / §6.2。所有用例带 `UAT-<n>` marker。
 
-- **UAT-33（AC-4）根通知的裸回帖归发帖 bot。** 让一个 bot 在频道根发一条通知（loop 结果或 `notice emit --reply-mode prompt`），不带 `@` 回一句。预期：发帖 bot 醒；`job list` 里会话键是 `slack-<通知ts>-<bot>`，不是 `notice-<id>`；journal 没有 `ignore route`。
+- **UAT-33（AC-4）根通知的裸回帖归发帖 bot。** 让一个 bot 在频道根发一条通知（loop 结果或 `notice emit`），不带 `@` 回一句。预期：发帖 bot 醒；`job list` 里会话键是 `slack-<通知ts>-<bot>`，不是 `notice-<id>`；journal 没有 `ignore route`。
 - **UAT-34（AC-5）通知 thread 内 @ 另一个 bot。** 在上一条的通知 thread 里 `@` 另一个 bot 提问。预期：只醒被 @ 的 bot，会话键是 `slack-<通知ts>-<被@bot>`；原来的发帖 bot 不接这条。
 - **UAT-35（AC-7）bot→bot 一跳。** 让 pi 在 thread 里发一条带 `<@grok>` 的正文（例如人让 pi「把结论交给 grok」）。预期：grok 醒，journal 有 `accepted`，回复落同一 thread。
 - **UAT-36（AC-14）接力熔断。** 让两个 bot 连续互相 @ 超过 4 跳；第 5 跳应静默，journal 有 `ignore relay-hop`。人再发一句话后预算清零。

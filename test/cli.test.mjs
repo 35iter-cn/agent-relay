@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobArgs, jobCancelName, listJobs, main, parseFlags, precheckSchedule, sendCommand, textFlag } from "../src/cli.mjs";
+import { Readable } from "node:stream";
+import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobArgs, jobCancelName, listJobs, main, parseFlags, precheckSchedule, readNoticeText, sendCommand, unknownNoticeFlag } from "../src/cli.mjs";
 import { readEnvFile } from "../src/config.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -81,13 +82,24 @@ test("the command directory is private so other users cannot inject commands", a
   assert.equal(statSync(join(dir, "slack")).mode & 0o777, 0o700);
 });
 
-test("textFlag reads a file before an inline value and trims both", () => {
+test("TC-NT11 --text reads @file and stdin, trims both", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-text-"));
-  const file = join(dir, "prompt.md");
-  writeFileSync(file, "  文件里的 prompt  \n");
-  assert.equal(textFlag({ "prompt-file": file }, "prompt"), "文件里的 prompt");
-  assert.equal(textFlag({ prompt: "  行内  " }, "prompt"), "行内");
-  assert.equal(textFlag({}, "prompt"), "");
+  const file = join(dir, "body.md");
+  writeFileSync(file, "  文件里的正文  \n");
+  assert.deepEqual(await readNoticeText(`@${file}`), { text: "文件里的正文" });
+  assert.deepEqual(await readNoticeText("  行内  "), { text: "行内" });
+  assert.deepEqual(await readNoticeText("@"), { error: "text-required" });
+  assert.deepEqual(await readNoticeText("@/nonexistent/body.md"), { error: "text-file-unreadable" });
+  const stdin = Readable.from(["第一行\n", "第二行\n"]);
+  assert.deepEqual(await readNoticeText("-", { stdin }), { text: "第一行\n第二行" });
+  assert.deepEqual(await readNoticeText(undefined), { text: "" });
+});
+
+test("TC-NT12 notice emit accepts text, title, channel and thread only", () => {
+  assert.equal(unknownNoticeFlag({ text: "hi", title: "t", channel: "hours", thread: "1.0" }), null);
+  for (const flag of ["platform", "code", "to", "text-file", "prompt", "prompt-file", "reply-mode", "reply-key"]) {
+    assert.equal(unknownNoticeFlag({ text: "hi", [flag]: "x" }), flag, `${flag} is no longer a notice flag`);
+  }
 });
 
 test("TC-SJ15 durations and due times parse into absolute stamps", () => {
@@ -187,9 +199,9 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
   }, 5);
   try {
     const at = Date.parse("2026-12-04T01:00:00Z");
-    const sent = await emitNotice(config, "slack", "累计 8h20m", "", () => {}, null, "工时", "system", null, "N9000", at);
+    const sent = await emitNotice(config, "slack", "累计 8h20m", { title: "工时", group: "system", at, log: () => {} });
     assert.equal(sent.delivered, true);
-    const coded = await emitNotice(config, "slack", "", "", () => {}, null, "", "system", null, "N2001", at);
+    const coded = await emitNotice(config, "slack", "", { group: "system", code: "N2001", at, log: () => {} });
     assert.equal(coded.delivered, true);
   } finally {
     clearInterval(timer);
@@ -198,6 +210,102 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
   assert.equal(written[0].head, "N9000:2026-12-04T09:00:00+08:00 工时");
   assert.equal(written[0].text, "累计 8h20m");
   assert.equal(written[0].at, "2026-12-04T01:00:00.000Z");
+  assert.equal(written[0].chatId, null);
+  assert.equal(written[0].threadTs, null);
   assert.equal(written[1].head, "N2001:2026-12-04T09:00:00+08:00 loop 已暂停");
   assert.equal(written[1].text, "");
+});
+
+test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, a channel id — and refuses an unknown thread", async () => {
+  configureTimeZone("Asia/Shanghai");
+  const root = mkdtempSync(join(tmpdir(), "relay-notice-cli-"));
+  const configDir = join(root, ".config/agent-relay");
+  mkdirSync(join(configDir, "threads"), { recursive: true });
+  writeFileSync(
+    join(configDir, "config.json"),
+    JSON.stringify({ slack: { defaultGroup: "system", groups: { system: "CCHANSYS", hours: "CCHANHOURS" } } }),
+  );
+  writeFileSync(
+    join(configDir, "relay-slack.json"),
+    JSON.stringify({ convs: { "slack-1796189699000001-pi": { chatId: "CCHANCONV" } } }),
+  );
+  writeFileSync(
+    join(configDir, "threads", "CCHANCACHE__1796000000.000002.json"),
+    JSON.stringify({ channel: "CCHANCACHE", thread: "1796000000.000002" }),
+  );
+  const cmdDir = join(configDir, "relay-slack.cmd");
+  const written = [];
+  const seen = new Set();
+  const timer = setInterval(() => {
+    let names = [];
+    try {
+      names = readdirSync(cmdDir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!name.endsWith(".json") || seen.has(name)) continue;
+      const file = join(cmdDir, name);
+      seen.add(name);
+      written.push(JSON.parse(readFileSync(file, "utf8")));
+      writeFileSync(`${file}.result`, JSON.stringify({ ok: true }));
+    }
+  }, 5);
+  const saved = { configDir: process.env.AGENT_RELAY_CONFIG_DIR, home: process.env.HOME };
+  const savedExit = process.exitCode;
+  const out = [];
+  const err = [];
+  const stdout = process.stdout.write;
+  const stderr = process.stderr.write;
+  process.env.AGENT_RELAY_CONFIG_DIR = configDir;
+  process.env.HOME = root;
+  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
+  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
+  try {
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "conv 里的", "--thread", "1796189699.000001"]);
+    assert.equal(written[0].chatId, "CCHANCONV", "state.convs names the thread's channel");
+    assert.equal(written[0].threadTs, "1796189699.000001");
+    assert.equal(process.exitCode, 0);
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "缓存里的", "--thread", "1796000000.000002"]);
+    assert.equal(written[1].chatId, "CCHANCACHE", "the threads cache names the channel when state.convs does not");
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "整点", "--channel", "hours"]);
+    assert.equal(written[2].group, "hours", "a configured group name stays a group");
+    assert.equal(written[2].chatId, null);
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "直接", "--channel", "CCHANMAIN"]);
+    assert.equal(written[3].chatId, "CCHANMAIN", "a channel id goes there directly");
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "没处去", "--thread", "111.000001"]);
+    assert.equal(process.exitCode, 3, "an unknown thread is an error, not a reroute");
+    assert.match(err.join(""), /refused: thread-unresolved/);
+    assert.equal(written.length, 4, "nothing was posted");
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "old", "--platform", "slack"]);
+    assert.equal(process.exitCode, 3);
+    assert.match(err.join(""), /refused: unknown-flag --platform/);
+    assert.equal(written.length, 4);
+
+    process.exitCode = 0;
+    await main(["notice", "emit", "--text", "unknown group", "--channel", "nope"]);
+    assert.equal(process.exitCode, 3);
+    assert.match(err.join(""), /refused: bad-channel/);
+    assert.equal(written.length, 4);
+  } finally {
+    clearInterval(timer);
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+    process.exitCode = savedExit;
+    if (saved.configDir === undefined) delete process.env.AGENT_RELAY_CONFIG_DIR;
+    else process.env.AGENT_RELAY_CONFIG_DIR = saved.configDir;
+    if (saved.home === undefined) delete process.env.HOME;
+    else process.env.HOME = saved.home;
+  }
 });

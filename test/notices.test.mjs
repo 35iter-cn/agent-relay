@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, normalizeReply, truncatePrompt } from "../src/notices/service.mjs";
+import { chatIdForThread, resolveNoticeTarget } from "../src/notices/target.mjs";
 import { withHead } from "../src/notices/title.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
@@ -171,4 +172,68 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
   const threaded = await service.emit({ text: "thread 内提示", threadTs: "1792558000.000100" });
   assert.deepEqual(calls[1][1], { group: "", threadTs: "1792558000.000100" });
   assert.equal(service.match(["1792558000.000100"]), null, "a reply in that thread carries the root, not the notice's own ts");
+});
+
+test("TC-NT14 a notice target is a configured group, a channel id, or the thread's own channel", () => {
+  const configDir = mkdtempSync(join(tmpdir(), "relay-target-"));
+  const config = { configDir, platform: () => ({ groups: { system: "CCHANSYS", hours: "CCHANHOURS" }, defaultGroup: "system" }) };
+
+  assert.deepEqual(resolveNoticeTarget(config, { channel: "hours" }), { group: "hours" }, "a configured group name stays a group");
+  assert.deepEqual(resolveNoticeTarget(config, { channel: "CCHANMAIN" }), { chatId: "CCHANMAIN" }, "a channel id is the chatId");
+  assert.deepEqual(resolveNoticeTarget(config, { channel: "typo" }), { refused: "bad-channel" }, "neither is refused, never the default group");
+  assert.deepEqual(resolveNoticeTarget(config, {}), {}, "no target means the default group");
+
+  const state = { convs: { "slack-1796189699000001-pi": { chatId: "CCHANCONV" }, "th-other": { chatId: "CCHANOTHER" } } };
+  assert.deepEqual(
+    resolveNoticeTarget(config, { threadTs: "1796189699.000001", state }),
+    { chatId: "CCHANCONV" },
+    "state.convs names the thread's channel",
+  );
+
+  mkdirSync(join(configDir, "threads"), { recursive: true });
+  writeFileSync(
+    join(configDir, "threads", "CCHANCACHE__1796000000.000002.json"),
+    JSON.stringify({ channel: "CCHANCACHE", thread: "1796000000.000002" }),
+  );
+  assert.deepEqual(
+    resolveNoticeTarget(config, { threadTs: "1796000000.000002", state }),
+    { chatId: "CCHANCACHE" },
+    "the threads cache answers when no conversation owns the thread",
+  );
+  assert.equal(chatIdForThread({ state, configDir }, "1796000000.000002"), "CCHANCACHE");
+  assert.deepEqual(
+    resolveNoticeTarget(config, { threadTs: "111.000001", state }),
+    { refused: "thread-unresolved" },
+    "an unknown thread is refused, not rerouted",
+  );
+  assert.deepEqual(
+    resolveNoticeTarget(config, { channel: "hours", threadTs: "111.000001", state }),
+    { group: "hours" },
+    "an explicit channel wins over thread resolution",
+  );
+});
+
+test("TC-NT15 emit forwards chatId to postNotice and stores the posted channel", async () => {
+  const options = [];
+  const service = createNoticeService({
+    state: emptyState(),
+    save: () => {},
+    adapter: {
+      name: "slack",
+      postNotice: async (text, opts = {}) => {
+        options.push(opts);
+        return { messageId: `m-${options.length}`, chatId: opts.chatId };
+      },
+    },
+    now: () => now(),
+  });
+  const notice = await service.emit({
+    head: "N9000:2026-10-26T20:00:00+08:00 外部通知",
+    text: "thread 内",
+    chatId: "CCHANCONV",
+    group: "system",
+    threadTs: "1796189699.000001",
+  });
+  assert.deepEqual(options[0], { chatId: "CCHANCONV", group: "system", threadTs: "1796189699.000001" });
+  assert.equal(notice.chatId, "CCHANCONV");
 });

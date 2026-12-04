@@ -36,12 +36,14 @@ function replyFetch(pages, users = { UHAO: "Hao" }) {
 
 const msg = (ts, text, user = "UHAO") => ({ ts, text, user });
 
-test("TC-MB20 windows start after the bot cursor and never repeat its own messages", () => {
+test("TC-MB20 windows start after the bot cursor and keep its own messages marked self", () => {
   const messages = mergeMessages([msg("1.0", "一"), msg("2.0", "二", BOT), msg("3.0", "三")]);
   assert.deepEqual(messages.map((m) => m.id), ["1.0", "2.0", "3.0"], "dedupe keeps Slack order");
 
   const first = selectWindow(messages, { cursor: null, botUser: BOT });
-  assert.deepEqual(first.messages.map((m) => m.id), ["1.0", "3.0"], "own messages are filtered out");
+  assert.deepEqual(first.messages.map((m) => m.id), ["1.0", "2.0", "3.0"], "own messages are returned by default");
+  assert.deepEqual(first.messages.map((m) => m.self), [false, true, false], "self marks the bot's own line, author stays");
+  assert.equal(first.messages[1].author, BOT);
   assert.equal(first.latest, "3.0");
 
   const afterReply = selectWindow(messages, { cursor: "3.0", botUser: BOT });
@@ -80,15 +82,16 @@ test("TC-MB23 pagination follows has_more and keeps every page", async () => {
   assert.match(replies[1].init.body, /cursor=next/);
 });
 
-test("TC-MB24 a read returns the delta, advances only that bot's cursor, and caches the thread", async () => {
+test("TC-MB24 a read returns the delta including its own lines, advances only that bot's cursor, and caches the thread", async () => {
   const config = fakeConfig();
   const first = replyFetch([
     { ok: true, messages: [msg("1796189699.000001", "第一条"), msg("1796189700.000002", "我自己发的", BOT)], has_more: false },
   ]);
   const one = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: first.fetchFn });
   assert.equal(one.ok, true);
-  assert.deepEqual(one.messages.map((m) => m.content), ["第一条"]);
-  assert.equal(one.latest, "1796189699.000001");
+  assert.deepEqual(one.messages.map((m) => m.content), ["第一条", "我自己发的"]);
+  assert.deepEqual(one.messages.map((m) => m.self), [false, true]);
+  assert.equal(one.latest, "1796189700.000002");
   assert.equal(one.cursor, "1796189700.000002", "the cursor follows the newest message, own reply included");
 
   const second = replyFetch([
@@ -99,9 +102,15 @@ test("TC-MB24 a read returns the delta, advances only that bot's cursor, and cac
     },
   ]);
   const two = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: second.fetchFn });
-  assert.deepEqual(two.messages.map((m) => m.content), ["新消息"], "the bot's own reply never comes back");
-  assert.equal(two.latest, "1796189701.000003");
+  assert.deepEqual(two.messages.map((m) => m.content), ["新消息", "我又回了一条"], "the bot's own reply is visible on the next read");
+  assert.deepEqual(two.messages.map((m) => m.self), [false, true]);
+  assert.equal(two.latest, "1796189702.000004");
   assert.match(second.calls[0].init.body, /oldest=1796189700\.000002/, "only new messages are fetched");
+
+  const third = replyFetch([]);
+  const three = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: third.fetchFn });
+  assert.deepEqual(three.messages, [], "a re-read never repeats what the cursor already passed");
+  assert.equal(three.cursor, "1796189702.000004", "the cursor never moves backwards");
 
   const cache = JSON.parse(readFileSync(threadStoreFile(config.configDir, "C1", "1796189699.000001"), "utf8"));
   assert.deepEqual(Object.keys(cache.cursors), ["pi"]);

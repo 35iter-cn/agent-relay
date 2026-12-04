@@ -47,12 +47,14 @@ export function newestTs(messages) {
 }
 
 /**
- * Window the bot has not read yet: strictly newer than its cursor, own messages filtered out.
- * `through` caps the window at the message that woke this turn (inclusive); a wake round
- * never sees what the person sent after it. If the cursor has already moved past `through`
- * (another session read the same thread first), the trigger itself is still returned so the
- * agent knows which message it is answering. The cursor is advanced by the caller after a
- * successful read, so a bot's own reply can never show up in its own next window.
+ * Window the bot has not read yet: strictly newer than its cursor. The bot's own
+ * messages are kept and marked `self`; `author` already says who spoke, and a
+ * delivery check needs to see the bot's own line. `through` caps the window at the
+ * message that woke this turn (inclusive); a wake round never sees what the person
+ * sent after it. If the cursor has already moved past `through` (another session read
+ * the same thread first), the trigger itself is still returned so the agent knows
+ * which message it is answering. The cursor is advanced by the caller after a
+ * successful read.
  */
 export function selectWindow(messages, { cursor = null, botUser = null, through = null } = {}) {
   const after = String(cursor ?? "").trim();
@@ -60,14 +62,13 @@ export function selectWindow(messages, { cursor = null, botUser = null, through 
   const fresh = (messages ?? []).filter(
     (message) => (after ? message.id > after : true) && (bound ? message.id <= bound : true),
   );
-  let visible = botUser ? fresh.filter((message) => message.author !== botUser) : fresh;
+  let visible = fresh;
   if (bound && !visible.length) {
-    const trigger = (messages ?? []).find(
-      (message) => message.id === bound && (!botUser || message.author !== botUser),
-    );
+    const trigger = (messages ?? []).find((message) => message.id === bound);
     if (trigger) visible = [trigger];
   }
-  return { messages: visible, latest: bound ?? visible.at(-1)?.id ?? null };
+  const tagged = visible.map((message) => ({ ...message, self: Boolean(botUser && message.author === botUser) }));
+  return { messages: tagged, latest: bound ?? tagged.at(-1)?.id ?? null };
 }
 
 /** Advance per-bot cursors to the newest message seen in this read (own replies included). */

@@ -1089,3 +1089,37 @@ test("TC-MB48 conversations.members is called with a form-encoded body", async (
   assert.match(String(memberCalls[0].headers["Content-Type"]), /application\/x-www-form-urlencoded/);
   assert.match(String(memberCalls[0].body), /channel=CTEST/);
 });
+
+test("TC-NT16 an explicit chatId wins over the group and carries the thread", async () => {
+  const controller = new AbortController();
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.000301" }) };
+    }
+    if (String(url).includes("apps.connections.open")) {
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const state = { convs: {}, alerts: {}, threadSpeak: {} };
+  const adapter = createPlatform({
+    config: slackConfig({ ...dualBotSection(), groups: { system: "CCHANSYS", hours: "CCHANHOURS" } }),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  try {
+    const sent = await adapter.postNotice("thread notice", { chatId: "CCHANCONV", group: "system", threadTs: "1792558000.000100" });
+    assert.equal(posts[0].channel, "CCHANCONV", "chatId wins over the group's channel CCHANSYS");
+    assert.equal(posts[0].thread_ts, "1792558000.000100");
+    assert.equal(sent.chatId, "CCHANCONV");
+    await adapter.postNotice("hours notice", { group: "hours" });
+    assert.equal(posts[1].channel, "CCHANHOURS", "a configured group name lands in that group's channel");
+    assert.equal(posts[1].thread_ts, undefined);
+  } finally {
+    controller.abort();
+    await started;
+  }
+});

@@ -20,6 +20,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { createNoticeService } from "../notices/service.mjs";
+import { chatIdForThread, resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
 import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
@@ -53,6 +54,9 @@ const QUIET_DECORATION = /[`*_~]/g;
 export const DELIVERY_BACKOFF_MS = [1_500, 5_000, 15_000];
 export const SYSTEM_GROUP = "system";
 export const LOOP_GROUP = "loop";
+
+/** A thread's channel as the relay knows it; see `src/notices/target.mjs`. */
+export { chatIdForThread };
 
 export function createCore({ adapter, config, deps = {} }) {
   const now = deps.now ?? (() => Date.now());
@@ -724,15 +728,30 @@ export function createCore({ adapter, config, deps = {} }) {
       let result = { ok: true };
       try {
         if (command.op === "emit") {
-          await notices.emit({
-            head: command.head ?? "",
-            text: command.text ?? "",
-            prompt: command.prompt ?? "",
-            reply: command.reply ?? null,
-            group: command.group ?? "",
-            threadTs: command.threadTs ?? null,
-            at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
-          });
+          const threadTs = String(command.threadTs ?? "").trim() || null;
+          const direct = {
+            chatId: String(command.chatId ?? "").trim() || null,
+            group: String(command.group ?? "").trim(),
+          };
+          // A bare emit that names only a thread has to find the thread's channel;
+          // if nothing knows it, refuse instead of rerouting to the default group.
+          const target = !direct.chatId && !direct.group && threadTs
+            ? resolveNoticeTarget(config, { threadTs, state })
+            : direct;
+          if (target.refused) {
+            result = { ok: false, refused: target.refused };
+          } else {
+            await notices.emit({
+              head: command.head ?? "",
+              text: command.text ?? "",
+              prompt: command.prompt ?? "",
+              reply: command.reply ?? null,
+              chatId: target.chatId ?? null,
+              group: target.group ?? "",
+              threadTs,
+              at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
+            });
+          }
         } else if (command.op === "schedule") {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });

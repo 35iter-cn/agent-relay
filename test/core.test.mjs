@@ -98,7 +98,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     replyRules: "RULES",
     sessionFor: (key) => `fs-${key}`,
     reply: async (inbound, text) => (replies.push({ key: inbound.key, text, chatId: inbound.chatId }), { messageId: `m-${replies.length}` }),
-    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, group: options.group ?? "", chatId: options.chatId ?? null }), { messageId: `notice-${replies.length}` }),
+    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, threadTs: options.threadTs ?? null, group: options.group ?? "", chatId: options.chatId ?? null }), { messageId: `notice-${replies.length}` }),
     ...adapterOverrides,
   };
   const logs = [];
@@ -2621,4 +2621,38 @@ test("TC-MB51 a legacy loop-round binding does not pull the reply back into the 
   const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-reply");
   assert.equal(job.key, "slack-1796000000000001-pi");
   assert.equal(job.inbound.boundKey, null);
+});
+
+test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thread is refused with zero posts", async () => {
+  const state = emptyState();
+  state.convs["slack-1796189699000001-pi"] = { chatId: "C0CONV" };
+  const { core, replies, config } = harness({ state });
+  const cmdDir = config.commandDir("fake");
+  mkdirSync(cmdDir, { recursive: true });
+  const head = "N9000:2026-12-04T18:00:31+08:00 外部通知";
+  const emit = (name, body) => writeFileSync(join(cmdDir, name), JSON.stringify({ op: "emit", head, at: new Date().toISOString(), ...body }));
+
+  emit("1-emit.json", { text: "conv 里的", threadTs: "1796189699.000001" });
+  assert.equal(await core.drainCommands(), 1);
+  assert.equal(replies.at(-1).chatId, "C0CONV", "state.convs names the thread's channel");
+  assert.equal(replies.at(-1).threadTs, "1796189699.000001");
+  assert.equal(replies.at(-1).group, "");
+
+  mkdirSync(join(config.configDir, "threads"), { recursive: true });
+  writeFileSync(
+    join(config.configDir, "threads", "C0CACHE__1796000000.000002.json"),
+    JSON.stringify({ channel: "C0CACHE", thread: "1796000000.000002" }),
+  );
+  emit("2-emit.json", { text: "缓存里的", threadTs: "1796000000.000002" });
+  assert.equal(await core.drainCommands(), 1);
+  assert.equal(replies.at(-1).chatId, "C0CACHE", "the threads cache answers when no conversation owns it");
+
+  const posts = replies.length;
+  emit("3-emit.json", { text: "没处去", threadTs: "111.000001" });
+  assert.equal(await core.drainCommands(), 1);
+  assert.equal(replies.length, posts, "an unresolved thread posts nothing");
+  assert.deepEqual(JSON.parse(readFileSync(join(cmdDir, "3-emit.json.result"), "utf8")), {
+    ok: false,
+    refused: "thread-unresolved",
+  });
 });

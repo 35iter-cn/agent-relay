@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { GROUP_PATTERN, createConfig } from "./config.mjs";
+import { createConfig } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
 import { createCore } from "./runtime/core.mjs";
@@ -17,6 +17,7 @@ import { loopHelp } from "./loops/help.mjs";
 import { jobHelp, scheduleHelp } from "./jobs/help.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
 import { withHead } from "./notices/title.mjs";
+import { resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
 import { restartHelp } from "./restart/help.mjs";
 import { createSystemctl, executeRestart, spawnDetachedRestart } from "./restart/execute.mjs";
@@ -33,8 +34,8 @@ export function usage(stream = process.stderr) {
     [
       "usage:",
       `  agent-relay serve <${PLATFORMS.join("|")}>`,
-      "  agent-relay notice emit --platform <p> (--text <text> | --text-file <path>) [--code <code>] [--title <text>] [--to <group>] [--thread <ts>] [--prompt <text> | --prompt-file <path>] [--reply-mode conversation --reply-key <key>]",
-      "  agent-relay notice get --platform <p> <id>",
+      "  agent-relay notice emit --text <text>|-|@file [--title <text>] [--channel <group|channel-id>] [--thread <ts>]",
+      "  agent-relay notice get <id>",
       "  agent-relay schedule --platform <p> --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
       "  agent-relay schedule list|cancel|help …",
       "  agent-relay job help | agent-relay job list|cancel|restart|redeliver …",
@@ -209,22 +210,45 @@ export function loopPromptFlags(flags) {
   return {};
 }
 
-export function textFlag(flags, name) {
-  const file = flags[`${name}-file`];
-  if (typeof file === "string") return readFileSync(file, "utf8").trim();
-  return typeof flags[name] === "string" ? flags[name].trim() : "";
+/** Flags `notice emit` accepts; every other name is refused, not silently ignored. */
+export const NOTICE_EMIT_FLAGS = new Set(["text", "title", "channel", "thread"]);
+
+export function unknownNoticeFlag(flags, allowed = NOTICE_EMIT_FLAGS) {
+  return Object.keys(flags ?? {}).find((name) => !allowed.has(name)) ?? null;
 }
 
-export async function emitNotice(config, platform, text, prompt = "", log = createLog(), reply = null, title = "", group = "", threadTs = null, code = "N9000", at = Date.now()) {
+/**
+ * `--text <text>` / `--text @file` / `--text -`. The last form reads stdin, which is
+ * how a reporter pipes a long body without writing a temp file first.
+ */
+export async function readNoticeText(value, { stdin = process.stdin } = {}) {
+  const spec = typeof value === "string" ? value : "";
+  if (spec === "-") {
+    const { text } = await readStdinText(Number.MAX_SAFE_INTEGER, stdin);
+    return { text: text.trim() };
+  }
+  if (spec.startsWith("@")) {
+    const file = spec.slice(1).trim();
+    if (!file) return { error: "text-required" };
+    try {
+      return { text: readFileSync(file, "utf8").trim() };
+    } catch {
+      return { error: "text-file-unreadable" };
+    }
+  }
+  return { text: spec.trim() };
+}
+
+export async function emitNotice(config, platform, text, { title = "", group = "", chatId = null, threadTs = null, code = "N9000", at = Date.now(), log = createLog() } = {}) {
   const head = messageText(code, at, title ? { title } : {});
   const sentAt = new Date(at).toISOString();
-  const sent = await sendCommand(config, platform, { op: "emit", head, text, prompt, reply, group, threadTs, at: sentAt }).catch((error) => {
+  const sent = await sendCommand(config, platform, { op: "emit", head, text, group, chatId, threadTs, at: sentAt }).catch((error) => {
     log("warn", "notice-command", String(error?.message ?? error));
     return { delivered: false };
   });
   if (sent.delivered) return { delivered: true };
   const adapter = await loadPlatform(platform, config, log);
-  const posted = await adapter.postNotice(withHead(head, text), { group, threadTs });
+  const posted = await adapter.postNotice(withHead(head, text), { group, chatId, threadTs });
   return { delivered: false, messageId: posted?.messageId ?? null, chatId: posted?.chatId ?? null };
 }
 
@@ -417,7 +441,7 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
       return;
     }
     if (platform) {
-      await emitNotice(config, platform, "", "", log, null, "", "system", null, "E6001").catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
+      await emitNotice(config, platform, "", { group: "system", code: "E6001", log }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
     }
     process.stderr.write(`restart failed (request ${request}): ${unit} is not active or MainPID did not change\n`);
     process.exitCode = 1;
@@ -873,18 +897,19 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
   if (mode === "notice") {
+    const refuse = (reason) => {
+      process.stderr.write(`refused: ${reason}\n`);
+      process.exitCode = 3;
+    };
     const [verb, ...args] = rest;
     if (verb === "get") {
       const { flags, rest: positional } = parseFlags(args);
-      const platform = flags.platform;
+      const unknown = unknownNoticeFlag(flags, new Set());
       const id = positional[0] ?? "";
-      if (!isPlatform(platform) || !id) usage();
-      const notice = readNotice(config.stateFile(platform), id);
-      if (!notice) {
-        process.stderr.write("refused: no-payload\n");
-        process.exitCode = 3;
-        return;
-      }
+      if (unknown) return refuse(`unknown-flag --${unknown}`);
+      if (!id) return refuse("notice-id-required");
+      const notice = readNotice(config.stateFile("slack"), id);
+      if (!notice) return refuse("no-payload");
       const body = String(notice.text ?? "").trim();
       const prompt = String(notice.prompt ?? "").trim();
       process.stdout.write([body, prompt].filter(Boolean).join("\n\n---\n\n") + "\n");
@@ -892,23 +917,22 @@ export async function main(argv = process.argv.slice(2)) {
     }
     if (verb !== "emit") usage();
     const { flags } = parseFlags(args);
-    const platform = flags.platform;
-    const text = textFlag(flags, "text");
-    const prompt = textFlag(flags, "prompt");
-    const title = typeof flags.title === "string" ? flags.title : "";
-    const code = typeof flags.code === "string" && flags.code.trim() ? flags.code.trim() : "N9000";
-    const group = typeof flags.to === "string" ? flags.to.trim() : "";
-    if (!isPlatform(platform) || !text) usage();
-    if (group && group !== "default" && !GROUP_PATTERN.test(group)) {
-      process.stderr.write("refused: bad-group\n");
-      process.exitCode = 3;
-      return;
-    }
-    const replyMode = typeof flags["reply-mode"] === "string" ? flags["reply-mode"] : "";
-    const replyKey = typeof flags["reply-key"] === "string" ? flags["reply-key"] : "";
-    const reply = replyMode ? { mode: replyMode, key: replyKey || undefined } : null;
+    const unknown = unknownNoticeFlag(flags);
+    if (unknown) return refuse(`unknown-flag --${unknown}`);
+    const title = typeof flags.title === "string" ? flags.title.trim() : "";
+    const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
     const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
-    const result = await emitNotice(config, platform, text, prompt, log, reply, title, group === "default" ? "" : group, threadTs || null, code);
+    const { text, error } = await readNoticeText(flags.text);
+    if (error || !text) return refuse(error ?? "text-required");
+    const target = resolveNoticeTarget(config, { channel, threadTs, state: readJson(config.stateFile("slack"), null) });
+    if (target.refused) return refuse(target.refused);
+    const result = await emitNotice(config, "slack", text, {
+      title,
+      group: target.group ?? "",
+      chatId: target.chatId ?? null,
+      threadTs: threadTs || null,
+      log,
+    });
     process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
     return;
   }

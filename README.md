@@ -59,7 +59,7 @@ The complete code table:
 | `N3001` | system | 任务卡住了 | `job-…` or `job-… · <loop id> 第 <n> 轮` | first-frame timeout, silence, an open tool |
 | `N3002` | system | 这一轮跑得久 | same as `N3001` | a loop round hits 45 minutes, or a budget hits 75% |
 | `N4001` | system | 队列积压，暂停接单 | — | the 200-message backlog breaker trips |
-| `N9000` | any | the sender's `title`, or 外部通知 when empty | — | `notice emit` without `--code` |
+| `N9000` | any | the sender's `title`, or 外部通知 when empty | — | `notice emit` (external notice) |
 | `E6001` | system | 重启失败 | — | the restart request expired or failed |
 
 `E` is a failure or something to act on; `N` is a status or reminder. **The surface
@@ -68,19 +68,26 @@ only falls back to the system group, `E5002` lands in the system group, `E3001`
 lands in the conversation. Codes are never reused — a body may be reworded, a code
 may not.
 
-`--reply-mode conversation --reply-key <key>` is the opt-in exception: a notice
-emitted to steer a conversation that is still running binds that key, so the reply
-continues that session instead of opening a thread conversation. Delivered results (a
-loop round, a stall alert, a failed delivery) do not use it — the result is finished
-work, and its reply is a new conversation that reads the notice body.
+`reply: { mode: "conversation", key }` is the opt-in exception: a notice emitted by the
+relay service to steer a conversation that is still running binds that key, so the reply
+continues that session instead of opening a thread conversation. `notice emit` never sets
+it. Delivered results (a loop round, a stall alert, a failed delivery) do not use it — the
+result is finished work, and its reply is a new conversation that reads the notice body.
 
 That means:
 
 - adding a new notification type is a change in the sender, not in this repo:
-  `agent-relay notice emit --platform slack --to system --text "$(…)" --prompt-file …`
-  (the group is named by the sender; the table is configuration). The head defaults
-  to `N9000` with your `--title` as its sentence; `--code N9xxx` picks another code.
-- the policy for acting on a notice lives in that `prompt`; the relay itself only
+  `agent-relay notice emit --channel system --title 工时 --text "$(…)"`. The group is
+  named by the sender and must be in the table; a channel outside it is named by id. The
+  head is always `N9000` with your `--title` as its sentence. `--text` also takes
+  `@file` and `-` (stdin).
+- `--channel <group|channel-id>` names the destination: a configured group name goes to
+  that group's channel, a Slack channel id goes there directly. With only
+  `--thread <ts>` the relay finds the channel that owns the thread (`state.convs`, then
+  the thread cache) and refuses when it cannot — it never reroutes to the default group.
+  A notice without `--thread` lands at the channel top; one with it joins that thread.
+- the policy for acting on a notice lives in the `prompt` the relay itself attaches to
+  internal notices (stall, loop); `notice emit` sends text only. The relay only
   knows `agent-relay job cancel|restart <job-id>` and the `schedule` entry described
   below — each entry point validates its own arguments. Inbound text is never parsed:
   `/stop`, `/重跑` or any other word in a reply is plain text for the agent, which
@@ -200,13 +207,15 @@ Design rules:
   time of the last progress, and whether any tool call is open. It never learns
   a tool's name or parses its arguments; a harness that wants longer patience
   says so by keeping the round alive, not by declaring a budget.
-- **A notice is posted at the channel top, never inside a thread.** Its own
-  message id is the thread root and the reply target, and the bot that posted it
+- **A notice the relay raises is posted at the channel top, never inside a thread.**
+  Its own message id is the thread root and the reply target, and the bot that posted it
   owns the thread: a reply opens the ordinary conversation on that root with the
   notice body as context. Threaded, the reply would join the busy conversation
   instead — interjecting, or queueing behind, the very round it is meant to act
-  on. A notice that must steer a running conversation says so with
-  `--reply-mode conversation`; a delivered result never does.
+  on. `notice emit --thread <ts>` is the deliberate exception: a notice sent into an
+  existing thread joins it and does not take it over. A notice that must steer a
+  running conversation binds its key through the notice service; a delivered result
+  never does.
 - **A wake round reads up to the message that woke it.** `thread read` takes
   `--through <ts>`, and the prompt passes the inbound message id. A message the
   person sends after the trigger belongs to its own job, not to this turn's
@@ -318,7 +327,7 @@ whole file; no other key is read.
 | `bots.<id>` | at startup | one entry per Slack app; wired harnesses today: `pi`, `grok`, `omp`, `opencode` |
 | `bots.<id>.appToken` | at startup | `xapp-…`, that app's Socket Mode connection |
 | `bots.<id>.botToken` | at startup | `xoxb-…`, posting / editing / reactions as that bot |
-| `bots.<id>.botUser` | at startup | that bot's user id (own messages are dropped) |
+| `bots.<id>.botUser` | at startup | that bot's user id (thread reads keep its own messages and mark them `self`) |
 | `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` / `grok` / `omp` / `opencode`); defaults to `relay.worker.bin` |
 
 New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-bot/manifest.template.json) (includes `channels:join` so the bot can enter public channels itself). Steps: [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md).
@@ -334,7 +343,7 @@ A message that arrives while a turn is running: a harness with a native steer (p
 
 An `opencode` bot runs one private `opencode serve` per bot and one HTTP session per conversation (`relay.opencode.transport`, default `http`). Every assistant turn in a session the relay owns is delivered to its thread exactly once, whether the relay prompted it or the server started it (a subagent waking its parent); child sessions and sessions the relay never created are ignored. Delivery is deduped by `assistantMessageID`, so an SSE reconnect cannot post the same answer twice. The server stops after `worker.idleMs` with nothing running, and the next message restarts it and resumes the session by id; a crash does the same. Because the server process is shared, per-turn `AGENT_RELAY_KEY` is not in the agent's environment — automated rounds carry their conversation key on the command line (`--key`), which is what the prompt already does. `relay.opencode.transport=acp` switches back to `opencode acp` for one release; that path is not pooled.
 
-Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent its own identity (`<bot>:<user id>`) and to read the thread itself with `agent-relay thread read --channel … --thread … --bot …` (rendered as `{{ctx_flags}}`) — the relay does not fetch history or inject a transcript. Single-session workers still receive `AGENT_RELAY_CHANNEL` / `AGENT_RELAY_THREAD` / `AGENT_RELAY_BOT` for compatibility; pooled ACP sessions must use the flags in the prompt because env alone is not unique per slot. `schedule` likewise carries `--key {{key}}`. The CLI answers in JSON with the messages after that bot's own cursor, its own messages filtered out, plus `latest` — the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
+Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent its own identity (`<bot>:<user id>`) and to read the thread itself with `agent-relay thread read --channel … --thread … --bot …` (rendered as `{{ctx_flags}}`) — the relay does not fetch history or inject a transcript. Single-session workers still receive `AGENT_RELAY_CHANNEL` / `AGENT_RELAY_THREAD` / `AGENT_RELAY_BOT` for compatibility; pooled ACP sessions must use the flags in the prompt because env alone is not unique per slot. `schedule` likewise carries `--key {{key}}`. The CLI answers in JSON with the messages after that bot's own cursor — its own messages included and marked `self: true|false` — plus `latest`, the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
 
 Slack reaction emoji for a conversation turn: `inbox_tray` from accept until the first content frame (`turn_start`), then `thinking_face`, then cleared on settle / fail / interrupt.
 
@@ -349,8 +358,11 @@ even a reply to a notice posted there.
 
 A group name matches `[a-z][a-z0-9-]{0,15}`. The table holds notice destinations only:
 `system`, `loop` and `hours`, each carrying one kind of notice. A sender names its group
-(`--to system`), and a name that is missing from the table falls back to `defaultGroup`
-(`system` unless configured) with one warning — a notice is never lost to a typo. A
+with `--channel system`, and a channel outside the table is named by id
+(`--channel C…`). A group that a notice raised by the relay names but the table lacks
+falls back to `defaultGroup` (`system` unless configured) with one warning — a notice is
+never lost to a typo. `notice emit --channel` refuses a name that is neither a configured
+group nor a channel id, so a typo cannot silently land in the default group. A
 conversation needs no group: a reply goes back to the thread the message came from, so
 no entry in the table is "the channel I talk in".
 
