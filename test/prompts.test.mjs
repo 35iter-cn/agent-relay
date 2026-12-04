@@ -45,16 +45,13 @@ test("TC-P2 conversation and notice open with the task, then the shared Slack co
     const text = render("slack", entry);
     const position = text.indexOf("## 你的处境");
     const tools = text.indexOf("## 可用的 agent-relay 命令");
-    const dispatch = text.indexOf("## 派发规则");
     const rules = text.indexOf("## 回复规则");
     const head = text.slice(0, text.indexOf("## "));
     assert.doesNotMatch(head, /^## /m, `${entry} opens with its own words, no heading above them`);
     assert.ok(head.trim().length > 0, `${entry} starts with the task, not the rules`);
-    assert.ok(
-      position >= head.length && tools > position && dispatch > tools && rules > dispatch,
-      `${entry} ordering`,
-    );
+    assert.ok(position >= head.length && tools > position && rules > tools, `${entry} ordering`);
     assert.doesNotMatch(text, /\{\{/);
+    assert.doesNotMatch(text, /## 派发规则/, `${entry} folds dispatch into 回复规则`);
   }
 });
 
@@ -76,14 +73,15 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   assert.doesNotMatch(common, /maxRelayHops|threadSpeak|acceptsEvent/, "dispatch surface stays operational, not kernel internals");
 });
 
-test("TC-P16 the common block teaches wake and bot→bot dispatch without hop numbers", () => {
+test("TC-P16 reply rules teach bot→bot every-message @ and wake without hop numbers", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
-  assert.match(common, /## 派发规则/);
-  assert.match(common, /被 `@名字:ID` 点名/);
-  assert.match(common, /已是该 thread 发言人/);
-  assert.match(common, /bot→bot：必须 `@对方:ID`/);
-  assert.match(common, /人说话会清零 hop 预算/);
-  assert.match(common, /一跳多点/);
+  const reply = common.slice(common.indexOf("## 回复规则"));
+  assert.doesNotMatch(common, /## 派发规则/);
+  assert.match(reply, /bot 给 bot：每一条消息都必须带 `@对方:ID`/);
+  assert.match(reply, /被 `@名字:ID` 点名/);
+  assert.match(reply, /已是该 thread 发言人/);
+  assert.match(reply, /人说话会清零 hop 预算/);
+  assert.match(reply, /一跳多点/);
   assert.doesNotMatch(common, /\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
 });
 
@@ -165,7 +163,7 @@ test("TC-P8 the quiet-word rule lives in the loop entry; loop rounds skip the co
   const loop = render("slack", "loop");
   assert.match(loop, /NOOP/);
   assert.match(loop, /LOOP-BODY/);
-  assert.doesNotMatch(loop, /## 你的处境|## 回复规则|## 可用的 agent-relay 命令|## 派发规则/);
+  assert.doesNotMatch(loop, /## 你的处境|## 回复规则|## 可用的 agent-relay 命令/);
   assert.doesNotMatch(loop, /第 3 轮|signals-slack 第|只汇报做了的事/);
   for (const kind of ["conversation", "notice"]) {
     assert.doesNotMatch(render("slack", kind), /NOOP/, `${kind} does not teach the quiet word`);
