@@ -370,7 +370,7 @@ test("TC-OS18 a tool call maps to tool_execution_start/end with the name from in
 
 test("TC-OS14 two sessions prompt at once and each answer stays on its own facade", async () => {
   const server = fakeOpencodeServer();
-  const { manager } = managerFor(server);
+  const { manager, spawned } = managerFor(server);
   const a = manager.sessionWorker("ses_test_14a", "key-a");
   const b = manager.sessionWorker("ses_test_14b", "key-b");
   const eventsA = [];
@@ -379,6 +379,7 @@ test("TC-OS14 two sessions prompt at once and each answer stays on its own facad
   b.onEvent((record) => eventsB.push(record));
   try {
     await Promise.all([a.state(), b.state()]);
+    assert.equal(spawned.length, 1, "two sessions share one server");
     await Promise.all([a.prompt({ text: "a" }), b.prompt({ text: "b" })]);
     assert.deepEqual(server.state.prompts.map((row) => row.sessionId).sort(), ["ses_test_14a", "ses_test_14b"]);
 
