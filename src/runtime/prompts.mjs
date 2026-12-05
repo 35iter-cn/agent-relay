@@ -8,6 +8,7 @@ export const MESSAGES_DIR = "messages";
 export const COMMON_FILE = "10-common.md";
 export const SENDER_FILE = "11-message-sender.md";
 export const ADDRESSED_FILE = "12-message-addressed.md";
+export const MESSAGE_TS_FILE = "13-message-ts.md";
 export const ENTRY_FILE = {
   conversation: "30-entry-conversation.md",
   notice: "31-entry-notice.md",
@@ -44,13 +45,17 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return read(join(MESSAGES_DIR, name)).trim();
   }
 
-  function ctxFlags(inbound) {
+  // Channel and thread are stable for a (thread, bot) session, so they belong in
+  // the once-per-session common block. The message ts changes every round and is
+  // supplied by <message_ts> in that round's message block instead.
+  function threadRead(inbound) {
+    const channel = String(inbound?.chatId ?? "").trim();
+    const thread = String(inbound?.replyTo ?? inbound?.threadId ?? "").trim();
+    const through = String(inbound?.messageId ?? "").trim();
     const parts = [];
-    if (inbound?.chatId) parts.push(`--channel ${inbound.chatId}`);
-    if (inbound?.replyTo || inbound?.threadId) parts.push(`--thread ${inbound.replyTo ?? inbound.threadId}`);
-    if (inbound?.botId) parts.push(`--bot ${inbound.botId}`);
-    // A wake round answers one message; anything sent after it belongs to its own job.
-    if (inbound?.messageId) parts.push(`--through ${inbound.messageId}`);
+    if (channel) parts.push(`--channel ${channel}`);
+    if (thread) parts.push(`--thread ${thread}`);
+    if (through) parts.push("--through <message_ts>");
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
@@ -85,7 +90,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_prompt: String(loop?.prompt ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      ctx_flags: ctxFlags(inbound),
+      thread_read: threadRead(inbound),
+      message_ts: String(inbound?.messageId ?? "").trim(),
       ...(extra ?? {}),
     };
   }
@@ -99,9 +105,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   function messageBlock(v) {
     const sender = render(section(SENDER_FILE), v, "sender");
     const addressed = v.addressed_rows ? render(section(ADDRESSED_FILE), v, "addressed") : "";
+    const stamp = v.message_ts ? render(section(MESSAGE_TS_FILE), v, "message-ts") : "";
     const text = String(v.user_message ?? "").trim();
     const content = text ? `<message_content>\n${text}\n</message_content>` : "";
-    return [sender, addressed, content].filter(Boolean).join("\n\n");
+    return [sender, addressed, stamp, content].filter(Boolean).join("\n\n");
   }
 
   // Entry opens the prompt; conversation/notice then append the shared Slack common

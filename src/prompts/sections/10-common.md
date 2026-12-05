@@ -8,11 +8,11 @@
 - 排、列、撤还没跑的轮次：`agent-relay schedule --key {{key}}`
 - 查在跑的、终止、重启、补发：`agent-relay job`
 - 建、改、暂停、查 loop：`agent-relay loop`
-- 读这个 thread 的聊天记录：`agent-relay thread read{{ctx_flags}}`
+- 读这个 thread 的聊天记录：`agent-relay thread read{{thread_read}}`
 - 重启所有 relay：`agent-relay restart`
 
 ## 铁律
-- 开始前必须用 `agent-relay thread read{{ctx_flags}}` 读 thread 里面的历史消息，了解对话背景。
+- 开始前必须用上面的 `thread read` 读 thread 里面的历史消息，了解对话背景；`--through` 取本轮消息块里的 `<message_ts>`，没有就不带。
 
 ## 回复规则
 
