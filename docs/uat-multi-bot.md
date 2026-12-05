@@ -270,6 +270,7 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-39（AC-6）thread 内通知不抢 thread。** `notice emit --thread <已有 thread 的根 ts>`。预期：消息落在该 thread 内；该 thread 的 speaker 不变；后续裸跟帖仍归原 speaker。
 - **UAT-40（AC-9 / AC-10）成员失败按多 bot。** 单测覆盖；真 Slack 只在 bot 被踢/加入后复核一条，不专门造 API 失败。
 - **UAT-41（sender context）bot 互评时的 prompt。** 让 pi 在 thread 里用 `<@U…>` 叫 grok；grok 的 `!full` prompt 首段是 `<message_sender>`，`username: grok`、`user_id: <id>`、`user_type: bot`，随后是 `<message_content>`；人对当前发言人的下一轮是 `username: Hao`、`user_id: <id>`、`user_type: human`。`thread read` 同时返回 `members`（`username` / `user_id` / `user_type`）和 `members_more`；正文 mention 保持 `<@U…>`。回复按 common：要给 bot 回复就写 `<@U…>`；只是告知/结束不 @。单测覆盖拼串。
+- **UAT-42（入站 mention）双 @ 分工。** 人发 `@grok … @opencode …`；两条 prompt 的 `message_content` 都保留原始 `<@U…>`，并各带 `<message_addressed>` 列出两个 bot；截图不作为指令载体。
 
 ### 7.1 执行记录
 

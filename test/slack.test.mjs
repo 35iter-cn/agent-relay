@@ -1053,7 +1053,7 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   assert.equal(messages[0].authorBotId, "grok");
   assert.equal(messages[0].authorType, "bot");
   assert.equal(messages[0].authorUsername, "grok");
-  assert.equal(messages[0].text, "hi");
+  assert.equal(messages[0].text, "<@UPI> hi", "inbound text keeps the native mention");
   assert.deepEqual(messages[0].mentioned, ["pi"]);
 });
 
