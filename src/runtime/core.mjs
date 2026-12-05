@@ -683,6 +683,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "cancelled";
       job.error = "cancelled";
       job.updatedAt = isoNow();
+      await clearProgress(job);
       save();
       await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
@@ -930,6 +931,8 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function startProgress(job) {
+    const existing = progressPromises.get(job.id);
+    if (existing) return existing;
     const progressPromise = Promise.resolve(adapter.onProgress?.(ctxOf(job)))
       .then((progress) => {
         if (!progress) return null;
@@ -944,6 +947,7 @@ export function createCore({ adapter, config, deps = {} }) {
       });
     progressPromises.set(job.id, progressPromise);
     void progressPromise;
+    return progressPromise;
   }
 
   /** A fast turn can finish before `onProgress` resolves; wait for it before removing. */
@@ -959,36 +963,19 @@ export function createCore({ adapter, config, deps = {} }) {
     job.progress = null;
   }
 
-  /** Conversation emoji: accepted → inbox_tray until first content frame. */
+  /** Waiting for the first content frame. The reaction is already set at accept; this only gates stall. */
   function markTurnWaiting(job) {
     job.waitingFirstFrame = true;
     job.turnWaitingAt = now();
     appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
   }
 
-  async function ensureAcceptedReceipt(job) {
-    if ((job.receipts ?? []).length) return;
-    const inbound = job.inbound ?? runtimeInbound(job);
-    if (!inbound?.messageId) return;
-    const receipt = await addReceipt(inbound);
-    if (!receipt) return;
-    job.receipts = [...(job.receipts ?? []), receipt];
-    job.updatedAt = isoNow();
-    save();
-  }
-
-  /** Swap inbox_tray → thinking_face once turn_start / first content arrives. */
+  /** Turn started: only updates activity. The reaction is set at accept and removed at settle. */
   async function markTurnStarted(job) {
-    if (job.progress && !job.waitingFirstFrame) {
-      job.activity = { at: now(), open: job.activity?.open ?? null };
-      return;
-    }
     const wasWaiting = Boolean(job.waitingFirstFrame);
     job.waitingFirstFrame = false;
     job.turnStartedAt = now();
     if (wasWaiting) appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
-    await dropReceipts(job);
-    if (!job.progress) startProgress(job);
     job.activity = { at: now(), open: job.activity?.open ?? null };
   }
 
@@ -1690,14 +1677,10 @@ export function createCore({ adapter, config, deps = {} }) {
       job.updatedAt = isoNow();
       save();
       armStallTimer(job, key);
-      // Conversation: inbox_tray until turn_start (ACP also emits turn_waiting for firstFrameMs).
-      // Notice/loop keep thinking_face immediately. Do not set waitingFirstFrame here — only
-      // the turn_waiting event does, so RPC/pi stall fallback (lease start) stays unchanged.
-      if (kindOf(job) === "conversation") {
-        await ensureAcceptedReceipt(job);
-      } else {
-        startProgress(job);
-      }
+      // One reaction per turn. Reply paths set it after the backlog guard; jobs created
+      // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
+      // get it here. Do not set waitingFirstFrame here — only turn_waiting does.
+      if (!progressPromises.has(job.id)) startProgress(job);
 
       let disposition = "started";
       try {
@@ -2637,6 +2620,7 @@ export function createCore({ adapter, config, deps = {} }) {
       save();
       return "backlog";
     }
+    startProgress(job);
     appendLog({ event: "bound-reply", job: job.id, key });
     drainInbox();
     return "accepted";
@@ -2854,6 +2838,7 @@ export function createCore({ adapter, config, deps = {} }) {
       save();
       return "backlog";
     }
+    startProgress(job);
     drainInbox();
     return "accepted";
   }
@@ -2991,9 +2976,8 @@ export function createCore({ adapter, config, deps = {} }) {
     } else if (await deliveredAsSteer(inbound)) return "steered";
 
     const job = acceptJob(inbound);
-    const live = workers.get(inbound.key);
-    const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
-    if (probed.kind === "busy") job.waitFor = "settled";
+    // Guard before the probe: acceptJob and guardBacklog are synchronous, so no other
+    // handler can run drainInbox and start this job before the backlog decision.
     if (guardBacklog(job)) {
       state.inbox = state.inbox.filter((id) => id !== job.id);
       job.status = "failed";
@@ -3003,6 +2987,10 @@ export function createCore({ adapter, config, deps = {} }) {
       save();
       return "backlog";
     }
+    const live = workers.get(inbound.key);
+    const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
+    if (probed.kind === "busy") job.waitFor = "settled";
+    startProgress(job);
     drainInbox();
     return "accepted";
   }

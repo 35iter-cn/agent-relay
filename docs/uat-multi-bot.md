@@ -216,8 +216,8 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-19（AC-8）maxAge 换血**：空闲池超过 `maxAgeMs` 消失；下一轮 `session/load` 后仍记得上下文。
 - **UAT-20（AC-9）thread read**：同一 bot 两个 thread 里让它读本 thread；必须用 prompt 里的
   `--channel/--thread/--bot`，裸 `thread read` 在共享池里会读到进程 env 的第一条会话。
-- **UAT-21（AC-11）emoji 三态**：消息上 `inbox_tray` → `thinking_face` → 摘除；第二轮仍有
-  `turn_start`，失败/中断也摘干净。
+- **UAT-21（AC-11）单表情**：消息从受理（含排队）起只有一个该 bot 的表情，`turn_start` 不换名，
+  完成 / 失败 / 中断后摘除；第二轮仍有；缺 `reactions:write` 的 bot 只记一条日志、不发占位消息。
 - **UAT-22（AC-13）schedule 的 key**：让 agent 按 prompt 里的 `--key` 排一轮；`scheduled.key`
   等于本 thread 的 key，回复落回本 thread。
 - **UAT-23（AC-14）auto-wake**：让 grok 起一个宿主后台任务，settle 后看 wake 正文是否回原 thread；

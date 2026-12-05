@@ -169,6 +169,19 @@ test("TC-MB2 slack.bots entries validate tokens and worker.bin", () => {
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.migratedFromFlat, false);
   assert.equal(ok.bots.grok.worker.bin, "grok");
+  assert.equal("emoji" in ok.bots.pi, false);
+
+  const withEmoji = normalizeSlackSection({
+    bots: {
+      pi: { appToken: "x", botToken: "y", botUser: "U", emoji: ":pi:" },
+      grok: { appToken: "x", botToken: "y", botUser: "U", emoji: "grok" },
+    },
+  });
+  assert.equal(withEmoji.bots.pi.emoji, "pi");
+  assert.equal(withEmoji.bots.grok.emoji, "grok");
+
+  const badEmoji = normalizeSlackSection({ bots: { pi: { appToken: "x", botToken: "y", botUser: "U", emoji: 42 } } });
+  assert.ok(badEmoji.problems.some((p) => /bots\.pi\.emoji/.test(p)));
 
   const badId = normalizeSlackSection({ bots: { "Bad Id": { appToken: "x", botToken: "y", botUser: "U" } } });
   assert.ok(badId.problems.some((p) => /invalid bot id/.test(p)));

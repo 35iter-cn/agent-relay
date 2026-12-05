@@ -329,6 +329,7 @@ whole file; no other key is read.
 | `bots.<id>.botToken` | at startup | `xoxb-…`, posting / editing / reactions as that bot |
 | `bots.<id>.botUser` | at startup | that bot's user id (thread reads keep its own messages and mark them `self`) |
 | `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` / `grok` / `omp` / `opencode`); defaults to `relay.worker.bin` |
+| `bots.<id>.emoji` | no, `thinking_face` | reaction on that bot's turns: a custom emoji name (`pi`) or a standard one; an unknown name falls back to `thinking_face` |
 
 New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-bot/manifest.template.json) (includes `channels:join` so the bot can enter public channels itself). Steps: [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md).
 | `allowedUser` | at startup | the one Slack user id whose messages are accepted |
@@ -345,7 +346,7 @@ An `opencode` bot runs one private `opencode serve` per bot and one HTTP session
 
 Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message. The prompt tells the agent its own identity (`<bot>:<user id>`) and to read the thread itself with `agent-relay thread read --channel … --thread … --bot …` (rendered as `{{ctx_flags}}`) — the relay does not fetch history or inject a transcript. Single-session workers still receive `AGENT_RELAY_CHANNEL` / `AGENT_RELAY_THREAD` / `AGENT_RELAY_BOT` for compatibility; pooled ACP sessions must use the flags in the prompt because env alone is not unique per slot. `schedule` likewise carries `--key {{key}}`. The CLI answers in JSON with the messages after that bot's own cursor — its own messages included and marked `self: true|false` — plus `latest`, the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
 
-Slack reaction emoji for a conversation turn: `inbox_tray` from accept until the first content frame (`turn_start`), then `thinking_face`, then cleared on settle / fail / interrupt.
+Slack reaction emoji for a turn: one reaction per bot, added when the message is accepted (including while it waits in the queue) and removed on settle / fail / interrupt. `slack.bots.<id>.emoji` picks the name (default `thinking_face`); a name the workspace does not have falls back to `thinking_face` with one `emoji-fallback` warning, and a bot without `reactions:write` gets no reaction and one `reactions-missing-scope` warning.
 
 Grok replies are cut at the same boundary as Pi's: text streamed before a tool call closes as `stopReason: toolUse` and never reaches Slack, so a turn posts only its closing message — the narration ("先查…再…") stays inside the session.
 

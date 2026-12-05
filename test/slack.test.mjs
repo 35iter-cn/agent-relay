@@ -220,43 +220,52 @@ test("TC-RC1 a receipt remembers the channel it was put in, and is removed there
   const receipt = await runtime.addReceipt({ messageId: "1792558469.808939", chatId: "COWNCHANNEL", threadId: null });
   assert.equal(receipt.chatId, "COWNCHANNEL");
   await runtime.removeReceipt({ messageId: receipt.messageId, receipt });
-  assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "inbox_tray" }]);
+  assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
 });
 
-test("AC-3 a missing scope falls back to a placeholder the answer replaces", async () => {
-  const { runtime, calls } = harness({
+test("AC-6 an unknown emoji falls back to thinking_face and still marks the message", async () => {
+  const { runtime, calls, logs } = harness({
+    emoji: "not_a_real_emoji",
     handlers: {
-      "reactions.add": { ok: false, error: "missing_scope" },
-      "chat.postMessage": { ok: true, ts: "1792559000.000001" },
-      "chat.update": { ok: true },
+      "reactions.add": (params) => (params.name === "not_a_real_emoji" ? { ok: false, error: "invalid_name" } : { ok: true }),
     },
   });
-  const progress = await runtime.onProgress(progressCtx());
-  assert.deepEqual(progress, { mode: "placeholder", messageId: "1792559000.000001", pending: true });
-  assert.equal(calls[1][0], "chat.postMessage");
-  assert.equal(calls[1][1].text, "正在处理…");
-  assert.equal(calls[1][1].markdown_text, undefined, "占位消息是纯文本");
+  const entry = await runtime.onProgress(progressCtx());
+  assert.deepEqual(entry, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
+  assert.deepEqual(calls.map(([method, params]) => [method, params.name]), [
+    ["reactions.add", "not_a_real_emoji"],
+    ["reactions.add", "thinking_face"],
+  ]);
+  assert.deepEqual(logs, [["warn", "emoji-fallback", "not_a_real_emoji", "thinking_face"]]);
 
-  const sent = await runtime.reply(progressCtx({ progress }), "答案");
-  assert.deepEqual(sent, { messageId: "1792559000.000001", patched: true });
-  assert.deepEqual(calls[2], ["chat.update", { channel: "CTESTCHANNEL", ts: "1792559000.000001", markdown_text: "答案" }]);
-  assert.equal(progress.pending, false);
-
-  await runtime.onProgressDone(progressCtx({ progress }));
-  assert.equal(calls.length, 3);
+  const second = await runtime.onProgress(progressCtx());
+  assert.deepEqual(second, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
+  assert.equal(calls.at(-1)[1].name, "thinking_face");
 });
 
-test("AC-3 a placeholder the answer never used is deleted", async () => {
-  const { runtime, calls } = harness({ handlers: { "chat.delete": { ok: true } } });
-  const progress = { mode: "placeholder", messageId: "1792559000.000001", pending: true };
-  await runtime.onProgressDone(progressCtx({ progress }));
-  assert.deepEqual(calls[0], ["chat.delete", { channel: "CTESTCHANNEL", ts: "1792559000.000001" }]);
+test("AC-12 a missing scope logs once and posts no message", async () => {
+  const { runtime, calls, logs } = harness({ handlers: { "reactions.add": { ok: false, error: "missing_scope" } } });
+  assert.equal(await runtime.onProgress(progressCtx()), null);
+  assert.equal(await runtime.onProgress(progressCtx()), null);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(([method]) => method === "reactions.add"));
+  assert.deepEqual(logs, [["warn", "reactions-missing-scope", "missing_scope", "reinstall the app with reactions:write to get progress reactions"]]);
 });
 
-test("AC-3 a placeholder that is already gone is not an error", async () => {
-  const { runtime, logs } = harness({ handlers: { "chat.delete": { ok: false, error: "message_not_found" } } });
-  const progress = { mode: "placeholder", messageId: "1792559000.000001", pending: true };
-  await runtime.onProgressDone(progressCtx({ progress }));
+test("AC-12 an auth failure logs progress-denied, not a scope hint", async () => {
+  const { runtime, logs } = harness({ handlers: { "reactions.add": { ok: false, error: "invalid_auth" } } });
+  assert.equal(await runtime.onProgress(progressCtx()), null);
+  assert.deepEqual(logs, [["warn", "progress-denied", "invalid_auth"]]);
+});
+
+test("AC-13 already_reacted still returns a reaction so it can be removed later", async () => {
+  const { runtime, calls, logs } = harness({
+    handlers: { "reactions.add": { ok: false, error: "already_reacted" }, "reactions.remove": { ok: true } },
+  });
+  const entry = await runtime.onProgress(progressCtx());
+  assert.deepEqual(entry, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
+  await runtime.onProgressDone(progressCtx({ progress: entry }));
+  assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
   assert.deepEqual(logs, []);
 });
 
@@ -410,9 +419,9 @@ test("the progress emoji is configurable", async () => {
 test("decideProgressMode maps slack errors onto the degradation ladder", () => {
   assert.equal(decideProgressMode(null), "reaction");
   assert.equal(decideProgressMode("already_reacted"), "reaction");
-  assert.equal(decideProgressMode("missing_scope"), "placeholder");
-  assert.equal(decideProgressMode("not_allowed_token_type"), "placeholder");
-  assert.equal(decideProgressMode("invalid_auth"), "placeholder");
+  assert.equal(decideProgressMode("missing_scope"), "denied");
+  assert.equal(decideProgressMode("not_allowed_token_type"), "denied");
+  assert.equal(decideProgressMode("invalid_auth"), "denied");
   assert.equal(decideProgressMode("ratelimited"), "none");
 });
 
@@ -835,6 +844,32 @@ test("TC-MB6 reply and postNotice use the bot token that owns the turn", async (
   assert.ok(posts[1].auth.includes("xoxb-grok"));
   assert.ok(posts[2].auth.includes("xoxb-pi"));
   assert.ok(posts[3].auth.includes("xoxb-grok"));
+});
+
+test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back", async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("reactions.add")) {
+      calls.push({ auth: init.headers.Authorization, body: JSON.parse(init.body) });
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const section = dualBotSection();
+  section.bots.pi.emoji = ":pi:";
+  section.bots.grok.emoji = "grok";
+  section.bots.omp = { appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" };
+  const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
+
+  const pi = await adapter.onProgress({ botId: "pi", chatId: "CTEST", messageId: "1.1" });
+  const grok = await adapter.onProgress({ botId: "grok", chatId: "CTEST", messageId: "1.2" });
+  const omp = await adapter.onProgress({ botId: "omp", chatId: "CTEST", messageId: "1.3" });
+  assert.deepEqual(pi, { mode: "reaction", messageId: "1.1", name: "pi" });
+  assert.deepEqual(grok, { mode: "reaction", messageId: "1.2", name: "grok" });
+  assert.deepEqual(omp, { mode: "reaction", messageId: "1.3", name: "thinking_face" });
+  assert.deepEqual(calls.map((c) => c.body.name), ["pi", "grok", "thinking_face"]);
+  assert.ok(calls[0].auth.includes("xoxb-pi"));
+  assert.ok(calls[1].auth.includes("xoxb-grok"));
+  assert.ok(calls[2].auth.includes("xoxb-omp"));
 });
 
 test("TC-MB6b inbound events carry botId in the session key", async () => {
