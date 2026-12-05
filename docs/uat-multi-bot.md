@@ -269,7 +269,7 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-38（AC-13）stall 根通知的回帖。** 触发一条 stall 通知，回一句「kill」。预期：进入 `slack-<stall ts>-<bot>` 新会话，通知正文里的 job id 能被读到，`job cancel <id>` 真的终止那一轮。
 - **UAT-39（AC-6）thread 内通知不抢 thread。** `notice emit --thread <已有 thread 的根 ts>`。预期：消息落在该 thread 内；该 thread 的 speaker 不变；后续裸跟帖仍归原 speaker。
 - **UAT-40（AC-9 / AC-10）成员失败按多 bot。** 单测覆盖；真 Slack 只在 bot 被踢/加入后复核一条，不专门造 API 失败。
-- **UAT-41（sender context）bot 互评时的 prompt。** 让 pi 在 thread 里 `@grok`；grok 的 `!full` prompt 首段是 `<message_sender>`，`user_identify: grok:<id>`、`user_type: bot`，随后是 `<message_content>`；人对当前发言人的下一轮是 `user_identify: Hao:<id>`、`user_type: user`。回复按 common 铁律 @ 该 `user_identify`。单测覆盖拼串。
+- **UAT-41（sender context）bot 互评时的 prompt。** 让 pi 在 thread 里 `@grok`；grok 的 `!full` prompt 首段是 `<message_sender>`，`user_identify: grok:<id>`、`user_type: bot`，随后是 `<message_content>`；人对当前发言人的下一轮是 `user_identify: Hao:<id>`、`user_type: human`。回复按 common：想请谁回复才 @；只是告知/结束不 @。单测覆盖拼串。
 
 ### 7.1 执行记录
 

@@ -897,7 +897,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const text = composeText(stripped, parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
         const authorBotId = botIdByUser.get(event.user) ?? null;
-        const authorType = authorBotId ? "bot" : "user";
+        const authorType = authorBotId ? "bot" : "human";
         const authorIdentify = authorBotId
           ? (identityForBot(authorBotId) ?? String(event.user ?? ""))
           : await identity.for(event.user, { botToken: bot?.botToken });

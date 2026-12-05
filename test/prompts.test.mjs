@@ -80,8 +80,10 @@ test("TC-P16 reply rules key the @ on the sender, without hop numbers", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
   const reply = common.slice(common.indexOf("## 回复规则"));
   assert.doesNotMatch(common, /## 派发规则/);
-  assert.match(reply, /给谁看的回复，就 @ 该条的 `user_identify`/);
-  assert.match(reply, /不管是 bot 还是 user/);
+  assert.match(reply, /想让谁回复，才 @ 谁的 `user_identify`/);
+  assert.match(reply, /只是告知、汇报、结束，不要 @/);
+  assert.match(reply, /bot 只会对 @ 它的消息回复/);
+  assert.match(reply, /对 human，@ 是提醒/);
   assert.match(reply, /只写 @名字 不算 mention/);
   assert.doesNotMatch(reply, /多 bot 频道/);
   assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");

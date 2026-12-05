@@ -980,8 +980,8 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   assert.equal(byBot.grok.session, byBot.grok.key);
   assert.equal(byBot.pi.authorBotId, null, "a human author has no bot id");
   assert.equal(byBot.grok.authorBotId, null, "a human author has no bot id");
-  assert.equal(byBot.pi.authorType, "user");
-  assert.equal(byBot.grok.authorType, "user");
+  assert.equal(byBot.pi.authorType, "human");
+  assert.equal(byBot.grok.authorType, "human");
 });
 
 test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async () => {

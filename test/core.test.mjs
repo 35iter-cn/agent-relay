@@ -2670,12 +2670,14 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
   });
 });
 
-test("TC-54 a later turn carries the address card, not the full common", async () => {
+test("TC-54 a later turn carries the sender context, not the full common", async () => {
   const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
-  await core.handle(inbound({ text: "hello" }));
+  await core.handle(inbound({ text: "hello", authorIdentify: "Hao:U-HAO", authorType: "human" }));
   await tick();
   const [text] = prompts();
   assert.match(text, /^<message_sender>/);
+  assert.match(text, /user_identify: Hao:U-HAO/, "createJob keeps the resolved sender");
+  assert.match(text, /user_type: human/);
   assert.match(text, /hello/);
   assert.doesNotMatch(text, /## 回复规则/);
   assert.doesNotMatch(text, /## 你的处境/);
