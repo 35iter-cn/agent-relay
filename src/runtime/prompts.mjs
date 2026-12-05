@@ -58,7 +58,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const userIdentify = inbound?.authorIdentify
       ?? (authorBotId ? adapter?.identityFor?.(authorBotId) : null)
       ?? String(inbound?.authorId ?? "unknown");
-    const userType = inbound?.authorType ?? (authorBotId ? "bot" : "user");
+    const userType = inbound?.authorType ?? (authorBotId ? "bot" : "human");
     return {
       platform,
       cli,
