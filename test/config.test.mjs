@@ -55,7 +55,7 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
     budget: { graceMs: 600_000 },
     maxRelayHops: 60,
     loop: { noticeMs: 2_700_000, renoticeMs: 7_200_000, noticeMax: 3, parkMs: 21_600_000 },
-    restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
+    restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
     opencode: { transport: "http" },
     pool: { enabled: false, maxSessions: 3, maxAgeMs: 14_400_000, firstFrameMs: 1_800_000 },
   });

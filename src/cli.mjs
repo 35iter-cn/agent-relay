@@ -336,7 +336,7 @@ export function readRestartSlot(config, platform) {
 export async function requestRestartAll(config, flags, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   const paths = deps.PLATFORMS ?? PLATFORMS;
-  const fallbackWait = config.options?.relay?.restart?.waitMs ?? 3_600_000;
+  const fallbackWait = config.options?.relay?.restart?.waitMs ?? 0;
   let ask = fallbackWait;
   if (flags.wait === "0") ask = 0;
   else if (flags.wait !== undefined) {
