@@ -31,8 +31,6 @@ const DOWNLOAD_TIMEOUT_MS = 15_000;
 export const FILES_ALERT = "relay: Slack 附件下载失败，检查 app 是否有 files:read 且已 Reinstall";
 
 export const PROGRESS_EMOJI = "thinking_face";
-export const RECEIPT_EMOJI = "inbox_tray";
-const PLACEHOLDER_TEXT = "正在处理…";
 const ROUTE_FALLBACK_ERRORS = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
 const PERMANENT_REPLY_ERRORS = new Set([
   "invalid_thread_ts",
@@ -51,12 +49,13 @@ const LOCATE_SKEW_MS = 5_000;
 const LOCATE_MIN_CHARS = 24;
 const LOCATE_LIMIT = 50;
 const PERMISSION_ERRORS = new Set(["missing_scope", "not_allowed_token_type", "invalid_auth", "not_authed", "account_inactive", "token_revoked"]);
+const REACTION_SCOPE_ERRORS = new Set(["missing_scope", "not_allowed_token_type"]);
 const ALREADY_PROGRESSED = new Set(["already_reacted"]);
 const ALREADY_CLEANED = new Set(["no_reaction", "message_not_found"]);
 
 export function decideProgressMode(error) {
   if (!error || ALREADY_PROGRESSED.has(error)) return "reaction";
-  if (PERMISSION_ERRORS.has(error)) return "placeholder";
+  if (PERMISSION_ERRORS.has(error)) return "denied";
   return "none";
 }
 
@@ -126,6 +125,34 @@ export async function sendMarkdown(api, method, { text, ...rest }, log = () => {
 }
 
 export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
+  let effectiveEmoji = emoji;
+  let fallbackLogged = false;
+  let permissionLogged = false;
+
+  async function addReaction(ctx, name) {
+    const target = { channel: ctx?.chatId ?? channel, timestamp: ctx.messageId, name };
+    const res = await api("reactions.add", target);
+    if (!res.ok && res.error === "invalid_name" && name !== PROGRESS_EMOJI) {
+      if (!fallbackLogged) {
+        log("warn", "emoji-fallback", name, PROGRESS_EMOJI);
+        fallbackLogged = true;
+      }
+      effectiveEmoji = PROGRESS_EMOJI;
+      return { res: await api("reactions.add", { ...target, name: PROGRESS_EMOJI }), name: PROGRESS_EMOJI };
+    }
+    return { res, name };
+  }
+
+  function logDenied(error) {
+    if (permissionLogged) return;
+    permissionLogged = true;
+    if (REACTION_SCOPE_ERRORS.has(error)) {
+      log("warn", "reactions-missing-scope", error, "reinstall the app with reactions:write to get progress reactions");
+    } else {
+      log("warn", "progress-denied", error);
+    }
+  }
+
   async function postMessage(ctx, text) {
     const target = ctx?.chatId ?? channel;
     const params = { channel: target, text, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) };
@@ -138,15 +165,6 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
   return {
     async reply(ctx, text) {
       if (!api) throw deliveryError("no SLACK_BOT_TOKEN", { retryable: false, code: "no-token" });
-      const entry = ctx.progress;
-      if (entry?.mode === "placeholder" && entry.messageId && entry.pending) {
-        const patched = await sendMarkdown(api, "chat.update", { channel: ctx?.chatId ?? channel, ts: entry.messageId, text }, log);
-        if (patched.ok) {
-          entry.pending = false;
-          return { messageId: entry.messageId, patched: true };
-        }
-        log("warn", "placeholder-update", patched.error);
-      }
       try {
         return await postMessage(ctx, text);
       } catch (error) {
@@ -165,15 +183,12 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
 
     async onProgress(ctx) {
       if (!api || !ctx.messageId) return null;
-      const res = await api("reactions.add", { channel: ctx?.chatId ?? channel, timestamp: ctx.messageId, name: emoji });
+      const { res, name } = await addReaction(ctx, effectiveEmoji);
       const mode = decideProgressMode(res.ok ? null : res.error);
-      if (mode === "reaction") return { mode: "reaction", messageId: ctx.messageId, name: emoji };
-      if (mode === "placeholder") {
-        const sent = await api("chat.postMessage", { channel: ctx?.chatId ?? channel, text: PLACEHOLDER_TEXT, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) }).catch((error) => {
-          log("warn", "placeholder", String(error?.message ?? error));
-          return { ok: false };
-        });
-        if (sent.ok) return { mode: "placeholder", messageId: sent.ts, pending: true };
+      if (mode === "reaction") return { mode: "reaction", messageId: ctx.messageId, name };
+      if (mode === "denied") {
+        logDenied(res.error);
+        return null;
       }
       log("warn", "progress-unavailable", res.error ?? "unknown");
       return null;
@@ -181,20 +196,21 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
 
     async addReceipt(ctx) {
       if (!api || !ctx.messageId) return null;
-      const res = await api("reactions.add", { channel: ctx?.chatId ?? channel, timestamp: ctx.messageId, name: RECEIPT_EMOJI });
-      if (!res.ok && !ALREADY_CLEANED.has(res.error)) {
-        log("warn", "receipt-add", res.error);
+      const { res, name } = await addReaction(ctx, effectiveEmoji);
+      if (!res.ok && !ALREADY_PROGRESSED.has(res.error) && !ALREADY_CLEANED.has(res.error)) {
+        if (PERMISSION_ERRORS.has(res.error)) logDenied(res.error);
+        else log("warn", "receipt-add", res.error);
         return null;
       }
       // The receipt remembers where it was put: it is removed long after the inbound
       // context is gone, and the fallback channel is the default group, not this message's.
-      return { messageId: ctx.messageId, name: RECEIPT_EMOJI, chatId: ctx?.chatId ?? channel };
+      return { messageId: ctx.messageId, name, chatId: ctx?.chatId ?? channel };
     },
 
     async removeReceipt(ctx) {
       const receipt = ctx.receipt;
       if (!api || !receipt?.messageId) return;
-      const res = await api("reactions.remove", { channel: ctx?.chatId ?? receipt.chatId ?? channel, timestamp: receipt.messageId, name: receipt.name ?? RECEIPT_EMOJI });
+      const res = await api("reactions.remove", { channel: ctx?.chatId ?? receipt.chatId ?? channel, timestamp: receipt.messageId, name: receipt.name ?? effectiveEmoji });
       if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "receipt-remove", res.error);
     },
 
@@ -202,13 +218,8 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
       const entry = ctx.progress;
       if (!api || !entry) return;
       if (entry.mode === "reaction") {
-        const res = await api("reactions.remove", { channel: ctx?.chatId ?? channel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? emoji });
+        const res = await api("reactions.remove", { channel: ctx?.chatId ?? channel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? effectiveEmoji });
         if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "progress-remove", res.error);
-        return;
-      }
-      if (entry.mode === "placeholder" && entry.messageId && entry.pending) {
-        const res = await api("chat.delete", { channel: ctx?.chatId ?? channel, ts: entry.messageId });
-        if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "progress-delete", res.error);
       }
     },
   };
@@ -431,7 +442,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const allowedUser = section?.allowedUser ?? null;
   const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
   const denied = new Set(section?.listen?.deny ?? []);
-  const progressEmoji = PROGRESS_EMOJI;
   const log = baseLog;
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
   const Socket = deps.WebSocket ?? WebSocket;
@@ -754,7 +764,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       api: bot.botToken ? apiFor(bot.botToken) : null,
       log,
       channel,
-      emoji: progressEmoji,
+      emoji: bot.emoji ?? PROGRESS_EMOJI,
     }));
     mediaUploaders.set(id, createMediaUploader({
       channel,

@@ -192,11 +192,18 @@ export function normalizeSlackSection(section, { defaultWorkerBin = "pi" } = {})
     } else if (typeof workerBin !== "string" || !workerBin.trim()) {
       problems.push(`slack.bots.${id}.worker.bin: expected a non-empty string`);
     }
+    let emoji = entry.emoji;
+    if (emoji !== undefined && typeof emoji !== "string") {
+      problems.push(`slack.bots.${id}.emoji: expected a string`);
+      emoji = undefined;
+    }
+    const cleanEmoji = typeof emoji === "string" ? emoji.trim().replace(/^:|:$/g, "") : "";
     bots[id] = {
       appToken: String(appToken ?? "").trim(),
       botToken: String(botToken ?? "").trim(),
       botUser: String(botUser ?? "").trim(),
       worker: { bin: String(workerBin ?? "").trim() || defaultWorkerBin },
+      ...(cleanEmoji ? { emoji: cleanEmoji } : {}),
     };
   }
   if (!Object.keys(bots).length && !problems.length) problems.push("slack.bots: at least one bot required");
