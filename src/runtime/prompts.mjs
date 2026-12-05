@@ -55,17 +55,21 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   function values({ platform, adapter, inbound, notice = null, loop = null, extra = null }) {
     const authorBotId = inbound?.authorBotId ?? null;
-    const userIdentify = inbound?.authorIdentify
-      ?? (authorBotId ? adapter?.identityFor?.(authorBotId) : null)
-      ?? String(inbound?.authorId ?? "unknown");
+    const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
+    const userId = String(inbound?.authorId ?? "");
     const userType = inbound?.authorType ?? (authorBotId ? "bot" : "human");
+    const selfLabel = String(adapter?.identityFor?.(inbound?.botId) ?? "");
+    const selfCut = selfLabel.lastIndexOf(":");
+    const selfUserId = selfCut > 0 ? selfLabel.slice(selfCut + 1) : "unknown";
     return {
       platform,
       cli,
       config_dir: configDir,
       surface: adapter?.surface ?? "本会话",
-      self: adapter?.identityFor?.(inbound?.botId) ?? "未提供",
-      user_identify: userIdentify,
+      self_username: inbound?.botId ?? "unknown",
+      self_user_id: selfUserId,
+      username,
+      user_id: userId,
       user_type: userType,
       user_message: inbound?.text ?? "",
       notice_id: notice?.id ?? "",

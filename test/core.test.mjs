@@ -49,7 +49,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const sectionsDir = join(promptsDir, "sections");
   mkdirSync(sectionsDir, { recursive: true });
   writeFileSync(join(sectionsDir, "10-common.md"), "COMMON user={{user_message}} surface={{surface}} cli={{cli}}");
-  writeFileSync(join(sectionsDir, "11-message-sender.md"), "<message_sender>\nuser_identify: {{user_identify}}\nuser_type: {{user_type}}\n</message_sender>");
+  writeFileSync(join(sectionsDir, "11-message-sender.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>");
   writeFileSync(join(sectionsDir, "20-platform-slack.md"), "REPLY slack");
   writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
   writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV platform={{platform}}");
@@ -2672,11 +2672,12 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
 
 test("TC-54 a later turn carries the sender context, not the full common", async () => {
   const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
-  await core.handle(inbound({ text: "hello", authorIdentify: "Hao:U-HAO", authorType: "human" }));
+  await core.handle(inbound({ text: "hello", authorUsername: "Hao", authorId: "u-ok", authorType: "human" }));
   await tick();
   const [text] = prompts();
   assert.match(text, /^<message_sender>/);
-  assert.match(text, /user_identify: Hao:U-HAO/, "createJob keeps the resolved sender");
+  assert.match(text, /username: Hao/, "createJob keeps the resolved sender");
+  assert.match(text, /user_id: u-ok/);
   assert.match(text, /user_type: human/);
   assert.match(text, /hello/);
   assert.doesNotMatch(text, /## 回复规则/);

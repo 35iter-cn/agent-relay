@@ -105,7 +105,7 @@ for f in glob.glob(os.path.expanduser('~/.config/agent-relay/threads/*.json')):
 grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1，且不是只在模板文本里出现
 ```
 
-预期：**每轮（含只有一条消息的首轮）都有这个 bot 的 cursor**；窗口从它自己上一条消息之后起算；**它自己的回复不出现在自己的窗口里**；author 与正文提及都是 `name:id`（`Hao:U…` / `pi:U…`），解析不出来才退成 `unknown:<id>`；
+预期：**每轮（含只有一条消息的首轮）都有这个 bot 的 cursor**；窗口从它自己上一条消息之后起算；**它自己的回复不出现在自己的窗口里**；消息带 `username` / `user_id` / `user_type`，正文提及保持 `<@U…>`，解析不出来才把 `username` 退成 `unknown`；
 读不到的 thread 返回 `{ok:false,error,hint}` 而不是报错崩掉。
 
 **UAT-9（AC-10）grok 只投结论，不投过程句。**
@@ -133,8 +133,8 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 | 现象 | 原因 / 处置 |
 | --- | --- |
 | 打开 Slack 就跳「正在启动桌面应用」 | 用了 `/archives/…` 链接；改用 `app.slack.com/client/…` |
-| 多 bot 频道里 `@` 了却没反应 | 要写 `@名字:ID`（relay 发出去时换成 `<@U…>`），纯文本 `@name` 不算 mention |
-| 代码块/行内代码里的 `<@U…>` 显示成字面量 | Slack 不解析代码里的 mention；relay 也不展开代码里的 `名字:ID`——地址不要用反引号包 |
+| 多 bot 频道里 `@` 了却没反应 | 要写 Slack 原生 `<@U…>`；纯文本 `@name` / `@name:id` 不算 mention |
+| 行内代码里的 `<@U…>` 显示成字面量 | 整段 code span 只有 `<@U…>` 时，relay 会去掉外层反引号；span 里还有别的字、以及围栏代码块，保持原样 |
 | 浏览器里「发出去了」，Slack 却没有 | 线程面板可能还在加载或焦点错位；用 API 复核 `conversations.replies`，必要时点发送按钮再按 Enter |
 | worker 里 `agent-relay` 没有新子命令 | daemon 跑 worktree，但 PATH 先命中主检出；检查 `~/.config/agent-relay/bin/agent-relay` 是否指向当前 cli.mjs |
 | 同一轮读两次 `thread read`，第二次是空的 | 游标读后即前移；这是设计，不是 bug |
@@ -269,7 +269,7 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-38（AC-13）stall 根通知的回帖。** 触发一条 stall 通知，回一句「kill」。预期：进入 `slack-<stall ts>-<bot>` 新会话，通知正文里的 job id 能被读到，`job cancel <id>` 真的终止那一轮。
 - **UAT-39（AC-6）thread 内通知不抢 thread。** `notice emit --thread <已有 thread 的根 ts>`。预期：消息落在该 thread 内；该 thread 的 speaker 不变；后续裸跟帖仍归原 speaker。
 - **UAT-40（AC-9 / AC-10）成员失败按多 bot。** 单测覆盖；真 Slack 只在 bot 被踢/加入后复核一条，不专门造 API 失败。
-- **UAT-41（sender context）bot 互评时的 prompt。** 让 pi 在 thread 里 `@grok`；grok 的 `!full` prompt 首段是 `<message_sender>`，`user_identify: grok:<id>`、`user_type: bot`，随后是 `<message_content>`；人对当前发言人的下一轮是 `user_identify: Hao:<id>`、`user_type: human`。回复按 common：想请谁回复才 @；只是告知/结束不 @。单测覆盖拼串。
+- **UAT-41（sender context）bot 互评时的 prompt。** 让 pi 在 thread 里用 `<@U…>` 叫 grok；grok 的 `!full` prompt 首段是 `<message_sender>`，`username: grok`、`user_id: <id>`、`user_type: bot`，随后是 `<message_content>`；人对当前发言人的下一轮是 `username: Hao`、`user_id: <id>`、`user_type: human`。`thread read` 同时返回 `members`（`username` / `user_id` / `user_type`）和 `members_more`；正文 mention 保持 `<@U…>`。回复按 common：要给 bot 回复就写 `<@U…>`；只是告知/结束不 @。单测覆盖拼串。
 
 ### 7.1 执行记录
 

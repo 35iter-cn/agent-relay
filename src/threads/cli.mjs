@@ -1,7 +1,7 @@
 import { parseFlags } from "../shared/flags.mjs";
 import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "./model.mjs";
 import { readThreadStore, threadStoreFile, writeThreadStore } from "./store.mjs";
-import { fetchThreadReplies } from "./slack.mjs";
+import { fetchConversationMembers, fetchThreadReplies } from "./slack.mjs";
 import { createIdentityResolver } from "./identity.mjs";
 
 export const THREAD_ACTIONS = new Set(["read", "help"]);
@@ -12,7 +12,7 @@ export function threadUsage() {
     "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]",
     "",
     "读一条 Slack thread 的增量：默认 JSON，默认返回 thread 里的全部消息，含 bot 自身。",
-    "每条消息带 user_identify（name:id）与 user_type（human|bot）；按这两个字段区分谁说的。",
+    "每条消息带 id（ts）/ username / user_id / user_type；members 是频道成员，members_more 表示还有下一页。",
     "channel / thread / bot 缺省时取 AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT。",
     "--through <ts> 读到这个消息为止（含）：唤醒轮只看触发它的那条及更早的消息。",
   ].join("\n");
@@ -63,6 +63,35 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: bound ?? newestTs(store.messages) });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
+
+  async function person(id, isBot = false) {
+    const owner = Object.entries(bots).find(([, bot]) => bot?.botUser === String(id))?.[0] ?? null;
+    const label = String(await identity.for(id, { botToken: bots[botId]?.botToken }));
+    const cut = label.lastIndexOf(":");
+    return {
+      username: owner ?? (cut > 0 ? label.slice(0, cut) : label),
+      user_id: String(id),
+      user_type: owner || isBot ? "bot" : "human",
+    };
+  }
+
+  let memberIds = [];
+  let membersMore = false;
+  try {
+    const got = await fetchConversationMembers({ channel, botToken: bots[botId]?.botToken, ...(fetchFn ? { fetchFn } : {}) });
+    memberIds = got.members;
+    membersMore = got.more;
+  } catch (caught) {
+    log("warn", "thread-members", channel, String(caught?.message ?? caught));
+  }
+  const members = await Promise.all(memberIds.map((id) => person(id)));
+  const messages = await Promise.all(
+    window.messages.map(async (message) => ({
+      id: message.id,
+      ...(await person(message.author, message.isBot || botUsers.has(message.author))),
+      content: message.content,
+    })),
+  );
   return {
     ok: true,
     channel,
@@ -71,14 +100,9 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
     latest: window.latest,
     cursor: store.cursors[botId] ?? null,
     stale,
-    messages: await Promise.all(
-      window.messages.map(async (message) => ({
-        id: message.id,
-        user_identify: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
-        user_type: message.isBot || botUsers.has(message.author) ? "bot" : "human",
-        content: await identity.clean(message.content, { botToken: bots[botId]?.botToken }),
-      })),
-    ),
+    messages,
+    members,
+    members_more: membersMore,
   };
 }
 
