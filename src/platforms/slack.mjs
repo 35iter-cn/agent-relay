@@ -1024,7 +1024,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     },
 
     async addReceipt(ctx) {
-      return runtimeFor(ctx).addReceipt(ctx);
+      const id = botIdOf(ctx);
+      const receipt = await runtimeFor(ctx).addReceipt(ctx);
+      return receipt ? { ...receipt, botId: id } : receipt;
     },
 
     async removeReceipt(ctx) {

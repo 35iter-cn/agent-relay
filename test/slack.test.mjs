@@ -872,6 +872,28 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
   assert.ok(calls[2].auth.includes("xoxb-omp"));
 });
 
+test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("reactions.add") || String(url).includes("reactions.remove")) {
+      calls.push({ method: String(url).split("/").pop(), auth: init.headers.Authorization, body: JSON.parse(init.body) });
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const section = dualBotSection();
+  section.bots.grok.emoji = "grok";
+  const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
+
+  const receipt = await adapter.addReceipt({ key: "slack-123-grok", messageId: "1.1", chatId: "CTEST" });
+  assert.equal(receipt.botId, "grok");
+  assert.equal(receipt.name, "grok");
+  await adapter.removeReceipt({ botId: receipt.botId, key: "slack-123-grok", messageId: receipt.messageId, chatId: receipt.chatId, receipt });
+
+  assert.deepEqual(calls.map((c) => [c.method, c.body.name]), [["reactions.add", "grok"], ["reactions.remove", "grok"]]);
+  assert.ok(calls[0].auth.includes("xoxb-grok"));
+  assert.ok(calls[1].auth.includes("xoxb-grok"));
+});
+
 test("TC-MB6b inbound events carry botId in the session key", async () => {
   const messages = [];
   const controller = new AbortController();

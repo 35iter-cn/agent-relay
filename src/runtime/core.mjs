@@ -2854,10 +2854,10 @@ export function createCore({ adapter, config, deps = {} }) {
     return snapshot.kind === "busy" ? { worker, job: active } : null;
   }
 
-  async function addReceipt(inbound) {
+  async function addReceipt(inbound, key = inbound.key ?? null) {
     if (typeof adapter.addReceipt !== "function") return null;
     try {
-      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, chatId: inbound.chatId ?? null, threadId: inbound.threadId ?? null });
+      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, chatId: inbound.chatId ?? null, threadId: inbound.threadId ?? null, key });
       return receipt ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null } : null;
     } catch (error) {
       log("warn", "receipt-add", String(error?.message ?? error));
@@ -2871,9 +2871,15 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!receipts.length) return;
     for (const receipt of receipts) {
       try {
-        // The channel travels with the receipt: by now the job's inbound context is gone,
+        // The channel and bot travel with the receipt: by now the job's inbound context is gone,
         // and a platform's fallback channel is its default group, not this message's.
-        await adapter.removeReceipt?.({ messageId: receipt.messageId ?? null, chatId: receipt.chatId ?? job.inbound?.chatId ?? null, receipt });
+        await adapter.removeReceipt?.({
+          messageId: receipt.messageId ?? null,
+          chatId: receipt.chatId ?? job.inbound?.chatId ?? null,
+          botId: receipt.botId ?? job.inbound?.botId ?? null,
+          key: job.key,
+          receipt,
+        });
       } catch (error) {
         log("warn", "receipt-remove", String(error?.message ?? error));
       }
@@ -2939,7 +2945,7 @@ export function createCore({ adapter, config, deps = {} }) {
       delete state.seen[inbound.dedupeId];
       return false;
     }
-    const receipt = await addReceipt(inbound);
+    const receipt = await addReceipt(inbound, target.job.key);
     target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: inbound.messageId ?? null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false }];
     if (receipt) {
       target.job.receipts = [...(target.job.receipts ?? []), receipt];
