@@ -2264,20 +2264,31 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   // A restart that was asked for and never denied ends here, on the next start — even
-  // when no boot notice is posted (the boot id survives a service restart, so the
-  // notice only fires after a reboot; the slot must close either way).
-  function closeRestartSlot() {
+  // when no boot notice is posted (the boot id survives a service restart, so N1001
+  // only fires after a reboot; the slot must close either way, and N1002 is the
+  // success receipt for a requested restart).
+  async function closeRestartSlot() {
     const req = state.restart;
     if (!req || req.status !== "stopping") return null;
     req.status = "done";
     req.completedAt = isoNow();
-    appendLog({ event: "restart-done", request: req.seq, waitedMs: req.waitedMs ?? 0, finished: req.finishedJobs ?? 0 });
+    const waitedMs = Number(req.waitedMs ?? 0);
+    const finished = Number(req.finishedJobs ?? 0);
+    appendLog({ event: "restart-done", request: req.seq, waitedMs, finished });
     save();
+    const at = now();
+    const parts = [`request ${req.seq}`, `waited ${Math.round(waitedMs / 1000)}s`, `finished ${finished}`];
+    if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);
+    try {
+      await notices.emit({ head: messageText("N1002", at), text: parts.join(" · "), group: SYSTEM_GROUP, at });
+    } catch (error) {
+      log("warn", "restart-done-notice", String(error?.message ?? error));
+    }
     return req;
   }
 
   async function onReady() {
-    closeRestartSlot();
+    await closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();
     if (!bootId) {

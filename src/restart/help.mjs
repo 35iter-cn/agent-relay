@@ -8,9 +8,9 @@ export const RESTART_VERBS = [
       "every platform, no flag needed: one request per daemon",
       "returns as soon as the request is queued; the waiting happens in the daemon",
       "a daemon restarts once it has nothing queued or running, plus a settle window",
-      "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d; 0 waits with no deadline; default 1h",
-      "a second request replaces the first: one slot, seq grows, the deadline restarts",
-      "the receipt follows in the system group; the boot notice closes it",
+      "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d; 0 waits with no deadline; default 0",
+      "a second request replaces the first: one slot, seq grows, a positive deadline restarts",
+      "the new instance posts N1002 to the system group when the requested restart finishes",
     ],
     example: "restart --wait 30m --reason \"after the release build\"",
   },
@@ -24,8 +24,8 @@ const SECTIONS = [
     heading: "limits",
     lines: [
       "one restart slot per platform; there is no queue to drain",
-      "a request that never finds an idle platform expires at its deadline and restarts nothing",
-      "the wait is bounded by the configured default (1h) unless --wait 0 says otherwise",
+      "default wait is 0 (no deadline); a positive --wait expires if the platform never idles",
+      "without a deadline the slot ends when idle, a newer request replaces it, or someone cancels",
     ],
   },
   { heading: "exit", lines: ["0 queued on every platform | 1 a platform was restarted directly or skipped | 3 a platform refused"] },
@@ -33,7 +33,7 @@ const SECTIONS = [
 
 const SUMMARY = [
   "restart the whole relay with one call: each daemon waits for its own rounds to finish",
-  "the daemon decides when it is idle; the new instance reports the restart",
+  "the daemon decides when it is idle; the new instance posts N1002 on success",
   "no platform flag, no second entry point",
 ];
 

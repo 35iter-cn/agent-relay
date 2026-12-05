@@ -22,7 +22,9 @@ export const DEFAULTS = {
     /** Bot→bot handoffs allowed in one thread before a person speaks again. */
     maxRelayHops: 60,
     loop: { noticeMs: 45 * 60_000, renoticeMs: 2 * 3_600_000, noticeMax: 3, parkMs: 6 * 3_600_000 },
-    restart: { waitMs: 3_600_000, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
+    // waitMs 0 = no deadline; the slot ends when the platform is idle, a newer
+    // request replaces it, or someone cancels. A positive wait still expires.
+    restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
     // opencode talks to a private `opencode serve` over HTTP/SSE; `acp` is the rollback.
     opencode: { transport: "http" },
     // ACP session pool (grok). Worker idle/synthetic settle defaults live under relay.worker.

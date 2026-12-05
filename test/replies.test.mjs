@@ -13,7 +13,7 @@ const HEAD = /^[EN]\d{4}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} /;
 configureTimeZone("Asia/Shanghai");
 const AT = Date.parse("2026-12-04T01:12:33Z");
 
-test("TC-REPLY1 the table holds the fifteen codes the runtime can say", () => {
+test("TC-REPLY1 the table holds the codes the runtime can say", () => {
   assert.deepEqual(Object.keys(MESSAGES).sort(), [
     "E1001",
     "E1002",
@@ -26,6 +26,7 @@ test("TC-REPLY1 the table holds the fifteen codes the runtime can say", () => {
     "E5002",
     "E6001",
     "N1001",
+    "N1002",
     "N2001",
     "N2002",
     "N3001",
@@ -33,7 +34,7 @@ test("TC-REPLY1 the table holds the fifteen codes the runtime can say", () => {
     "N4001",
     "N9000",
   ]);
-  assert.equal(new Set(Object.keys(MESSAGES)).size, 17);
+  assert.equal(new Set(Object.keys(MESSAGES)).size, 18);
 });
 
 test("TC-REPLY2 every head is code, local time with an offset, and one short sentence", () => {

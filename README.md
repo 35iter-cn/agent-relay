@@ -54,6 +54,7 @@ The complete code table:
 | `E5001` | conversation | 这次被中止了 | — | `job cancel`, stall, budget, `job restart`, relay restart |
 | `E5002` | system | 这轮 loop 被中止了 | `job-… · <loop id> 第 <n> 轮` | a loop round was terminated |
 | `N1001` | system | relay 已启动 | — | the process starts with a new boot id |
+| `N1002` | system | relay 已重启 | `request N · waited Xs · finished M` | a requested `agent-relay restart` finished; service restart does not change boot id |
 | `N2001` | system | loop 已暂停 | `<loop id>` | three failed rounds, or a retired schedule |
 | `N2002` | system | loop 触发限速 | `<loop id>` | the per-hour loop round limit is reached |
 | `N3001` | system | 任务卡住了 | `job-…` or `job-… · <loop id> 第 <n> 轮` | first-frame timeout, silence, an open tool |
@@ -382,7 +383,7 @@ you want to change, under `relay`:
 | `budget.graceMs` | 10m | how long a round that is mid-tool may overrun its budget |
 | `maxRelayHops` | 60 | bot→bot handoffs allowed in one thread before a person speaks again; the first refused handoff posts one visible notice in the thread |
 | `loop.noticeMs` / `renoticeMs` / `noticeMax` / `parkMs` | 45m / 2h / 3 / 6h | a loop round's running notice, reminder, count and park |
-| `restart.waitMs` / `settleMs` / `healthMs` | 1h / 15s / 60s | default wait for an idle platform, quiet window, and how long the executor waits for a new `MainPID` |
+| `restart.waitMs` / `settleMs` / `healthMs` | 0 / 15s / 60s | default wait for an idle platform (0 = no deadline), quiet window, and how long the executor waits for a new `MainPID` |
 | `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
 | `opencode.transport` | `http` | how the `opencode` bot reaches the agent: `http` runs one private `opencode serve` per bot and speaks to it over HTTP/SSE (server-initiated turns included); `acp` is the one-release rollback to `opencode acp` |
@@ -431,19 +432,20 @@ settle window exists because `applyWorkerResult()` saves the new status *before*
 awaiting the delivery: a job that finished mid-check is still a reply on its way
 out.
 
-The wait is bounded by `relay.restart.waitMs` (1h by default); `--wait 0` waits with
-no deadline, `--wait 30m` says how long to try. A request that never finds an idle
-platform expires and restarts nothing. A second request replaces the first — one slot
-per platform, `seq` grows, the deadline restarts, and a request that arrives while a
-restart is already in flight becomes the next one.
+The wait defaults to `relay.restart.waitMs` (`0` = no deadline); `--wait 0` is the
+same, `--wait 30m` sets a positive deadline. A request with a deadline that never
+finds an idle platform expires and restarts nothing; with no deadline it stays
+pending until the platform is idle, a newer request replaces it, or someone cancels.
+A second request replaces the first — one slot per platform, `seq` grows, and a
+request that arrives while a restart is already in flight becomes the next one.
 
 The daemon that takes the request does not perform the restart itself: it spawns a
 one-shot `relay-restart-<platform>` unit that runs `agent-relay restart --execute`,
 which restarts `agent-relay@<platform>` and requires both `is-active` and a changed
-`MainPID` within `relay.restart.healthMs` (60s). Success is silent in the channel —
-the new instance posts `N1001` on a new boot id, and the completion line (request,
-wait, rounds finished) goes to the log; a failed or expired restart posts `E6001` to
-the system group.
+`MainPID` within `relay.restart.healthMs` (60s). On success the new instance posts
+`N1002` to the system group (request / waited / finished); `N1001` still only fires
+when the boot id changes (whole-machine reboot). A failed or expired restart posts
+`E6001` to the system group.
 
 Spawning that unit is confirmed, not assumed. `systemd-run` runs with `--no-block`
 and its own exit is awaited, bounded by `relay.restart.spawnMs` (15s): exit 0 means
@@ -453,9 +455,10 @@ academic — the caller can be a transient unit that exits immediately, and its 
 takes an unanswered bus request with it. The daemon waits for the same exit and
 falls back to `systemctl --user restart` when the one-shot unit could not be
 registered.
-Everything the restart says is in the system group: `N1001` for a boot, `E6001` for
-an expiry or a failed restart. The resume prompt the kernel prepends to a restarted
-round is the only message template left in `src/prompts/messages/`.
+Everything the restart says is in the system group: `N1002` when a requested restart
+finishes, `N1001` on a new boot id, `E6001` for an expiry or a failed restart. The
+resume prompt the kernel prepends to a restarted round is the only message template
+left in `src/prompts/messages/`.
 
 `agent-relay-upgrade` and `scripts/relay-upgrade.sh` are gone as of this verb: one
 entry point, no shim.

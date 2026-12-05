@@ -214,23 +214,27 @@ test("TC-RS8 a request that arrives during a restart becomes the next one", asyn
   assert.equal(core.state.restart.status, "pending");
 });
 
-test("TC-RS9b a service restart closes the slot even when no boot notice is posted", async () => {
-  // The boot id survives a service restart, so the boot notice usually does not fire;
-  // the slot still has to close, or `restart status` says "stopping" forever.
-  const { core, logEvents, send } = harness({ state: { meta: { schemaVersion: 5, jobSeq: 0, noticeSeq: 0, loopRoundStamps: [], bootNotice: { bootId: "b1", at: "2026-11-20T01:00:00.000Z" } } } });
-  await send({ op: "restart", waitMs: 3_600_000 });
+test("TC-RS9b a service restart closes the slot and posts N1002 when boot id is unchanged", async () => {
+  // The boot id survives a service restart, so N1001 does not fire; N1002 is the
+  // success receipt, and the slot still has to close or `restart status` sticks.
+  const { core, notices, logEvents, send } = harness({ state: { meta: { schemaVersion: 5, jobSeq: 0, noticeSeq: 0, loopRoundStamps: [], bootNotice: { bootId: "b1", at: "2026-11-20T01:00:00.000Z" } } } });
+  await send({ op: "restart", waitMs: 3_600_000, reason: "deploy" });
   await core.checkRestart();
   assert.equal(core.state.restart.status, "stopping");
   assert.equal(await core.onReady(), false, "no boot notice: the boot id did not change");
   assert.equal(core.state.restart.status, "done");
   assert.equal(logEvents().filter((event) => event.event === "restart-done").length, 1);
+  assert.match(noticeText(notices), /^N1002:.* relay 已重启$/m);
+  assert.ok(notices.some((item) => item.group === "system" && /request 1/.test(item.text ?? "") && /reason deploy/.test(item.text ?? "")));
+  assert.doesNotMatch(noticeText(notices), /N1001/);
 });
 
-test("TC-RS9 the boot notice closes a requested restart", async () => {
+test("TC-RS9 the boot notice and N1002 both fire when a requested restart lands on a new boot id", async () => {
   const { core, notices, send } = harness();
   await send({ op: "restart", waitMs: 3_600_000 });
   await core.checkRestart();
   assert.equal(await core.onReady(), true);
+  assert.match(noticeText(notices), /^N1002:.* relay 已重启$/m);
   assert.match(noticeText(notices), /^N1001:.* relay 已启动$/m);
   assert.equal(core.state.restart.status, "done");
 });
@@ -353,13 +357,15 @@ test("TC-RS14 status reads each platform's slot, and cancel goes through the dae
   assert.match(cancelled.out, /slack: daemon not running; nothing to cancel/);
 });
 
-test("TC-RS15 the restart shows a human two messages, both in the system group and in Chinese", async () => {
+test("TC-RS15 a requested restart posts N1002 then N1001 on a new boot, both system and Chinese", async () => {
   const { core, notices, send } = harness();
   await send({ op: "restart", waitMs: 3_600_000 });
   await core.checkRestart();
   await core.onReady();
   const rows = notices.filter((item) => item.key === "notice");
-  assert.equal(rows.length, 1, "only the boot notice is posted here");
+  assert.equal(rows.length, 2, "restart-complete then boot");
+  assert.match(rows[0].text, /^N1002:.* relay 已重启/m);
+  assert.match(rows[1].text, /^N1001:.* relay 已启动/m);
   for (const row of rows) assert.equal(row.group, "system");
   for (const row of rows) assert.match(row.text, /[\u4e00-\u9fff]/);
 
