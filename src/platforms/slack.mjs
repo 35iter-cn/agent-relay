@@ -441,6 +441,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const channel = defaultTarget.chatId ?? null;
   const allowedUser = section?.allowedUser ?? null;
   const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
+  const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
   const denied = new Set(section?.listen?.deny ?? []);
   const log = baseLog;
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
@@ -895,6 +896,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           dedupeId: `${botId}:${event.ts}`,
           messageId: event.ts,
           authorId: event.user,
+          authorBotId: botIdByUser.get(event.user) ?? null,
           relayed: Boolean(verdict.relayed),
           mentioned,
           text,

@@ -900,7 +900,7 @@ export function createCore({ adapter, config, deps = {} }) {
       };
       return typeof built?.then === "function" ? built.then(render) : render(built);
     }
-    if (!full) return spawnWorker(job, entry, inbound, inbound.text, false);
+    if (!full) return spawnWorker(job, entry, inbound, prompts.turnMessage({ platform: adapter.name, adapter, inbound }), false);
     const built = buildPrompt(job, entry, full);
     const run = (prompt) => {
       if (String(prompt ?? "").trim()) return spawnWorker(job, entry, inbound, prompt, true);

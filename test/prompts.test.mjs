@@ -10,6 +10,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "prompts");
 const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexistent-user-prompts", configDir });
 const adapter = { surface: "本 thread", chunkLimit: 3500 };
+const identity = { pi: "pi:U-PI", grok: "grok:U-GROK", opencode: "opencode:U-OC" };
+const addressAdapter = { ...adapter, identityFor: (id) => identity[id] ?? null };
 const inbound = { key: "th-1", chatId: "chat-1", text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？" };
 
 // Slack-only common (platform folded in) + @ handoff + dispatch surface; measured ~1119 on the sample turn.
@@ -32,6 +34,7 @@ test("TC-P1 the prompt tree is four numbered sections and the messages the relay
   const sections = readdirSync(join(PROMPTS, "sections")).sort();
   assert.deepEqual(sections, [
     "10-common.md",
+    "11-address-card.md",
     "30-entry-conversation.md",
     "31-entry-notice.md",
     "32-entry-loop.md",
@@ -73,15 +76,15 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   assert.doesNotMatch(common, /maxRelayHops|threadSpeak|acceptsEvent/, "dispatch surface stays operational, not kernel internals");
 });
 
-test("TC-P16 reply rules teach bot→bot every-message @ and wake without hop numbers", () => {
+test("TC-P16 reply rules key the @ on the address card's from, without hop numbers", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
   const reply = common.slice(common.indexOf("## 回复规则"));
   assert.doesNotMatch(common, /## 派发规则/);
-  assert.match(reply, /bot 给 bot：每一条消息都必须带 `@对方:ID`/);
-  assert.match(reply, /被 `@名字:ID` 点名/);
-  assert.match(reply, /已是该 thread 发言人/);
+  assert.match(reply, /from 是 bot → 你的回复首行必须带 @该 from:ID/);
+  assert.match(reply, /from 是 human 且你是发言人 → 可裸回/);
   assert.match(reply, /人说话会清零 hop 预算/);
   assert.match(reply, /一跳多点/);
+  assert.doesNotMatch(reply, /多 bot 频道/, "the address card carries routing; the common does not repeat it");
   assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
 });
 
@@ -241,4 +244,70 @@ test("TC-P15 the restart entry says the command waits, not the model", () => {
   const text = render("slack", "conversation");
   assert.match(text, /agent-relay restart/);
   assert.doesNotMatch(text, /\{\{/);
+});
+
+test("TC-P17 a full conversation puts one address card above the user text", () => {
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: {
+      key: "slack-1-pi",
+      chatId: "C1",
+      replyTo: "T1",
+      botId: "pi",
+      messageId: "T2",
+      text: "你好",
+      authorBotId: null,
+      mentioned: [],
+    },
+  });
+  assert.match(text, /^\[地址\]\nfrom: human\nself: pi:U-PI\n回这条：你是发言人时可裸回；要喊别的 bot，写 @名字:ID。/);
+  assert.equal(text.split("[地址]\nfrom:").length - 1, 1);
+  assert.ok(text.indexOf("[地址]") < text.indexOf("你好"));
+  assert.ok(text.indexOf("你好") < text.indexOf("## 你的处境"));
+});
+
+test("TC-P18 a bot author card names the sender and the required first line", () => {
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "评审一下", authorBotId: "grok", mentioned: [] },
+  });
+  assert.match(text, /from: grok:U-GROK \(bot\)/);
+  assert.match(text, /self: pi:U-PI/);
+  assert.match(text, /首行必须写 @grok:U-GROK 一整段/);
+});
+
+test("TC-P19 a human who mentioned bots gets their labels on the card", () => {
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "你们看下", authorBotId: null, mentioned: ["grok", "opencode"] },
+  });
+  assert.match(text, /from: human · mentioned: grok:U-GROK, opencode:U-OC/);
+  assert.match(text, /可裸回/);
+});
+
+test("TC-P20 notice carries the card; loop and scheduled do not", () => {
+  assert.match(render("slack", "notice"), /\[地址\]\nfrom:/);
+  assert.doesNotMatch(render("slack", "loop"), /\[地址\]\nfrom:/);
+  const scheduledInbound = { key: "s", chatId: "C1", botId: "pi", text: "x" };
+  const full = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: true });
+  const short = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: false });
+  assert.doesNotMatch(full, /\[地址\]\nfrom:/);
+  assert.doesNotMatch(short, /\[地址\]\nfrom:/);
+});
+
+test("TC-P21 turnMessage is card + text, with no common", () => {
+  const text = builtin().turnMessage({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "下一句", authorBotId: "grok", mentioned: [] },
+  });
+  assert.match(text, /^\[地址\]/);
+  assert.match(text, /下一句/);
+  assert.doesNotMatch(text, /## 回复规则/);
+  assert.doesNotMatch(text, /## 你的处境/);
+  const card = text.split("\n\n")[0];
+  assert.ok(card.length <= 120, `card is ${card.length} characters`);
 });
