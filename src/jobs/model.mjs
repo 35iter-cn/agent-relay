@@ -29,6 +29,8 @@ export function createJob(state, inbound, nowIso = () => new Date().toISOString(
     session: inbound.session,
     noticeId: inbound.noticeId ?? null,
     status: "queued",
+    /** Set once the round's terminal brought zero content frames and the retry was spent. */
+    emptyRetryAt: null,
     inbound: {
       text: inbound.text,
       rootText: inbound.rootText ?? inbound.text,

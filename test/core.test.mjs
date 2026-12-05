@@ -60,6 +60,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
+  writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
@@ -1828,7 +1829,7 @@ test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the 
   assert.notEqual(core.state.seen.b, "legacy");
 });
 
-function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false } = {}) {
+function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false, turns = null } = {}) {
   const child = new EventEmitter();
   child.pid = 888001;
   child.written = [];
@@ -1848,7 +1849,18 @@ function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "�
         streaming = true;
         respond({ disposition: "started" });
         const settle = () => {
-          const emitted = frames ?? (answer !== null ? [{ text: answer, stopReason }] : []);
+          // `turns` lets a case script several prompts: one entry per prompt, `null` text = a
+          // terminal with no content frames at all.
+          const scripted = turns ? (turns[child.prompted - 1] ?? { text: null }) : null;
+          const emitted =
+            frames ??
+            (scripted
+              ? scripted.text == null
+                ? []
+                : [{ text: scripted.text, stopReason: scripted.stopReason ?? stopReason }]
+              : answer !== null
+                ? [{ text: answer, stopReason }]
+                : []);
           for (const frame of emitted) {
             const content = frame.text == null ? [] : [{ type: "text", text: frame.text }];
             child.stdout.emit("data", `${JSON.stringify({ type: "message_end", message: { role: "assistant", content, stopReason: frame.stopReason ?? "stop" } })}\n`);
@@ -2111,6 +2123,78 @@ test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered tex
   await tick();
   assert.equal(second.replies.at(-1).text, "一半");
   assert.equal(Object.values(second.core.state.jobs).at(-1).status, "failed");
+});
+
+test("TC-ST17 a terminal with zero content frames is retried once before the round is billed empty", async () => {
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  const prompts = child.written.filter((record) => record.type === "prompt");
+  assert.equal(child.prompted, 2, "the round asks once more instead of ending silently");
+  assert.match(String(prompts[1]?.message ?? ""), /RETRY the previous answer/, "the retry asks for the same answer, not a new question");
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(replies.at(-1).text, "补上的答案");
+  assert.equal(job.status, "done");
+  assert.notEqual(job.code, "E3001");
+  assert.ok(job.emptyRetryAt, "the retry is recorded on the job so a restart cannot repeat it");
+});
+
+test("TC-ST18 an aborted round and a loop round are not retried when they end without text", async () => {
+  const stopped = fakeRpcChild({ answer: null, aborted: true });
+  const first = harness({ spawn: () => stopped, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await first.core.handle(inbound({ text: "停下来" }));
+  await tick();
+  assert.equal(stopped.prompted, 1, "a stop is a person, not a lost answer");
+
+  const quiet = fakeRpcChild({ answer: null });
+  const second = harness({ spawn: () => quiet, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await second.core.handle(inbound({ text: "空轮", kind: "loop", dedupeId: "loop-1" }));
+  await tick();
+  assert.equal(quiet.prompted, 1, "a loop round with nothing to say stays quiet");
+});
+
+test("TC-ST19 a retry that also ends empty still ends E3001, and only once", async () => {
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: null }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(child.prompted, 2, "exactly one retry, never a loop");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E3001");
+  assert.ok(job.emptyRetryAt);
+});
+
+test("TC-ST20 NOOP is text, so a quiet answer is never retried", async () => {
+  const child = fakeRpcChild({ answer: "NOOP" });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(child.prompted, 1);
+  assert.equal(replies.length, 0, "NOOP still posts nothing");
+});
+
+test("TC-ST23 every settled turn leaves an audit line with its chars and terminal path", async () => {
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }] });
+  const { core, dir } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  const logDir = join(dir, "logs", "fake");
+  const file = readdirSync(logDir).find((name) => name.endsWith(".jsonl"));
+  assert.ok(file, "the audit line lands in the daily jsonl, not only on stderr");
+  const records = readFileSync(join(logDir, file), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  const settled = records.filter((record) => record.event === "turn-settled");
+  assert.equal(settled.length, 2, "one line per terminal, including the empty one");
+  assert.equal(settled[0].chars, 0, "the first terminal carried no text at all");
+  assert.equal(settled[1].chars, String("补上的答案").length);
+  assert.equal(settled[0].emptyRetry, false);
+  assert.equal(settled[1].emptyRetry, true);
+  assert.ok(records.some((record) => record.event === "empty-retry"), "the retry is visible on its own");
 });
 
 test("TC-RPC9 a second message lands as a steer on the running job instead of a new job", async () => {

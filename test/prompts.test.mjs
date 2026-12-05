@@ -41,7 +41,7 @@ test("TC-P1 the prompt tree is four numbered sections and the messages the relay
     "32-entry-loop.md",
   ]);
   const messages = readdirSync(join(PROMPTS, "messages")).sort();
-  assert.deepEqual(messages, ["restart.md"]);
+  assert.deepEqual(messages, ["empty-retry.md", "restart.md"]);
 });
 
 test("TC-P2 conversation and notice open with the task, then the shared Slack common block", () => {

@@ -1604,12 +1604,26 @@ export function createCore({ adapter, config, deps = {} }) {
       const run = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
       const deliverSegments = kindOf(job) === "conversation";
       let settle;
-      const settled = new Promise((resolve) => (settle = resolve));
+      let settled = new Promise((resolve) => (settle = resolve));
       clearSyntheticBuffer(key);
       rememberDeliveryCtx(key, inbound);
       const onJobEvent = (record) => {
         if (record.type === "agent_settled") {
           clearTurnWaiting(job);
+          // The turn's shape at the moment it settled: how much of the answer the
+          // harness actually put on the wire, and which path ended it. Without this
+          // a silent round leaves nothing behind to tell "no frames" from "frames lost".
+          appendLog({
+            event: "turn-settled",
+            job: job.id,
+            key,
+            stopReason: record.stopReason ?? null,
+            via: record.via ?? null,
+            promptId: record.promptId ?? null,
+            chars: record.chars ?? run.text.length,
+            segments: run.segments.length,
+            emptyRetry: Boolean(job.emptyRetryAt),
+          });
           settle({ aborted: Boolean(record.aborted) });
           return;
         }
@@ -1699,8 +1713,31 @@ export function createCore({ adapter, config, deps = {} }) {
         });
       }
 
-      const outcome = disposition === "handled" ? { handled: true } : await settled;
+      let outcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
+      // A terminal that arrives with zero content frames means the harness finished the
+      // round without putting a single character on the wire. That is not a model choosing
+      // silence (that is NOOP, and NOOP is text); it is a lost answer. Ask once more before
+      // billing the round as an empty one — the harness keeps its session, so "again" is cheap.
+      if (isEmptyTurn(run, outcome, worker) && mayRetryEmpty(job)) {
+        job.emptyRetryAt = isoNow();
+        job.updatedAt = job.emptyRetryAt;
+        save();
+        appendLog({ event: "empty-retry", job: job.id, key, stopReason: run.stopReason ?? null });
+        run.text = "";
+        run.stopReason = null;
+        run.segments = [];
+        run.index = 0;
+        run.undelivered = [];
+        settled = new Promise((resolve) => (settle = resolve));
+        try {
+          await worker.prompt({ text: prompts.message("empty-retry.md") });
+          outcome = await settled;
+          await run.sending;
+        } catch (error) {
+          log("warn", "empty-retry", String(error?.message ?? error));
+        }
+      }
       // Drop the job handler but keep the durable session delivery listener for auto-wake.
       sessionJobHandlers.delete(key);
       offExit();
@@ -1753,6 +1790,29 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function isBusyError(error) {
     return /already processing|rpc-timeout prompt/i.test(String(error?.message ?? error));
+  }
+
+  /**
+   * A round that ended with nothing on the wire: no segments, no text, and no stop of its own.
+   * A dead harness is excluded — its session is gone, so "say that again" has nobody to reach.
+   */
+  function isEmptyTurn(run, outcome, worker) {
+    return (
+      !outcome.handled &&
+      !outcome.exit &&
+      !outcome.aborted &&
+      !worker?.exited?.() &&
+      !run.text &&
+      run.segments.length === 0
+    );
+  }
+
+  /**
+   * Only a conversation is retried, and only once per job. A loop round with nothing to
+   * say is a quiet round by contract; an aborted round is a person pressing stop.
+   */
+  function mayRetryEmpty(job) {
+    return kindOf(job) === "conversation" && !job.emptyRetryAt;
   }
 
   // A harness that says "still processing" never costs the message: the job goes back
