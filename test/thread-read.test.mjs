@@ -90,7 +90,7 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
   const one = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: first.fetchFn });
   assert.equal(one.ok, true);
   assert.deepEqual(one.messages.map((m) => m.content), ["第一条", "我自己发的"]);
-  assert.deepEqual(one.messages.map((m) => m.self), [false, true]);
+  assert.deepEqual(one.messages.map((m) => m.user_type), ["user", "bot"]);
   assert.equal(one.latest, "1796189700.000002");
   assert.equal(one.cursor, "1796189700.000002", "the cursor follows the newest message, own reply included");
 
@@ -103,7 +103,7 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
   ]);
   const two = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: second.fetchFn });
   assert.deepEqual(two.messages.map((m) => m.content), ["新消息", "我又回了一条"], "the bot's own reply is visible on the next read");
-  assert.deepEqual(two.messages.map((m) => m.self), [false, true]);
+  assert.deepEqual(two.messages.map((m) => m.user_type), ["user", "bot"]);
   assert.equal(two.latest, "1796189702.000004");
   assert.match(second.calls[0].init.body, /oldest=1796189700\.000002/, "only new messages are fetched");
 
@@ -177,7 +177,9 @@ test("TC-MB31 authors and mentions read as name:id, and the cache keeps the name
     },
   ], { UHAO: "Hao", UOTHER: "Ross" });
   const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
-  assert.equal(out.messages[0].author, "Hao:UHAO", "a human author reads as name:id");
+  assert.equal(out.messages[0].user_identify, "Hao:UHAO", "a human author reads as name:id");
+  assert.equal(out.messages[0].user_type, "user");
+  assert.equal(out.messages[1].user_type, "bot", "a configured bot is typed bot even without bot_id");
   assert.equal(out.messages[0].content, "@pi:UBOTPI 你看下 @Ross:UOTHER 那条", "mentions are rewritten in place");
   const cache = JSON.parse(readFileSync(join(config.configDir, "users.json"), "utf8"));
   assert.equal(cache.UHAO.name, "Hao");
@@ -188,7 +190,8 @@ test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to 
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "<@UGHOST> 在吗")], has_more: false }], {});
   const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
-  assert.equal(out.messages[0].author, "unknown:UHAO");
+  assert.equal(out.messages[0].user_identify, "unknown:UHAO");
+  assert.equal(out.messages[0].user_type, "user");
   assert.equal(out.messages[0].content, "@unknown:UGHOST 在吗");
 });
 
