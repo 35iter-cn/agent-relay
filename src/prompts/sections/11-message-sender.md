@@ -1,4 +1,5 @@
 <message_sender>
-user_identify: {{user_identify}}
+username: {{username}}
+user_id: {{user_id}}
 user_type: {{user_type}}
 </message_sender>

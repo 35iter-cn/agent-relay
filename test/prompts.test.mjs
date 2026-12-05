@@ -69,7 +69,7 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   assert.match(common, /schedule --key \{\{key\}\}/, "schedule carries the conversation key (C-9)");
   assert.match(common, /thread read\{\{ctx_flags\}\}/, "thread read carries channel/thread/bot flags (C-5)");
   assert.match(common, /开始前必须用/, "reading the thread is an instruction, not a remark");
-  assert.match(common, /写成 @名字:ID 一整段/, "the mention form is stated, not implied");
+  assert.match(common, /写 <@U…>/, "the mention form is stated, not implied");
   assert.match(common, /!\[\]\(\/绝对路径\.png\)/);
   assert.doesNotMatch(common, /交付标准/, "delivery standards live in the agent config, not in the relay prompt");
   assert.doesNotMatch(common, /NOOP/, "the quiet word is loop-entry only");
@@ -80,11 +80,11 @@ test("TC-P16 reply rules key the @ on the sender, without hop numbers", () => {
   const common = readFileSync(join(PROMPTS, "sections", "10-common.md"), "utf8");
   const reply = common.slice(common.indexOf("## 回复规则"));
   assert.doesNotMatch(common, /## 派发规则/);
-  assert.match(reply, /想让谁回复，才 @ 谁的 `user_identify`/);
+  assert.match(reply, /想让某个 bot 继续，正文里写 <@U…>/);
   assert.match(reply, /只是告知、汇报、结束，不要 @/);
-  assert.match(reply, /bot 只会对 @ 它的消息回复/);
-  assert.match(reply, /对 human，@ 是提醒/);
-  assert.match(reply, /只写 @名字 不算 mention/);
+  assert.match(reply, /没 @ 的 bot 不会被叫醒/);
+  assert.match(reply, /human 在 thread 里能看到回复，不需要 @/);
+  assert.match(reply, /反引号包住的整段 mention/);
   assert.doesNotMatch(reply, /多 bot 频道/);
   assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
 });
@@ -111,8 +111,8 @@ test("TC-P4 the reply rules live in the shared common block", () => {
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
   const text = render("slack", "conversation");
-  assert.match(text, /@名字:ID 一整段/);
-  assert.match(text, /只写 @名字 不算 mention/);
+  assert.match(text, /正文里写 <@U…>/);
+  assert.match(text, /没 @ 的 bot 不会被叫醒/);
   assert.match(text, /不要自己调 Slack API/);
   assert.doesNotMatch(text, /发给谁就用 `@`/);
   assert.doesNotMatch(text, /行首/);
@@ -251,19 +251,9 @@ test("TC-P17 a full conversation puts one message_sender above the user text", (
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: {
-      key: "slack-1-pi",
-      chatId: "C1",
-      replyTo: "T1",
-      botId: "pi",
-      messageId: "T2",
-      text: "你好",
-      authorId: "U-HAO",
-      authorIdentify: "Hao:U-HAO",
-      authorType: "user",
-    },
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "你好", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
   });
-  assert.match(text, /^<message_sender>\nuser_identify: Hao:U-HAO\nuser_type: user\n<\/message_sender>/);
+  assert.match(text, /^<message_sender>\nusername: Hao\nuser_id: U-HAO\nuser_type: human\n<\/message_sender>/);
   assert.equal(text.split("<message_sender>").length - 1, 1);
   assert.match(text, /<message_content>\n你好\n<\/message_content>/);
   assert.ok(text.indexOf("<message_sender>") < text.indexOf("你好"));
@@ -274,27 +264,25 @@ test("TC-P18 a bot sender uses user_type: bot", () => {
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "评审一下", authorBotId: "grok", authorIdentify: "grok:U-GROK", authorType: "bot" },
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "评审一下", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
   });
-  assert.match(text, /user_identify: grok:U-GROK/);
-  assert.match(text, /user_type: bot/);
+  assert.match(text, /username: grok\nuser_id: U-GROK\nuser_type: bot/);
   assert.doesNotMatch(text, /reply_rule/);
 });
 
-test("TC-P19 a human sender uses user_type: user", () => {
+test("TC-P19 a human sender uses user_type: human", () => {
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "你们看下", authorId: "U-HAO", authorIdentify: "Hao:U-HAO", authorType: "user" },
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "你们看下", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
   });
-  assert.match(text, /user_identify: Hao:U-HAO/);
-  assert.match(text, /user_type: user/);
+  assert.match(text, /username: Hao\nuser_id: U-HAO\nuser_type: human/);
 });
 
 test("TC-P20 notice carries the sender; loop and scheduled do not", () => {
   assert.match(render("slack", "notice"), /<message_sender>/);
   assert.doesNotMatch(render("slack", "loop"), /<message_sender>/);
-  const scheduledInbound = { key: "s", chatId: "C1", botId: "pi", text: "x", authorId: "U-HAO", authorIdentify: "Hao:U-HAO", authorType: "user" };
+  const scheduledInbound = { key: "s", chatId: "C1", botId: "pi", text: "x", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" };
   const full = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: true });
   const short = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: false });
   assert.doesNotMatch(full, /<message_sender>/);
@@ -305,9 +293,9 @@ test("TC-P21 turnMessage is sender + content, with no common", () => {
   const text = builtin().turnMessage({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "下一句", authorBotId: "grok", authorIdentify: "grok:U-GROK", authorType: "bot" },
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "下一句", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
   });
-  assert.match(text, /^<message_sender>\nuser_identify: grok:U-GROK\nuser_type: bot\n<\/message_sender>/);
+  assert.match(text, /^<message_sender>\nusername: grok\nuser_id: U-GROK\nuser_type: bot\n<\/message_sender>/);
   assert.match(text, /<message_content>\n下一句\n<\/message_content>/);
   assert.doesNotMatch(text, /## 回复规则/);
   assert.doesNotMatch(text, /## 你的处境/);
@@ -337,8 +325,8 @@ test("TC-P4 the reply rules live in the shared common block", () => {
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
   const text = render("slack", "conversation");
-  assert.match(text, /@名字:ID 一整段/);
-  assert.match(text, /只写 @名字 不算 mention/);
+  assert.match(text, /正文里写 <@U…>/);
+  assert.match(text, /没 @ 的 bot 不会被叫醒/);
   assert.match(text, /不要自己调 Slack API/);
   assert.doesNotMatch(text, /发给谁就用 `@`/);
   assert.doesNotMatch(text, /行首/);

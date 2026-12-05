@@ -28,6 +28,9 @@ function replyFetch(pages, users = { UHAO: "Hao" }) {
       const name = users[id];
       return Promise.resolve({ json: async () => (name ? { ok: true, user: { name } } : { ok: false, error: "user_not_found" }) });
     }
+    if (String(url).includes("conversations.members")) {
+      return Promise.resolve({ json: async () => ({ ok: true, members: ["UHAO", "UBOTPI", "UBOTGROK"], response_metadata: { next_cursor: "" } }) });
+    }
     const body = queue.shift() ?? { ok: true, messages: [], has_more: false };
     return Promise.resolve({ json: async () => body });
   };
@@ -167,7 +170,7 @@ test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable o
   assert.equal(newestTs([]), null);
 });
 
-test("TC-MB31 authors and mentions read as name:id, and the cache keeps the names", async () => {
+test("TC-MB31 authors read as username + user_id; mentions stay in Slack form", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([
     {
@@ -177,22 +180,31 @@ test("TC-MB31 authors and mentions read as name:id, and the cache keeps the name
     },
   ], { UHAO: "Hao", UOTHER: "Ross" });
   const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
-  assert.equal(out.messages[0].user_identify, "Hao:UHAO", "a human author reads as name:id");
+  assert.equal(out.messages[0].username, "Hao", "a human author reads as a name");
+  assert.equal(out.messages[0].user_id, "UHAO");
   assert.equal(out.messages[0].user_type, "human");
+  assert.equal(out.messages[1].username, "pi");
+  assert.equal(out.messages[1].user_id, "UBOTPI");
   assert.equal(out.messages[1].user_type, "bot", "a configured bot is typed bot even without bot_id");
-  assert.equal(out.messages[0].content, "@pi:UBOTPI 你看下 @Ross:UOTHER 那条", "mentions are rewritten in place");
+  assert.equal(out.messages[0].content, "<@UBOTPI> 你看下 <@UOTHER|someone> 那条", "mentions stay in Slack's native form");
+  assert.deepEqual(out.members.map((m) => [m.username, m.user_id, m.user_type]), [
+    ["Hao", "UHAO", "human"],
+    ["pi", "UBOTPI", "bot"],
+    ["grok", "UBOTGROK", "bot"],
+  ]);
+  assert.equal(out.members_more, false);
   const cache = JSON.parse(readFileSync(join(config.configDir, "users.json"), "utf8"));
   assert.equal(cache.UHAO.name, "Hao");
-  assert.equal(cache.UOTHER.name, "Ross");
 });
 
 test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to a guess", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "<@UGHOST> 在吗")], has_more: false }], {});
   const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
-  assert.equal(out.messages[0].user_identify, "unknown:UHAO");
+  assert.equal(out.messages[0].username, "unknown");
+  assert.equal(out.messages[0].user_id, "UHAO");
   assert.equal(out.messages[0].user_type, "human");
-  assert.equal(out.messages[0].content, "@unknown:UGHOST 在吗");
+  assert.equal(out.messages[0].content, "<@UGHOST> 在吗");
 });
 
 test("TC-MB42 --through caps the window at the trigger and stops the cursor there", () => {

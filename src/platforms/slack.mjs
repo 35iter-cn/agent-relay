@@ -6,7 +6,7 @@ import { deliveryError } from "../jobs/delivery.mjs";
 import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
-import { expandAddressMentions } from "./shared/mentions.mjs";
+import { unquoteMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
@@ -118,7 +118,7 @@ export function createMediaUploader({ channel, token, log = () => {}, reply, fet
 const MARKDOWN_REJECTED = new Set(["msg_too_long", "invalid_arguments", "invalid_blocks", "invalid_blocks_format", "msg_blocks_too_long"]);
 
 export async function sendMarkdown(api, method, { text, ...rest }, log = () => {}) {
-  const source = normalizeSlackMarkdown(expandAddressMentions(text));
+  const source = normalizeSlackMarkdown(unquoteMentions(text));
   const res = await api(method, { ...rest, markdown_text: source });
   if (res.ok || !MARKDOWN_REJECTED.has(res.error)) return res;
   log("warn", "markdown-rejected", method, res.error);
@@ -462,6 +462,13 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   function identityForBot(id) {
     const bot = botOf(id);
     return bot?.botUser ? `${id}:${bot.botUser}` : null;
+  }
+
+  function splitLabel(label, fallbackId) {
+    const text = String(label ?? "");
+    const cut = text.lastIndexOf(":");
+    if (cut > 0) return { username: text.slice(0, cut), userId: text.slice(cut + 1) };
+    return { username: text || "unknown", userId: String(fallbackId ?? "") };
   }
 
   function botIdOf(ctxOrKey) {
@@ -898,9 +905,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
         const authorBotId = botIdByUser.get(event.user) ?? null;
         const authorType = authorBotId ? "bot" : "human";
-        const authorIdentify = authorBotId
-          ? (identityForBot(authorBotId) ?? String(event.user ?? ""))
-          : await identity.for(event.user, { botToken: bot?.botToken });
+        const authorUsername = authorBotId
+          ? authorBotId
+          : splitLabel(await identity.for(event.user, { botToken: bot?.botToken }), event.user).username;
         await onMessage({
           key,
           session: key,
@@ -909,7 +916,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           messageId: event.ts,
           authorId: event.user,
           authorBotId,
-          authorIdentify,
+          authorUsername,
           authorType,
           relayed: Boolean(verdict.relayed),
           mentioned,

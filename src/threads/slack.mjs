@@ -49,3 +49,21 @@ export async function fetchThreadReplies({
   }
   return [...seen.values()];
 }
+
+/** Channel members for a thread's channel; first page plus `more` for the rest. */
+export async function fetchConversationMembers({ channel, botToken, limit = 200, fetchFn = (...args) => fetch(...args) } = {}) {
+  if (!botToken) throw new Error("no-bot-token");
+  if (!channel) throw new Error("no-channel");
+  const params = new URLSearchParams({ channel: String(channel), limit: String(limit) });
+  const res = await fetchFn("https://slack.com/api/conversations.members", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${botToken}`,
+      "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
+    },
+    body: params.toString(),
+  });
+  const body = await res.json().catch(() => null);
+  if (!body?.ok) throw new Error(`members ${body?.error ?? "unreadable-body"}`);
+  return { members: body.members ?? [], more: Boolean(body.response_metadata?.next_cursor) };
+}

@@ -34,7 +34,7 @@ export function createJob(state, inbound, nowIso = () => new Date().toISOString(
       rootText: inbound.rootText ?? inbound.text,
       chatId: inbound.chatId ?? null,
       authorId: inbound.authorId ?? null,
-      authorIdentify: inbound.authorIdentify ?? null,
+      authorUsername: inbound.authorUsername ?? null,
       authorType: inbound.authorType ?? null,
       authorBotId: inbound.authorBotId ?? null,
       dedupeId: inbound.dedupeId,

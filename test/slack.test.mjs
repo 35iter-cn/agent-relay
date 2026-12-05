@@ -592,7 +592,7 @@ test("TC-12 the slack reply rules in common ask for a labelled link and leave th
   assert.doesNotMatch(rules, /表格/);
   assert.match(rules, /一行一个图片地址引用/);
   assert.match(rules, /`!\[\]\(\/绝对路径\.png\)`/);
-  assert.match(rules, /@名字:ID 一整段/);
+  assert.match(rules, /<@U…>/);
   assert.doesNotMatch(rules, /发给谁就用 `@`/);
   assert.doesNotMatch(rules, /行首/);
 });
@@ -1052,7 +1052,7 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   assert.equal(messages[0].authorId, "UGROK");
   assert.equal(messages[0].authorBotId, "grok");
   assert.equal(messages[0].authorType, "bot");
-  assert.equal(messages[0].authorIdentify, "grok:UGROK");
+  assert.equal(messages[0].authorUsername, "grok");
   assert.equal(messages[0].text, "hi");
   assert.deepEqual(messages[0].mentioned, ["pi"]);
 });
