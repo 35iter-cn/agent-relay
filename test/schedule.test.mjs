@@ -486,3 +486,17 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   assert.equal(core.state.jobs[wakeJob.mergedInto].steers.length, 1, "the running turn picked it up");
   child.settle();
 });
+
+test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a fresh common block", async () => {
+  const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
+  const { core, prompts, replies } = harness({ clock, sessions: [] });
+  core.state.convs["th-1"] = { session: "th-1", rootText: "起点", lastMsgTs: null, messageId: "1796000000.000001", activeJob: null };
+  const made = await core.scheduleJob({ ...brief({ name: "gone" }), dueAt: null });
+  assert.ok(made.job, "the job is accepted");
+  await tick();
+  assert.equal(prompts.length, 0, "no worker is started without a conversation to continue");
+  const job = core.state.jobs[made.job];
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E4003");
+  assert.ok(replies.some((item) => /^E4003:/.test(item.text)), "the failure is announced");
+});

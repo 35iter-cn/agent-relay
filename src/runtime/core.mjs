@@ -2433,7 +2433,7 @@ export function createCore({ adapter, config, deps = {} }) {
         key: job.key,
         session: entry.session,
         chatId: entry.chatId ?? null,
-        threadTs: entry.messageId ?? job.inbound?.replyTo ?? adapter.resolveThread?.(job.key) ?? null,
+        threadTs: adapter.resolveThread?.(job.key) ?? entry.messageId ?? job.inbound?.replyTo ?? null,
       };
     }
     // Any other round key (a loop round) has no conversation to continue: it belongs to

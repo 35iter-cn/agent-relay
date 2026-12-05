@@ -75,6 +75,9 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(create, /default 6h/);
   assert.doesNotMatch(create, /refused:stdin-is-tty|refused:name-taken|do not exist/);
   assert.match(create, /example:/);
+  assert.doesNotMatch(create, /--platform/, "the platform comes from the daemon, never from a flag");
+  assert.doesNotMatch(scheduleHelp("list"), /--platform/);
+  assert.doesNotMatch(scheduleHelp("cancel"), /--platform/);
   assert.match(create, /<<'EOF'/);
   for (const line of create.split("\n")) assert.ok(line.length <= 100, `${line.length} cols: ${line}`);
 });
