@@ -8,6 +8,7 @@ import {
   sessionUpdateKind,
   isControlMethod,
   summarizeAcpWire,
+  pickAcpWireFields,
 } from "../src/workers/acp-frames.mjs";
 
 test("TC-AP3a user_message_chunk is not content and does not open text", () => {
@@ -57,4 +58,24 @@ test("TC-AP3e summarizeAcpWire keeps kind and sizes, not body text", () => {
   );
   assert.equal(complete.stopReason, "end_turn");
   assert.equal(complete.sessionId, "ses-1");
+
+  const task = summarizeAcpWire({
+    method: "_x.ai/task_completed",
+    params: { will_wake: true, task_snapshot: { task_id: "t1", exit_code: 0, output: "secret-log" } },
+  });
+  assert.equal(task.willWake, true);
+  assert.equal(task["task.taskId"], "t1");
+  assert.equal(task["task.exitCode"], 0);
+  assert.ok(Array.isArray(task.paramKeys));
+  assert.equal(Object.values(task).includes("secret-log"), false);
+
+  const turn = summarizeAcpWire({
+    method: "session/update",
+    params: { update: { sessionUpdate: "turn_completed", prompt_id: "p1", stop_reason: "end_turn" } },
+  });
+  assert.equal(turn.updateKind, "turn_completed");
+  assert.equal(turn.promptId, "p1");
+  assert.equal(turn.stopReason, "end_turn");
+
+  assert.equal(pickAcpWireFields({ will_wake: false }).willWake, false);
 });

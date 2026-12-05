@@ -40,9 +40,42 @@ export function isControlMethod(method) {
   return CONTROL_METHODS.has(method) || method === "session/prompt_complete";
 }
 
+/** Pick scalar/diagnostic fields from a vendor/update object; never copy free text bodies. */
+export function pickAcpWireFields(obj) {
+  if (!obj || typeof obj !== "object") return {};
+  const out = {};
+  const copy = (key, ...aliases) => {
+    for (const name of [key, ...aliases]) {
+      if (obj[name] == null) continue;
+      const v = obj[name];
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+        out[key] = v;
+        return;
+      }
+    }
+  };
+  copy("promptId", "prompt_id");
+  copy("stopReason", "stop_reason");
+  copy("willWake", "will_wake");
+  copy("authoritative");
+  copy("taskId", "task_id");
+  copy("outcome");
+  copy("completionKind", "completion_kind");
+  copy("toolCallId", "tool_call_id");
+  copy("exitCode", "exit_code");
+  copy("sessionUpdate");
+  if (Array.isArray(obj) === false && obj.task_snapshot && typeof obj.task_snapshot === "object") {
+    const snap = pickAcpWireFields(obj.task_snapshot);
+    for (const [k, v] of Object.entries(snap)) out[`task.${k}`] = v;
+  }
+  const keys = Object.keys(obj);
+  if (keys.length) out.paramKeys = keys.slice(0, 24);
+  return out;
+}
+
 /**
  * Compact journal summary of one inbound ACP JSON-RPC line.
- * Keeps kinds / stopReason / sizes — never the full assistant text.
+ * Keeps kinds / stopReason / sizes / vendor scalars — never the full assistant text.
  *
  * @param {object} msg
  * @param {{ completeMethods?: Set<string> }} [opts]
@@ -65,13 +98,24 @@ export function summarizeAcpWire(msg, { completeMethods = CONTROL_METHODS } = {}
     if (toolId) summary.toolCallId = String(toolId);
     const status = update?.status ?? update?.toolCall?.status ?? null;
     if (status) summary.toolStatus = String(status);
+    Object.assign(summary, pickAcpWireFields(update));
   } else if (msg.method && completeMethods.has(msg.method)) {
     summary.sessionId = msg.params?.sessionId ?? null;
-    summary.stopReason = msg.params?.stopReason ?? msg.params?.stop_reason ?? null;
-    summary.promptId = msg.params?.promptId ?? msg.params?._meta?.promptId ?? null;
+    Object.assign(summary, pickAcpWireFields(msg.params ?? {}));
+    summary.stopReason = summary.stopReason ?? msg.params?.stopReason ?? msg.params?.stop_reason ?? null;
+    summary.promptId = summary.promptId ?? msg.params?.promptId ?? msg.params?._meta?.promptId ?? null;
+  } else if (typeof msg.method === "string" && (msg.method.startsWith("_x.ai/") || msg.method.startsWith("x.ai/"))) {
+    // Vendor notifications: task_completed, turn_completed rail, monitor_event, …
+    summary.sessionId = msg.params?.sessionId ?? null;
+    Object.assign(summary, pickAcpWireFields(msg.params ?? {}));
+    if (msg.params?.update && typeof msg.params.update === "object") {
+      summary.updateKind = sessionUpdateKind(msg.params.update) ?? summary.updateKind;
+      Object.assign(summary, pickAcpWireFields(msg.params.update));
+    }
   } else if (msg.id != null && !msg.method) {
     summary.resultStopReason = msg.result?.stopReason ?? msg.result?.stop_reason ?? null;
     summary.resultPromptId = msg.result?._meta?.promptId ?? null;
+    Object.assign(summary, pickAcpWireFields(msg.result ?? {}));
   }
   return summary;
 }
