@@ -1,6 +1,13 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire, turnCompletedFromWire } from "./acp-frames.mjs";
+import {
+  isContentUpdate,
+  isTextOpenUpdate,
+  sessionUpdateKind,
+  shouldJournalAcpWire,
+  summarizeAcpWire,
+  turnCompletedFromWire,
+} from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
 
 /**
@@ -276,9 +283,8 @@ export function createAcpPool({
     const sidHint = msg.params?.sessionId ?? msg.params?.update?.sessionId ?? null;
     const parentHint = resolveParentSessionId(sidHint) ?? sidHint;
     const slotHint = parentHint ? pool.slots.get(parentHint) : null;
-    // No in-flight prompt on this slot ⇒ server-initiated / auto-wake (or idle).
-    // Log the raw wire shape before content filters can drop it.
-    if (!slotHint?.promptBusy) {
+    // No in-flight prompt ⇒ auto-wake / idle. Journal vendor+terminal frames only.
+    if (!slotHint?.promptBusy && shouldJournalAcpWire(msg)) {
       const target = parentHint && pool.slots.has(parentHint) ? parentHint : [...pool.slots.keys()][0] ?? null;
       if (target) {
         emitFor(target, {

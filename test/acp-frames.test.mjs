@@ -10,6 +10,7 @@ import {
   summarizeAcpWire,
   pickAcpWireFields,
   turnCompletedFromWire,
+  shouldJournalAcpWire,
 } from "../src/workers/acp-frames.mjs";
 
 test("TC-AP3a user_message_chunk is not content and does not open text", () => {
@@ -112,4 +113,14 @@ test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape
   });
   assert.equal(viaUpdate?.sessionId, "ses-2");
   assert.equal(viaUpdate?.stopReason, "stop");
+
+  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } }), false);
+  assert.equal(shouldJournalAcpWire({ method: "_x.ai/task_completed", params: { will_wake: true } }), true);
+  assert.equal(
+    shouldJournalAcpWire({
+      method: "_x.ai/session_notification",
+      params: { sessionUpdate: "turn_completed", stop_reason: "end_turn" },
+    }),
+    true,
+  );
 });

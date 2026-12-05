@@ -74,6 +74,16 @@ export function turnCompletedFromWire(msg) {
   return null;
 }
 
+/** Journal only vendor / terminal frames — not every agent_message_chunk. */
+export function shouldJournalAcpWire(msg) {
+  if (!msg || typeof msg !== "object" || !msg.method) return false;
+  if (turnCompletedFromWire(msg)) return true;
+  const method = String(msg.method);
+  if (method.startsWith("_x.ai/") || method.startsWith("x.ai/")) return true;
+  if (method.includes("prompt_complete")) return true;
+  return false;
+}
+
 /** Pick scalar/diagnostic fields from a vendor/update object; never copy free text bodies. */
 export function pickAcpWireFields(obj) {
   if (!obj || typeof obj !== "object") return {};
