@@ -36,6 +36,7 @@ test("TC-P1 the prompt tree is four numbered sections and the messages the relay
     "10-common.md",
     "11-message-sender.md",
     "12-message-addressed.md",
+    "13-message-ts.md",
     "30-entry-conversation.md",
     "31-entry-notice.md",
     "32-entry-loop.md",
@@ -68,7 +69,8 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
     assert.match(common, new RegExp(`agent-relay ${command.replace(" ", "\\s")}`), `${command} is listed`);
   }
   assert.match(common, /schedule --key \{\{key\}\}/, "schedule carries the conversation key (C-9)");
-  assert.match(common, /thread read\{\{ctx_flags\}\}/, "thread read carries channel/thread/bot flags (C-5)");
+  assert.match(common, /\{\{thread_read\}\}/, "thread read usage is rendered per conversation");
+  assert.doesNotMatch(common, /--bot/, "the bot comes from the session, not the prompt");
   assert.match(common, /开始前必须用/, "reading the thread is an instruction, not a remark");
   assert.match(common, /写 <@U…>/, "the mention form is stated, not implied");
   assert.match(common, /!\[\]\(\/绝对路径\.png\)/);
@@ -116,7 +118,38 @@ test("TC-P22 message_addressed lists the mentioned bots in order", () => {
   assert.doesNotMatch(empty, /<message_addressed>\nusername:/);
 });
 
-test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
+test("TC-P24 every turn carries this round's message ts, not the first round's", () => {
+  const prompts = builtin();
+  const first = prompts.conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "第一轮" },
+  });
+  const next = prompts.turnMessage({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T3", text: "第二轮" },
+  });
+  assert.match(first, /<message_ts>T2<\/message_ts>/);
+  assert.match(first, /agent-relay thread read --channel C1 --thread T1 --through <message_ts>/);
+  assert.match(next, /<message_ts>T3<\/message_ts>/);
+  assert.doesNotMatch(next, /<message_ts>T2<\/message_ts>/, "the later turn must not reuse the first ts");
+  assert.doesNotMatch(next, /## 你的处境/, "later turns stay message-only");
+
+  const scheduled = prompts.scheduled({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", text: "定时任务" },
+    head: "[relay] kind=scheduled",
+    brief: "查一下",
+    full: true,
+  });
+  assert.match(scheduled, /agent-relay thread read --channel C1 --thread T1\b/);
+  assert.doesNotMatch(scheduled, /--through <message_ts>/, "no trigger message means no bound");
+  assert.doesNotMatch(scheduled, /<message_ts>\d/);
+});
+
+test("TC-AP10 rendered prompts expand key and the thread read usage", () => {
   const adapterWithId = { ...adapter, identityFor: () => "pi:U1" };
   const prompts = builtin();
   const text = prompts.conversation({
@@ -125,7 +158,9 @@ test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
     inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
   });
   assert.match(text, /schedule --key slack-1-pi/);
-  assert.match(text, /thread read --channel C1 --thread T1 --bot pi --through T2/);
+  assert.match(text, /agent-relay thread read --channel C1 --thread T1 --through <message_ts>/);
+  assert.match(text, /<message_ts>T2<\/message_ts>/);
+  assert.doesNotMatch(text, /--bot pi/);
   assert.doesNotMatch(text, /\{\{/);
 });
 
@@ -330,7 +365,7 @@ test("TC-P21 turnMessage is sender + content, with no common", () => {
   assert.ok(sender.length <= 120, `sender is ${sender.length} characters`);
 });
 
-test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
+test("TC-AP10 rendered prompts expand key and the thread read usage", () => {
   const adapterWithId = { ...adapter, identityFor: () => "pi:U1" };
   const prompts = builtin();
   const text = prompts.conversation({
@@ -339,7 +374,9 @@ test("TC-AP10 rendered prompts expand key and ctx_flags", () => {
     inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
   });
   assert.match(text, /schedule --key slack-1-pi/);
-  assert.match(text, /thread read --channel C1 --thread T1 --bot pi --through T2/);
+  assert.match(text, /agent-relay thread read --channel C1 --thread T1 --through <message_ts>/);
+  assert.match(text, /<message_ts>T2<\/message_ts>/);
+  assert.doesNotMatch(text, /--bot pi/);
   assert.doesNotMatch(text, /\{\{/);
 });
 

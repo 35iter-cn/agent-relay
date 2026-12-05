@@ -51,6 +51,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   writeFileSync(join(sectionsDir, "10-common.md"), "COMMON user={{user_message}} surface={{surface}} cli={{cli}}");
   writeFileSync(join(sectionsDir, "11-message-sender.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>");
   writeFileSync(join(sectionsDir, "12-message-addressed.md"), "<message_addressed>\n{{addressed_rows}}\n</message_addressed>");
+  writeFileSync(join(sectionsDir, "13-message-ts.md"), "<message_ts>{{message_ts}}</message_ts>");
   writeFileSync(join(sectionsDir, "20-platform-slack.md"), "REPLY slack");
   writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
   writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV platform={{platform}}");
@@ -2753,6 +2754,20 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
     ok: false,
     refused: "thread-unresolved",
   });
+});
+
+test("TC-55 each round's prompt carries that round's message ts", async () => {
+  const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
+  await core.handle(inbound({ dedupeId: "m1", messageId: "111.1", text: "first" }));
+  await tick();
+  await core.handle(inbound({ dedupeId: "m2", messageId: "222.2", text: "second" }));
+  await tick();
+  const list = prompts();
+  assert.equal(list.length, 2);
+  assert.match(list[0], /<message_ts>111\.1<\/message_ts>/);
+  assert.match(list[1], /<message_ts>222\.2<\/message_ts>/);
+  assert.doesNotMatch(list[1], /111\.1/, "the later round must not reuse the first ts");
+  assert.doesNotMatch(list[1], /COMMON/, "later rounds stay message-only");
 });
 
 test("TC-54 a later turn carries the sender context, not the full common", async () => {
