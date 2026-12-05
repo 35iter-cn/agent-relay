@@ -1,36 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expandAddressMentions } from "../src/platforms/shared/mentions.mjs";
+import { unquoteMentions } from "../src/platforms/shared/mentions.mjs";
 
-test("TC-AD1 a name:id label becomes the Slack tag wherever it sits", () => {
-  assert.equal(expandAddressMentions("@pi:UPI12345 收"), "<@UPI12345> 收");
-  assert.equal(expandAddressMentions("先说结论，然后 @pi:UPI12345 你补一句"), "先说结论，然后 <@UPI12345> 你补一句");
-  assert.equal(expandAddressMentions("第一行\n第二行才 @grok:UGROK12"), "第一行\n第二行才 <@UGROK12>");
+test("a native mention is already the wire format", () => {
+  assert.equal(unquoteMentions("<@UPI12345> 收"), "<@UPI12345> 收");
+  assert.equal(unquoteMentions("先说结论，然后 <@UPI12345> 你补一句"), "先说结论，然后 <@UPI12345> 你补一句");
+  assert.equal(unquoteMentions("<@UPI12345|pi> 收"), "<@UPI12345|pi> 收");
 });
 
-test("TC-AD2 a display name with a space still resolves", () => {
-  assert.equal(expandAddressMentions("@John Doe:UHAO1234 看这个"), "<@UHAO1234> 看这个");
+test("the old @name:id dialect is no longer an address", () => {
+  assert.equal(unquoteMentions("@pi:UPI12345 收"), "@pi:UPI12345 收");
+  assert.equal(unquoteMentions("@grok:UGROK12 你看"), "@grok:UGROK12 你看");
 });
 
-test("TC-AD3 a bare @name is not an address", () => {
-  assert.equal(expandAddressMentions("@pi 收"), "@pi 收");
-  assert.equal(expandAddressMentions("我 @pi 说过了"), "我 @pi 说过了");
+test("an inline span that is only a mention loses its backticks", () => {
+  assert.equal(unquoteMentions("`<@UPI12345>` 升成了"), "<@UPI12345> 升成了");
+  assert.equal(unquoteMentions("先看 ``<@UPI12345>`` 再说话"), "先看 <@UPI12345> 再说话");
+  assert.equal(unquoteMentions("`<@UPI12345|pi>` 升成了"), "<@UPI12345|pi> 升成了");
 });
 
-test("TC-AD4 code keeps its text — fenced blocks and inline spans", () => {
-  const fenced = ["例子：", "```", "@pi:UPI12345 只是示例", "```", "结束"].join("\n");
-  assert.equal(expandAddressMentions(fenced), fenced);
-  assert.equal(expandAddressMentions("`@pi:UPI12345` 升成了"), "`@pi:UPI12345` 升成了");
-  assert.equal(expandAddressMentions("先看 ``@pi:UPI12345`` 再说话"), "先看 ``@pi:UPI12345`` 再说话");
+test("a span with other text around the mention stays byte for byte", () => {
+  assert.equal(unquoteMentions("`看 <@UPI12345> 这里` 收"), "`看 <@UPI12345> 这里` 收");
+  assert.equal(unquoteMentions("`code` 和 <@UPI12345>"), "`code` 和 <@UPI12345>");
 });
 
-test("TC-AD6 prose around an inline span still expands", () => {
-  assert.equal(
-    expandAddressMentions("@Hao:UHAO1234 看 `code` 和 @pi:UPI12345"),
-    "<@UHAO1234> 看 `code` 和 <@UPI12345>",
-  );
+test("fenced blocks are never touched", () => {
+  const fenced = "```\n<@UPI12345>\n```";
+  assert.equal(unquoteMentions(fenced), fenced);
+  const tilde = "~~~\n<@UPI12345>\n~~~";
+  assert.equal(unquoteMentions(tilde), tilde);
 });
 
-test("TC-AD5 an existing tag is left alone", () => {
-  assert.equal(expandAddressMentions("<@UPI12345> 收"), "<@UPI12345> 收");
+test("a mention that is already a tag is never double-wrapped", () => {
+  assert.equal(unquoteMentions("<@UPI12345> 收"), "<@UPI12345> 收");
 });
