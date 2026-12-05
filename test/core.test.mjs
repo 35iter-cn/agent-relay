@@ -49,6 +49,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const sectionsDir = join(promptsDir, "sections");
   mkdirSync(sectionsDir, { recursive: true });
   writeFileSync(join(sectionsDir, "10-common.md"), "COMMON user={{user_message}} surface={{surface}} cli={{cli}}");
+  writeFileSync(join(sectionsDir, "11-address-card.md"), "[地址]\nfrom: {{from_label}}\nself: {{self}}\n回这条：{{reply_rule}}");
   writeFileSync(join(sectionsDir, "20-platform-slack.md"), "REPLY slack");
   writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
   writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV platform={{platform}}");
@@ -153,11 +154,14 @@ test("TC-2b an empty first-turn prompt becomes E1001 instead of spawning a blind
   assert.equal(job.code, "E1001");
 });
 
-test("TC-2 a message with an existing session sends only the raw text", async () => {
+test("TC-2 a message with an existing session sends the address card plus the raw text", async () => {
   const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
   await core.handle(inbound({ text: "续上" }));
   await tick();
-  assert.equal(prompts()[0], "续上");
+  const text = prompts()[0];
+  assert.match(text, /^\[地址\]/);
+  assert.match(text, /续上$/);
+  assert.doesNotMatch(text, /COMMON/);
 });
 test("TC-3 duplicate delivery is dropped without touching state or spawning", async () => {
   let spawned = 0;
@@ -379,7 +383,7 @@ test("TC-MB9 same Slack thread under two bot keys runs both jobs at once", async
   assert.equal(core.stats().running, 0);
 });
 
-test("TC-MB11 a follow-up turn carries only the user text — no thread history is injected", async () => {
+test("TC-MB11 a follow-up turn carries the address card and the user text — no thread history is injected", async () => {
   const { core, prompts } = harness({ sessions: ["slack-1792558469808939-pi"] });
   const key = "slack-1792558469808939-pi";
   core.state.convs[key] = { session: key, rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
@@ -389,7 +393,10 @@ test("TC-MB11 a follow-up turn carries only the user text — no thread history 
   );
   await tick();
   assert.equal(prompts().length, 1);
-  assert.equal(prompts()[0], "接着说", "the continuation prompt is the message and nothing else");
+  const text = prompts()[0];
+  assert.match(text, /^\[地址\]/);
+  assert.match(text, /接着说$/);
+  assert.doesNotMatch(text, /COMMON/);
   assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
 });
 
@@ -1689,8 +1696,10 @@ test("TC-43 two conversations each get their own task block and no job list", as
   await tick();
   await core.handle(inbound({ key: "th-b", session: "fs-th-b", dedupeId: "m2", text: "第二条" }));
   await tick();
-  assert.match(prompts()[0], /COMMON user=第一条/);
-  assert.match(prompts()[1], /COMMON user=第二条/);
+  assert.match(prompts()[0], /COMMON user=/);
+  assert.match(prompts()[0], /第一条/);
+  assert.match(prompts()[1], /COMMON user=/);
+  assert.match(prompts()[1], /第二条/);
   assert.doesNotMatch(prompts()[1], /个 job 在跑/);
 });
 test("TC-29 a reply with one image posts the text first, then the media, and records both", async () => {
@@ -2657,4 +2666,15 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
     ok: false,
     refused: "thread-unresolved",
   });
+});
+
+test("TC-54 a later turn carries the address card, not the full common", async () => {
+  const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
+  await core.handle(inbound({ text: "hello" }));
+  await tick();
+  const [text] = prompts();
+  assert.match(text, /^\[地址\]/);
+  assert.match(text, /hello/);
+  assert.doesNotMatch(text, /## 回复规则/);
+  assert.doesNotMatch(text, /## 你的处境/);
 });
