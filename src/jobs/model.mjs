@@ -37,6 +37,7 @@ export function createJob(state, inbound, nowIso = () => new Date().toISOString(
       authorUsername: inbound.authorUsername ?? null,
       authorType: inbound.authorType ?? null,
       authorBotId: inbound.authorBotId ?? null,
+      mentioned: Array.isArray(inbound.mentioned) ? inbound.mentioned : [],
       dedupeId: inbound.dedupeId,
       name: inbound.name ?? null,
       promptFile: inbound.promptFile ?? null,

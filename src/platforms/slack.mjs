@@ -898,10 +898,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
         if (mentioned.length) setThreadSpeakers(thread, mentioned);
         const key = sessionFor(thread, botId);
-        const stripped = stripMentions(event.text ?? "");
         const downloadAttachments = downloadAttachmentsFor(botId);
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
-        const text = composeText(stripped, parsed);
+        const text = composeText(event.text ?? "", parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
         const authorBotId = botIdByUser.get(event.user) ?? null;
         const authorType = authorBotId ? "bot" : "human";
