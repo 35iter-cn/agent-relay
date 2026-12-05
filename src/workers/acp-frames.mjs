@@ -40,6 +40,40 @@ export function isControlMethod(method) {
   return CONTROL_METHODS.has(method) || method === "session/prompt_complete";
 }
 
+/**
+ * Grok host auto-wake ends a turn with a vendor notification, not session/prompt_complete:
+ *   method: _x.ai/session_notification
+ *   params: { sessionUpdate: "turn_completed", prompt_id, stop_reason, usage?, elapsed_ms? }
+ * Some builds also put the same payload on session/update. Returns null when not that frame.
+ *
+ * @param {object} msg
+ * @returns {{ sessionId: string|null, stopReason: string, promptId: string|null } | null}
+ */
+export function turnCompletedFromWire(msg) {
+  if (!msg || typeof msg !== "object" || !msg.method) return null;
+  const method = String(msg.method);
+  const asUpdate = (update, sessionId) => {
+    if (!update || typeof update !== "object") return null;
+    const kind = sessionUpdateKind(update) ?? update.sessionUpdate ?? null;
+    if (kind !== "turn_completed") return null;
+    return {
+      sessionId: sessionId ?? update.sessionId ?? null,
+      stopReason: update.stop_reason ?? update.stopReason ?? "end_turn",
+      promptId: update.prompt_id ?? update.promptId ?? null,
+    };
+  };
+  if (method === "_x.ai/session_notification" || method === "x.ai/session_notification") {
+    const params = msg.params ?? {};
+    // Live wire nests fields on params itself (not params.update).
+    return asUpdate(params.update && typeof params.update === "object" ? params.update : params, params.sessionId ?? null);
+  }
+  if (method === "session/update" || method === "_x.ai/session/update" || method === "x.ai/session/update") {
+    const params = msg.params ?? {};
+    return asUpdate(params.update ?? params, params.sessionId ?? null);
+  }
+  return null;
+}
+
 /** Pick scalar/diagnostic fields from a vendor/update object; never copy free text bodies. */
 export function pickAcpWireFields(obj) {
   if (!obj || typeof obj !== "object") return {};

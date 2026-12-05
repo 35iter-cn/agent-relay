@@ -1,5 +1,5 @@
 import { spawn as spawnProcess } from "node:child_process";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire } from "./acp-frames.mjs";
+import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire, turnCompletedFromWire } from "./acp-frames.mjs";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -124,6 +124,13 @@ export function createAcpWorker({
         id: msg.id,
         result: { outcome: { outcome: "selected", optionId: "allow-always" } },
       });
+      return;
+    }
+    // Auto-wake has no session/prompt; Grok emits turn_completed on _x.ai/session_notification.
+    // Only settle when we are not already awaiting a client prompt (avoid double-settle).
+    const turnDone = turnCompletedFromWire(msg);
+    if (turnDone && !activePrompt) {
+      settleTurn(turnDone.stopReason);
       return;
     }
     if (msg.method === "session/update") {

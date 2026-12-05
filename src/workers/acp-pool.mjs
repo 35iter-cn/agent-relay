@@ -1,6 +1,6 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire } from "./acp-frames.mjs";
+import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire, turnCompletedFromWire } from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
 
 /**
@@ -297,6 +297,20 @@ export function createAcpPool({
         result: { outcome: { outcome: "selected", optionId: "allow-always" } },
       });
       return;
+    }
+    // Host auto-wake terminal: _x.ai/session_notification { sessionUpdate: turn_completed }.
+    // Skip when a client prompt is in flight so prompt RPC / prompt_complete remain authoritative.
+    const turnDone = turnCompletedFromWire(msg);
+    if (turnDone) {
+      const sid = resolveParentSessionId(turnDone.sessionId) ?? turnDone.sessionId ?? parentHint;
+      const slot = sid ? pool.slots.get(sid) : slotHint;
+      if (slot && !slot.promptBusy) {
+        settleTurn(sid, turnDone.stopReason, {
+          via: "turn_completed",
+          promptId: turnDone.promptId,
+        });
+        return;
+      }
     }
     if (msg.method === "session/update") {
       const sid = msg.params?.sessionId ?? msg.params?.update?.sessionId ?? null;

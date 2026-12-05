@@ -9,6 +9,7 @@ import {
   isControlMethod,
   summarizeAcpWire,
   pickAcpWireFields,
+  turnCompletedFromWire,
 } from "../src/workers/acp-frames.mjs";
 
 test("TC-AP3a user_message_chunk is not content and does not open text", () => {
@@ -78,4 +79,37 @@ test("TC-AP3e summarizeAcpWire keeps kind and sizes, not body text", () => {
   assert.equal(turn.stopReason, "end_turn");
 
   assert.equal(pickAcpWireFields({ will_wake: false }).willWake, false);
+});
+
+test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape", () => {
+  const hit = turnCompletedFromWire({
+    method: "_x.ai/session_notification",
+    params: {
+      sessionId: "ses-1",
+      sessionUpdate: "turn_completed",
+      prompt_id: "task-completed-1#abc",
+      stop_reason: "end_turn",
+      usage: {},
+      elapsed_ms: 12,
+    },
+  });
+  assert.deepEqual(hit, {
+    sessionId: "ses-1",
+    stopReason: "end_turn",
+    promptId: "task-completed-1#abc",
+  });
+  assert.equal(turnCompletedFromWire({ method: "_x.ai/task_completed", params: { will_wake: true } }), null);
+  assert.equal(
+    turnCompletedFromWire({
+      method: "_x.ai/session_notification",
+      params: { sessionUpdate: "last_turn_summary", prompt_id: "x" },
+    }),
+    null,
+  );
+  const viaUpdate = turnCompletedFromWire({
+    method: "session/update",
+    params: { sessionId: "ses-2", update: { sessionUpdate: "turn_completed", stop_reason: "stop" } },
+  });
+  assert.equal(viaUpdate?.sessionId, "ses-2");
+  assert.equal(viaUpdate?.stopReason, "stop");
 });
