@@ -49,7 +49,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const sectionsDir = join(promptsDir, "sections");
   mkdirSync(sectionsDir, { recursive: true });
   writeFileSync(join(sectionsDir, "10-common.md"), "COMMON user={{user_message}} surface={{surface}} cli={{cli}}");
-  writeFileSync(join(sectionsDir, "11-address-card.md"), "[地址]\nfrom: {{from_label}}\nself: {{self}}\n回这条：{{reply_rule}}");
+  writeFileSync(join(sectionsDir, "11-message-sender.md"), "<message_sender>\nuser_identify: {{user_identify}}\nuser_type: {{user_type}}\n</message_sender>");
   writeFileSync(join(sectionsDir, "20-platform-slack.md"), "REPLY slack");
   writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
   writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV platform={{platform}}");
@@ -159,8 +159,9 @@ test("TC-2 a message with an existing session sends the address card plus the ra
   await core.handle(inbound({ text: "续上" }));
   await tick();
   const text = prompts()[0];
-  assert.match(text, /^\[地址\]/);
-  assert.match(text, /续上$/);
+  assert.match(text, /^<message_sender>/);
+  assert.match(text, /续上/);
+  assert.match(text, /<message_content>/);
   assert.doesNotMatch(text, /COMMON/);
 });
 test("TC-3 duplicate delivery is dropped without touching state or spawning", async () => {
@@ -394,8 +395,9 @@ test("TC-MB11 a follow-up turn carries the address card and the user text — no
   await tick();
   assert.equal(prompts().length, 1);
   const text = prompts()[0];
-  assert.match(text, /^\[地址\]/);
-  assert.match(text, /接着说$/);
+  assert.match(text, /^<message_sender>/);
+  assert.match(text, /接着说/);
+  assert.match(text, /<message_content>/);
   assert.doesNotMatch(text, /COMMON/);
   assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
 });
@@ -2673,7 +2675,7 @@ test("TC-54 a later turn carries the address card, not the full common", async (
   await core.handle(inbound({ text: "hello" }));
   await tick();
   const [text] = prompts();
-  assert.match(text, /^\[地址\]/);
+  assert.match(text, /^<message_sender>/);
   assert.match(text, /hello/);
   assert.doesNotMatch(text, /## 回复规则/);
   assert.doesNotMatch(text, /## 你的处境/);
