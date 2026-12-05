@@ -2229,6 +2229,7 @@ test("TC-RPC10 the same key reuses one rpc child across turns", async () => {
 test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is removed after delivery", async () => {
   const child = fakeRpcChild({ answer: "答案", hold: true });
   const marks = [];
+  const receiptCtx = [];
   const receipts = [];
   const removed = [];
   const { core } = harness({
@@ -2238,7 +2239,7 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
       workerMode: "rpc",
       onProgress: async ({ messageId }) => (marks.push(messageId), { mode: "reaction", messageId, name: "thinking_face" }),
       onProgressDone: async ({ progress }) => marks.push(`done:${progress?.messageId}`),
-      addReceipt: async ({ messageId }) => (receipts.push(messageId), { messageId, name: "thinking_face" }),
+      addReceipt: async (ctx) => (receiptCtx.push(ctx), receipts.push(ctx.messageId), { messageId: ctx.messageId, name: "thinking_face" }),
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
@@ -2251,6 +2252,7 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
   // Progress on m-1, steer receipt on m-2; both cleared on settle.
   assert.deepEqual(marks, ["m-1", "done:m-1"]);
   assert.deepEqual(receipts, ["m-2"]);
+  assert.equal(receiptCtx[0].key, "th-abc", "the receipt carries the turn's key");
   assert.ok(removed.includes("m-2"));
   const job = Object.values(core.state.jobs)[0];
   assert.deepEqual(job.receipts, []);
