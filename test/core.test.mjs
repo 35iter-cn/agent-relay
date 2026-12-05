@@ -46,17 +46,10 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   for (const name of sessions) writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`), "{}\n");
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  const sectionsDir = join(promptsDir, "sections");
-  mkdirSync(sectionsDir, { recursive: true });
-  writeFileSync(join(sectionsDir, "10-common.md"), "COMMON user={{user_message}} surface={{surface}} cli={{cli}}");
-  writeFileSync(join(sectionsDir, "11-message-sender.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>");
-  writeFileSync(join(sectionsDir, "12-message-addressed.md"), "<message_addressed>\n{{addressed_rows}}\n</message_addressed>");
-  writeFileSync(join(sectionsDir, "13-message-ts.md"), "<message_ts>{{message_ts}}</message_ts>");
-  writeFileSync(join(sectionsDir, "20-platform-slack.md"), "REPLY slack");
-  writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
-  writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV platform={{platform}}");
-  writeFileSync(join(sectionsDir, "31-entry-notice.md"), "NOTICE id={{notice_id}} user={{user_message}}");
-  writeFileSync(join(sectionsDir, "32-entry-loop.md"), "LOOP {{loop_prompt}}");
+  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}");
+  writeFileSync(join(promptsDir, "message.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>\n\n<message_ts>{{message_ts}}</message_ts>\n\n<message_content>\n{{text}}\n</message_content>\n\n<message_attachments>\n{{attachments}}\n</message_attachments>\n\nCONV platform={{platform}}");
+  writeFileSync(join(promptsDir, "notice.md"), "NOTICE id={{notice_id}} user={{text}}");
+  writeFileSync(join(promptsDir, "loop.md"), "LOOP {{loop_prompt}}");
   const messagesDir = join(promptsDir, "messages");
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
@@ -144,8 +137,10 @@ test("TC-1 first turn injects the rendered prompt template", async () => {
 test("TC-2b an empty first-turn prompt becomes E1001 instead of spawning a blind worker", async () => {
   let spawned = 0;
   const built = harness({ spawn: () => (spawned += 1, fakeChild({ stdout: "ok" })) });
-  const sectionsDir = join(built.dir, "prompts", "sections");
-  for (const name of readdirSync(sectionsDir)) rmSync(join(sectionsDir, name));
+  const promptsDir = join(built.dir, "prompts");
+  for (const entry of readdirSync(promptsDir, { withFileTypes: true }).filter((e) => e.isFile())) {
+    rmSync(join(promptsDir, entry.name));
+  }
   await built.core.handle(inbound({ text: "第一条" }));
   await tick();
   assert.equal(spawned, 0);
@@ -163,6 +158,7 @@ test("TC-2 a message with an existing session sends the address card plus the ra
   await tick();
   const text = prompts()[0];
   assert.match(text, /^<message_sender>/);
+  assert.match(text, /CONV platform=/);
   assert.match(text, /续上/);
   assert.match(text, /<message_content>/);
   assert.doesNotMatch(text, /COMMON/);
@@ -1252,15 +1248,26 @@ test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   assert.match(replies[0].text, /^E1003:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 排队的轮次已撤掉$/);
 });
 
-test("TC-40 attachments become @refs ahead of the prompt", async () => {
+test("TC-40 non-image attachments land in the message block; images never become paths", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-attach-40-"));
+  for (const [name, bytes] of [["a.jpg", [1, 2, 3]], ["b.png", [4, 5, 6]]]) {
+    writeFileSync(join(dir, name), Buffer.from(bytes));
+  }
   const { core, prompts } = harness();
   await core.handle(
-    inbound({ text: "看图", attachments: [{ kind: "image", path: "/tmp/a.jpg" }, { kind: "image", path: "/tmp/b.png" }] }),
+    inbound({
+      text: "看图",
+      attachments: [
+        { kind: "image", path: join(dir, "a.jpg"), mime: "image/jpeg" },
+        { kind: "image", path: join(dir, "b.png"), mime: "image/png" },
+        { path: "/tmp/report.pdf", mime: "application/pdf" },
+      ],
+    }),
   );
   await tick();
   const prompt = prompts()[0];
-  assert.match(prompt, /\/tmp\/a\.jpg/);
-  assert.match(prompt, /\/tmp\/b\.png/);
+  assert.match(prompt, /<message_attachments>\n\/tmp\/report\.pdf\n<\/message_attachments>/);
+  assert.doesNotMatch(prompt, /a\.jpg|b\.png/, "images travel as image blocks, not as paths");
   assert.match(prompt, /看图/);
 });
 test("TC-41 no attachments adds no @refs to the prompt", async () => {
@@ -2105,7 +2112,8 @@ test("TC-RPC7 images travel as image blocks with an untouched body; other files 
   assert.equal(prompt.images[0].mimeType, "image/png");
   assert.equal(prompt.images[0].data, Buffer.from([1, 2, 3]).toString("base64"));
   assert.match(prompt.message, /看图/);
-  assert.ok(prompt.message.endsWith("b.pdf"), "the non-image path is appended at the end");
+  assert.match(prompt.message, /<message_attachments>\n[^<]*b\.pdf[^<]*<\/message_attachments>/, "the file is named inside the message block");
+  assert.ok(!prompt.message.trimEnd().endsWith("b.pdf"), "nothing is appended blind at the end");
   assert.doesNotMatch(prompt.message, /pdf-bytes/);
   assert.doesNotMatch(prompt.message, /a\.png/);
 });
@@ -2780,7 +2788,7 @@ test("TC-54 a later turn carries the sender context, not the full common", async
   assert.match(text, /user_id: u-ok/);
   assert.match(text, /user_type: human/);
   assert.match(text, /<@U-GROK>/, "inbound text keeps the native mention");
-  assert.match(text, /<message_addressed>\nusername: grok, user_id: unknown, user_type: bot\n<\/message_addressed>/);
+  assert.doesNotMatch(text, /<message_addressed>/, "the address card is gone; the mention stays in the body");
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc");
   assert.deepEqual(job.inbound.mentioned, ["grok"], "createJob keeps mentioned");
   assert.match(text, /hello/);

@@ -17,16 +17,14 @@ const configDir = join(dir, ".config/agent-relay");
 const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
-const sectionsDir = join(promptsDir, "sections");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, sectionsDir, join(configDir, "loops"), join(configDir, "uploads")]) {
+for (const path of [configDir, logDir, sessionsDir, promptsDir, join(configDir, "loops"), join(configDir, "uploads")]) {
   mkdirSync(path, { recursive: true });
 }
 for (const [name, body] of [
-  ["10-common.md", "COMMON {{surface}}"],
-  ["20-platform-fake.md", "REPLY"],
-  ["32-entry-loop.md", "{{loop_prompt}}"],
+  ["common.md", "COMMON {{surface}}"],
+  ["loop.md", "{{loop_prompt}}"],
 ]) {
-  writeFileSync(join(sectionsDir, name), `${body}\n`);
+  writeFileSync(join(promptsDir, name), `${body}\n`);
 }
 
 const repliesPath = join(dir, "replies.jsonl");

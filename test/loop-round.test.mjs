@@ -30,14 +30,12 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
   const promptsDir = join(dir, "prompts");
-  const sectionsDir = join(promptsDir, "sections");
-  mkdirSync(sectionsDir, { recursive: true });
+  mkdirSync(promptsDir, { recursive: true });
   if (sections) {
-    writeFileSync(join(sectionsDir, "10-common.md"), "COMMON");
-    writeFileSync(join(sectionsDir, "20-platform-fake.md"), "REPLY");
-    writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV MSG={{user_message}}");
-    writeFileSync(join(sectionsDir, "31-entry-notice.md"), "NOTICE {{notice_id}}");
-    writeFileSync(join(sectionsDir, "32-entry-loop.md"), "PROMPT-BEGIN\n{{loop_prompt}}\nPROMPT-END");
+    writeFileSync(join(promptsDir, "common.md"), "COMMON");
+    writeFileSync(join(promptsDir, "message.md"), "CONV MSG={{text}}");
+    writeFileSync(join(promptsDir, "notice.md"), "NOTICE {{notice_id}}");
+    writeFileSync(join(promptsDir, "loop.md"), "PROMPT-BEGIN\n{{loop_prompt}}\nPROMPT-END");
   }
   const configDir = join(dir, ".config/agent-relay");
   const config = {

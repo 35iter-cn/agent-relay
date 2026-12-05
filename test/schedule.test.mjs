@@ -30,16 +30,17 @@ function fakeChild({ stdout = "", code = 0 } = {}) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-function harness({ state = emptyState(), spawn, sessions = [], clock, rpc = false } = {}) {
+function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-schedule-"));
   const sessionsDir = join(dir, "sessions");
   const promptsDir = join(dir, "prompts");
+  mkdirSync(promptsDir, { recursive: true });
   const configDir = join(dir, ".config/agent-relay");
-  const sectionsDir = join(promptsDir, "sections");
-  for (const path of [sessionsDir, promptsDir, sectionsDir, configDir]) mkdirSync(path, { recursive: true });
+  for (const path of [sessionsDir, promptsDir, configDir]) mkdirSync(path, { recursive: true });
   for (const name of sessions) writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`), "{}\n");
-  writeFileSync(join(sectionsDir, "10-common.md"), "COMMON");
-  writeFileSync(join(sectionsDir, "30-entry-conversation.md"), "CONV {{user_message}}");
+  writeFileSync(join(promptsDir, "common.md"), "COMMON");
+  writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
+  writeFileSync(join(promptsDir, "scheduled.md"), "<scheduled_round>\n{{head}}\n\n{{brief}}\n</scheduled_round>");
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   writeFileSync(join(promptsDir, "messages", "restart.md"), "RESTART");
   writeFileSync(join(promptsDir, "messages", "stall-notice.md"), "STALL {{job}}");
@@ -72,7 +73,7 @@ function harness({ state = emptyState(), spawn, sessions = [], clock, rpc = fals
     queueDepth: 1,
     worker: "stub",
     piBin: "/bin/true",
-    sessionFor: (key) => `fs-${key}`,
+    sessionFor: (key) => key,
     reply: async (ctx, text) => (replies.push({ key: ctx.key, replyTo: ctx.replyTo, text }), { messageId: `m-${replies.length}` }),
     postNotice: async (text) => (replies.push({ key: "notice", text }), { messageId: "notice-1" }),
     selfContext: (key) => ({ chatId: "c1", threadId: null, replyTo: null, boundKey: key }),
@@ -100,7 +101,7 @@ function harness({ state = emptyState(), spawn, sessions = [], clock, rpc = fals
       now: clock ? () => clock.value : undefined,
     },
   });
-  core.state.convs["th-1"] = { session: "fs-th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
+  core.state.convs["th-1"] = { session: "th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
   function command(payload) {
     const dirPath = config.commandDir("fake");
     mkdirSync(dirPath, { recursive: true });
@@ -113,11 +114,11 @@ const brief = (over = {}) => ({ op: "schedule", key: "th-1", name: "d1", prompt:
 
 test("TC-SJ1 a scheduled job keeps its state and an old job without dueAt never looks scheduled", async () => {
   const state = emptyState();
-  const plain = createJob(state, { key: "th-1", session: "fs-th-1", dedupeId: "old", text: "hi" });
+  const plain = createJob(state, { key: "th-1", session: "th-1", dedupeId: "old", text: "hi" });
   plain.updatedAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
   plain.status = "done";
   state.jobs[plain.id] = plain;
-  const pending = createJob(state, { key: "th-1", session: "fs-th-1", dedupeId: "sched", text: "later" });
+  const pending = createJob(state, { key: "th-1", session: "th-1", dedupeId: "sched", text: "later" });
   pending.status = "scheduled";
   pending.dueAt = new Date(Date.now() + 3_600_000).toISOString();
   pending.createdAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
@@ -170,7 +171,7 @@ test("TC-SJ4 while the same key is busy the due job keeps waiting instead of que
   hold.stderr = new EventEmitter();
   hold.kill = () => {};
   const { core, prompts } = harness({ clock, spawn: () => hold });
-  await core.handle({ key: "th-1", session: "fs-th-1", dedupeId: "msg-1", authorId: "u-ok", text: "用户的活", chatId: "c1" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "用户的活", chatId: "c1" });
   const job = await core.scheduleJob({ ...brief({ name: "d-wait" }), dueAt: new Date(clock.value + 1000).toISOString() });
   clock.value += 2000;
   await core.startDueJobs();
@@ -260,11 +261,11 @@ test("TC-SJ9 a scheduled turn that exits non-zero posts E2002", async () => {
 
 test("TC-SJ10 a scheduled turn sends the origin line and the brief, no template", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
-  const { core, prompts } = harness({ clock, sessions: ["fs-th-1"] });
+  const { core, prompts } = harness({ clock, sessions: ["th-1"] });
   core.scheduleJob({ ...brief({ name: "render", prompt: "读 /tmp/x 的行数" }), dueAt: null });
   await tick();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /^\[relay\] kind=scheduled name=render at=/);
+  assert.match(prompts[0], /^<scheduled_round>\n\[relay\] kind=scheduled name=render at=/);
   assert.match(prompts[0], /读 \/tmp\/x 的行数/);
   assert.doesNotMatch(prompts[0], /\{\{/);
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
@@ -279,8 +280,8 @@ test("TC-SJ11 a cold session gets its task first and the rules after it", () => 
     brief: "外部推来的一轮",
     full: true,
   });
-  assert.match(text, /## 可用的 agent-relay 命令/);
-  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("## 回复规则"), "the round's own words lead");
+  assert.match(text, /<system>/);
+  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("<iron_rules>"), "the round's own words lead");
   assert.doesNotMatch(text, /\{\{/);
 });
 
@@ -340,18 +341,19 @@ test("TC-SJ16 a scheduled turn threads under the conversation's bound message, a
     await tick();
   }
 
-  const byKey = Object.fromEntries(replies.map((item) => [item.key, item.replyTo]));
-  assert.equal(byKey["loop-fake-1-r7"], "1794981707.262569", "a round's own message is the thread root");
-  assert.equal(byKey["notice-ntc-1"], "1794474032.795939", "a notice conversation threads under that notice");
-  assert.equal(byKey["loop-fake-1-r8"], null, "nothing recorded and no platform answer: the channel top");
-  assert.equal(Object.values(core.state.jobs).every((job) => job.status === "done"), true, "no delivery failed");
+  const targets = replies.map((item) => item.replyTo);
+  assert.equal(targets[0], "1794981707.262569", "a round's own message is the thread root");
+  assert.equal(targets[1], "1794474032.795939", "a notice conversation threads under that notice");
+  assert.equal(replies.length, 3, "the third round fails instead of guessing a thread");
+  assert.match(replies[2].text, /^E4002:/, "the failure names the missing thread");
+  assert.deepEqual(Object.values(core.state.jobs).map((job) => job.status).sort(), ["done", "done", "failed"], "the two that had a thread finish; the third fails");
 });
 
 test("TC-SJ17 a key that is already a message id needs no recorded message", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
-  const { core, replies, adapter } = harness({ clock });
+  const { core, replies, adapter } = harness({ clock, sessions: ["th-1", "1794206521.110229"] });
   adapter.resolveThread = (key) => (/^\d{10}\.\d+$/.test(String(key)) ? String(key) : null);
-  core.state.convs["1794206521.110229"] = { session: "fs-4", rootText: "真人线程", lastMsgTs: null, messageId: null, activeJob: null };
+  core.state.convs["1794206521.110229"] = { session: "1794206521.110229", rootText: "真人线程", lastMsgTs: null, messageId: null, activeJob: null };
   await core.scheduleJob({ op: "schedule", key: "1794206521.110229", name: "human", prompt: "看进度", dueAt: null, graceMs: 6 * 3_600_000 });
   await tick();
   assert.equal(replies[0].replyTo, "1794206521.110229", "a user thread's key is a message id, so it is used as-is");
@@ -412,7 +414,7 @@ function rpcChild({ answer = "答案" } = {}) {
       const record = JSON.parse(String(chunk).trim());
       child.written.push(record);
       const ok = (data) => setImmediate(() => child.stdout.emit("data", `${JSON.stringify({ id: record.id, type: "response", command: record.type, success: true, data })}\n`));
-      if (record.type === "get_state") return ok({ sessionId: "fs-th-1", messageCount: 2, isStreaming: streaming, pendingMessageCount: 0 });
+      if (record.type === "get_state") return ok({ sessionId: "th-1", messageCount: 2, isStreaming: streaming, pendingMessageCount: 0 });
       if (record.type === "prompt") {
         child.prompted += 1;
         streaming = true;
@@ -442,7 +444,7 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
   const { core, replies, adapter } = harness({ spawn: () => child, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
-  await core.handle({ key: "th-1", session: "fs-th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
   await tick();
   assert.equal(child.prompted, 1, "the first message started the turn");
   const before = Object.keys(core.state.jobs).length;
@@ -473,7 +475,7 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   const made = await core.scheduleJob({ ...brief({ name: "due-wake" }), dueAt: new Date(clock.value + 1000).toISOString(), join: true });
-  await core.handle({ key: "th-1", session: "fs-th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
   await tick();
   clock.value += 3000;
   await core.startDueJobs();

@@ -169,3 +169,25 @@ test("TC-RD4 nothing to resend is refused before the daemon is touched", async (
   assert.match(out, /refused: nothing-to-redeliver/);
   assert.equal(sent.length, 0);
 });
+
+test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", async () => {
+  const config = makeConfig();
+  const out = [];
+  const write = (chunk) => (out.push(String(chunk)), true);
+  const stdout = process.stdout.write;
+  const stderr = process.stderr.write;
+  process.stdout.write = write;
+  process.stderr.write = write;
+  process.exitCode = 0;
+  let code = null;
+  try {
+    await handleScheduleCommand(["--platform", "slack", "--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
+    code = process.exitCode;
+  } finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+    process.exitCode = 0;
+  }
+  assert.equal(code, 3, "a platform flag is refused");
+  assert.match(out.join(""), /refused: unknown-flag/);
+});
