@@ -1,6 +1,13 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-frames.mjs";
+import {
+  isContentUpdate,
+  isTextOpenUpdate,
+  sessionUpdateKind,
+  shouldJournalAcpWire,
+  summarizeAcpWire,
+  turnCompletedFromWire,
+} from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
 
 /**
@@ -273,6 +280,22 @@ export function createAcpPool({
 
   function handleMessage(msg) {
     if (!msg || typeof msg !== "object") return;
+    const sidHint = msg.params?.sessionId ?? msg.params?.update?.sessionId ?? null;
+    const parentHint = resolveParentSessionId(sidHint) ?? sidHint;
+    const slotHint = parentHint ? pool.slots.get(parentHint) : null;
+    // No in-flight prompt ⇒ auto-wake / idle. Journal vendor+terminal frames only.
+    if (!slotHint?.promptBusy && shouldJournalAcpWire(msg)) {
+      const target = parentHint && pool.slots.has(parentHint) ? parentHint : [...pool.slots.keys()][0] ?? null;
+      if (target) {
+        emitFor(target, {
+          type: "acp_wire",
+          promptBusy: false,
+          ...summarizeAcpWire(msg, { completeMethods }),
+        });
+      } else {
+        log("info", "acp-wire-unmapped", JSON.stringify(summarizeAcpWire(msg, { completeMethods })));
+      }
+    }
     if (msg.method === "session/request_permission" && msg.id != null) {
       write({
         jsonrpc: "2.0",
@@ -280,6 +303,20 @@ export function createAcpPool({
         result: { outcome: { outcome: "selected", optionId: "allow-always" } },
       });
       return;
+    }
+    // Host auto-wake terminal: _x.ai/session_notification { sessionUpdate: turn_completed }.
+    // Skip when a client prompt is in flight so prompt RPC / prompt_complete remain authoritative.
+    const turnDone = turnCompletedFromWire(msg);
+    if (turnDone) {
+      const sid = resolveParentSessionId(turnDone.sessionId) ?? turnDone.sessionId ?? parentHint;
+      const slot = sid ? pool.slots.get(sid) : slotHint;
+      if (slot && !slot.promptBusy) {
+        settleTurn(sid, turnDone.stopReason, {
+          via: "turn_completed",
+          promptId: turnDone.promptId,
+        });
+        return;
+      }
     }
     if (msg.method === "session/update") {
       const sid = msg.params?.sessionId ?? msg.params?.update?.sessionId ?? null;

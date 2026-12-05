@@ -402,7 +402,7 @@ you want to change, under `relay`:
 | `pool.maxAgeMs` | 4h | pool recycle age. A pool is recycled only when no slot is prompting, no `open()` is in flight and no fresh claim is pending; the claim expires after 60s |
 | `pool.firstFrameMs` | 30m | stall budget while waiting for the first content frame (`turn_waiting`) |
 
-Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. When the agent sends an ACP terminal the turn closes immediately; `worker.syntheticSettleMs` is only the fallback for a terminal that never arrives.
+Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. Grok ends those turns with `_x.ai/session_notification` `{ sessionUpdate: "turn_completed", stop_reason }` (not `session/prompt_complete`); the worker settles on that frame when no client prompt is in flight and flushes the buffered closing `agent_message_chunk` text. `worker.syntheticSettleMs` remains the silence fallback when no terminal arrives. Orphan-path journal lines `acp-wire` record vendor/terminal frames only (not every chunk).
 
 A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
 `budget.keyWindowMs`, `budget.keyWindowMaxMs`, `queue.depth`) is refused at startup

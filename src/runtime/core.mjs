@@ -1159,6 +1159,14 @@ export function createCore({ adapter, config, deps = {} }) {
     const off = worker.onEvent((record) => {
       const current = sessionDelivery.get(key);
       if (!current || current.worker !== worker) return; // stale process
+      // Wire traces for host auto-wake / orphan turns (no owning prompt job).
+      if (record?.type === "acp_wire") {
+        if (!sessionJobHandlers.get(key) || syntheticBuffers.has(key)) {
+          const { type: _t, ...fields } = record;
+          appendLog({ event: "acp-wire", key, ...fields });
+        }
+        return;
+      }
       if (record?.type === "agent_settled" && releaseWaiter(key)) setTimeout(drainInbox, 0);
       const handler = sessionJobHandlers.get(key);
       if (handler) {
