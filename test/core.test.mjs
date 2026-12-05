@@ -964,7 +964,7 @@ test("TC-21 a restart reports an interrupted run instead of rerunning it", async
 test("TC-21g a job that finished in a crash window still loses its progress mark and receipts", async () => {
   const state = jobState({ status: "done" });
   state.jobs["job-1"].progress = { mode: "reaction", messageId: "om_1", name: "thinking_face" };
-  state.jobs["job-1"].receipts = [{ messageId: "om_9", chatId: "c1", name: "inbox_tray" }];
+  state.jobs["job-1"].receipts = [{ messageId: "om_9", chatId: "c1", name: "thinking_face" }];
   const marks = [];
   const removed = [];
   const { core } = harness({
@@ -1653,29 +1653,26 @@ test("TC-ST19 a restart cuts the old job at its last progress and leaves the new
   assert.equal(restarted.stallCancelled, undefined);
 });
 
-test("TC-ST20 a finished job clears accept receipt (and progress if any) after settle", async () => {
-  const receipts = [];
+test("TC-ST20 a finished job clears its reaction after settle", async () => {
+  const marks = [];
   const { core } = harness({
     adapterOverrides: {
-      addReceipt: async ({ messageId }) => {
-        receipts.push({ op: "add", messageId });
-        return { messageId, name: "inbox_tray", chatId: "c1" };
+      onProgress: async ({ messageId }) => {
+        marks.push({ op: "add", messageId });
+        return { mode: "reaction", messageId, name: "thinking_face" };
       },
-      removeReceipt: async ({ receipt }) => {
-        receipts.push({ op: "remove", messageId: receipt?.messageId });
+      onProgressDone: async ({ progress }) => {
+        marks.push({ op: "remove", messageId: progress?.messageId });
       },
-      onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "thinking_face" }),
-      onProgressDone: async () => {},
     },
   });
   await core.handle(inbound({ messageId: "m-1" }));
   await tick();
-  // Spec 03: conversation accept → inbox_tray; settle must clear it (thinking_face only after turn_start).
-  assert.ok(receipts.some((r) => r.op === "add" && r.messageId === "m-1"));
+  assert.ok(marks.some((r) => r.op === "add" && r.messageId === "m-1"));
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc");
   assert.equal(job.progress, null);
   assert.deepEqual(job.receipts ?? [], []);
-  assert.ok(receipts.some((r) => r.op === "remove" && r.messageId === "m-1"));
+  assert.ok(marks.some((r) => r.op === "remove" && r.messageId === "m-1"));
 });
 
 test("TC-42 the first turn carries no stall section and no job list", async () => {
@@ -2231,6 +2228,7 @@ test("TC-RPC10 the same key reuses one rpc child across turns", async () => {
 
 test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is removed after delivery", async () => {
   const child = fakeRpcChild({ answer: "答案", hold: true });
+  const marks = [];
   const receipts = [];
   const removed = [];
   const { core } = harness({
@@ -2238,7 +2236,9 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
-      addReceipt: async ({ messageId }) => (receipts.push(messageId), { messageId, name: "mark" }),
+      onProgress: async ({ messageId }) => (marks.push(messageId), { mode: "reaction", messageId, name: "thinking_face" }),
+      onProgressDone: async ({ progress }) => marks.push(`done:${progress?.messageId}`),
+      addReceipt: async ({ messageId }) => (receipts.push(messageId), { messageId, name: "thinking_face" }),
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
@@ -2248,9 +2248,9 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
   await tick();
   child.settle();
   await tick();
-  // Accept receipt on m-1 plus steer receipt on m-2; both cleared on settle.
-  assert.deepEqual(receipts, ["m-1", "m-2"]);
-  assert.ok(removed.includes("m-1"));
+  // Progress on m-1, steer receipt on m-2; both cleared on settle.
+  assert.deepEqual(marks, ["m-1", "done:m-1"]);
+  assert.deepEqual(receipts, ["m-2"]);
   assert.ok(removed.includes("m-2"));
   const job = Object.values(core.state.jobs)[0];
   assert.deepEqual(job.receipts, []);

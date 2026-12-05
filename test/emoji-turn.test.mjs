@@ -7,17 +7,18 @@ import { createCore } from "../src/runtime/core.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
-import { RECEIPT_EMOJI, PROGRESS_EMOJI } from "../src/platforms/slack.mjs";
+import { PROGRESS_EMOJI } from "../src/platforms/slack.mjs";
 
 configureTimeZone("Asia/Shanghai");
 
-function controllableWorker() {
+function controllableWorker({ steerable = true } = {}) {
   const listeners = new Set();
   const exitListeners = new Set();
   const worker = {
     mode: "acp",
     pid: 777001,
     prompts: [],
+    streaming: false,
     exited: () => false,
     onEvent(fn) {
       listeners.add(fn);
@@ -28,22 +29,24 @@ function controllableWorker() {
       return () => exitListeners.delete(fn);
     },
     async state() {
-      return { sessionId: "ses-emoji" };
+      return { sessionId: "ses-emoji", isStreaming: worker.streaming, pendingMessageCount: 0 };
     },
     async command() {
       return { sessionId: "ses-emoji" };
     },
     async prompt(text) {
       worker.prompts.push(text);
+      worker.streaming = true;
       worker.emit({ type: "turn_waiting" });
       return "started";
     },
     async steer() {
-      return "queued";
+      return steerable ? "queued" : null;
     },
     kill() {},
     stderrTail: () => "",
     emit(record) {
+      if (record.type === "agent_settled") worker.streaming = false;
       for (const fn of [...listeners]) fn(record);
     },
     close: async () => {},
@@ -51,7 +54,7 @@ function controllableWorker() {
   return worker;
 }
 
-function harness({ progressDelay = 0 } = {}) {
+function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogLimit } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-emoji-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -95,13 +98,13 @@ function harness({ progressDelay = 0 } = {}) {
   };
   writeJsonAtomic(config.stateFile("fake"), emptyState());
   const reactions = [];
-  const w = controllableWorker();
+  const w = controllableWorker({ steerable });
   const adapter = {
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 2000,
     timeoutMs: 1000,
-    maxWorkers: 2,
+    maxWorkers,
     queueDepth: 2,
     worker: "stub",
     piBin: "/bin/true",
@@ -110,15 +113,15 @@ function harness({ progressDelay = 0 } = {}) {
     reply: async () => ({ messageId: "out-1" }),
     postNotice: async () => ({ messageId: "n1" }),
     addReceipt: async ({ messageId, chatId }) => {
-      reactions.push({ op: "add", name: RECEIPT_EMOJI, messageId, chatId });
-      return { messageId, name: RECEIPT_EMOJI, chatId };
+      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, chatId });
+      return { messageId, name: PROGRESS_EMOJI, chatId };
     },
     removeReceipt: async ({ receipt }) => {
-      reactions.push({ op: "remove", name: receipt?.name ?? RECEIPT_EMOJI, messageId: receipt?.messageId });
+      reactions.push({ op: "remove", name: receipt?.name ?? PROGRESS_EMOJI, messageId: receipt?.messageId });
     },
-    onProgress: async ({ messageId }) => {
+    onProgress: async ({ messageId, chatId }) => {
       if (progressDelay) await new Promise((r) => setTimeout(r, progressDelay));
-      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId });
+      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, chatId });
       return { mode: "reaction", messageId, name: PROGRESS_EMOJI };
     },
     onProgressDone: async ({ progress }) => {
@@ -132,39 +135,40 @@ function harness({ progressDelay = 0 } = {}) {
       workerFactory: () => w,
       log: () => {},
       workerIdleMs: 60_000,
+      ...(backlogLimit !== undefined ? { backlogLimit } : {}),
     },
   });
   return { core, reactions, worker: w };
 }
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+const conversation = (key, over = {}) => ({
+  key,
+  session: `fs-${key}`,
+  authorId: "u-ok",
+  chatId: "C1",
+  replyTo: "T1",
+  ...over,
+});
 
-test("TC-AP5a emoji three-state: inbox_tray → thinking_face → cleared", async () => {
-  assert.equal(RECEIPT_EMOJI, "inbox_tray");
-  assert.equal(PROGRESS_EMOJI, "thinking_face");
+test("TC-AP5a single emoji: accepted → running → cleared", async () => {
   const { core, reactions, worker } = harness();
-  await core.handle({
-    key: "th-e",
-    session: "fs-th-e",
-    dedupeId: "m-e1",
-    authorId: "u-ok",
-    text: "hello",
-    chatId: "C1",
-    replyTo: "T1",
-    messageId: "M-e1",
-  });
+  await core.handle(conversation("th-e", { dedupeId: "m-e1", messageId: "M-e1", text: "hello" }));
   await tick(40);
   const job = Object.values(core.state.jobs).find((j) => j.key === "th-e");
   assert.ok(job);
   assert.equal(job.waitingFirstFrame, true);
-  assert.ok(reactions.some((r) => r.op === "add" && r.name === "inbox_tray"));
-  assert.equal(reactions.some((r) => r.name === "thinking_face"), false);
+  assert.deepEqual(
+    reactions.filter((r) => r.op === "add").map((r) => [r.name, r.messageId]),
+    [[PROGRESS_EMOJI, "M-e1"]],
+  );
+  assert.equal(reactions.some((r) => r.name === "inbox_tray"), false);
 
   worker.emit({ type: "turn_start" });
   await tick(40);
   assert.equal(job.waitingFirstFrame, false);
-  assert.ok(reactions.some((r) => r.op === "remove" && r.name === "inbox_tray"));
-  assert.ok(reactions.some((r) => r.op === "add" && r.name === "thinking_face"));
+  assert.equal(reactions.filter((r) => r.op === "add").length, 1, "turn_start does not add another emoji");
+  assert.equal(reactions.filter((r) => r.op === "remove").length, 0, "turn_start does not remove it");
 
   worker.emit({
     type: "message_end",
@@ -172,77 +176,108 @@ test("TC-AP5a emoji three-state: inbox_tray → thinking_face → cleared", asyn
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
-  assert.ok(reactions.some((r) => r.op === "remove" && r.name === "thinking_face"));
+  assert.deepEqual(
+    reactions.filter((r) => r.op === "remove").map((r) => [r.name, r.messageId]),
+    [[PROGRESS_EMOJI, "M-e1"]],
+  );
   assert.equal(job.progress, null);
   assert.deepEqual(job.receipts ?? [], []);
 });
 
-test("TC-AP5b interrupt clears receipt and progress", async () => {
+test("TC-AP5b interrupt clears the emoji", async () => {
   const { core, reactions, worker } = harness();
-  await core.handle({
-    key: "th-e",
-    session: "fs-th-e",
-    dedupeId: "m-e2",
-    authorId: "u-ok",
-    text: "hello",
-    chatId: "C1",
-    replyTo: "T1",
-    messageId: "M-e2",
-  });
+  await core.handle(conversation("th-e2", { dedupeId: "m-e2", messageId: "M-e2", text: "hello" }));
   await tick(40);
-  worker.emit({ type: "turn_start" });
-  await tick(40);
-  const job = Object.values(core.state.jobs).find((j) => j.key === "th-e" && j.status === "running");
+  const job = Object.values(core.state.jobs).find((j) => j.key === "th-e2" && j.status === "running");
   assert.ok(job);
-  // Simulate foreign-instance recover interrupt path via cancel + settle fail.
   core.cancel(job.key, "stop");
   worker.emit({ type: "agent_settled", aborted: true });
   await tick(80);
-  const finished = core.state.jobs[job.id];
-  assert.ok(["cancelled", "interrupted", "failed", "done"].includes(finished.status) || finished.progress == null);
-  assert.deepEqual(finished.receipts ?? [], []);
+  assert.ok(reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI && r.messageId === "M-e2"));
 });
 
-test("TC-AP11 the second turn runs the same inbox_tray → thinking_face → cleared cycle", async () => {
-  const { core, reactions, worker } = harness();
-  const base = { key: "th-e2", session: "fs-th-e2", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
-  await core.handle({ ...base, dedupeId: "m-r1", messageId: "M-r1", text: "first" });
+test("TC-AP11 a queued message gets its emoji before it starts, and cancel clears it", async () => {
+  const { core, reactions } = harness({ steerable: false });
+  const base = conversation("th-q");
+  await core.handle({ ...base, dedupeId: "m-q1", messageId: "M-q1", text: "first" });
   await tick(40);
-  worker.emit({ type: "turn_start" });
+  await core.handle({ ...base, dedupeId: "m-q2", messageId: "M-q2", text: "second" });
   await tick(40);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "one" }], stopReason: "stop" } });
-  worker.emit({ type: "agent_settled", aborted: false });
-  await tick(80);
+  const second = Object.values(core.state.jobs).find((j) => j.key === "th-q" && j.inbound?.messageId === "M-q2");
+  assert.ok(second);
+  assert.equal(second.status, "queued");
+  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-q2"), "queued message already has its emoji");
 
-  const receiptsAdded = reactions.filter((r) => r.op === "add" && r.name === "inbox_tray").length;
-  const progressAdded = reactions.filter((r) => r.op === "add" && r.name === "thinking_face").length;
-
-  await core.handle({ ...base, dedupeId: "m-r2", messageId: "M-r2", text: "second" });
+  await core.cancelJob({ job: second.id });
   await tick(40);
-  const job = Object.values(core.state.jobs).find((j) => j.key === "th-e2" && j.status === "running");
-  assert.ok(job, "second turn is running");
-  assert.equal(job.waitingFirstFrame, true);
-  assert.equal(reactions.filter((r) => r.op === "add" && r.name === "inbox_tray").length, receiptsAdded + 1);
-
-  worker.emit({ type: "turn_start" });
-  await tick(40);
-  assert.equal(job.waitingFirstFrame, false);
-  assert.equal(reactions.filter((r) => r.op === "add" && r.name === "thinking_face").length, progressAdded + 1);
+  assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-q2"), "queued cancel removes it");
 });
 
+test("TC-AP11b a backlog rejection never adds an emoji", async () => {
+  const { core, reactions } = harness({ maxWorkers: 0, backlogLimit: 2 });
+  const base = conversation("th-b");
+  await core.handle({ ...base, dedupeId: "m-b1", messageId: "M-b1", text: "first" });
+  await tick(40);
+  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-b1"));
 
-test("TC-AP11b a delayed progress reaction is still removed when the turn finishes first", async () => {
+  const result = await core.handle({ ...base, dedupeId: "m-b2", messageId: "M-b2", text: "second" });
+  await tick(40);
+  assert.equal(result, "backlog");
+  assert.equal(reactions.some((r) => r.op === "add" && r.messageId === "M-b2"), false);
+  const failed = Object.values(core.state.jobs).find((j) => j.inbound?.messageId === "M-b2");
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error, "queue-backlog");
+});
+
+test("TC-AP11c a delayed progress reaction is still removed when the turn finishes first", async () => {
   const { core, reactions, worker } = harness({ progressDelay: 80 });
-  const base = { key: "th-fast", session: "fs-th-fast", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
-  await core.handle({ ...base, dedupeId: "m-f1", messageId: "M-f1", text: "quick" });
+  await core.handle(conversation("th-fast", { dedupeId: "m-f1", messageId: "M-f1", text: "quick" }));
   await tick(10);
   worker.emit({ type: "turn_start" });
   await tick(5);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
-  await tick(180);
-  assert.ok(reactions.some((r) => r.op === "add" && r.name === "thinking_face"), "progress added");
-  assert.ok(reactions.some((r) => r.op === "remove" && r.name === "thinking_face"), "progress removed after the delayed add");
+  await tick(200);
+  assert.ok(reactions.some((r) => r.op === "add" && r.name === PROGRESS_EMOJI), "progress added");
+  assert.ok(reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI), "progress removed after the delayed add");
   const job = Object.values(core.state.jobs).find((j) => j.key === "th-fast");
   assert.equal(job.progress, null);
+});
+
+test("TC-AP11e the prompt is not blocked by a slow reaction", async () => {
+  const { core, reactions, worker } = harness({ progressDelay: 200 });
+  await core.handle(conversation("th-p", { dedupeId: "m-p1", messageId: "M-p1", text: "go" }));
+  await tick(10);
+  assert.equal(worker.prompts.length, 1, "prompt reached the worker before the reaction resolved");
+  assert.equal(reactions.length, 0, "the reaction is still pending");
+  await tick(250);
+  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-p1"));
+
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+});
+
+test("TC-AP11d a steer message gets the same emoji and is cleared with the turn", async () => {
+  const { core, reactions, worker } = harness({ steerable: true });
+  const base = conversation("th-s");
+  await core.handle({ ...base, dedupeId: "m-s1", messageId: "M-s1", text: "first" });
+  await tick(40);
+  await core.handle({ ...base, dedupeId: "m-s2", messageId: "M-s2", text: "steer" });
+  await tick(40);
+  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-s1" && r.name === PROGRESS_EMOJI));
+  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-s2" && r.name === PROGRESS_EMOJI));
+  const job = Object.values(core.state.jobs).find((j) => j.key === "th-s");
+  assert.equal(job.steers?.[0]?.messageId, "M-s2");
+
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+  assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s1"));
+  assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s2"));
 });

@@ -67,9 +67,9 @@ const adapter = {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "inbox_tray", chatId: "c1" }),
+  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "thinking_face", chatId: "c1" }),
   removeReceipt: async ({ receipt }) => {
-    receiptsCleared.push(receipt?.name ?? "inbox_tray");
+    receiptsCleared.push(receipt?.name ?? "thinking_face");
   },
   onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "thinking_face" }),
   onProgressDone: async (ctx) => {
