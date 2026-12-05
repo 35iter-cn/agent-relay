@@ -10,6 +10,7 @@ import { expandAddressMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
+import { createIdentityResolver } from "../threads/identity.mjs";
 import { replyText } from "../runtime/replies.mjs";
 
 export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
@@ -445,6 +446,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const denied = new Set(section?.listen?.deny ?? []);
   const log = baseLog;
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
+  const identity = createIdentityResolver({ bots, configDir: config.configDir ?? null, fetchFn, log });
   const Socket = deps.WebSocket ?? WebSocket;
   const abortSignal = deps.abortSignal ?? null;
   const typing = { timer: null, cursor: 0, busy: false, keys: new Set() };
@@ -455,6 +457,11 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
   function botOf(botId) {
     return bots[botId] ?? primary;
+  }
+
+  function identityForBot(id) {
+    const bot = botOf(id);
+    return bot?.botUser ? `${id}:${bot.botUser}` : null;
   }
 
   function botIdOf(ctxOrKey) {
@@ -889,6 +896,11 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
         const text = composeText(stripped, parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
+        const authorBotId = botIdByUser.get(event.user) ?? null;
+        const authorType = authorBotId ? "bot" : "user";
+        const authorIdentify = authorBotId
+          ? (identityForBot(authorBotId) ?? String(event.user ?? ""))
+          : await identity.for(event.user, { botToken: bot?.botToken });
         await onMessage({
           key,
           session: key,
@@ -896,7 +908,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           dedupeId: `${botId}:${event.ts}`,
           messageId: event.ts,
           authorId: event.user,
-          authorBotId: botIdByUser.get(event.user) ?? null,
+          authorBotId,
+          authorIdentify,
+          authorType,
           relayed: Boolean(verdict.relayed),
           mentioned,
           text,

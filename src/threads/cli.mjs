@@ -12,7 +12,7 @@ export function threadUsage() {
     "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]",
     "",
     "读一条 Slack thread 的增量：默认 JSON，默认返回 thread 里的全部消息，含 bot 自身。",
-    "每条消息带 author 与 self（true = 本 bot 发的），按这两个字段区分谁说的。",
+    "每条消息带 user_identify（name:id）与 user_type（user|bot）；按这两个字段区分谁说的。",
     "channel / thread / bot 缺省时取 AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT。",
     "--through <ts> 读到这个消息为止（含）：唤醒轮只看触发它的那条及更早的消息。",
   ].join("\n");
@@ -57,6 +57,7 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   }
   if (!store.messages.length) return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
   const botUser = bots[botId]?.botUser ?? null;
+  const botUsers = new Set(Object.values(bots).map((bot) => bot?.botUser).filter(Boolean));
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
   const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser, through: bound });
   store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: bound ?? newestTs(store.messages) });
@@ -73,8 +74,8 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
     messages: await Promise.all(
       window.messages.map(async (message) => ({
         id: message.id,
-        author: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
-        self: Boolean(message.self),
+        user_identify: await identity.for(message.author, { botToken: bots[botId]?.botToken }),
+        user_type: message.isBot || botUsers.has(message.author) ? "bot" : "user",
         content: await identity.clean(message.content, { botToken: bots[botId]?.botToken }),
       })),
     ),

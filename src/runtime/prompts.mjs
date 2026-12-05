@@ -6,7 +6,7 @@ export const SECTIONS_DIR = "sections";
 export const MESSAGES_DIR = "messages";
 
 export const COMMON_FILE = "10-common.md";
-export const ADDRESS_FILE = "11-address-card.md";
+export const SENDER_FILE = "11-message-sender.md";
 export const ENTRY_FILE = {
   conversation: "30-entry-conversation.md",
   notice: "31-entry-notice.md",
@@ -55,24 +55,18 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   function values({ platform, adapter, inbound, notice = null, loop = null, extra = null }) {
     const authorBotId = inbound?.authorBotId ?? null;
-    const fromIdentity = authorBotId ? adapter?.identityFor?.(authorBotId) : null;
-    const mentioned = (inbound?.mentioned ?? [])
-      .map((id) => adapter?.identityFor?.(id))
-      .filter(Boolean);
-    const fromLabel = authorBotId
-      ? `${fromIdentity ?? authorBotId} (bot)`
-      : ["human", mentioned.length ? `mentioned: ${mentioned.join(", ")}` : ""].filter(Boolean).join(" · ");
-    const replyRule = authorBotId
-      ? `首行必须写 @${fromIdentity ?? authorBotId} 一整段（正文非空）；只写 @名字 不算 mention。`
-      : "你是发言人时可裸回；要喊别的 bot，写 @名字:ID。";
+    const userIdentify = inbound?.authorIdentify
+      ?? (authorBotId ? adapter?.identityFor?.(authorBotId) : null)
+      ?? String(inbound?.authorId ?? "unknown");
+    const userType = inbound?.authorType ?? (authorBotId ? "bot" : "user");
     return {
       platform,
       cli,
       config_dir: configDir,
       surface: adapter?.surface ?? "本会话",
       self: adapter?.identityFor?.(inbound?.botId) ?? "未提供",
-      from_label: fromLabel,
-      reply_rule: replyRule,
+      user_identify: userIdentify,
+      user_type: userType,
       user_message: inbound?.text ?? "",
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
@@ -89,8 +83,11 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
-  function card(v) {
-    return render(section(ADDRESS_FILE), v, "address");
+  function messageBlock(v) {
+    const sender = render(section(SENDER_FILE), v, "sender");
+    const text = String(v.user_message ?? "").trim();
+    const content = text ? `<message_content>\n${text}\n</message_content>` : "";
+    return [sender, content].filter(Boolean).join("\n\n");
   }
 
   // Entry opens the prompt; conversation/notice then append the shared Slack common
@@ -99,14 +96,14 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const v = values({ platform, adapter, inbound, notice, loop });
     const parts = entry === "loop" ? [ENTRY_FILE.loop] : [ENTRY_FILE[entry], COMMON_FILE];
     if (entry !== "loop") {
-      v.user_message = [card(v), String(v.user_message ?? "").trim()].filter(Boolean).join("\n\n");
+      v.user_message = messageBlock(v);
     }
     return render(parts.map(section).filter(Boolean).join("\n\n"), v, entry);
   }
 
   function turnMessage({ platform, adapter, inbound }) {
     const v = values({ platform, adapter, inbound });
-    return [card(v), String(inbound?.text ?? "").trim()].filter(Boolean).join("\n\n");
+    return messageBlock(v);
   }
 
   function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
