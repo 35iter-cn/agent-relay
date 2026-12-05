@@ -48,6 +48,8 @@ export function createAcpPool({
   };
 
   const pending = new Map();
+  /** One warning per (session, reason): a drop storm must not become a log storm. */
+  const droppedOnce = new Map();
   const exitListeners = new Set();
   const globalListeners = new Set();
   let child = null;
@@ -158,6 +160,23 @@ export function createAcpPool({
   }
 
   /**
+   * A frame nobody can attribute is thrown away. That is deliberate for subagent narration,
+   * but it is also the only silent path a whole answer can disappear through, so the first
+   * one per session says so out loud — at debug level this was invisible in production.
+   */
+  function dropFrame(sessionId, kind, reason) {
+    const sid = String(sessionId ?? "none");
+    let seen = droppedOnce.get(sid);
+    if (!seen) {
+      seen = new Set();
+      droppedOnce.set(sid, seen);
+    }
+    if (seen.has(reason)) return;
+    seen.add(reason);
+    log("warn", "acp-pool-frame-dropped", `${sid} ${reason} ${kind ?? "unknown"}`);
+  }
+
+  /**
    * Child-session frames are activity only: they must not be merged into the parent's
    * assistant text (subagent narration is not the answer) and must not be delivered on
    * their own. Unmapped child ids cannot be attributed, so they are logged and dropped.
@@ -177,7 +196,7 @@ export function createAcpPool({
       return;
     }
     if (!slot) {
-      log("debug", "acp-pool-orphan-update", String(sessionId ?? "none"));
+      dropFrame(sessionId, sessionUpdateKind(update), "unknown-session");
       return;
     }
     const updateKind = sessionUpdateKind(update);
@@ -221,11 +240,12 @@ export function createAcpPool({
     }
   }
 
-  function settleTurn(sessionId, stopReason = "end_turn") {
+  function settleTurn(sessionId, stopReason = "end_turn", detail = {}) {
     const parentId = resolveParentSessionId(sessionId) ?? sessionId;
     const slot = pool.slots.get(parentId);
     if (!slot) return;
     const reason = stopReason === "cancelled" || stopReason === "cancel" ? "aborted" : stopReason === "end_turn" ? "stop" : stopReason;
+    const chars = slot.assistantText.length;
     if (slot.assistantText) {
       emitFor(parentId, {
         type: "message_end",
@@ -239,7 +259,15 @@ export function createAcpPool({
     slot.idleSince = Date.now();
     slot.firstContentAt = null;
     slot.assistantText = "";
-    emitFor(parentId, { type: "agent_settled", stopReason: reason });
+    // chars/via/promptId travel with the terminal so a silent round can be audited after
+    // the fact: 0 chars over the complete path means the harness never put text on the wire.
+    emitFor(parentId, {
+      type: "agent_settled",
+      stopReason: reason,
+      chars,
+      via: detail.via ?? null,
+      promptId: detail.promptId ?? null,
+    });
     for (const done of [...(slot.settleWaiters ?? [])]) done();
   }
 
@@ -260,7 +288,10 @@ export function createAcpPool({
     }
     if (msg.method && completeMethods.has(msg.method)) {
       const sid = msg.params?.sessionId ?? null;
-      settleTurn(sid, msg.params?.stopReason ?? "end_turn");
+      settleTurn(sid, msg.params?.stopReason ?? "end_turn", {
+        via: "complete",
+        promptId: msg.params?.promptId ?? null,
+      });
       return;
     }
     if (msg.id != null && pending.has(msg.id)) {
@@ -443,7 +474,7 @@ export function createAcpPool({
       emitFor(sessionId, { type: "turn_waiting" });
       const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
-      settleTurn(sessionId, stopReason);
+      settleTurn(sessionId, stopReason, { via: "rpc", promptId: result?._meta?.promptId ?? null });
       return "started";
     },
     async steer({ sessionId, text }) {

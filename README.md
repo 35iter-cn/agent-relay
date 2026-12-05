@@ -456,9 +456,10 @@ takes an unanswered bus request with it. The daemon waits for the same exit and
 falls back to `systemctl --user restart` when the one-shot unit could not be
 registered.
 Everything the restart says is in the system group: `N1002` when a requested restart
-finishes, `N1001` on a new boot id, `E6001` for an expiry or a failed restart. The
-resume prompt the kernel prepends to a restarted round is the only message template
-left in `src/prompts/messages/`.
+finishes, `N1001` on a new boot id, `E6001` for an expiry or a failed restart. Two
+message templates are left in `src/prompts/messages/`: the resume prompt the kernel
+prepends to a restarted round, and the one it sends when a terminal arrived with zero
+content frames and the round is asked to say the same thing again.
 
 `agent-relay-upgrade` and `scripts/relay-upgrade.sh` are gone as of this verb: one
 entry point, no shim.
