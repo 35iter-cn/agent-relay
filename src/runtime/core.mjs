@@ -1698,7 +1698,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
       let disposition = "started";
       try {
-        disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments }));
+        disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments, includeText: false }));
       } catch (error) {
         if (isBusyError(error)) return deferJob(job);
         sessionJobHandlers.delete(key);
@@ -2418,6 +2418,104 @@ export function createCore({ adapter, config, deps = {} }) {
     return file;
   }
 
+  // A scheduled job carries a round key. At fire time that key says where the round
+  // belongs: the same conversation when it is that conversation's own session, otherwise
+  // the thread whose last message the round posted (a loop round posts a notice).
+  function scheduledTarget(job) {
+    const entry = state.convs?.[job.key];
+    const botId = job.inbound?.botId;
+    // The key maps to the very session the state recorded: this round continues that
+    // conversation. A loop round's key maps elsewhere, so it opens its own thread.
+    const sameSession = entry && (job.key === entry.session || adapter.sessionFor(job.key, botId) === entry.session);
+    if (sameSession) {
+      if (!hasSession(entry.session)) return { error: "E4003" };
+      return {
+        key: job.key,
+        session: entry.session,
+        chatId: entry.chatId ?? null,
+        threadTs: entry.messageId ?? job.inbound?.replyTo ?? adapter.resolveThread?.(job.key) ?? null,
+      };
+    }
+    // Any other round key (a loop round) has no conversation to continue: it belongs to
+    // the thread its own last message opened, and that thread gets a fresh session.
+    const noticeId = /^notice-(.+)$/.exec(String(job.key ?? ""))?.[1];
+    const threadTs = entry?.messageId
+      ?? (noticeId ? state.notices?.[noticeId]?.messageId : null)
+      ?? job.inbound?.replyTo
+      ?? adapter.resolveThread?.(job.key)
+      ?? null;
+    if (!threadTs) return { error: "E4002" };
+    const key = adapter.sessionFor(threadTs, botId);
+    return { key, session: adapter.sessionFor(key, botId), chatId: entry?.chatId ?? null, threadTs };
+  }
+
+  async function failScheduledRound(job, code) {
+    job.status = "failed";
+    job.code = code;
+    job.error = code;
+    job.updatedAt = isoNow();
+    save();
+    appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
+    try {
+      const at = now();
+      await notices.emit({
+        head: messageText(code, at),
+        group: SYSTEM_GROUP,
+        chatId: job.inbound?.chatId ?? null,
+        botId: botIdOfJob(job),
+        at,
+      });
+    } catch (error) {
+      log("warn", "scheduled-failed-notice", String(error?.message ?? error));
+    }
+    return "failed";
+  }
+
+  // Where a due job goes once it is due: resolve the target, merge a --join wake into a
+  // running turn when it can, or queue it behind whatever is running on its key.
+  async function fireDueJob(job) {
+    // A --join wake goes into the turn that is already running on the key it was
+    // scheduled from; only a wake that finds nothing running resolves its target.
+    if (job.kind === "wake") {
+      const steered = await steerIntoRunning({ ...job.inbound, key: job.key, kind: "wake" }, "wake");
+      if (steered) {
+        job.status = "done";
+        job.answer = null;
+        job.mergedInto = steered.job;
+        job.updatedAt = isoNow();
+        appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
+        return "merged";
+      }
+    }
+    if (job.kind === "scheduled" || job.kind === "wake") {
+      const target = scheduledTarget(job);
+      if (target.error) return failScheduledRound(job, target.error);
+      job.key = target.key;
+      job.session = target.session;
+      job.inbound = {
+        ...job.inbound,
+        key: target.key,
+        session: target.session,
+        chatId: target.chatId ?? job.inbound?.chatId ?? null,
+        replyTo: target.threadTs,
+      };
+    }
+    if (keyIsBusy(job.key)) {
+      if (!job.waitLoggedAt) {
+        job.waitLoggedAt = isoNow();
+        appendLog({ event: "job-waiting-key", job: job.id, key: job.key, lateMs: now() - Date.parse(job.dueAt ?? "") });
+      }
+      return "waiting";
+    }
+    job.status = "queued";
+    job.lateMs = now() - Date.parse(job.dueAt ?? "");
+    job.waitLoggedAt = undefined;
+    job.updatedAt = isoNow();
+    if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
+    appendLog({ event: "job-due", job: job.id, key: job.key, lateMs: job.lateMs, chain: job.chain });
+    return "queued";
+  }
+
   async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS } = {}) {
     if (typeof adapter.selfContext !== "function") return { rejected: "platform" };
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
@@ -2452,22 +2550,12 @@ export function createCore({ adapter, config, deps = {} }) {
     };
 
     const caller = callerChain();
-    if (at <= now()) {
-      if (join) {
-        const steered = await steerIntoRunning(inbound, join ? "wake" : "scheduled");
-        if (steered) return steered;
-      }
-      const started = acceptJob(inbound);
-      started.kind = join ? "wake" : "scheduled";
-      started.chain = caller.depth;
-      started.dueAt = isoAt(at);
-      started.expiresAt = isoAt(at + graceMs);
-      save();
-      appendLog({ event: "job-started", job: started.id, key, chain: started.chain });
-      drainInbox();
-      return { job: started.id };
+    // A --join wake that fires now goes straight into the turn already running on this
+    // key; nothing is created when it lands.
+    if (at <= now() && join) {
+      const steered = await steerIntoRunning({ ...inbound, key, kind: "wake" }, "wake");
+      if (steered) return steered;
     }
-
     const job = createJob(state, inbound, isoNow);
     job.kind = join ? "wake" : "scheduled";
     job.chain = caller.depth;
@@ -2482,6 +2570,11 @@ export function createCore({ adapter, config, deps = {} }) {
     pruneSeen();
     save();
     appendLog({ event: "job-scheduled", job: job.id, key, due: job.dueAt, chain: job.chain });
+    if (at <= now()) {
+      await fireDueJob(job);
+      save();
+      drainInbox();
+    }
     return { job: job.id };
   }
 
@@ -2850,33 +2943,8 @@ export function createCore({ adapter, config, deps = {} }) {
         touched += 1;
         continue;
       }
-      if (job.kind === "wake") {
-        const steered = await steerIntoRunning({ ...job.inbound, key: job.key, kind: "wake" }, "wake");
-        if (steered) {
-          job.status = "done";
-          job.answer = null;
-          job.mergedInto = steered.job;
-          job.updatedAt = isoNow();
-          appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
-          touched += 1;
-          continue;
-        }
-      }
-      if (keyIsBusy(job.key)) {
-        if (!job.waitLoggedAt) {
-          job.waitLoggedAt = isoNow();
-          appendLog({ event: "job-waiting-key", job: job.id, key: job.key, lateMs: now() - due });
-          touched += 1;
-        }
-        continue;
-      }
-      job.status = "queued";
-      job.lateMs = now() - due;
-      job.waitLoggedAt = undefined;
-      job.updatedAt = isoNow();
-      if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
-      appendLog({ event: "job-due", job: job.id, key: job.key, lateMs: job.lateMs, chain: job.chain });
-      touched += 1;
+      const outcome = await fireDueJob(job);
+      if (outcome !== "waiting") touched += 1;
     }
     if (touched) save();
     drainInbox();

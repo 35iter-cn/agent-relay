@@ -160,7 +160,9 @@ export function createRpcWorker({ bin, session, cwd, env = {}, log = () => {}, d
   };
 }
 
-export function expandAttachments({ prompt, attachments }) {
+// Images travel as image blocks. Non-images are only appended here when the caller has
+// no template to name them: a prompt built from message.md already lists them.
+export function expandAttachments({ prompt, attachments, includeText = true }) {
   const images = [];
   const others = [];
   for (const file of attachments ?? []) {
@@ -171,6 +173,6 @@ export function expandAttachments({ prompt, attachments }) {
     }
     others.push(file.path);
   }
-  const text = others.length ? `${prompt}\n\n${others.join("\n")}` : prompt;
+  const text = includeText && others.length ? `${prompt}\n\n${others.join("\n")}` : prompt;
   return { text, images };
 }
