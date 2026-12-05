@@ -1,6 +1,6 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-frames.mjs";
+import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire } from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
 
 /**
@@ -273,6 +273,23 @@ export function createAcpPool({
 
   function handleMessage(msg) {
     if (!msg || typeof msg !== "object") return;
+    const sidHint = msg.params?.sessionId ?? msg.params?.update?.sessionId ?? null;
+    const parentHint = resolveParentSessionId(sidHint) ?? sidHint;
+    const slotHint = parentHint ? pool.slots.get(parentHint) : null;
+    // No in-flight prompt on this slot ⇒ server-initiated / auto-wake (or idle).
+    // Log the raw wire shape before content filters can drop it.
+    if (!slotHint?.promptBusy) {
+      const target = parentHint && pool.slots.has(parentHint) ? parentHint : [...pool.slots.keys()][0] ?? null;
+      if (target) {
+        emitFor(target, {
+          type: "acp_wire",
+          promptBusy: false,
+          ...summarizeAcpWire(msg, { completeMethods }),
+        });
+      } else {
+        log("info", "acp-wire-unmapped", JSON.stringify(summarizeAcpWire(msg, { completeMethods })));
+      }
+    }
     if (msg.method === "session/request_permission" && msg.id != null) {
       write({
         jsonrpc: "2.0",

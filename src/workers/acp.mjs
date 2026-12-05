@@ -1,5 +1,5 @@
 import { spawn as spawnProcess } from "node:child_process";
-import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind } from "./acp-frames.mjs";
+import { isContentUpdate, isTextOpenUpdate, sessionUpdateKind, summarizeAcpWire } from "./acp-frames.mjs";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -113,6 +113,11 @@ export function createAcpWorker({
 
   function handleMessage(msg) {
     if (!msg || typeof msg !== "object") return;
+    // Server-initiated turns (host auto-wake) have no in-flight session/prompt.
+    // Journal every wire frame for that path so missing settle/complete is auditable.
+    if (!activePrompt) {
+      emit({ type: "acp_wire", promptBusy: false, ...summarizeAcpWire(msg, { completeMethods }) });
+    }
     if (msg.method === "session/request_permission" && msg.id != null) {
       write({
         jsonrpc: "2.0",
