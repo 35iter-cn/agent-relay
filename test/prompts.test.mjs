@@ -35,6 +35,7 @@ test("TC-P1 the prompt tree is four numbered sections and the messages the relay
   assert.deepEqual(sections, [
     "10-common.md",
     "11-message-sender.md",
+    "12-message-addressed.md",
     "30-entry-conversation.md",
     "31-entry-notice.md",
     "32-entry-loop.md",
@@ -87,6 +88,32 @@ test("TC-P16 reply rules key the @ on the sender, without hop numbers", () => {
   assert.match(reply, /反引号包住的整段 mention/);
   assert.doesNotMatch(reply, /多 bot 频道/);
   assert.doesNotMatch(common, /\b60\b|\b16\b|\b8\b/, "hop ceiling stays in the kernel, not the prompt");
+});
+
+test("TC-P22 message_addressed lists the mentioned bots in order", () => {
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: {
+      key: "slack-1-pi",
+      chatId: "C1",
+      botId: "pi",
+      text: "你继续 <@U-GROK>，另外 <@U-OC> 也看下",
+      authorId: "U-HAO",
+      authorUsername: "Hao",
+      authorType: "human",
+      mentioned: ["grok", "opencode"],
+    },
+  });
+  assert.match(text, /<message_content>\n你继续 <@U-GROK>，另外 <@U-OC> 也看下\n<\/message_content>/);
+  assert.match(text, /<message_addressed>\nusername: grok, user_id: U-GROK, user_type: bot\nusername: opencode, user_id: U-OC, user_type: bot\n<\/message_addressed>/);
+
+  const empty = builtin().conversation({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "bare", authorId: "U-HAO", authorUsername: "Hao", authorType: "human", mentioned: [] },
+  });
+  assert.doesNotMatch(empty, /<message_addressed>\nusername:/);
 });
 
 test("TC-AP10 rendered prompts expand key and ctx_flags", () => {

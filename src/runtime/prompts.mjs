@@ -7,6 +7,7 @@ export const MESSAGES_DIR = "messages";
 
 export const COMMON_FILE = "10-common.md";
 export const SENDER_FILE = "11-message-sender.md";
+export const ADDRESSED_FILE = "12-message-addressed.md";
 export const ENTRY_FILE = {
   conversation: "30-entry-conversation.md",
   notice: "31-entry-notice.md",
@@ -61,6 +62,13 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const selfLabel = String(adapter?.identityFor?.(inbound?.botId) ?? "");
     const selfCut = selfLabel.lastIndexOf(":");
     const selfUserId = selfCut > 0 ? selfLabel.slice(selfCut + 1) : "unknown";
+    const addressedRows = (Array.isArray(inbound?.mentioned) ? inbound.mentioned : [])
+      .map((id) => {
+        const label = String(adapter?.identityFor?.(id) ?? "");
+        const cut = label.lastIndexOf(":");
+        return `username: ${id}, user_id: ${cut > 0 ? label.slice(cut + 1) : "unknown"}, user_type: bot`;
+      })
+      .join("\n");
     return {
       platform,
       cli,
@@ -71,6 +79,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       username,
       user_id: userId,
       user_type: userType,
+      addressed_rows: addressedRows,
       user_message: inbound?.text ?? "",
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
@@ -89,9 +98,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   function messageBlock(v) {
     const sender = render(section(SENDER_FILE), v, "sender");
+    const addressed = v.addressed_rows ? render(section(ADDRESSED_FILE), v, "addressed") : "";
     const text = String(v.user_message ?? "").trim();
     const content = text ? `<message_content>\n${text}\n</message_content>` : "";
-    return [sender, content].filter(Boolean).join("\n\n");
+    return [sender, addressed, content].filter(Boolean).join("\n\n");
   }
 
   // Entry opens the prompt; conversation/notice then append the shared Slack common
