@@ -230,18 +230,21 @@ export function normalizeForMatch(text) {
   return String(text ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-export function createReplyLocator({ channel, readCookies, log = () => {}, fetchFn = (...args) => fetch(...args) }) {
-  async function threadMessages(thread, oldest, chatId = channel) {
-    const cookies = readCookies();
-    const url = new URL("https://slack.com/api/conversations.replies");
-    url.searchParams.set("channel", chatId);
-    url.searchParams.set("ts", thread);
-    url.searchParams.set("oldest", String(oldest));
-    url.searchParams.set("inclusive", "true");
-    url.searchParams.set("limit", String(LOCATE_LIMIT));
-    const res = await fetchFn(url, { headers: { Authorization: `Bearer ${cookies.xoxc}`, Cookie: `d=${cookies.xoxd}` } });
-    const body = await res.json().catch(() => null);
-    if (!body?.ok) throw new Error(`replies ${body?.error ?? "unreadable-body"}`);
+export function createReplyLocator({ channel, tokenFor, log = () => {}, fetchFn = (...args) => fetch(...args) }) {
+  async function threadMessages(thread, oldest, chatId = channel, token) {
+    const res = await fetchFn("https://slack.com/api/conversations.replies", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+      body: new URLSearchParams({
+        channel: chatId,
+        ts: thread,
+        oldest: String(oldest),
+        inclusive: "true",
+        limit: String(LOCATE_LIMIT),
+      }).toString(),
+    });
+    const body = (await res.json().catch(() => null)) ?? { ok: false, error: "unreadable-body" };
+    if (!body.ok) throw new Error(`replies ${body.error ?? "unreadable-body"}`);
     return body.messages ?? [];
   }
 
@@ -249,10 +252,15 @@ export function createReplyLocator({ channel, readCookies, log = () => {}, fetch
     const thread = ctx?.replyTo ?? ctx?.threadId ?? ctx?.messageId ?? null;
     const wanted = normalizeForMatch(text);
     if (!thread || wanted.length < LOCATE_MIN_CHARS) return null;
+    const token = tokenFor(ctx);
+    if (!token) {
+      log("warn", "locate-reply", `no bot token for ${ctx?.botId ?? "unknown"}`);
+      return null;
+    }
     const startedAt = Number(since);
     const oldest = Number.isFinite(startedAt) ? Math.max(0, Math.floor((startedAt - LOCATE_SKEW_MS) / 1000)) : 0;
     try {
-      const messages = await threadMessages(thread, oldest, ctx?.chatId ?? channel);
+      const messages = await threadMessages(thread, oldest, ctx?.chatId ?? channel, token);
       const hit = messages.find((message) => message?.bot_id && normalizeForMatch(message.text) === wanted);
       return hit?.ts ?? null;
     } catch (error) {
@@ -452,7 +460,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const typing = { timer: null, cursor: 0, busy: false, keys: new Set() };
   let state = null;
   let coreRef = null;
-  let cookies = null;
   const seenEvents = new Map();
 
   function botOf(botId) {
@@ -481,12 +488,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       if (parsed) return parsed.botId;
     }
     return primaryId;
-  }
-
-  function readCookies() {
-    const cookies = section?.cookies ?? {};
-    if (!cookies.xoxc || !cookies.xoxd) throw new Error("config.json needs slack.cookies.xoxc and xoxd");
-    return { xoxc: String(cookies.xoxc), xoxd: String(cookies.xoxd) };
   }
 
   function apiFor(token) {
@@ -608,11 +609,16 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   async function resolveSlackBotIds() {
     for (const id of botIds) {
       const bot = bots[id];
-      if (!bot?.botToken || bot.botId) continue;
+      if (!bot?.botToken || (bot.botId && bot.workspace)) continue;
       try {
         const body = await apiFor(bot.botToken)("auth.test", {});
         if (body?.ok && body.bot_id) {
           bot.botId = String(body.bot_id);
+          // The same call answers "which workspace am I in": the prompt names it so a
+          // round never mistakes another workspace's channels for its own.
+          bot.workspace = String(body.team ?? "");
+          bot.teamId = String(body.team_id ?? "");
+          bot.workspaceUrl = String(body.url ?? "");
           log("info", "bot-id", id, bot.botId);
         } else {
           log("warn", "bot-id", id, body?.error ?? "no-bot_id");
@@ -830,6 +836,12 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       botId: botIdOf(key),
     }),
     resolveThread,
+    workspaceFor: (botId) => {
+      const bot = botOf(botId ?? primaryId);
+      if (!bot?.workspace) return "";
+      return bot.teamId ? `${bot.workspace}（${bot.teamId}）` : bot.workspace;
+    },
+
     identityFor: (botId) => {
       const bot = botOf(botId);
       return bot?.botUser ? `${botId}:${bot.botUser}` : null;
@@ -860,11 +872,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         log("error", "bad-listen", config.configFile, `slack.listen.deny: ${denyProblemText}`);
         process.exit(1);
       }
-      try {
-        cookies = readCookies();
-      } catch (error) {
-        log("error", "missing-cookies", config.configFile, String(error));
-      }
+      if (section?.cookies) log("warn", "cookies-ignored", "slack.cookies is no longer used; reply lookup reads with the bot token");
       const handle = async (event, botId) => {
         if (isMembershipEvent(event)) {
           membership.apply(event);
@@ -1035,7 +1043,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
     postMedia,
 
-    locateReply: createReplyLocator({ channel, readCookies, log }),
+    locateReply: createReplyLocator({ channel, tokenFor: (ctx) => botOf(ctx?.botId)?.botToken ?? null, log }),
 
     async edit(ctx, messageId, text) {
       return runtimeFor(ctx).edit(ctx, messageId, text);

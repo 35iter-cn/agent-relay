@@ -372,23 +372,25 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
   const fetches = [];
   const locateReply = createReplyLocator({
     channel: "CTESTCHANNEL",
-    readCookies: () => ({ xoxc: "xoxc-test", xoxd: "xoxd-test" }),
-    fetchFn: async (url) => {
-      fetches.push(url);
+    tokenFor: () => "xoxb-test",
+    fetchFn: async (url, init) => {
+      fetches.push([url, init]);
       return { json: async () => ({ ok: true, messages: thread }) };
     },
   });
   const found = await locateReply({ replyTo: "1792558469.808939" }, { text: "- 结论先说：把本地环境在 WSL 里跑起来，产物直接落到 NTFS 上\n\n结果在 `code` 里", since: 1792559000000 });
   assert.equal(found, "1792559000.000001");
-  assert.match(String(fetches[0]), /ts=1792558469\.808939/);
-  assert.match(String(fetches[0]), /oldest=179255899/);
+  const body = new URLSearchParams(fetches[0][1].body);
+  assert.equal(body.get("ts"), "1792558469.808939");
+  assert.equal(body.get("oldest"), "1792558995", "five seconds of clock skew back from the recorded attempt");
+  assert.equal(fetches[0][1].headers.Authorization, "Bearer xoxb-test", "the lookup reads with the bot token, not a web session");
 });
 
 test("TC-19 the locator never claims a message it cannot match exactly", async () => {
   const thread = [{ ts: "1792559000.000001", bot_id: "BBOT", text: "别的内容" }];
   const locateReply = createReplyLocator({
     channel: "CTESTCHANNEL",
-    readCookies: () => ({ xoxc: "xoxc-test", xoxd: "xoxd-test" }),
+    tokenFor: () => "xoxb-test",
     fetchFn: async () => ({ json: async () => ({ ok: true, messages: thread }) }),
   });
   const long = "一句很长但没发出去的答案，长度足够参与比对与重发判断";
@@ -397,17 +399,15 @@ test("TC-19 the locator never claims a message it cannot match exactly", async (
   assert.equal(await locateReply({ replyTo: null }, { text: long, since: 0 }), null);
 });
 
-test("TC-19 a broken cookie fetch means no dedupe, not a failed reply", async () => {
+test("TC-19 a bot with no token means no dedupe, not a failed reply", async () => {
   const logs = [];
   const locateReply = createReplyLocator({
     channel: "CTESTCHANNEL",
-    readCookies: () => {
-      throw new Error("no cookies");
-    },
+    tokenFor: () => null,
     log: (level, ...rest) => logs.push([level, ...rest].join(" ")),
   });
-  assert.equal(await locateReply({ replyTo: "1" }, { text: "一句很长但没发出去的答案，长度足够参与比对与重发判断", since: 0 }), null);
-  assert.deepEqual(logs, ["warn locate-reply no cookies"]);
+  assert.equal(await locateReply({ replyTo: "1", botId: "pi" }, { text: "一句很长但没发出去的答案，长度足够参与比对与重发判断", since: 0 }), null);
+  assert.deepEqual(logs, ["warn locate-reply no bot token for pi"]);
 });
 
 test("the progress emoji is configurable", async () => {
@@ -585,9 +585,8 @@ test("AC-9 messages without files never download anything", () => {
 });
 
 test("TC-12 the slack reply rules in common ask for a labelled link and leave the rest to the renderer", () => {
-  const rules = readFileSync(new URL("../src/prompts/sections/10-common.md", import.meta.url), "utf8");
+  const rules = readFileSync(new URL("../src/prompts/common.md", import.meta.url), "utf8");
   assert.match(rules, /\[文字\]\(https:\/\/…\)/);
-  assert.match(rules, /GitHub 引用算链接/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /表格/);
   assert.match(rules, /一行一个图片地址引用/);

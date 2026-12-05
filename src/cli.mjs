@@ -36,7 +36,7 @@ export function usage(stream = process.stderr) {
       `  agent-relay serve <${PLATFORMS.join("|")}>`,
       "  agent-relay notice emit --text <text>|-|@file [--title <text>] [--channel <group|channel-id>] [--thread <ts>]",
       "  agent-relay notice get <id>",
-      "  agent-relay schedule --platform <p> --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
+      "  agent-relay schedule --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
       "  agent-relay schedule list|cancel|help …",
       "  agent-relay job help | agent-relay job list|cancel|restart|redeliver …",
       "  agent-relay restart [--wait <dur>|0] [--reason <text>] | agent-relay restart status|cancel|help",
@@ -558,6 +558,7 @@ export async function handleJobCommand(rest, config, log, deps = {}) {
 
 export async function handleScheduleCommand(rest, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
+  const env = deps.env ?? process.env;
   const first = rest[0];
   if (first === "--help" || first === "-h") {
     process.stdout.write(scheduleHelp());
@@ -572,7 +573,13 @@ export async function handleScheduleCommand(rest, config, log, deps = {}) {
     process.exitCode = 0;
     return;
   }
-  const platform = flags.platform;
+  if (flags.platform !== undefined) {
+    process.stderr.write("refused: unknown-flag --platform\n");
+    process.stderr.write("平台由 daemon 的 AGENT_RELAY_PLATFORM 决定，schedule 不再接受 --platform\n");
+    process.exitCode = 3;
+    return;
+  }
+  const platform = isPlatform(env.AGENT_RELAY_PLATFORM) ? env.AGENT_RELAY_PLATFORM : "";
   if (verb === "list") {
     if (!isPlatform(platform)) usage();
     const lines = listJobs(config.stateFile(platform), null).filter((line) => line.startsWith("scheduled\t"));

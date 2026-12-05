@@ -75,6 +75,9 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(create, /default 6h/);
   assert.doesNotMatch(create, /refused:stdin-is-tty|refused:name-taken|do not exist/);
   assert.match(create, /example:/);
+  assert.doesNotMatch(create, /--platform/, "the platform comes from the daemon, never from a flag");
+  assert.doesNotMatch(scheduleHelp("list"), /--platform/);
+  assert.doesNotMatch(scheduleHelp("cancel"), /--platform/);
   assert.match(create, /<<'EOF'/);
   for (const line of create.split("\n")) assert.ok(line.length <= 100, `${line.length} cols: ${line}`);
 });
@@ -168,4 +171,26 @@ test("TC-RD4 nothing to resend is refused before the daemon is touched", async (
   assert.equal(code, 3);
   assert.match(out, /refused: nothing-to-redeliver/);
   assert.equal(sent.length, 0);
+});
+
+test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", async () => {
+  const config = makeConfig();
+  const out = [];
+  const write = (chunk) => (out.push(String(chunk)), true);
+  const stdout = process.stdout.write;
+  const stderr = process.stderr.write;
+  process.stdout.write = write;
+  process.stderr.write = write;
+  process.exitCode = 0;
+  let code = null;
+  try {
+    await handleScheduleCommand(["--platform", "slack", "--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
+    code = process.exitCode;
+  } finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+    process.exitCode = 0;
+  }
+  assert.equal(code, 3, "a platform flag is refused");
+  assert.match(out.join(""), /refused: unknown-flag/);
 });

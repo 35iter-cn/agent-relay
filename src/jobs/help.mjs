@@ -61,7 +61,7 @@ const SUMMARY = [
 const SCHEDULE_VERBS = [
   {
     verb: "create",
-    usage: "schedule --platform <p> --key <k> --name <n> [--in <dur> | --at <iso>]\n[--grace <dur>] [--join]",
+    usage: "schedule --key <k> --name <n> [--in <dur> | --at <iso>]\n[--grace <dur>] [--join]",
     detail: [
       "the body comes from stdin to EOF, at least 1 byte and at most 8 KiB",
       "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d. 0m means now",
@@ -72,17 +72,17 @@ const SCHEDULE_VERBS = [
       "--join          steer this body into a round already running at that moment",
       "                instead of waiting behind it",
     ],
-    example: `agent-relay schedule --platform slack --key 1794634082.877169 --name vps-renew-20261201 \\
+    example: `agent-relay schedule --key 1794634082.877169 --name vps-renew-20261201 \\
     --at 2026-11-29T10:00:00+08:00 <<'EOF'
 why this round exists, what to check, what done looks like, where the evidence goes
 EOF`,
   },
-  { verb: "list", usage: "schedule list --platform <p>", detail: ["the rounds that have not started yet"], example: "schedule list --platform slack" },
+  { verb: "list", usage: "schedule list", detail: ["the rounds that have not started yet"], example: "schedule list" },
   {
     verb: "cancel",
-    usage: "schedule cancel --platform <p> <name>",
+    usage: "schedule cancel <name>",
     detail: ["drops a round that has not started; one already running is a job, so job cancel <id>"],
-    example: "schedule cancel --platform slack vps-renew-20261201",
+    example: "schedule cancel vps-renew-20261201",
   },
   { verb: "help", usage: "schedule help [<verb>]", detail: ["every verb, or the one you name"], example: "schedule help create" },
 ];

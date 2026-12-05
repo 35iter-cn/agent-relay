@@ -2,18 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderPrompt } from "../shared/prompt.mjs";
 
-export const SECTIONS_DIR = "sections";
 export const MESSAGES_DIR = "messages";
 
-export const COMMON_FILE = "10-common.md";
-export const SENDER_FILE = "11-message-sender.md";
-export const ADDRESSED_FILE = "12-message-addressed.md";
-export const MESSAGE_TS_FILE = "13-message-ts.md";
-export const ENTRY_FILE = {
-  conversation: "30-entry-conversation.md",
-  notice: "31-entry-notice.md",
-  loop: "32-entry-loop.md",
-};
+// One file per prompt the relay can send; only common.md and message.md are spliced
+// into more than one of them.
+export const COMMON_FILE = "common.md";
+export const MESSAGE_FILE = "message.md";
+export const NOTICE_FILE = "notice.md";
+export const LOOP_FILE = "loop.md";
+export const SCHEDULED_FILE = "scheduled.md";
 
 
 export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }) {
@@ -35,10 +32,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     if (!text) log("warn", "prompt", name, "missing in user and built-in prompts");
     cache.set(name, text);
     return text;
-  }
-
-  function section(name) {
-    return name ? read(join(SECTIONS_DIR, name)).trim() : "";
   }
 
   function message(name) {
@@ -67,13 +60,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const selfLabel = String(adapter?.identityFor?.(inbound?.botId) ?? "");
     const selfCut = selfLabel.lastIndexOf(":");
     const selfUserId = selfCut > 0 ? selfLabel.slice(selfCut + 1) : "unknown";
-    const addressedRows = (Array.isArray(inbound?.mentioned) ? inbound.mentioned : [])
-      .map((id) => {
-        const label = String(adapter?.identityFor?.(id) ?? "");
-        const cut = label.lastIndexOf(":");
-        return `username: ${id}, user_id: ${cut > 0 ? label.slice(cut + 1) : "unknown"}, user_type: bot`;
-      })
-      .join("\n");
     return {
       platform,
       cli,
@@ -84,8 +70,15 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       username,
       user_id: userId,
       user_type: userType,
-      addressed_rows: addressedRows,
-      user_message: inbound?.text ?? "",
+      text: inbound?.text ?? "",
+      attachments: (Array.isArray(inbound?.attachments) ? inbound.attachments : [])
+        .filter((file) => !String(file?.mime ?? "").startsWith("image/") && file?.kind !== "image")
+        .map((file) => String(file?.path ?? ""))
+        .filter(Boolean)
+        .join("\n"),
+      channel: String(inbound?.chatId ?? ""),
+      thread: String(inbound?.replyTo ?? inbound?.threadId ?? ""),
+      workspace: String(adapter?.workspaceFor?.(inbound?.botId) ?? ""),
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
       prompts_dir: dir,
@@ -102,36 +95,41 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
-  function messageBlock(v) {
-    const sender = render(section(SENDER_FILE), v, "sender");
-    const addressed = v.addressed_rows ? render(section(ADDRESSED_FILE), v, "addressed") : "";
-    const stamp = v.message_ts ? render(section(MESSAGE_TS_FILE), v, "message-ts") : "";
-    const text = String(v.user_message ?? "").trim();
-    const content = text ? `<message_content>\n${text}\n</message_content>` : "";
-    return [sender, addressed, stamp, content].filter(Boolean).join("\n\n");
+  // The optional blocks are dropped from the template before rendering: the template
+  // holds placeholders only, so a message body that happens to look like a tag can
+  // never be eaten.
+  function dropBlock(template, tag) {
+    return template.replace(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>\\s*`), "");
   }
 
-  // Entry opens the prompt; conversation/notice then append the shared Slack common
-  // block. Loop rounds are only the loop entry (quiet-word + the loop's own prompt).
+  function messageBlock(v) {
+    let template = read(MESSAGE_FILE);
+    if (!String(v.message_ts ?? "").trim()) template = dropBlock(template, "message_ts");
+    if (!String(v.text ?? "").trim()) template = dropBlock(template, "message_content");
+    if (!String(v.attachments ?? "").trim()) template = dropBlock(template, "message_attachments");
+    return render(template, v, "message").trim();
+  }
+
+  // The task block opens the prompt and the shared Slack block follows it; loop rounds
+  // are only their own file (quiet-word + the loop's prompt).
   function compose({ entry, platform, adapter, inbound, notice = null, loop = null }) {
     const v = values({ platform, adapter, inbound, notice, loop });
-    const parts = entry === "loop" ? [ENTRY_FILE.loop] : [ENTRY_FILE[entry], COMMON_FILE];
-    if (entry !== "loop") {
-      v.user_message = messageBlock(v);
-    }
-    return render(parts.map(section).filter(Boolean).join("\n\n"), v, entry);
+    if (entry === "loop") return render(read(LOOP_FILE), v, "loop");
+    const head = entry === "notice" ? [read(NOTICE_FILE), messageBlock(v)] : [messageBlock(v)];
+    return render([...head, read(COMMON_FILE)].join("\n\n"), v, entry);
   }
 
   function turnMessage({ platform, adapter, inbound }) {
-    const v = values({ platform, adapter, inbound });
-    return messageBlock(v);
+    return messageBlock(values({ platform, adapter, inbound }));
   }
 
   function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
-    const task = [String(head ?? "").trim(), String(brief ?? "").trim()].filter(Boolean).join("\n\n");
-    if (!full) return task;
-    const rules = section(COMMON_FILE);
-    return render([task, rules].filter(Boolean).join("\n\n"), values({ platform, adapter, inbound }), "scheduled");
+    const v = values({ platform, adapter, inbound });
+    v.head = String(head ?? "").trim();
+    v.brief = String(brief ?? "").trim();
+    const round = render(read(SCHEDULED_FILE), v, "scheduled").trim();
+    if (!full) return round;
+    return render([round, read(COMMON_FILE)].filter(Boolean).join("\n\n"), v, "scheduled");
   }
 
   // Only one message template is left: the restart prompt the kernel prepends to a
@@ -142,7 +140,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   return {
     read,
-    section,
     message,
     compose,
     turnMessage,

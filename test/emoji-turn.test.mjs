@@ -60,10 +60,9 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
   mkdirSync(sessionsDir, { recursive: true });
   writeFileSync(join(sessionsDir, "2026-01-01T00-00-00_fs-th-e.jsonl"), "{}\n");
   const promptsDir = join(dir, "prompts");
-  mkdirSync(join(promptsDir, "sections"), { recursive: true });
-  writeFileSync(join(promptsDir, "sections", "10-common.md"), "COMMON {{user_message}}");
-  writeFileSync(join(promptsDir, "sections", "20-platform-fake.md"), "REPLY");
-  writeFileSync(join(promptsDir, "sections", "30-entry-conversation.md"), "CONV");
+  mkdirSync(promptsDir, { recursive: true });
+  writeFileSync(join(promptsDir, "common.md"), "COMMON {{text}}");
+  writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   for (const [name, body] of [
     ["stall-notice.md", "stall"],

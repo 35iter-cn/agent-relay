@@ -63,9 +63,9 @@ test("jsonl event logs are created 0600", () => {
 test("user prompt sections override the built-in ones without touching the repo", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-private-"));
   const userDir = join(dir, "prompts");
-  mkdirSync(join(userDir, "sections"), { recursive: true });
-  writeFileSync(join(userDir, "sections", "10-common.md"), "USER-OVERRIDE {{user_message}}");
+  mkdirSync(userDir, { recursive: true });
+  writeFileSync(join(userDir, "common.md"), "USER-OVERRIDE {{key}}");
   const prompts = createPrompts({ dir: join(ROOT, "src", "prompts"), userDir });
-  assert.equal(prompts.read(join("sections", "10-common.md")), "USER-OVERRIDE {{user_message}}");
-  assert.match(prompts.read(join("sections", "31-entry-notice.md")), /\{\{notice_id\}\}/);
+  assert.equal(prompts.read("common.md"), "USER-OVERRIDE {{key}}");
+  assert.match(prompts.read("notice.md"), /\{\{notice_id\}\}/);
 });

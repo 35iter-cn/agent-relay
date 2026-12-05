@@ -20,13 +20,12 @@ const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
 for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
-const sectionsDir = join(promptsDir, "sections");
-mkdirSync(sectionsDir, { recursive: true });
+writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`), "{}\n");
 for (const [name, body] of [
-  ["10-common.md", "COMMON"],
-  ["20-platform-fake.md", "REPLY"],
-  ["30-entry-conversation.md", "CONV"],
-]) writeFileSync(join(sectionsDir, name), `${body}\n`);
+  ["common.md", "COMMON"],
+  ["message.md", "CONV {{text}}"],
+  ["scheduled.md", "<scheduled_round>\n{{head}}\n\n{{brief}}\n</scheduled_round>"],
+]) writeFileSync(join(promptsDir, name), `${body}\n`);
 
 const repliesPath = join(dir, "replies.jsonl");
 const dispatched = [];

@@ -104,9 +104,17 @@ log; the message is the code, the time and one short sentence.
 
 ## Scheduled turns
 
-A conversation turn can be put on the clock: `agent-relay schedule --platform slack
---key <thread> --name <name> [--in 30m | --at <iso>] [--grace 6h]`, with the prompt on
-stdin (`<<'EOF' … EOF`). The prompt lands in
+A conversation turn can be put on the clock: `agent-relay schedule
+--key <round key> --name <name> [--in 30m | --at <iso>] [--grace 6h]`, with the prompt on
+stdin (`<<'EOF' … EOF`). The platform comes from the daemon (`AGENT_RELAY_PLATFORM`);
+there is no `--platform`. The key is the key of the round that schedules — the value
+in `AGENT_RELAY_KEY` — never a thread ts: the thread may not exist yet (a loop posts
+its notice at the end of the round), so the target is resolved when the job is due:
+the recorded message wins, then a `notice-<id>`'s own message, then the message the
+schema was created under. When the key is the conversation's own session the turn
+continues in it; otherwise it opens a fresh session on that message and carries the
+common block. A turn that would continue a conversation whose session is gone ends as
+`E4003`; a loop round that posted nothing ends as `E4002`. The prompt lands in
 `<configDir>/prompts/jobs/<name>/prompt.md` and is read at due time, so editing it
 before the turn runs changes nothing — reschedule with a new name instead. The job is
 created straight into `status: "scheduled"` and the daemon
@@ -154,7 +162,7 @@ Every round is a **fresh session**: the round's conversation key is `<loopId>-r<
 
 A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state file is rewritten on every job change.
 
-An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/sections/32-entry-loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
+An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
 The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (last 50 rounds, 90 days); a round never receives the previous output — it is told to read it with `loop log` / `loop show-run`.
 
@@ -175,7 +183,7 @@ src/
 ├── loops/                  loop model, cron schedule, rounds, history, help
 ├── runtime/                core loop, prompts, stall notice, instance lock
 ├── notices/                notice service (emit / match / prune)
-├── prompts/                sections/ (common + entry) + messages/
+├── prompts/                one file per prompt + messages/
 └── platforms/              slack adapter + shared helpers
 ```
 
@@ -186,10 +194,12 @@ Design rules:
 - **Runtime never mentions a platform by name.** Differences live in
   `src/platforms/<name>.mjs`; shared behaviour (root-text cache, conversation
   pruning) lives in `src/platforms/shared/`.
-- **User-initiated versus relay-initiated** live in one set of section files
-  (`src/prompts/sections/NN-<name>.md`); `src/runtime/prompts.mjs` renders the
-  entry file then, for conversation/notice, the shared `10-common` Slack block.
-  Loop rounds render only `32-entry-loop` (quiet-word + the loop's own prompt).
+- **One prompt, one file.** `src/prompts/common.md` is the shared first-turn block
+  (`<system>` + `<iron_rules>`): the conversation's own words come first, then it.
+  `message.md` is the turn's message block, `notice.md` the notice entry,
+  `scheduled.md` a scheduled turn's relay head plus its brief, `loop.md` a loop round.
+  A file spliced into more than one prompt lives in its own file; anything used once
+  lives in the prompt that sends it. `src/runtime/prompts.mjs` only assembles.
 - **The ledger is not relay's.** Relay decides which job runs when and how it
   stops; the pi extension and the agent-hours service own every ledger row.
 - **A conversation key is the name a message will share with its own thread.** A root
@@ -282,9 +292,10 @@ Attachments: slack downloads `url_private_download` with the bot token — that 
 needs the `files:read` scope, and a 200 `text/html` body means the scope is missing.
 All write into
 `uploads/<chat>/<yyyymmdd>/`, capped at 4 files per inbound message (20 MB each,
-7-day retention) by `src/platforms/shared/uploads.mjs`; the landed paths reach the
-worker inside the prompt. The Slack cookies in `config.json` are unrelated to this —
-they only feed `conversations.replies`.
+7-day retention) by `src/platforms/shared/uploads.mjs`. Images reach the worker as
+image blocks; every other file is listed by path inside the turn's
+`<message_attachments>` block, so the template — not the kernel — says what those
+paths are.
 
 Outbound images are the mirror of that: a worker asks for a picture to be sent by
 putting `![](/absolute/path.png)` on a line of its own in stdout (png/jpg/jpeg/gif/webp,
@@ -334,7 +345,6 @@ whole file; no other key is read.
 
 New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-bot/manifest.template.json) (includes `channels:join` so the bot can enter public channels itself). Steps: [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md).
 | `allowedUser` | at startup | the one Slack user id whose messages are accepted |
-| `cookies.xoxc` / `cookies.xoxd` | for file downloads only | the web session pair: `xoxc`, and the `d` cookie as `xoxd`. Thread reads use the bot token |
 | `defaultGroup` | no, `system` | the group a notice falls back to |
 | `groups.<name>` | at startup | group name → channel id; a notice's destination |
 | `listen.deny` | no, `[]` | channel ids the adapter ignores completely — including replies to a notice posted there |
@@ -472,7 +482,8 @@ Everything identifying lives in `~/.config/agent-relay/`, never in the sources:
   (slack) and `AGENT_RELAY_SLACK_CHANNEL` are required, a missing value fails
   the start instead of falling back to a default;
 - credentials live in `*.env` files, config dirs are `0700`, state/log/command files
-  are `0600`;
+  are `0600`; a leftover `slack.cookies` in the config is ignored with one warning —
+  replies are located with the bot token, so nothing here expires;
 - prompt text can be overridden per deployment: a same-named file under
   `~/.config/agent-relay/prompts/` wins over the built-in template;
 
