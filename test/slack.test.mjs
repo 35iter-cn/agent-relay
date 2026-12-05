@@ -978,6 +978,79 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   assert.equal(byBot.grok.key, "slack-1792558470808939-grok");
   assert.equal(byBot.pi.session, byBot.pi.key);
   assert.equal(byBot.grok.session, byBot.grok.key);
+  assert.equal(byBot.pi.authorBotId, null, "a human author has no bot id");
+  assert.equal(byBot.grok.authorBotId, null, "a human author has no bot id");
+});
+
+test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async () => {
+  const messages = [];
+  const controller = new AbortController();
+  class BotEventSocket {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      const bot = String(url).includes("/grok") ? "grok" : "pi";
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+        });
+        if (bot === "pi") {
+          this.#emit("message", {
+            data: JSON.stringify({
+              envelope_id: "e-bot",
+              type: "events_api",
+              payload: {
+                event: { type: "message", channel: "CTEST", ts: "1792558471.808939", text: "<@UPI> hi", user: "UGROK" },
+              },
+            }),
+          });
+        }
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() { this.#emit("close"); }
+    terminate() { this.#emit("close"); }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) {
+      const auth = init?.headers?.Authorization ?? "";
+      const bot = auth.includes("xapp-pi") ? "pi" : "grok";
+      return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    if (String(url).includes("conversations.members")) {
+      return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UGROK", "UTEST"] }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: BotEventSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+  });
+  const deadline = Date.now() + 2_000;
+  while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].botId, "pi");
+  assert.equal(messages[0].authorId, "UGROK");
+  assert.equal(messages[0].authorBotId, "grok");
+  assert.equal(messages[0].text, "hi");
+  assert.deepEqual(messages[0].mentioned, ["pi"]);
 });
 
 test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting bot", async () => {
