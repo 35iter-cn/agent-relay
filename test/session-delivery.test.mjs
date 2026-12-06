@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
@@ -131,7 +131,7 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000, config
       ...(configRelay ? {} : { syntheticSettleMs, workerIdleMs }),
     },
   });
-  return { core, replies, worker: w };
+  return { core, replies, worker: w, dir };
 }
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
@@ -250,6 +250,33 @@ test("TC-AP12d orphan streaming frames open a synthetic job and hold the next us
   assert.ok(replies.slice(before).some((r) => r.text === "wake-body"), "wake text is delivered from streaming frames");
   await tick(60);
   assert.ok(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), "user turn starts after the wake settles");
+});
+
+test("TC-AP12g a wake whose body repeats the last delivery is still posted, and logged as a duplicate", async () => {
+  const { core, replies, worker, dir } = harness({ syntheticSettleMs: 40 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const body = "同一个答案";
+  await core.handle({ ...base, dedupeId: "d1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: body }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+
+  // A host turn with no job repeats the body the previous turn already delivered.
+  worker.emit({ type: "turn_start" });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: body }] } });
+  await tick(120);
+
+  assert.deepEqual(replies.slice(before).map((r) => r.text), [body], "a repeated body is still a delivery");
+  const logDir = join(dir, "logs", "fake");
+  const events = readdirSync(logDir)
+    .flatMap((name) => readFileSync(join(logDir, name), "utf8").split("\n"))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const duplicate = events.find((event) => event.event === "synthetic-duplicate");
+  assert.equal(duplicate?.key, "th-abc");
+  assert.equal(duplicate?.chars, body.length, "the log carries the body length the reader needs");
 });
 
 test("TC-AP12e pre-tool narration is not posted after settle", async () => {

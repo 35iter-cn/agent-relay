@@ -129,6 +129,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const sessionDelivery = new Map();
   /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
   const syntheticBuffers = new Map();
+  /** key → last delivered body, in-process only; feeds the synthetic-duplicate log, never the send decision. */
+  const lastDeliveredText = new Map();
   const workerIdleMs = Number.isFinite(deps.workerIdleMs)
     ? deps.workerIdleMs
     : Number(opts.worker?.idleMs) || WORKER_IDLE_MS;
@@ -1011,6 +1013,7 @@ export function createCore({ adapter, config, deps = {} }) {
         sent += 1;
       }
       appendLog({ event: "answer-sent", job: job.id, key: job.key, index: segment.index, chars: segment.text.length, parts: sent });
+      lastDeliveredText.set(job.key, segment.text);
     } catch (error) {
       run.undelivered.push(segment.text);
       appendLog({ event: "answer-failed", job: job.id, key: job.key, index: segment.index, error: String(error?.message ?? error) });
@@ -1281,6 +1284,9 @@ export function createCore({ adapter, config, deps = {} }) {
         job.status = "done";
         job.noop = true;
       } else {
+        if (text === lastDeliveredText.get(key)) {
+          appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
+        }
         const segment = { index: 1, text, stopReason: "stop" };
         await sendAnswerSegment(job, segment, run);
         await run.sending;
@@ -1632,7 +1638,7 @@ export function createCore({ adapter, config, deps = {} }) {
             segments: run.segments.length,
             emptyRetry: Boolean(job.emptyRetryAt),
           });
-          settle({ aborted: Boolean(record.aborted) });
+          settle({ aborted: Boolean(record.aborted) || job.status === "interrupted" });
           return;
         }
         if (record.type === "turn_waiting") {
@@ -1728,22 +1734,39 @@ export function createCore({ adapter, config, deps = {} }) {
       // silence (that is NOOP, and NOOP is text); it is a lost answer. Ask once more before
       // billing the round as an empty one — the harness keeps its session, so "again" is cheap.
       if (isEmptyTurn(run, outcome, worker) && mayRetryEmpty(job)) {
-        job.emptyRetryAt = isoNow();
-        job.updatedAt = job.emptyRetryAt;
-        save();
-        appendLog({ event: "empty-retry", job: job.id, key, stopReason: run.stopReason ?? null });
-        run.text = "";
-        run.stopReason = null;
-        run.segments = [];
-        run.index = 0;
-        run.undelivered = [];
-        settled = new Promise((resolve) => (settle = resolve));
-        try {
-          await worker.prompt({ text: prompts.message("empty-retry.md") });
-          outcome = await settled;
-          await run.sending;
-        } catch (error) {
-          log("warn", "empty-retry", String(error?.message ?? error));
+        const skip = (reason, extra = {}) =>
+          appendLog({ event: "empty-retry-skipped", job: job.id, key, reason, ...extra });
+        let retry = false;
+        if (state.convs[key]?.activeJob !== job.id) {
+          skip("not-owner");
+        } else {
+          const probed = await probe(key);
+          if (probed.kind !== "idle") {
+            skip(probed.kind);
+          } else if (probed.pending > 0) {
+            skip("pending", { pending: probed.pending });
+          } else {
+            retry = true;
+          }
+        }
+        if (retry) {
+          job.emptyRetryAt = isoNow();
+          job.updatedAt = job.emptyRetryAt;
+          save();
+          appendLog({ event: "empty-retry", job: job.id, key, stopReason: run.stopReason ?? null });
+          run.text = "";
+          run.stopReason = null;
+          run.segments = [];
+          run.index = 0;
+          run.undelivered = [];
+          settled = new Promise((resolve) => (settle = resolve));
+          try {
+            await worker.prompt({ text: prompts.message("empty-retry.md") });
+            outcome = await settled;
+            await run.sending;
+          } catch (error) {
+            log("warn", "empty-retry", String(error?.message ?? error));
+          }
         }
       }
       // Drop the job handler but keep the durable session delivery listener for auto-wake.

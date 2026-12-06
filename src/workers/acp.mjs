@@ -213,7 +213,7 @@ export function createAcpWorker({
     if (turnOpen) emit({ type: "turn_end" });
     turnOpen = false;
     promptBusy = false;
-    emit({ type: "agent_settled", stopReason: reason });
+    emit({ type: "agent_settled", stopReason: reason, aborted: reason === "aborted" });
     assistantText = "";
   }
 
