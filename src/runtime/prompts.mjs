@@ -41,6 +41,20 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   // Channel and thread are stable for a (thread, bot) session, so they belong in
   // the once-per-session common block. The message ts changes every round and is
   // supplied by <message_ts> in that round's message block instead.
+  // The loop entry names the round and the loop: the id alone reads like noise when a
+  // title exists, so the two ride on one line, and the trigger rides with the counter.
+  function loopLabel(loop) {
+    const id = String(loop?.id ?? "").trim();
+    const title = String(loop?.title ?? "").trim();
+    return title && title !== id ? `${id} · ${title}` : id;
+  }
+
+  function loopRoundLine(loop) {
+    const round = Number(loop?.round ?? 0);
+    const trigger = String(loop?.trigger ?? "").trim();
+    return `${round}${trigger ? `（${trigger}）` : ""}`;
+  }
+
   function threadRead(inbound) {
     const channel = String(inbound?.chatId ?? "").trim();
     const thread = String(inbound?.replyTo ?? inbound?.threadId ?? "").trim();
@@ -81,6 +95,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       workspace: String(adapter?.workspaceFor?.(inbound?.botId) ?? ""),
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
+      loop_label: loopLabel(loop),
+      loop_round: loopRoundLine(loop),
+      loop_last: String(loop?.last ?? "").trim() || "-",
+      loop_bot: String(loop?.botId ?? "").trim() || "pi",
       prompts_dir: dir,
       key: inbound?.key ?? "",
       thread_read: threadRead(inbound),
