@@ -2989,3 +2989,63 @@ test("TC-ASK2 the third ask in one round stops the round and bills E3002", async
   assert.equal(job.status, "cancelled");
   assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
 });
+
+test("TC-ASK3 an ask on a worker with no native steer cancels the turn, and the note is the next prompt", async () => {
+  const worker = askableWorker({ steerMode: "none" });
+  const firstPrompt = worker.prompt;
+  worker.prompt = (input) => {
+    if (worker.prompts.length === 0) return firstPrompt(input);
+    worker.prompts.push(input.text);
+    setTimeout(() => worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "按假设继续：先用默认值" }], stopReason: "stop" } }), 5);
+    setTimeout(() => worker.emit({ type: "agent_settled", stopReason: "stop", aborted: false }), 10);
+    return Promise.resolve("started");
+  };
+  const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "做点什么" }));
+  await tick();
+  worker.emit({
+    type: "interaction_request",
+    kind: "question",
+    requestId: "0",
+    method: "_x.ai/ask_user_question",
+    toolCallId: "t1",
+    declinedWith: "chat_about_this",
+  });
+  for (let i = 0; i < 20 && worker.prompts.length < 2; i += 1) await tick();
+  await tick();
+
+  const job = Object.values(core.state.jobs)[0];
+  assert.equal(worker.aborts, 1, "the asking turn is cancelled, not steered into");
+  assert.equal(worker.steers.length, 0, "a harness without a native steer gets no steer");
+  assert.equal(worker.prompts.length, 2, "the note starts the round's next turn");
+  assert.match(worker.prompts[1], /ASK-UNAVAILABLE/);
+  assert.equal(job.status, "done", "the round ends with the answer to the note, not with E3001");
+  assert.equal(job.code, undefined);
+  assert.equal(job.askRestart, undefined);
+  assert.equal(replies.some((row) => String(row.text).includes("按假设继续")), true);
+});
+
+test("TC-ASK4 a harness that keeps asking through the note is stopped on the third ask, billed E3002", async () => {
+  const worker = askableWorker({ steerMode: "none" });
+  const firstPrompt = worker.prompt;
+  let asked = 1;
+  worker.prompt = (input) => {
+    if (worker.prompts.length === 0) return firstPrompt(input);
+    worker.prompts.push(input.text);
+    asked += 1;
+    setTimeout(() => worker.emit({ type: "interaction_request", kind: "question", requestId: String(asked), method: "_x.ai/ask_user_question", toolCallId: `t${asked}`, declinedWith: "chat_about_this" }), 5);
+    return Promise.resolve("started");
+  };
+  const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "做点什么" }));
+  await tick();
+  worker.emit({ type: "interaction_request", kind: "question", requestId: "1", method: "_x.ai/ask_user_question", toolCallId: "t1", declinedWith: "chat_about_this" });
+  for (let i = 0; i < 30 && worker.aborts < 3; i += 1) await tick();
+  await tick();
+
+  const job = Object.values(core.state.jobs)[0];
+  assert.equal(job.askDeclines, 3);
+  assert.equal(worker.prompts.length, 3, "two asks earn a note each; the third earns no further prompt");
+  assert.equal(job.status, "cancelled");
+  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
+});

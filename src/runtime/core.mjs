@@ -947,6 +947,17 @@ export function createCore({ adapter, config, deps = {} }) {
       } catch (error) {
         log("warn", "ask-steer", String(error?.message ?? error));
       }
+    } else {
+      // No native steer: the note cannot land in this turn (ACP refuses a second prompt on a
+      // live turn). Cancel the turn; runRpcJob sends the note as the round's next prompt.
+      // `chat_about_this` told the model someone is there to discuss; the note says nobody saw it.
+      job.askRestart = true;
+      save();
+      try {
+        await worker?.abort?.();
+      } catch (error) {
+        log("warn", "ask-abort", String(error?.message ?? error));
+      }
     }
     appendLog({
       event: "ask-declined",
@@ -957,6 +968,7 @@ export function createCore({ adapter, config, deps = {} }) {
       toolCallId: record.toolCallId ?? null,
       outcome: record.declinedWith ?? null,
       steer: steered,
+      restart: job.askRestart === true,
       n,
     });
     return n;
@@ -1796,6 +1808,28 @@ export function createCore({ adapter, config, deps = {} }) {
 
       let outcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
+      // An ask cancelled the turn (see noteInteractionRequest). The round is not over: the
+      // harness is idle now, and the note says who saw the question. Its answer is the round's.
+      // A further ask in that answer cancels it again; `ASK_DECLINE_LIMIT` ends the loop.
+      while (job.askRestart && !outcome.handled) {
+        delete job.askRestart;
+        job.updatedAt = isoNow();
+        save();
+        run.text = "";
+        run.stopReason = null;
+        run.segments = [];
+        run.index = 0;
+        run.undelivered = [];
+        settled = new Promise((resolve) => (settle = resolve));
+        try {
+          await worker.prompt({ text: prompts.message("ask-unavailable.md") });
+          outcome = await settled;
+          await run.sending;
+        } catch (error) {
+          log("warn", "ask-restart", String(error?.message ?? error));
+          break;
+        }
+      }
       // A terminal that arrives with zero content frames means the harness finished the
       // round without putting a single character on the wire. That is not a model choosing
       // silence (that is NOOP, and NOOP is text); it is a lost answer. Ask once more before
