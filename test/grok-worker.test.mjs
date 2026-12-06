@@ -193,3 +193,83 @@ test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer"
   assert.equal(settled[0].stopReason, "aborted", "ACP's cancelled turn keeps its own word for it");
   assert.equal(settled[0].aborted, true, "core reads this flag instead of guessing the round lost its answer");
 });
+
+/** The frame grok really sends for AskQuestion: a request, with its own id (0 or 1). */
+function askRequest({ id = 1, sessionId = "sess-grok-1", toolCallId = "toolu_ask_1" } = {}) {
+  return {
+    jsonrpc: "2.0",
+    id,
+    method: "_x.ai/ask_user_question",
+    params: {
+      sessionId,
+      toolCallId,
+      questions: [
+        {
+          id: "deploy",
+          question: "重启后要不要加 --conversation-cache-mib 8192？",
+          options: [
+            { id: "add", label: "加上", description: "" },
+            { id: "skip", label: "不加", description: "" },
+          ],
+          multiSelect: false,
+        },
+      ],
+      mode: "default",
+    },
+  };
+}
+
+test("TC-MB14 a grok ask is answered in the protocol and reported, instead of hanging the round", async () => {
+  const child = fakeAcpChild();
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const asks = [];
+  worker.onEvent((record) => {
+    if (record.type === "interaction_request") asks.push(record);
+  });
+  await worker.state();
+  child.stdout.emit("data", `${JSON.stringify(askRequest())}\n`);
+
+  const answer = child.written.find((m) => m.id === 1 && !m.method);
+  assert.deepEqual(answer?.result, { outcome: "chat_about_this" }, "the ask must be closed with a terminal outcome, or the round waits forever");
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].declinedWith, "chat_about_this");
+  assert.equal(asks[0].toolCallId, "toolu_ask_1");
+  assert.equal(asks[0].questionCount, 1);
+  await worker.close();
+});
+
+test("TC-MB15 an unknown server request is refused by name instead of being dropped", async () => {
+  const child = fakeAcpChild();
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  await worker.state();
+  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "x.ai/something_new", params: {} })}\n`);
+
+  const refusal = child.written.find((m) => m.id === 7 && !m.method);
+  assert.equal(refusal?.error?.code, -32601, "an unanswered request is a round that never ends");
+  assert.match(String(refusal?.error?.message ?? ""), /x\.ai\/something_new/);
+  await worker.close();
+});
+
+test("TC-MB16 a server request id that collides with ours does not resolve our own request", async () => {
+  const child = fakeAcpChild();
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    const result = write(chunk);
+    // grok numbers its requests from 0/1; ours start at 1. Same id, opposite direction.
+    if (msg.method === "session/new") {
+      child.stdout.emit("data", `${JSON.stringify(askRequest({ id: msg.id }))}\n`);
+    }
+    return result;
+  };
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+
+  // The old reader matched by id alone and resolved session/new with the ask payload.
+  const state = await worker.state();
+  assert.equal(state.sessionId, "sess-grok-1");
+  assert.ok(
+    child.written.some((m) => m.id != null && !m.method && m.result?.outcome === "chat_about_this"),
+    "the ask is answered as a request, not consumed as a response",
+  );
+  await worker.close();
+});

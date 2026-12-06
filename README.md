@@ -50,6 +50,7 @@ The complete code table:
 | `E2001` | conversation | 这次没开起来 | — | `acquireWorker` throws: pool full, pool closed, process won't start |
 | `E2002` | conversation | 中途断开了 | — | the worker process exits before the turn ends |
 | `E3001` | conversation | 这次没有回答 | — | empty answer, prompt error, turn aborted with nothing to deliver |
+| `E3002` | conversation | 这一轮的提问没法在这里应答 | — | a round asked for input three times in a row |
 | `E4001` | conversation | 有内容没有送达 | — | the body or its attachments did not land, in whole or in part |
 | `E5001` | conversation | 这次被中止了 | — | `job cancel`, stall, budget, `job restart`, relay restart |
 | `E5002` | system | 这轮 loop 被中止了 | `job-… · <loop id> 第 <n> 轮` | a loop round was terminated |
@@ -242,6 +243,24 @@ Design rules:
   round is never terminated because the notice went unanswered. Replying is the
   only way to end it, and the reply reaches `restart`, which bills the stuck
   round to its last progress and reopens the same session.
+- **Every request a harness sends the kernel gets an answer.** A harness that asks
+  the client something mid-turn — ACP `session/request_permission`, grok's
+  `_x.ai/ask_user_question`, a pi extension's `select` — waits until that request
+  is answered; an unanswered one is a round that never ends, which is how one
+  question once cost ten minutes of silence and a stall notice. Permission stays
+  `allow-always` (these harnesses run unattended), an ask is closed with a terminal
+  outcome, and anything unrecognised is refused by name (`-32601`). The kernel then
+  says so in its own words: a worker that takes a native steer gets
+  `messages/ask-unavailable.md`, and the third ask in one round is not a question
+  any more — the round is stopped and billed `E3002`. A frame carrying `method` is
+  a request, never a response: server requests reuse small ids (`0`, `1`) that
+  collide with ours, so matching them by id resolves the wrong promise.
+- **What the kernel says is not what the person says.** Every message the relay
+  injects on its own initiative — a restart note, an empty-answer retry, an
+  unavailable ask — is one `<relay_note kind="…">` block. Text the person added
+  through `job restart` sits outside it, so the model can tell an instruction from
+  a kernel note. These notes never appear in the first-turn prompt, so the prompt
+  budget does not move for them.
 - **A user round has a wall-clock budget; a loop round has a backstop instead.**
   A conversation round is capped at 90 minutes and cut at the moment the budget
   expires; its receipt records that stop time.

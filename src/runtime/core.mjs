@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWorkerFactory, createPoolFactory, expandAttachments, isPoolableKind, workerKindFromBin } from "../workers/index.mjs";
+import { INTERACTION_REQUEST } from "../workers/contract.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import { DEFAULTS } from "../config.mjs";
@@ -44,6 +45,8 @@ const RETENTION_MS = 72 * 3_600_000;
 const SEEN_RETENTION_MS = 72 * 3_600_000;
 const MAX_SEEN = 5000;
 const COMMAND_TTL_MS = 10 * 60_000;
+/** Asks tolerated in one round before the round is stopped: see `noteInteractionRequest`. */
+export const ASK_DECLINE_LIMIT = 3;
 
 const PROMPT_MAX_BYTES = 8 * 1024;
 const DEFAULT_GRACE_MS = 6 * 3_600_000;
@@ -913,6 +916,52 @@ export function createCore({ adapter, config, deps = {} }) {
     return run(built);
   }
 
+  /**
+   * A harness asked for input no thread can render. The worker has already answered the
+   * protocol, so the round is not stuck on this request; what is left is telling the model
+   * so in the kernel's own words, and stopping a round that keeps asking.
+   *
+   * One ask: the harness's tool result already says "ask differently"; a worker with a
+   * native steer also gets the kernel's note, which is the only voice a pi extension sees.
+   * Three asks in one round (`ASK_DECLINE_LIMIT`): stop the round and bill it to E3002.
+   */
+  async function noteInteractionRequest(job, key, record) {
+    const worker = children.get(key);
+    const n = Number(job.askDeclines ?? 0) + 1;
+    job.askDeclines = n;
+    job.askDeclinedAt = isoNow();
+    job.updatedAt = job.askDeclinedAt;
+    save();
+    let steered = null;
+    if (n >= ASK_DECLINE_LIMIT) {
+      notes.set(key, "E3002");
+      appendLog({ event: "ask-limit", job: job.id, key, n });
+      try {
+        await worker?.abort?.();
+      } catch (error) {
+        log("warn", "ask-abort", String(error?.message ?? error));
+      }
+    } else if (worker?.steerMode === "native") {
+      try {
+        steered = (await worker.steer({ text: prompts.message("ask-unavailable.md") })) ?? null;
+      } catch (error) {
+        log("warn", "ask-steer", String(error?.message ?? error));
+      }
+    }
+    appendLog({
+      event: "ask-declined",
+      job: job.id,
+      key,
+      harness: worker?.kind ?? null,
+      method: record.method ?? null,
+      toolCallId: record.toolCallId ?? null,
+      outcome: record.declinedWith ?? null,
+      steer: steered,
+      n,
+    });
+    return n;
+  }
+
   function armStallTimer(job, key) {
     const timer = setInterval(() => {
       checkStall(job)
@@ -1356,6 +1405,22 @@ export function createCore({ adapter, config, deps = {} }) {
       markSyntheticTool(key, false);
       return;
     }
+    if (type === INTERACTION_REQUEST) {
+      // An auto-wake turn has no job yet, so there is nothing to steer or bill: record it
+      // and leave the tool result to tell the model. Silence here is what hid the first one.
+      appendLog({
+        event: "ask-declined",
+        job: null,
+        key,
+        harness: null,
+        method: record.method ?? null,
+        toolCallId: record.toolCallId ?? null,
+        outcome: record.declinedWith ?? null,
+        steer: null,
+        n: null,
+      });
+      return;
+    }
     if (type === "message_update" && record.tool) {
       const status = String(record.tool?.status ?? record.tool?.toolCall?.status ?? "").toLowerCase();
       markSyntheticTool(key, !["completed", "failed", "cancelled", "canceled"].includes(status));
@@ -1645,6 +1710,10 @@ export function createCore({ adapter, config, deps = {} }) {
         }
         if (record.type === "turn_start") {
           void markTurnStarted(job).catch((error) => log("warn", "turn-start", String(error?.message ?? error)));
+          return;
+        }
+        if (record.type === INTERACTION_REQUEST) {
+          void noteInteractionRequest(job, key, record).catch((error) => log("warn", "ask-declined", String(error?.message ?? error)));
           return;
         }
         if (record.type === "tool_execution_start") {

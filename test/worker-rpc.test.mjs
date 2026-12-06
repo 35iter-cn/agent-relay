@@ -61,6 +61,10 @@ test("TC-RPC2 records split on LF only, across chunk boundaries and with CRLF", 
 
 test("TC-RPC3 dialog requests are answered with cancelled, notifications are left alone", async () => {
   const { child, worker } = harness();
+  const asks = [];
+  worker.onEvent((record) => {
+    if (record.type === "interaction_request") asks.push(record);
+  });
   child.emitRecord({ type: "extension_ui_request", id: "ui-1", method: "confirm", title: "t" });
   child.emitRecord({ type: "extension_ui_request", id: "ui-2", method: "notify", message: "hi" });
   child.emitRecord({ type: "extension_ui_request", id: "ui-3", method: "editor", title: "t" });
@@ -68,6 +72,12 @@ test("TC-RPC3 dialog requests are answered with cancelled, notifications are lef
   expect(answered).toEqual([
     { type: "extension_ui_response", id: "ui-1", cancelled: true },
     { type: "extension_ui_response", id: "ui-3", cancelled: true },
+  ]);
+  // The dialog is cancelled *and* reported: a kernel that only cancels leaves the model
+  // believing it asked and nobody answered, which is what the ask-declined path fixes.
+  expect(asks.map((record) => [record.kind, record.requestId, record.declinedWith])).toEqual([
+    ["confirm", "ui-1", "cancelled"],
+    ["editor", "ui-3", "cancelled"],
   ]);
   expect(worker.pid).toBe(4242);
 });

@@ -9,6 +9,7 @@ import {
   turnCompletedFromWire,
 } from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
+import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.mjs";
 
 /**
  * One ACP process, N session slots. Frames route by params.sessionId (via childToParent).
@@ -297,14 +298,6 @@ export function createAcpPool({
         log("info", "acp-wire-unmapped", JSON.stringify(summarizeAcpWire(msg, { completeMethods })));
       }
     }
-    if (msg.method === "session/request_permission" && msg.id != null) {
-      write({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
-      });
-      return;
-    }
     // Host auto-wake terminal: _x.ai/session_notification { sessionUpdate: turn_completed }.
     // Skip when a client prompt is in flight so prompt RPC / prompt_complete remain authoritative.
     const turnDone = turnCompletedFromWire(msg);
@@ -332,6 +325,13 @@ export function createAcpPool({
       });
       return;
     }
+    // Anything else that carries a method is a request or an unknown notification. A
+    // request must be answered here: falling through to the pending table by id would
+    // both leave the harness waiting and resolve one of our own requests with its params.
+    if (msg.method && msg.id != null) {
+      handleServerRequest(msg, parentHint);
+      return;
+    }
     if (msg.id != null && pending.has(msg.id)) {
       const waiting = pending.get(msg.id);
       pending.delete(msg.id);
@@ -339,6 +339,44 @@ export function createAcpPool({
       if (msg.error) waiting.reject(new Error(String(msg.error.message ?? msg.error)));
       else waiting.resolve(msg.result ?? null);
     }
+  }
+
+  /**
+   * Every server→client request gets an answer. Permission stays allow-always (the pool
+   * runs harnesses unattended); an ask is closed with a terminal outcome and reported so
+   * the kernel can put the question in its own words; anything else is refused by name.
+   */
+  function handleServerRequest(msg, sidHint) {
+    if (msg.method === "session/request_permission") {
+      write({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
+      });
+      return;
+    }
+    if (ASK_METHODS.has(String(msg.method))) {
+      const raw = msg.params?.sessionId ?? sidHint ?? null;
+      const sid = resolveParentSessionId(raw) ?? raw;
+      const event = {
+        type: INTERACTION_REQUEST,
+        kind: "question",
+        requestId: String(msg.id),
+        method: String(msg.method),
+        toolCallId: msg.params?.toolCallId ?? null,
+        questionCount: Array.isArray(msg.params?.questions) ? msg.params.questions.length : null,
+        declinedWith: ASK_DECLINE_OUTCOME,
+      };
+      if (sid && pool.slots.has(sid)) emitFor(sid, event);
+      else log("warn", "ask-unmapped", JSON.stringify({ method: event.method, sessionId: raw }));
+      write({ jsonrpc: "2.0", id: msg.id, result: { outcome: ASK_DECLINE_OUTCOME } });
+      return;
+    }
+    write({
+      jsonrpc: "2.0",
+      id: msg.id,
+      error: { code: -32601, message: `method not found: ${msg.method}` },
+    });
   }
 
   function handleLine(line) {
