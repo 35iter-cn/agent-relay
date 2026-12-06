@@ -12,6 +12,7 @@ import {
   loopIdForSlug,
   nextLoopId,
   platformOfLoopId,
+  validateBotId,
   validateLoopPrompt,
   validateLoopPromptSource,
   validateLoopTitle,
@@ -222,6 +223,15 @@ test("TC-LP14 the prompt source is refused unless it is the canonical file for t
   assert.equal(validateLoopPromptSource({ id, prompt: "x".repeat(4097), configDir: dir, allowInline: true }), "prompt-too-long");
   assert.equal(validateLoopPromptSource({ id, configDir: dir }), "empty-prompt");
   assert.equal(validateLoopPromptSource({ id: "not-a-loop", promptFile: canonical, configDir: dir }), "bad-loop-id");
+});
+
+test("TC-LP18 a bot id has to be a shape before anyone asks whether that bot exists", () => {
+  assert.equal(validateBotId(""), "bot-required");
+  assert.equal(validateBotId("   "), "bot-required");
+  assert.equal(validateBotId("Not A Bot"), "bad-bot");
+  assert.equal(validateBotId("opencode"), null);
+  assert.equal(validateBotId(" omp "), null, "trimmed, so a padded id is still the same bot");
+  assert.equal(validateBotId("pi"), null);
 });
 
 test("TC-LP15 a loop carries a readable title, bounded and cleared by the caller", () => {

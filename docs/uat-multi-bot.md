@@ -273,6 +273,8 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-42（入站 mention）双 @ 分工。** 人发 `@grok … @opencode …`；两条 prompt 的 `message_content` 都保留原始 `<@U…>`，并各带 `<message_addressed>` 列出两个 bot；截图不作为指令载体。
 - **UAT-43（每轮 message ts）长会话读取。** 同一个 bot 会话连续两轮触发：两轮 prompt 都带本轮 `<message_ts>`（不重复首轮）；模型用 `thread read --channel … --thread … --through <本轮 ts>` 读到中间历史，cursor 推进到本轮，不再停在首轮根消息。
 
+- **UAT-44（loop 换 bot）`loop update --bot` 即时生效。** 对一个已排定的 loop 执行 `agent-relay loop update <id> --bot <另一个 bot>`。预期：不用重启 daemon；下一轮由新 bot 发到 loop 频道，`loop show` 的 `bot:` 已是新值且 `rounds:` 继续累加，`failStreak` 清零；`loop show-run <runId>` 末尾一列是本轮 bot；`--bot` 写成平台没配置的名字被拒（`unknown-bot`），daemon 侧同样拒绝，`loop doctor` 对指向不存在 bot 的 loop 报 `fail`。
+
 ### 7.1 执行记录
 
 | 日期 | commit / 版本 | 谁跑的 | 结论 | 备注 |

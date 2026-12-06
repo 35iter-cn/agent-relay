@@ -10,7 +10,7 @@ import { definePlatform, isPlatform, PLATFORMS } from "./platforms/contract.mjs"
 import { durationMs } from "./shared/duration.mjs";
 import { readJson } from "./shared/json.mjs";
 import { localStamp } from "./shared/time.mjs";
-import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopIdForSlug, platformOfLoopId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
+import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
 import { loopHelp } from "./loops/help.mjs";
@@ -263,6 +263,20 @@ export function readLoops(file) {
   return state?.loops ?? {};
 }
 
+/**
+ * A bot id the platform's own table does not list is a typo, not a choice: the round
+ * would run on the fallback worker and post under a bot that owns nothing. Platforms
+ * without a bot table (`bots` absent) have nothing to check against, so they pass.
+ */
+export function unknownBotProblem(config, platform, botId) {
+  const section = config?.platform?.(platform);
+  const table = section && typeof section === "object" ? section.bots : null;
+  if (!table || typeof table !== "object") return null;
+  const ids = Object.keys(table);
+  if (!ids.length) return null;
+  return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
+}
+
 export function listLoopRows(config, platforms, { all = false, nowMs = Date.now() } = {}) {
   const rows = [];
   for (const platform of platforms) {
@@ -312,6 +326,8 @@ export function doctorLoopRows(config, platforms) {
         problems.push("empty-prompt");
       }
       if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
+      const botRefused = unknownBotProblem(config, platform, loopBotId(loop));
+      if (botRefused) problems.push(botRefused);
       const skippedAt = Date.parse(loop.lastSkipAt ?? "");
       if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000) problems.push("skip-recent");
       const level = !problems.length ? "ok" : problems.every((item) => allowedWarnings.has(item)) ? "warn" : "fail";
@@ -731,7 +747,7 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
       refuse("not-found");
       return;
     }
-    process.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\n${round.output ?? ""}\n`);
+    process.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
     return;
   }
   if (verb === "doctor") {
@@ -774,8 +790,8 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
     const refused =
       validateSchedule({ cron }) ??
       (slug ? validateSlug(slug) : "slug-required") ??
-      (botId ? null : "bot-required") ??
-      (/^[a-z][a-z0-9-]{0,15}$/.test(botId) ? null : "bad-bot") ??
+      validateBotId(botId) ??
+      unknownBotProblem(config, platform, botId) ??
       validateLoopTitle(title) ??
       validateLoopPromptSource({ id, prompt: source.prompt, promptFile: source.promptFile, configDir: config.configDir, allowInline });
     if (refused) {
@@ -856,6 +872,15 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
         return;
       }
       command.cron = cron;
+    }
+    if (flags.bot !== undefined) {
+      const botId = String(flags.bot ?? "").trim();
+      const refused = validateBotId(botId) ?? unknownBotProblem(config, owner, botId);
+      if (refused) {
+        refuse(refused);
+        return;
+      }
+      command.botId = botId;
     }
     if (flags.prompt !== undefined || flags["prompt-file"] !== undefined) {
       const source = loopPromptFlags(flags);
