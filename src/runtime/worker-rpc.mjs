@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
+import { INTERACTION_REQUEST } from "../workers/contract.mjs";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
@@ -39,7 +40,21 @@ export function createRpcWorker({ bin, session, cwd, env = {}, log = () => {}, d
 
   function handleRecord(record) {
     if (record.type === "extension_ui_request") {
-      if (DIALOG_METHODS.has(record.method)) write({ type: "extension_ui_response", id: record.id, cancelled: true });
+      if (DIALOG_METHODS.has(record.method)) {
+        // The extension is blocked until this is answered. Report it before answering,
+        // so the kernel can say in its own voice what a cancelled dialog means; then
+        // cancel exactly as before — the harness's own tool result is what changes.
+        emit({
+          type: INTERACTION_REQUEST,
+          kind: String(record.method),
+          requestId: String(record.id),
+          method: String(record.method),
+          title: typeof record.title === "string" ? record.title : null,
+          optionCount: Array.isArray(record.options) ? record.options.length : null,
+          declinedWith: "cancelled",
+        });
+        write({ type: "extension_ui_response", id: record.id, cancelled: true });
+      }
       return;
     }
     if (record.type === "response") {

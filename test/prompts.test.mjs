@@ -38,7 +38,13 @@ test("TC-P1 the prompt tree is one file per prompt, plus the messages the relay 
   assert.deepEqual(one, ["common.md", "loop.md", "message.md", "notice.md", "scheduled.md"], "a file used once lives in the prompt that sends it");
   assert.equal(existsSync(join(PROMPTS, "sections")), false, "the sections directory is gone");
   const messages = readdirSync(join(PROMPTS, "messages")).sort();
-  assert.deepEqual(messages, ["empty-retry.md", "restart.md"]);
+  assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "restart.md"]);
+  // Every message the kernel injects is one <relay_note> block, so the model can tell a
+  // kernel note from the person's own words.
+  for (const name of messages) {
+    const text = readFileSync(join(PROMPTS, "messages", name), "utf8").trim();
+    assert.match(text, /^<relay_note kind="[a-z-]+">\n[\s\S]+\n<\/relay_note>$/, `${name} is one relay_note block`);
+  }
 });
 
 test("TC-P2 conversation and notice open with the task, then the shared Slack common block", () => {
@@ -258,7 +264,7 @@ test("TC-P10 every message the relay says is a code, not a prompt template", () 
 
 test("TC-P11 the restart template still carries its own text", () => {
   const prompts = builtin("/srv/relay-config");
-  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
+  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
   assert.doesNotMatch(prompts.restartPrompt(), /\{\{/);
 });
 
@@ -288,7 +294,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
-  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
+  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
 });
 
 test("TC-P15 the restart entry says the command waits, not the model", () => {
@@ -481,7 +487,7 @@ test("TC-P10 every message the relay says is a code, not a prompt template", () 
 
 test("TC-P11 the restart template still carries its own text", () => {
   const prompts = builtin("/srv/relay-config");
-  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
+  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
   assert.doesNotMatch(prompts.restartPrompt(), /\{\{/);
 });
 
@@ -511,7 +517,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
-  assert.match(prompts.restartPrompt(), /^上一轮被中断/);
+  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
 });
 
 test("TC-P15 the restart entry says the command waits, not the model", () => {

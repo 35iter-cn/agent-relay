@@ -55,6 +55,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
   writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
+  writeFileSync(join(messagesDir, "ask-unavailable.md"), '<relay_note kind="ask-unavailable">ASK-UNAVAILABLE</relay_note>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
@@ -2893,4 +2894,98 @@ test("TC-54 a later turn carries the sender context, not the full common", async
   assert.match(text, /hello/);
   assert.doesNotMatch(text, /## 回复规则/);
   assert.doesNotMatch(text, /## 你的处境/);
+});
+
+/**
+ * A worker that can ask and can take a steer, without a child process: the test fires
+ * `interaction_request` events itself, which is exactly what the harness adapters emit.
+ */
+function askableWorker({ steerMode = "native" } = {}) {
+  const listeners = new Set();
+  let resolvePrompt = null;
+  const worker = {
+    mode: "acp",
+    steerMode,
+    kind: "grok",
+    pid: 434343,
+    prompts: [],
+    steers: [],
+    aborts: 0,
+    exited: () => false,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses_ask" }),
+    command: async () => ({}),
+    prompt: ({ text }) => {
+      worker.prompts.push(text);
+      return new Promise((resolve) => (resolvePrompt = resolve));
+    },
+    steer: async ({ text }) => {
+      worker.steers.push(text);
+      return "queued";
+    },
+    abort: async () => {
+      worker.aborts += 1;
+      for (const listener of [...listeners]) listener({ type: "agent_settled", aborted: true });
+      resolvePrompt?.("started");
+      return { ok: true };
+    },
+    kill() {},
+    stderrTail: () => "",
+    emit: (record) => {
+      for (const listener of [...listeners]) listener(record);
+    },
+  };
+  return worker;
+}
+
+test("TC-ASK1 an ask with no UI to answer it gets the kernel's own note, and posts nothing", async () => {
+  const worker = askableWorker();
+  const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "做点什么" }));
+  await tick();
+  worker.emit({
+    type: "interaction_request",
+    kind: "question",
+    requestId: "0",
+    method: "_x.ai/ask_user_question",
+    toolCallId: "t1",
+    declinedWith: "chat_about_this",
+  });
+  await tick();
+
+  const job = Object.values(core.state.jobs)[0];
+  assert.equal(job.askDeclines, 1, "the ask is counted on the round that made it");
+  assert.equal(worker.steers.length, 1, "a worker with a native steer is told in the same turn");
+  assert.match(worker.steers[0], /<relay_note kind="ask-unavailable">/);
+  assert.equal(replies.length, 0, "the ask is a note to the model, not a message to the thread");
+});
+
+test("TC-ASK2 the third ask in one round stops the round and bills E3002", async () => {
+  const worker = askableWorker();
+  const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "做点什么" }));
+  await tick();
+  for (let n = 1; n <= 3; n += 1) {
+    worker.emit({
+      type: "interaction_request",
+      kind: "question",
+      requestId: String(n),
+      method: "_x.ai/ask_user_question",
+      toolCallId: `t${n}`,
+      declinedWith: "chat_about_this",
+    });
+    await tick();
+  }
+  await tick();
+
+  const job = Object.values(core.state.jobs)[0];
+  assert.equal(job.askDeclines, 3);
+  assert.equal(worker.aborts, 1, "a round that keeps asking is stopped, not nudged a third time");
+  assert.equal(worker.steers.length, 2, "only the two asks under the limit earn a note");
+  assert.equal(job.status, "cancelled");
+  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
 });

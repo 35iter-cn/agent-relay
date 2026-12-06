@@ -265,3 +265,81 @@ test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer
   assert.equal(settled?.stopReason, "aborted");
   assert.equal(settled?.aborted, true, "a cancelled turn says so, so core never asks it again");
 });
+
+test("TC-AP20 the pool answers a grok ask, because grok runs pooled in production", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey: new Map(),
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-ask" });
+  const events = [];
+  pool.onEvent(sessionId, (r) => events.push(r));
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "_x.ai/ask_user_question",
+      params: {
+        sessionId,
+        toolCallId: "toolu_pool_ask",
+        questions: [{ id: "q1", question: "加不加参数？", options: [{ id: "add", label: "加" }, { id: "skip", label: "不加" }] }],
+      },
+    })}\n`,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+
+  const answer = child.written.find((m) => m.id === 1 && !m.method);
+  assert.deepEqual(answer?.result, { outcome: "chat_about_this" }, "an unanswered ask leaves the round waiting forever");
+  const reported = events.find((r) => r.type === "interaction_request");
+  assert.equal(reported?.declinedWith, "chat_about_this");
+  assert.equal(reported?.toolCallId, "toolu_pool_ask");
+});
+
+test("TC-AP21 the pool refuses an unknown server request instead of dropping it", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey: new Map(),
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  await pool.open({ key: "k-unknown" });
+  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: 9, method: "x.ai/unheard_of", params: {} })}\n`);
+  await new Promise((r) => setTimeout(r, 20));
+  const refusal = child.written.find((m) => m.id === 9 && !m.method);
+  assert.equal(refusal?.error?.code, -32601);
+});
+
+test("TC-AP22 a server request id that collides with a pending one is not read as its response", async () => {
+  const child = fakePoolChild();
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    const result = write(chunk);
+    if (msg.method === "session/new") {
+      child.stdout.emit(
+        "data",
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          method: "_x.ai/ask_user_question",
+          params: { sessionId: "sess-1", toolCallId: "t-collide", questions: [{ id: "q", question: "?", options: [{ id: "a", label: "a" }] }] },
+        })}\n`,
+      );
+    }
+    return result;
+  };
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey: new Map(),
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const opened = await pool.open({ key: "k-collide" });
+  assert.equal(opened.sessionId, "sess-1", "session/new resolves with its own result, not with the ask payload");
+  assert.ok(child.written.some((m) => m.id != null && !m.method && m.result?.outcome === "chat_about_this"));
+});

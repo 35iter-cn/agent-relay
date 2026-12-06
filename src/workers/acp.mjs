@@ -7,6 +7,7 @@ import {
   summarizeAcpWire,
   turnCompletedFromWire,
 } from "./acp-frames.mjs";
+import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.mjs";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -124,12 +125,12 @@ export function createAcpWorker({
     if (!activePrompt && shouldJournalAcpWire(msg)) {
       emit({ type: "acp_wire", promptBusy: false, ...summarizeAcpWire(msg, { completeMethods }) });
     }
-    if (msg.method === "session/request_permission" && msg.id != null) {
-      write({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
-      });
+    // A message carrying `method` is a request or a notification, never one of our
+    // responses. It has to be branched on before the pending table: grok's asks arrive
+    // with ids 0/1 while our own requests start at 1, so an id alone cannot tell the
+    // two directions apart — matching on it resolves the wrong promise.
+    if (msg.method && msg.id != null) {
+      handleServerRequest(msg);
       return;
     }
     // Auto-wake has no session/prompt; Grok emits turn_completed on _x.ai/session_notification.
@@ -154,6 +155,42 @@ export function createAcpWorker({
       if (msg.error) waiting.reject(new Error(String(msg.error.message ?? msg.error)));
       else waiting.resolve(msg.result ?? null);
     }
+  }
+
+  /**
+   * Answer every server→client request. An unanswered request is a round that never
+   * ends: that is how job-7010 sat silent for ten minutes on a question nobody could see.
+   * - permission: the relay runs its harnesses unattended, so the answer stays allow-always.
+   * - ask: nothing in an IM thread can operate the dialog; close it and tell the model so.
+   * - anything else: refuse loudly, so the harness degrades instead of waiting on us.
+   */
+  function handleServerRequest(msg) {
+    if (msg.method === "session/request_permission") {
+      write({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
+      });
+      return;
+    }
+    if (ASK_METHODS.has(String(msg.method))) {
+      emit({
+        type: INTERACTION_REQUEST,
+        kind: "question",
+        requestId: String(msg.id),
+        method: String(msg.method),
+        toolCallId: msg.params?.toolCallId ?? null,
+        questionCount: Array.isArray(msg.params?.questions) ? msg.params.questions.length : null,
+        declinedWith: ASK_DECLINE_OUTCOME,
+      });
+      write({ jsonrpc: "2.0", id: msg.id, result: { outcome: ASK_DECLINE_OUTCOME } });
+      return;
+    }
+    write({
+      jsonrpc: "2.0",
+      id: msg.id,
+      error: { code: -32601, message: `method not found: ${msg.method}` },
+    });
   }
 
   /**
