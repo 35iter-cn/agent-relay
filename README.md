@@ -251,8 +251,10 @@ Design rules:
   `allow-always` (these harnesses run unattended), an ask is closed with a terminal
   outcome, and anything unrecognised is refused by name (`-32601`). The kernel then
   says so in its own words: a worker that takes a native steer gets
-  `messages/ask-unavailable.md`, and the third ask in one round is not a question
-  any more — the round is stopped and billed `E3002`. A frame carrying `method` is
+  `messages/ask-unavailable.md` in the same turn; a worker without one (ACP grok) has
+  its turn cancelled and the same note sent as the round's next prompt, because the
+  `chat_about_this` outcome alone reads as "someone is here to discuss". The third
+  ask in one round is not a question any more — the round is stopped and billed `E3002`. A frame carrying `method` is
   a request, never a response: server requests reuse small ids (`0`, `1`) that
   collide with ours, so matching them by id resolves the wrong promise.
 - **What the kernel says is not what the person says.** Every message the relay
