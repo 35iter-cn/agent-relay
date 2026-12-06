@@ -9,6 +9,6 @@ bot: {{loop_bot}}
 - When 没有值得汇报的内容：只回复 NOOP（不含其他内容），该消息不投递
 </round_boundary>
 
-<round_message>
+<round_task>
 {{loop_prompt}}
-</round_message>
+</round_task>
