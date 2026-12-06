@@ -539,7 +539,7 @@ test("TC-LR15 loop-update replaces the cron expression and clears the dropped-tr
   assert.equal(core.state.loops["loop-fake-1"].cron, "0 13 * * *", "an every update is refused, the expression stays");
 });
 
-test("TC-LR22 loop-update moves the loop to another bot and the next round runs and records there", async () => {
+test("TC-LR28 loop-update moves the loop to another bot and the next round runs and records there", async () => {
   const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
   const { core, config } = harness({
     state: { loops: { "loop-fake-1": seededLoop({ botId: "pi", failStreak: 2, lastRound: 7 }) } },
@@ -576,6 +576,41 @@ test("TC-LR22 loop-update moves the loop to another bot and the next round runs 
   assert.equal(core.state.loops["loop-fake-1"].botId, "opencode", "a bot this platform never configured is refused");
   const refused = JSON.parse(readFileSync(join(config.commandDir("fake"), "13.json.result"), "utf8"));
   assert.equal(refused.refused, "unknown-bot");
+});
+
+test("TC-LR29 a round accepted before a bot switch never lands its failure on the new bot", async () => {
+  const child = new EventEmitter();
+  child.pid = 999998;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.kill = () => {};
+  const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
+  const { core, config } = harness({
+    state: { loops: { "loop-fake-1": seededLoop({ botId: "pi", lastRound: 4 }) } },
+    adapterOverrides: { bots },
+    spawn: () => child,
+  });
+  assert.equal(await core.startDueLoops(), 1, "the round is accepted under pi");
+  mkdirSync(config.commandDir("fake"), { recursive: true });
+  writeJsonAtomic(join(config.commandDir("fake"), "14.json"), {
+    op: "loop-update",
+    id: "loop-fake-1",
+    botId: "opencode",
+    at: new Date().toISOString(),
+  });
+  await core.drainCommands();
+  assert.equal(core.state.loops["loop-fake-1"].botId, "opencode", "the switch landed while the round was in flight");
+
+  child.stdout.emit("data", "boom");
+  child.emit("close", 1);
+  await settle();
+  const loop = core.state.loops["loop-fake-1"];
+  assert.equal(loop.lastOutcome, "failed", "the round is recorded as the failure it was");
+  assert.equal(loop.failStreak, 0, "the failure stays on the bot that ran it, not on the one that replaced it");
+  assert.equal(loop.state, "armed", "an inherited failure never trips the pause");
+  assert.equal(Object.values(core.state.notices).filter((notice) => notice.code === "N2001").length, 0);
+  const round = listRounds(config.loopHistoryDir, "loop-fake-1")[0];
+  assert.equal(round.bot, "pi", "the history names the bot that actually ran the round");
 });
 
 test("TC-LR16 a cron loop catches up exactly once after a long stop and does not fire while busy", async () => {

@@ -2746,13 +2746,18 @@ export function createCore({ adapter, config, deps = {} }) {
     if (loop) {
       loop.lastMessageId = messageId;
       loop.lastOutcome = outcome;
-      loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
-      if (loop.failStreak >= 3 && loop.state === "armed") {
-        loop.state = "paused";
-        const at = now();
-        notices
-          .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
-          .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
+      // A round accepted before a `loop update --bot` belongs to the bot that ran it: its
+      // failure must not land on the streak, or trip the pause, of the bot that replaced it.
+      const roundBot = job.loop.botId ?? loopBotId(loop);
+      if (loopBotId(loop) === roundBot) {
+        loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
+        if (loop.failStreak >= 3 && loop.state === "armed") {
+          loop.state = "paused";
+          const at = now();
+          notices
+            .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
+            .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
+        }
       }
     }
     appendRound(loopHistoryDir, job.loop.id, {

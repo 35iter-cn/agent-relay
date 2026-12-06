@@ -25,6 +25,7 @@ export const LOOP_VERBS = [
       "a new --cron clears the last skipped point; a paused loop stays paused until loop resume",
       '--title "" clears the header name and falls back to the loop id',
       "a new --bot lands on the next round; the counter, the history and an in-flight round stay",
+      "a new --bot clears failStreak, like loop resume; writing the bot it already has changes nothing",
     ],
     example: 'agent-relay loop update media-archive-slack --cron "0 13 * * *"',
   },
