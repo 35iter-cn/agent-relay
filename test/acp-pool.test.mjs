@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
 
-function fakePoolChild({ sessions = {}, close = true } = {}) {
+function fakePoolChild({ sessions = {}, close = true, hold = false } = {}) {
   const child = new EventEmitter();
   child.pid = 515151;
   child.stdout = new EventEmitter();
@@ -53,11 +53,21 @@ function fakePoolChild({ sessions = {}, close = true } = {}) {
               params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } } },
             })}\n`,
           );
+          if (hold) {
+            // A turn that only ends when the client cancels it.
+            child.heldPromptId = msg.id;
+            return;
+          }
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
         } else if (msg.method === "session/close") {
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
         } else if (msg.method === "session/cancel") {
-          // notification
+          // A real agent answers the cancelled prompt with `cancelled`; the pool turns
+          // that into `aborted` on the settled event.
+          if (child.heldPromptId != null) {
+            child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`);
+            child.heldPromptId = null;
+          }
         }
       });
       return true;
@@ -233,4 +243,25 @@ test("TC-AP14 nested child updates are activity only, not merged into the parent
   assert.ok(events.some((r) => r.type === "session_activity"), "child frame is activity");
   assert.equal(events.some((r) => r.type === "message_update" && r.message?.content?.[0]?.text), false, "child text is not the parent answer");
   assert.equal(events.some((r) => r.type === "turn_start"), false);
+});
+
+test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer", async () => {
+  const child = fakePoolChild({ hold: true });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-cancel" });
+  const events = [];
+  pool.onEvent(sessionId, (record) => events.push(record));
+  const worker = pool.sessionWorker(sessionId, "k-cancel");
+  const running = worker.prompt({ text: "跑一下" });
+  await new Promise((r) => setTimeout(r, 20));
+  await worker.abort();
+  await running;
+
+  const settled = events.filter((record) => record.type === "agent_settled").at(-1);
+  assert.equal(settled?.stopReason, "aborted");
+  assert.equal(settled?.aborted, true, "a cancelled turn says so, so core never asks it again");
 });

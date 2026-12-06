@@ -271,6 +271,7 @@ export function createAcpPool({
     emitFor(parentId, {
       type: "agent_settled",
       stopReason: reason,
+      aborted: reason === "aborted",
       chars,
       via: detail.via ?? null,
       promptId: detail.promptId ?? null,

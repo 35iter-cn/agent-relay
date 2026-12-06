@@ -1,28 +1,28 @@
 #!/usr/bin/env bun
 /**
- * UAT: mid-turn interjection, against a real harness binary.
+ * UAT: mid-turn interjection, against grok's real ACP harness.
  *
- * What it checks, per harness capability:
- *   - a harness that advertises `_meta.steering` (opencode) takes the text and
- *     the turn keeps running — no cancel, no second prompt;
- *   - a harness that does not (grok) refuses locally, `abort` waits for the
- *     harness to answer `cancelled`, and the prompt right after is accepted.
+ * grok does not advertise `_meta.steering`: it refuses a second prompt locally,
+ * `abort` waits for the harness to answer `cancelled`, and the prompt right after
+ * is accepted.
  *
- * Usage: bun scripts/uat-acp-interrupt.mjs [opencode|grok] [cwd]
+ * Usage: bun scripts/uat-acp-interrupt.mjs [grok] [cwd]
  * Exits non-zero on failure and prints what it saw.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createOpencodeWorker } from "../src/workers/opencode.mjs";
 import { createGrokWorker } from "../src/workers/grok.mjs";
 
-const kind = process.argv[2] ?? "opencode";
+const kind = process.argv[2] ?? "grok";
+if (kind !== "grok") {
+  console.error(`unknown harness: ${kind}; grok is the only ACP harness left`);
+  process.exit(2);
+}
 const cwd = process.argv[3] ?? mkdtempSync(join(tmpdir(), "uat-acp-"));
-const factory = kind === "grok" ? createGrokWorker : createOpencodeWorker;
 
 const log = (level, ...parts) => console.log(`  [${level}]`, ...parts);
-const worker = factory({ bin: kind, session: `uat-${Date.now()}`, cwd, env: process.env, log });
+const worker = createGrokWorker({ bin: kind, session: `uat-${Date.now()}`, cwd, env: process.env, log });
 
 const fails = [];
 function check(ok, label, detail = "") {
@@ -46,11 +46,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 1_000));
 
   const steer = await Promise.race([worker.steer({ text: "插一句：只看这句话。" }), timeout(35_000, "timeout")]);
-  if (mode === "native") {
-    check(steer === "steered", "mid-turn steer is injected", String(steer));
-  } else {
-    check(steer === null, "mid-turn steer is refused locally", String(steer));
-  }
+  check(steer === null, "mid-turn steer is refused locally", String(steer));
 
   const abortedAt = Date.now();
   const abortResult = await Promise.race([worker.abort(), timeout(15_000, "timeout")]);

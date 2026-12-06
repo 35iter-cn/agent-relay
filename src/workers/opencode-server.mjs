@@ -761,7 +761,7 @@ export function createOpencodeServerManager({
 }
 
 /**
- * Worker factory entry used by core when `relay.opencode.transport` is `http`.
+ * Worker factory entry used by core for the `opencode` kind.
  * Returns a facade over one session; `state()`/`prompt()` start the shared server lazily.
  */
 export function createOpencodeServerWorker({

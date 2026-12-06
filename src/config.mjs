@@ -25,8 +25,6 @@ export const DEFAULTS = {
     // waitMs 0 = no deadline; the slot ends when the platform is idle, a newer
     // request replaces it, or someone cancels. A positive wait still expires.
     restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
-    // opencode talks to a private `opencode serve` over HTTP/SSE; `acp` is the rollback.
-    opencode: { transport: "http" },
     // ACP session pool (grok). Worker idle/synthetic settle defaults live under relay.worker.
     pool: {
       enabled: false,
@@ -46,6 +44,7 @@ export const REMOVED_KEYS = {
   "relay.budget.keyWindowMs": "会话不再有滚动窗口用量，预算只按单轮算",
   "relay.budget.keyWindowMaxMs": "会话不再有滚动窗口用量，预算只按单轮算",
   "relay.queue.depth": "消息一律排队，积压由内核熔断（BACKLOG_LIMIT），不再有可配的队列深度",
+  "relay.opencode.transport": "opencode acp 回退已移除，只剩 HTTP/SSE",
 };
 
 // "" means the machine's zone; anything else has to be one Intl accepts, so a typo
@@ -117,12 +116,6 @@ export function resolveOptions(section = {}) {
     if (path === "timeZone") {
       if (!isTimeZone(value)) {
         problems.push(`relay.timeZone: expected "" or an IANA zone name, got ${JSON.stringify(value)}`);
-      }
-      continue;
-    }
-    if (path === "opencode.transport") {
-      if (value !== "http" && value !== "acp") {
-        problems.push(`relay.opencode.transport: expected "http" or "acp", got ${JSON.stringify(value)}`);
       }
       continue;
     }

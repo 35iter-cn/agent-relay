@@ -1305,6 +1305,16 @@ function jobIdOf(core) {
   return job.id;
 }
 
+/** Every jsonl record a harness wrote for the fake platform, oldest file first. */
+function logEvents(dir) {
+  const logDir = join(dir, "logs", "fake");
+  return readdirSync(logDir)
+    .sort()
+    .flatMap((name) => readFileSync(join(logDir, name), "utf8").split("\n"))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
 test("TC-ST1 the stall notice is a code, a time and one bare job line", async () => {
   const { core, replies, sessionsDir, clock, job } = await runningJob();
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1" }])]);
@@ -2135,7 +2145,7 @@ test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered tex
 });
 
 test("TC-ST17 a terminal with zero content frames is retried once before the round is billed empty", async () => {
-  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }] });
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "做点事" }));
   await tick();
@@ -2164,7 +2174,7 @@ test("TC-ST18 an aborted round and a loop round are not retried when they end wi
 });
 
 test("TC-ST19 a retry that also ends empty still ends E3001, and only once", async () => {
-  const child = fakeRpcChild({ turns: [{ text: null }, { text: null }] });
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "做点事" }));
   await tick();
@@ -2185,11 +2195,100 @@ test("TC-ST20 NOOP is text, so a quiet answer is never retried", async () => {
   assert.equal(replies.length, 0, "NOOP still posts nothing");
 });
 
+test("TC-ST21 a core-interrupted ACP turn ends without the empty-retry prompt", async () => {
+  // The shape ACP really sends: `stopReason: aborted`, zero content frames, no `aborted`
+  // flag. The only record saying the round was cut on purpose is the job's own status.
+  const listeners = new Set();
+  let resolvePrompt = null;
+  const worker = {
+    mode: "acp",
+    steerMode: "none",
+    pid: 4343,
+    prompts: [],
+    exited: () => false,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses_acp", isStreaming: false }),
+    command: async () => ({}),
+    prompt: ({ text }) => {
+      worker.prompts.push(text);
+      return new Promise((resolve) => (resolvePrompt = resolve));
+    },
+    steer: async () => null,
+    abort: async () => {
+      const emit = (record) => {
+        for (const listener of [...listeners]) listener(record);
+      };
+      emit({ type: "agent_settled", stopReason: "aborted" });
+      resolvePrompt?.("started");
+      return { ok: true };
+    },
+    kill() {},
+    stderrTail: () => "",
+  };
+  const { core, dir } = harness({
+    adapterOverrides: { worker: "opencode" },
+    deps: { workerFactory: () => worker },
+  });
+
+  await core.handle(inbound({ text: "第一句" }));
+  await tick();
+  const cut = Object.values(core.state.jobs)[0];
+  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  for (let i = 0; i < 40 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(cut.status, "interrupted", "the interject marks the job before the worker settles");
+  assert.equal(worker.prompts.filter((text) => /RETRY the previous answer/.test(text)).length, 0, "a cut round is not a lost answer");
+  assert.equal(worker.prompts.length, 2, "the replacing message is the only prompt after the cancel");
+  assert.match(worker.prompts[1], /第二句/);
+  const events = logEvents(dir);
+  assert.equal(events.some((event) => event.event === "empty-retry"), false, "no retry is announced");
+  assert.equal(events.some((event) => event.event === "empty-retry-skipped"), false);
+});
+
+test("TC-ST24 an empty round is not retried when the key moved, the worker is busy, or a prompt is queued", async () => {
+  const busy = fakeRpcChild({ answer: null, isStreaming: true });
+  const busyRun = harness({ spawn: () => busy, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await busyRun.core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(busy.prompted, 1, "a busy worker never gets a second prompt");
+
+  const pending = fakeRpcChild({ answer: null, isStreaming: false, pendingMessageCount: 2 });
+  const pendingRun = harness({ spawn: () => pending, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await pendingRun.core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(pending.prompted, 1, "a retry must not queue behind prompts already on the wire");
+
+  const moved = fakeRpcChild({ hold: true, answer: null, isStreaming: false });
+  const movedRun = harness({ spawn: () => moved, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await movedRun.core.handle(inbound({ text: "做点事" }));
+  await tick();
+  const key = "th-abc";
+  movedRun.core.state.convs[key].activeJob = "job-other";
+  moved.settle();
+  await tick();
+  await tick();
+  assert.equal(moved.prompted, 1, "a round that no longer owns the key stays quiet");
+
+  const skipped = [
+    ...logEvents(busyRun.dir),
+    ...logEvents(pendingRun.dir),
+    ...logEvents(movedRun.dir),
+  ].filter((event) => event.event === "empty-retry-skipped");
+  assert.deepEqual(skipped.map((event) => event.reason), ["busy", "pending", "not-owner"]);
+  assert.equal(skipped.find((event) => event.reason === "pending").pending, 2, "the queue depth is in the line");
+});
+
 test("TC-ST23 every settled turn leaves an audit line with its chars and terminal path", async () => {
-  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }] });
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
   const { core, dir } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "做点事" }));
   await tick();
+  assert.equal(child.prompted, 2, "an idle worker with nothing queued still asks once more");
   const logDir = join(dir, "logs", "fake");
   const file = readdirSync(logDir).find((name) => name.endsWith(".jsonl"));
   assert.ok(file, "the audit line lands in the daily jsonl, not only on stderr");

@@ -146,3 +146,50 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
   assert.equal(ends[1].content[0].text, "现在是下午 3:09。");
   assert.ok(!JSON.stringify(ends).includes("先想想"), "thought chunks never become messages");
 });
+
+function fakeAcpHeldChild() {
+  const child = fakeAcpChild();
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    if (msg.method === "session/prompt") {
+      child.written.push(msg);
+      child.heldPromptId = msg.id;
+      queueMicrotask(() =>
+        child.stdout.emit(
+          "data",
+          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "半截" } } } })}\n`,
+        ),
+      );
+      return true;
+    }
+    if (msg.method === "session/cancel") {
+      child.written.push(msg);
+      queueMicrotask(() => {
+        child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`);
+        child.heldPromptId = null;
+      });
+      return true;
+    }
+    return write(chunk);
+  };
+  return child;
+}
+
+test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer", async () => {
+  const child = fakeAcpHeldChild();
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const settled = [];
+  worker.onEvent((record) => {
+    if (record.type === "agent_settled") settled.push(record);
+  });
+  await worker.state();
+  const running = worker.prompt({ text: "跑一下" });
+  await new Promise((r) => setTimeout(r, 20));
+  await worker.abort();
+  await running;
+
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].stopReason, "aborted", "ACP's cancelled turn keeps its own word for it");
+  assert.equal(settled[0].aborted, true, "core reads this flag instead of guessing the round lost its answer");
+});
