@@ -8,7 +8,7 @@ export const LOOP_VERBS = [
     usage: 'loop create --platform <p> --slug <name> --bot <id> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
     detail: [
       "--slug <name>    required; the id becomes <name>-<platform>, so \"intake\" → intake-slack",
-      "--bot <id>       required; which Slack bot posts this loop (pi or grok)",
+      "--bot <id>       required; the bot that runs and posts this loop, one this platform configured",
       "--prompt-file    the canonical path only, read fresh every round:",
       `                 ${PROMPT_DIR}`,
       "--prompt <text>  inline text in place of a file, paired with --allow-inline",
@@ -19,11 +19,13 @@ export const LOOP_VERBS = [
   },
   {
     verb: "update",
-    usage: 'loop update <id> [--cron "<expr>" | --prompt-file <path> |\n--prompt <text> --allow-inline | --title <text>]',
+    usage: 'loop update <id> [--cron "<expr>" | --prompt-file <path> |\n--prompt <text> --allow-inline | --title <text> | --bot <id>]',
     detail: [
       "one field per call; the flags you leave out stay as they are",
       "a new --cron clears the last skipped point; a paused loop stays paused until loop resume",
       '--title "" clears the header name and falls back to the loop id',
+      "a new --bot lands on the next round; the counter, the history and an in-flight round stay",
+      "a new --bot clears failStreak, like loop resume; writing the bot it already has changes nothing",
     ],
     example: 'agent-relay loop update media-archive-slack --cron "0 13 * * *"',
   },
@@ -107,6 +109,7 @@ const SECTIONS = [
       "20 loops per platform, 20 rounds per platform per hour, one round per loop at a time",
       "a skipped point is free; the hourly cap counts the rounds that ran",
       "3 failed rounds in a row → paused, with one notice",
+      "a loop runs on one bot; `loop update <id> --bot <id>` moves it there from the next round",
     ],
   },
   { heading: "exit", lines: ["0 accepted (or printed locally) | 1 daemon not running | 3 refused:<reason>"] },

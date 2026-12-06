@@ -142,19 +142,22 @@ only delays its own turns.
 A conversation turn can be put on a clock once (`schedule`); a **loop** is the repeating version. A loop is one prompt plus one cron schedule, owned by the platform it was created on:
 
 ```bash
-agent-relay loop create --platform slack --slug intake --cron "*/30 * * * *" --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md
-agent-relay loop create --platform slack --cron "0 13 * * *" --prompt-file ./digest.txt
+agent-relay loop create --platform slack --slug intake --bot pi --cron "*/30 * * * *" --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md
+agent-relay loop create --platform slack --bot grok --cron "0 13 * * *" --prompt-file ~/.config/agent-relay/prompts/loops/media-archive-slack/prompt.md
 agent-relay loop list              # merges every platform, marks overdue loops
 agent-relay loop run intake-slack  # start one round right now
 agent-relay loop log intake-slack  # runId / time / trigger / outcome
+agent-relay loop update intake-slack --bot opencode  # move it to another bot from the next round
 agent-relay loop help              # every subcommand, schedule and gate
 ```
+
+A loop runs on one bot: `--bot` is required on `create`, and the id has to be one the platform's `bots` table configured — the CLI checks `config.json`, the daemon checks `adapter.bots`, and both refuse `unknown-bot` at the entry point so a typo never reaches state. The worker pick itself still falls back to the platform's `pi` bin when a stored loop names a bot the config no longer has; `loop doctor` reports that case (`unknown-bot`) instead of pretending the round will run where it says. `loop update <id> --bot <id>` moves a loop that is already scheduled, without a restart and without touching the round counter or the history: the next round runs and posts as the new bot, a round already in flight keeps the bot it was accepted with (its failure lands on that bot's streak, not the replacement's), and a real switch clears the failed-round streak. Each round records the bot it ran on, so `loop show-run <runId>` still answers "who posted this" after a switch.
 
 A loop's id is readable when you say so: `--slug intake` makes it `intake-slack`; without `--slug` it stays `loop-<platform>-<n>`. The id is also the round key prefix (`intake-slack-r7`), so renaming it later is a migration, not an edit.
 
 **Where the prompt lives** decides when an edit lands. `--prompt-file <path>` stores only the path and reads it at the start of **every round** — edit the file, the next round uses it, no `loop update`, no restart. A file that was deleted, emptied or grown past 64 KiB fails that round (`prompt-unreadable` / `empty-prompt` / `prompt-too-long`), posts nothing, and counts towards the three-failure pause like any other failed round.
 
-The shape is enforced rather than documented: `--slug` is required, and the only accepted `--prompt-file` is `<configDir>/prompts/loops/<loop id>/prompt.md` — another path is refused with `prompt-file-not-canonical`, and an inline `--prompt` is refused with `inline-prompt-refused` unless you say `--allow-inline` (stored as `promptInline`). A one-off prompt belongs to `schedule`, not to a loop. `agent-relay loop doctor [--platform <p>]` re-checks every loop against that shape — id form, canonical path, file health, schedule — prints `<id>\t<ok|warn|fail>\t<problems>` and exits 3 when something fails.
+The shape is enforced rather than documented: `--slug` is required, and the only accepted `--prompt-file` is `<configDir>/prompts/loops/<loop id>/prompt.md` — another path is refused with `prompt-file-not-canonical`, and an inline `--prompt` is refused with `inline-prompt-refused` unless you say `--allow-inline` (stored as `promptInline`). A one-off prompt belongs to `schedule`, not to a loop. `agent-relay loop doctor [--platform <p>]` re-checks every loop against that shape — id form, canonical path, file health, schedule, and a bot its platform still configures (`unknown-bot`) — prints `<id>\t<ok|warn|fail>\t<problems>` and exits 3 when something fails.
 
 The schedule is cron, five fields, on wall-clock minutes in `Asia/Shanghai` (`0 13 * * *` is every day at 13:00). The day-of-month field also takes a bare `L`, the last day of the month, so `0 21 L * *` is a monthly report on the 28th, 29th, 30th or 31st; every other spelling (`L-3`, `LW`, `15W`, `5L`, `1#2`, a seconds field, `@daily`) is refused with `bad-cron`. The next due point is the first match after the previous trigger; when it arrives while the previous round is still running, **that trigger is dropped rather than caught up** — the anchor moves past it, so a round finishing at 21:59 with `*/30` meets the 22:00 trigger, and `loop show` reports the dropped point as `skipped`. A one-off turn is `schedule --in/--at`, never a loop. A stored loop still carrying the retired `every` / `at` schedule is paused at boot and reported by one notice, and `loop doctor` fails it with `bad-schedule` — it never dies silently.
 
@@ -164,7 +167,7 @@ A notice is never pruned on its own. An unbound notice keeps the body it deliver
 
 An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
-The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (last 50 rounds, 90 days); a round never receives the previous output — it is told to read it with `loop log` / `loop show-run`.
+The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (last 50 rounds, 90 days; each record carries the `bot` that ran it); a round never receives the previous output — it is told to read it with `loop log` / `loop show-run`.
 
 Three gates keep automated rounds from running away: at most 20 loops per platform, at most `LOOP_ROUNDS_PER_HOUR` (20) rounds per platform per hour (a dropped trigger spends none of it), and one round in flight per loop. Three consecutive failed rounds pause the loop and raise one notice — a loop that dies silently is indistinguishable from "nothing happened today".
 

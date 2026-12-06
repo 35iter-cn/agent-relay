@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, listLoopRows, formatLoopRows, loopPlatform, readLoops } from "../src/cli.mjs";
+import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows, loopPlatform, readLoops } from "../src/cli.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { appendRound } from "../src/loops/history.mjs";
@@ -360,6 +360,33 @@ test("TC-LC13 --title rides along on create and update, and an oversized one is 
   assert.equal(tooLong.code, 3);
   assert.match(tooLong.out, /refused: title-too-long/);
   assert.equal(sent.at(-1).command.title, "", "a refused title is never dispatched");
+});
+
+test("TC-LC15 --bot moves a scheduled loop in place, and a bot the platform did not configure is refused", async () => {
+  const config = makeConfig();
+  config.platform = (name) => (name === "slack" ? { bots: { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } } } : null);
+  seed(config, "slack", { "loop-slack-1": loopOf({ botId: "pi" }) });
+  const sent = [];
+  const moved = await run(["update", "loop-slack-1", "--bot", "opencode"], config, sent);
+  assert.equal(moved.code, 0);
+  assert.deepEqual(sent.at(-1).command, { op: "loop-update", id: "loop-slack-1", botId: "opencode" });
+
+  const ghost = await run(["update", "loop-slack-1", "--bot", "ghost"], config, sent);
+  assert.equal(ghost.code, 3);
+  assert.match(ghost.out, /refused: unknown-bot/);
+  const malformed = await run(["update", "loop-slack-1", "--bot", "Not A Bot"], config, sent);
+  assert.equal(malformed.code, 3);
+  assert.match(malformed.out, /refused: bad-bot/);
+  assert.equal(sent.at(-1).command.botId, "opencode", "a refused switch dispatches nothing");
+
+  const created = await run(["create", "--bot", "ghost", "--platform", "slack", "--cron", "0 13 * * *", "--slug", "digest", "--prompt", "看 CI", "--allow-inline"], config, sent);
+  assert.equal(created.code, 3);
+  assert.match(created.out, /refused: unknown-bot/, "create refuses the same typo instead of parking the loop on the fallback worker");
+
+  seed(config, "slack", { "loop-slack-1": loopOf({ botId: "ghost" }) });
+  const [row] = doctorLoopRows(config, ["slack"]);
+  assert.equal(row.level, "fail", "an unconfigured bot is a failure, not a warning");
+  assert.ok(row.problems.includes("unknown-bot"), `doctor reports the bot the config no longer lists: ${row.problems}`);
 });
 
 test("TC-LC14 L in the day field is accepted, and the dialects around it stay refused", async () => {

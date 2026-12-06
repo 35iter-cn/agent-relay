@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import { BOT_ID_PATTERN } from "../config.mjs";
 import { PLATFORMS } from "../platforms/contract.mjs";
 import { cronNext, parseCron } from "./cron.mjs";
 import { validatePromptFile } from "./prompt.mjs";
@@ -105,6 +106,13 @@ export function validateLoopChange(change = {}) {
 export function loopBotId(loop) {
   const id = String(loop?.botId ?? "pi").trim();
   return id || "pi";
+}
+
+/** The shape a bot id has to have before anyone asks whether that bot exists. */
+export function validateBotId(botId) {
+  const value = String(botId ?? "").trim();
+  if (!value) return "bot-required";
+  return BOT_ID_PATTERN.test(value) ? null : "bad-bot";
 }
 
 export function createLoop({ id, prompt, promptFile = null, promptInline = false, cron = null, title = null, botId = "pi", createdBy = null, nowIso }) {

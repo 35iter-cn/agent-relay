@@ -23,7 +23,7 @@ import { createNoticeService } from "../notices/service.mjs";
 import { chatIdForThread, resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateBotId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
@@ -2746,13 +2746,18 @@ export function createCore({ adapter, config, deps = {} }) {
     if (loop) {
       loop.lastMessageId = messageId;
       loop.lastOutcome = outcome;
-      loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
-      if (loop.failStreak >= 3 && loop.state === "armed") {
-        loop.state = "paused";
-        const at = now();
-        notices
-          .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
-          .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
+      // A round accepted before a `loop update --bot` belongs to the bot that ran it: its
+      // failure must not land on the streak, or trip the pause, of the bot that replaced it.
+      const roundBot = job.loop.botId ?? loopBotId(loop);
+      if (loopBotId(loop) === roundBot) {
+        loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
+        if (loop.failStreak >= 3 && loop.state === "armed") {
+          loop.state = "paused";
+          const at = now();
+          notices
+            .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
+            .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
+        }
       }
     }
     appendRound(loopHistoryDir, job.loop.id, {
@@ -2763,6 +2768,7 @@ export function createCore({ adapter, config, deps = {} }) {
       trigger: job.loop.trigger,
       jobId: job.id,
       key: job.key,
+      bot: job.loop.botId ?? null,
       messageId,
       outcome,
       error: job.error ?? null,
@@ -2843,6 +2849,12 @@ export function createCore({ adapter, config, deps = {} }) {
     const op = String(command.op ?? "");
     const loops = state.loops;
     const platform = platformOfLoopId(command.id);
+    /** The bots this platform actually configured. No table (tests, bot-less platforms) means nothing to check. */
+    const botTable = (() => {
+      const table = adapter.bots;
+      return table && typeof table === "object" && Object.keys(table).length ? table : null;
+    })();
+    const botProblem = (botId) => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
     if (op === "loop-create") {
       const id = String(command.id ?? "");
       if (!isLoopId(id) || platformOfLoopId(id) !== adapter.name) return { op, refused: "bad-loop-id" };
@@ -2856,7 +2868,8 @@ export function createCore({ adapter, config, deps = {} }) {
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
       const botId = String(command.botId ?? "").trim();
-      if (!botId) return { op, refused: "bot-required" };
+      const botRefused = botProblem(botId);
+      if (botRefused) return { op, refused: botRefused };
       loops[id] = createLoop({
         id,
         prompt: command.prompt,
@@ -2915,6 +2928,18 @@ export function createCore({ adapter, config, deps = {} }) {
         const refused = validateLoopTitle(command.title);
         if (refused) return { op, refused };
         loop.title = normalizeLoopTitle(command.title);
+      }
+      if (command.botId !== undefined) {
+        const botId = String(command.botId ?? "").trim();
+        const botRefused = botProblem(botId);
+        if (botRefused) return { op, refused: botRefused };
+        // A round already in flight keeps the bot it was accepted with; this lands on the next one.
+        const from = loopBotId(loop);
+        if (from !== botId) {
+          loop.botId = botId;
+          loop.failStreak = 0;
+          appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
+        }
       }
       save();
       return { op, id: loop.id };
