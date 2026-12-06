@@ -1,14 +1,13 @@
 import { createPiWorker, expandAttachments } from "./pi.mjs";
 import { createGrokWorker } from "./grok.mjs";
 import { createOmpWorker } from "./omp.mjs";
-import { createOpencodeWorker } from "./opencode.mjs";
 import { createOpencodeServerWorker } from "./opencode-server.mjs";
 import { createGrokPool } from "./acp-pool.mjs";
 
 export { expandAttachments, createGrokPool };
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
-export function createWorkerFactory({ kind = "pi", transport = "http" } = {}) {
+export function createWorkerFactory({ kind = "pi" } = {}) {
   if (kind === "pi" || kind === undefined || kind === null) {
     return (opts) => createPiWorker(opts);
   }
@@ -19,7 +18,6 @@ export function createWorkerFactory({ kind = "pi", transport = "http" } = {}) {
     return (opts) => createOmpWorker(opts);
   }
   if (kind === "opencode") {
-    if (transport === "acp") return (opts) => createOpencodeWorker(opts);
     return (opts) => createOpencodeServerWorker(opts);
   }
   throw new Error(`worker kind not registered: ${kind}`);

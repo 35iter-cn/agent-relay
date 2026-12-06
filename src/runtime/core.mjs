@@ -77,8 +77,6 @@ export function createCore({ adapter, config, deps = {} }) {
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const opts = config.options?.relay ?? DEFAULTS.relay;
-  /** opencode: `http` = private `opencode serve` client (default), `acp` = one-release rollback. */
-  const opencodeTransport = opts.opencode?.transport === "acp" ? "acp" : "http";
   const poolOpts = {
     enabled: Boolean(opts.pool?.enabled),
     maxSessions: opts.pool?.maxSessions ?? 3,
@@ -1446,7 +1444,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function workerFactoryFor(kind) {
     if (deps.workerFactory) return deps.workerFactory;
-    return createWorkerFactory({ kind, transport: opencodeTransport });
+    return createWorkerFactory({ kind });
   }
 
   function poolFactoryFor(kind) {

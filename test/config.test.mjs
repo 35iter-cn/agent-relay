@@ -56,7 +56,6 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
     maxRelayHops: 60,
     loop: { noticeMs: 2_700_000, renoticeMs: 7_200_000, noticeMax: 3, parkMs: 21_600_000 },
     restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
-    opencode: { transport: "http" },
     pool: { enabled: false, maxSessions: 3, maxAgeMs: 14_400_000, firstFrameMs: 1_800_000 },
   });
 });
@@ -88,14 +87,12 @@ test("TC-CFG12 bad values, unknown keys and removed keys are refused with their 
   }
 });
 
-test("TC-CFG15 relay.opencode.transport accepts http or acp and refuses anything else", () => {
-  const ok = resolveOptions({ opencode: { transport: "acp" } });
-  assert.deepEqual(ok.problems, []);
-  assert.equal(ok.options.relay.opencode.transport, "acp");
-  assert.equal(resolveOptions({ opencode: {} }).options.relay.opencode.transport, "http");
-  const bad = resolveOptions({ opencode: { transport: "ws" } });
-  assert.equal(bad.problems.length, 1);
-  assert.match(bad.problems[0], /relay\.opencode\.transport: expected "http" or "acp", got "ws"/);
+test("TC-CFG16 a config that still sets opencode.transport is reported as removed, never honoured", () => {
+  for (const value of ["http", "acp"]) {
+    const { problems } = resolveOptions({ opencode: { transport: value } });
+    assert.equal(problems.length, 1, value);
+    assert.match(problems[0], /^relay\.opencode\.transport: 已移除（opencode acp 回退已移除，只剩 HTTP\/SSE）/, value);
+  }
 });
 
 test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () => {

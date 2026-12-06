@@ -172,29 +172,11 @@ test("TC-OS5 the worker factory defaults to HTTP, resumes by session id, and ret
     assert.equal(isPoolableKind("opencode"), false, "opencode no longer goes through the ACP pool");
     assert.equal(isPoolableKind("grok"), true);
     assert.throws(() => createPoolFactory({ kind: "opencode" }), /pool kind not registered: opencode/);
-    assert.equal(typeof createWorkerFactory({ kind: "opencode", transport: "acp" }), "function");
     assert.equal(typeof createWorkerFactory({ kind: "opencode" }), "function");
   } finally {
     await resetOpencodeServerManagers();
     server.stop();
   }
-});
-
-test("TC-OS16 the factory picks ACP only for transport=acp, HTTP otherwise", () => {
-  const spawned = [];
-  const capture = (bin, args) => {
-    spawned.push({ bin, args });
-    throw new Error("spawn-stop");
-  };
-  const acp = createWorkerFactory({ kind: "opencode", transport: "acp" });
-  assert.throws(() => acp({ bin: "opencode", session: "s", cwd: "/tmp", deps: { spawn: capture } }), /spawn-stop/);
-  assert.deepEqual(spawned[0].args, ["acp"]);
-
-  const http = createWorkerFactory({ kind: "opencode" });
-  const facade = http({ bin: "opencode", session: "s", cwd: "/tmp", deps: { spawn: capture } });
-  assert.equal(facade.mode, "http");
-  assert.equal(facade.steerMode, "native");
-  assert.deepEqual(spawned.map((row) => row.args), [["acp"]], "the HTTP facade starts the server lazily, not at construction");
 });
 
 test("TC-OS2 a prompt maps execution frames to one message_end with the last non-empty text", async () => {
@@ -520,7 +502,7 @@ test("TC-OS11 a prompt-driven turn is delivered once by its job, not by the even
 test("TC-OS17 core routes opencode through one shared server and reuses the session id", async () => {
   const server = fakeOpencodeServer();
   const spawner = fakeSpawner(server);
-  const relay = { ...DEFAULTS.relay, opencode: { transport: "http" } };
+  const relay = { ...DEFAULTS.relay };
   const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, relay, deps: { spawn: spawner.spawn } });
   try {
     assert.equal(await core.handle(inbound()), "accepted");
@@ -553,7 +535,7 @@ test("TC-OS17 core routes opencode through one shared server and reuses the sess
 test("TC-OS19 a 401 while acquiring the server ends the turn as E2001 with the auth reason", async () => {
   const server = fakeOpencodeServer({ infoStatus: 401 });
   const spawner = fakeSpawner(server);
-  const relay = { ...DEFAULTS.relay, opencode: { transport: "http" } };
+  const relay = { ...DEFAULTS.relay };
   const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, relay, deps: { spawn: spawner.spawn } });
   try {
     await core.handle(inbound());
