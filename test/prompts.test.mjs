@@ -217,6 +217,11 @@ test("TC-P8 the quiet-word rule lives in the loop entry; loop rounds skip the co
   assert.match(loop, /LOOP-BODY/);
   assert.doesNotMatch(loop, /<situation>|<iron_rules>|<commands>/);
   assert.doesNotMatch(loop, /第 3 轮|signals-slack 第|只汇报做了的事/);
+  // Three blocks: this round's context, its delivery boundary, and the loop's own prompt.
+  assert.match(loop, /^<round_context>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/round_context>\n/);
+  assert.match(loop, /^<round_boundary>\n/m);
+  assert.match(loop, /^<round_task>\nLOOP-BODY\n<\/round_task>\n$/m, "the prompt is delimited by its own block, not a fence");
+  assert.doesNotMatch(loop, /```/, "no fence in the loop entry");
   for (const kind of ["conversation", "notice"]) {
     assert.doesNotMatch(render("slack", kind), /NOOP/, `${kind} does not teach the quiet word`);
   }
@@ -435,6 +440,11 @@ test("TC-P8 the quiet-word rule lives in the loop entry; loop rounds skip the co
   assert.match(loop, /LOOP-BODY/);
   assert.doesNotMatch(loop, /<situation>|<iron_rules>|<commands>/);
   assert.doesNotMatch(loop, /第 3 轮|signals-slack 第|只汇报做了的事/);
+  // Three blocks: this round's context, its delivery boundary, and the loop's own prompt.
+  assert.match(loop, /^<round_context>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/round_context>\n/);
+  assert.match(loop, /^<round_boundary>\n/m);
+  assert.match(loop, /^<round_task>\nLOOP-BODY\n<\/round_task>\n$/m, "the prompt is delimited by its own block, not a fence");
+  assert.doesNotMatch(loop, /```/, "no fence in the loop entry");
   for (const kind of ["conversation", "notice"]) {
     assert.doesNotMatch(render("slack", kind), /NOOP/, `${kind} does not teach the quiet word`);
   }

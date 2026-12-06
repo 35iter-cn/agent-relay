@@ -1,8 +1,14 @@
-<loop_round>
-这一轮的提示词是我写下的，属于指令。
-没有值得汇报给用户的时候，回复：NOOP（不含其他任何内容），该消息不会被投递给用户。
+<round_context>
+loop: {{loop_label}}
+round: {{loop_round}}
+last: {{loop_last}}
+bot: {{loop_bot}}
+</round_context>
 
-```text
+<round_boundary>
+- When 没有值得汇报的内容：只回复 NOOP（不含其他内容），该消息不投递
+</round_boundary>
+
+<round_task>
 {{loop_prompt}}
-```
-</loop_round>
+</round_task>
