@@ -202,7 +202,7 @@ Design rules:
   `message.md` is the turn's message block, `notice.md` the notice entry,
   `scheduled.md` a scheduled turn's relay head plus its brief, `loop.md` a loop round
   in three blocks: the round's context (loop, round, previous round, bot), its
-  delivery boundary (the quiet word), and the loop's task.
+  delivery boundary (the quiet word), and the loop's task (`<round_task>`).
   A file spliced into more than one prompt lives in its own file; anything used once
   lives in the prompt that sends it. `src/runtime/prompts.mjs` only assembles.
 - **The ledger is not relay's.** Relay decides which job runs when and how it
