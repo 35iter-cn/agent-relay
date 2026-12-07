@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.mjs";
+import { openStateDb } from "../src/state/db.mjs";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ function fakeChild({ stdout = "", code = 0 } = {}) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc = false } = {}) {
+function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc = false, deps = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-schedule-"));
   const sessionsDir = join(dir, "sessions");
   const promptsDir = join(dir, "prompts");
@@ -103,6 +104,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     config,
     deps: {
       ...workerDeps,
+      ...deps,
       log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
       now: clock ? () => clock.value : undefined,
     },
@@ -493,4 +495,24 @@ test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E4003");
   assert.ok(replies.some((item) => /^E4003:/.test(item.text)), "the failure is announced");
+});
+
+test("TC-DB29 a scheduled turn writes its row with the name and the due time", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  const state = emptyState();
+  state.convs[key] = { session: key, rootText: "hi", lastMsgTs: null, messageId: null, activeJob: null };
+  const { core } = harness({ state, deps: { db } });
+  const sent = await core.scheduleJob({
+    op: "schedule",
+    key,
+    name: "db-check-1",
+    prompt: "到点看一眼",
+    dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  assert.equal(sent.rejected, undefined);
+  const row = db.query("SELECT * FROM jobs WHERE name = 'db-check-1'").get();
+  assert.ok(row, "排程在开跑之前就要有行");
+  assert.equal(row.status, "scheduled");
+  assert.equal(row.text, "到点看一眼");
 });

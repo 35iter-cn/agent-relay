@@ -139,8 +139,14 @@ export function createCore({ adapter, config, deps = {} }) {
   /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
   const persistJob = (job) => {
     if (!db) return;
-    const conversationId = conversationIdForKey(db, job.key);
+    let conversationId = conversationIdForKey(db, job.key);
+    if (!conversationId && String(job.kind) !== "loop") {
+      // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
+      conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
+    }
     if (conversationId) return saveJob(db, job, { conversationId });
+    // 排程用 --loop-round 直接给行 id，不靠 key 的形状
+    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
     if (String(job.kind) === "loop") return saveJob(db, job);
     // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
     const parsed = parseRoundKey(job.key);
@@ -2687,7 +2693,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return "queued";
   }
 
-  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS } = {}) {
+  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null } = {}) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     if (!state.convs[key]) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
@@ -2727,6 +2733,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const job = createJob(state, inbound, isoNow);
     job.kind = join ? "wake" : "scheduled";
+    job.targetRoundId = targetRoundId ?? null;
     job.chain = caller.depth;
     job.dueAt = isoAt(at);
     job.expiresAt = isoAt(at + graceMs);
@@ -2739,6 +2746,7 @@ export function createCore({ adapter, config, deps = {} }) {
     pruneSeen();
     save();
     appendLog({ event: "job-scheduled", job: job.id, key, due: job.dueAt, chain: job.chain });
+    persistJob(job);
     if (at <= now()) {
       await fireDueJob(job);
       save();
