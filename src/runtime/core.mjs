@@ -31,7 +31,7 @@ import { isoAt, localStamp } from "../shared/time.mjs";
 import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
-import { pruneState } from "../state/prune.mjs";
+import { pruneState, pruneStateDb } from "../state/prune.mjs";
 import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { spawnDetachedRestart } from "../restart/execute.mjs";
 import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
@@ -42,7 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { ensureLoop, rememberConversation, rememberRound, saveJob, touchLoop } from "../state/write.mjs";
-import { conversationIdForKey, parseRoundKey, roundById, roundFor } from "../state/queries.mjs";
+import { conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -472,6 +472,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "cancelled";
       job.error = "stopped";
       job.updatedAt = isoNow();
+      persistJob(job);
       dropped.push(id);
     }
     if (dropped.length) state.inbox = state.inbox.filter((id) => !dropped.includes(id));
@@ -919,6 +920,7 @@ export function createCore({ adapter, config, deps = {} }) {
           job.error = "empty-prompt";
           job.loopRoundStatus = "failed";
           job.updatedAt = isoNow();
+          persistJob(job);
           save();
           return finishRound(job);
         }
@@ -1996,6 +1998,7 @@ export function createCore({ adapter, config, deps = {} }) {
     delete job.waitFor;
     job.attempts = Number(job.attempts ?? 0) + 1;
     job.retryAt = isoAt(now() + DEFER_RETRY_MS);
+    persistJob(job);
     job.lease = null;
     job.updatedAt = isoNow();
     if (state.convs[job.key]?.activeJob === job.id) state.convs[job.key].activeJob = null;
@@ -2298,6 +2301,7 @@ export function createCore({ adapter, config, deps = {} }) {
         log("error", "execute", String(error?.message ?? error));
         job.status = "failed";
         job.error = String(error?.message ?? error);
+        persistJob(job);
       })
       .finally(async () => {
         running.delete(job.id);
@@ -2355,6 +2359,20 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function drainInbox() {
     while (running.size < adapter.maxWorkers) {
+      // 有库时队列就是 status='queued' 的行：顺序按最近一次入队，跳过忙的 key 与还没到点的重试
+      if (db) {
+        const candidate = queuedJobs(db, now()).find((row) => {
+          const job = state.jobs[`job-${row.id}`];
+          if (!job || job.status !== "queued") return false;
+          if (String(row.wait_for ?? "") === "settled") return false;
+          return !keyIsBusy(job.key);
+        });
+        if (!candidate) return;
+        const id = `job-${candidate.id}`;
+        state.inbox = state.inbox.filter((entry) => entry !== id);
+        startJob(state.jobs[id]);
+        continue;
+      }
       const index = state.inbox.findIndex((id) => {
         const job = state.jobs[id];
         if (!job || job.status !== "queued") return false;
@@ -2633,6 +2651,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.code = code;
     job.error = code;
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
     try {
@@ -2690,6 +2709,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.lateMs = now() - Date.parse(job.dueAt ?? "");
     job.waitLoggedAt = undefined;
     job.updatedAt = isoNow();
+    persistJob(job);
     if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
     appendLog({ event: "job-due", job: job.id, key: job.key, lateMs: job.lateMs, chain: job.chain });
     return "queued";
@@ -2777,6 +2797,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.status = "cancelled";
     job.error = "cancelled";
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
     return { job: job.id };
@@ -3159,6 +3180,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.status = "cancelled";
         job.error = "expired";
         job.updatedAt = isoNow();
+        persistJob(job);
         appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
         touched += 1;
         continue;
@@ -3347,6 +3369,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[inbound.dedupeId];
       save();
       return "backlog";
@@ -3476,7 +3499,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const logs = pruneOldFiles(logDir, RETENTION_MS, now());
       pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
       const roundsHistory = pruneHistory(loopHistoryDir, now());
-      const jobs = pruneState(state, now());
+      const jobs = db ? pruneStateDb(db, now()) : pruneState(state, now());
       if (jobs) save();
       try {
         const pruned = adapter.prune();
