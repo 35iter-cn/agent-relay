@@ -114,7 +114,7 @@ test("TC-DB4 loop rounds survive their job and only go when nothing points at th
   const kept = db.query("SELECT job_id, agent_session_id FROM loop_rounds WHERE id = ?").get(round);
   assert.equal(kept.job_id, null, "the round outlives its job");
   assert.equal(kept.agent_session_id, "ses-x", "its session handle is kept for the pending follow-up");
-  assert.equal(db.query("SELECT count(*) c FROM jobs WHERE target_loop_round_id = ?").get(round).c, 1, "the pending follow-up survives");
+  assert.equal(db.query("SELECT count(*) c FROM jobs WHERE target_loop_round_id = ?").get(round).c, 1, "the finished-but-recent follow-up survives");
 });
 
 test("TC-DB5 a finished follow-up releases the round, prune then removes both", () => {
@@ -139,4 +139,31 @@ test("TC-DB6 migration numbering ignores anything but numbered sql", () => {
   assert.equal(migrationNumber("012-add-prompt.sql"), 12);
   assert.equal(migrationNumber("README.md"), null);
   assert.equal(migrationNumber("001-initial.SQL"), null);
+});
+
+test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evicts the loop job", () => {
+  const db = fresh();
+  const now = Date.now();
+  // 2500 条更年轻的终态 job，把 loop job 挤出 2000 条的窗口
+  db.exec("BEGIN");
+  for (let i = 0; i < 2500; i += 1) {
+    job(db, { kind: "conversation", status: "done", conversation_id: conversation(db, thread(db, `17966338${String(i).padStart(8, "0")}`)), updated_at: now - DAY, created_at: now - DAY });
+  }
+  db.exec("COMMIT");
+  const loopJob = job(db, { kind: "loop", status: "done", updated_at: now - 2 * DAY });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)")
+    .run(loopJob, "intake-slack", 9, "ses-9", now - 2 * DAY);
+  const round = db.query("SELECT id FROM loop_rounds WHERE round = 9").get().id;
+  // 跟进还没跑：scheduled，指向这一轮
+  const followUp = job(db, { kind: "scheduled", status: "scheduled", target_loop_round_id: round, due_at: now + 10 * DAY });
+  const prune = [
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND updated_at < ?",
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND id NOT IN (SELECT id FROM jobs ORDER BY updated_at DESC LIMIT 2000)",
+    "DELETE FROM loop_rounds WHERE job_id IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE target_loop_round_id = loop_rounds.id)",
+  ];
+  for (const sql of prune) db.query(sql).run(now - 30 * DAY);
+  assert.equal(db.query("SELECT count(*) c FROM jobs WHERE id = ?").get(followUp).c, 1, "the scheduled follow-up is not evicted by the cap");
+  const kept = db.query("SELECT job_id FROM loop_rounds WHERE id = ?").get(round);
+  assert.equal(kept?.job_id ?? null, null, "the loop job itself was evicted");
+  assert.equal(db.query("SELECT count(*) c FROM loop_rounds WHERE id = ?").get(round).c, 1, "the round stays for the follow-up");
 });
