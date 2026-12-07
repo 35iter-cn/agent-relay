@@ -167,6 +167,9 @@ if (seedFile) {
 }
 
 const events = [];
+// The store this script builds is only used by the pre-coalescing tree, where core
+// accepts `deps.store`. The coalescing tree ignores it and reports through
+// `deps.onStateWrite` instead; both paths fill `events`.
 const store = createStateStore({
   file: statePath,
   log: (level, ...parts) => process.stderr.write(`[${level}] ${parts.join(" ")}\n`),
@@ -214,6 +217,7 @@ core = createCore({
   config,
   deps: {
     store,
+    onStateWrite: (event) => events.push(event),
     workerFactory: e2eWorker({ answer: ANSWER, delayMs: Number(arg("delay") ?? 0) }),
     spawn,
     log: (level, ...parts) => {
@@ -224,8 +228,8 @@ core = createCore({
 
 const warmup = Number(arg("warmup") ?? 0);
 for (let i = 0; i < warmup; i += 1) {
-  store.save();
-  store.flush();
+  (core.save ?? store.save)();
+  (core.flushState ?? (() => store.flush()))();
 }
 events.length = 0;
 

@@ -93,7 +93,6 @@ function coreHarness() {
   const file = config.stateFile("fake");
   writeFileSync(file, JSON.stringify(emptyState()));
   const events = [];
-  const store = createStateStore({ file, flushMs: 10_000, onWrite: (event) => events.push(event) });
   const replies = [];
   const adapter = {
     name: "fake",
@@ -112,7 +111,7 @@ function coreHarness() {
     adapter,
     config,
     deps: {
-      store,
+      onStateWrite: (event) => events.push(event),
       workerFactory: (options = {}) => workerFromChild(fakeChild(), options),
       log: () => {},
     },

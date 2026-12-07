@@ -102,7 +102,7 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = createStateStore({ file: config.stateFile(adapter.name), log });
+  const store = createStateStore({ file: config.stateFile(adapter.name), log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
