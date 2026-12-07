@@ -800,6 +800,14 @@ export function createCore({ adapter, config, deps = {} }) {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "list-jobs") {
+          const scheduledOnly = command.scheduledOnly === true;
+          const rows = Object.values(state.jobs ?? {})
+            .filter((job) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+            .filter((job) => !command.key || job.key === command.key)
+            .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+            .map((job) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+          result = { ok: true, rows };
         } else if (command.op === "cancel-schedule") {
           const outcome = cancelScheduled(command);
           appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });

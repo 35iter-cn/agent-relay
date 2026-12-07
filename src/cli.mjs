@@ -464,7 +464,8 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   if (!verb) return refuse("action-required");
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
   if (verb === "list") {
-    const lines = listJobs(config.stateFile(), typeof flags.key === "string" ? flags.key : null);
+    const sent = await dispatch(config, { op: "list-jobs", key: typeof flags.key === "string" ? flags.key : null });
+    const lines = sent?.rows ?? [];
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
@@ -506,7 +507,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   if (action === "list") {
     if (!active) return refuse("bad-platform");
-    const lines = listJobs(config.stateFile(), null).filter((line) => line.startsWith("scheduled\t"));
+    const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
+    const lines = sent?.rows ?? [];
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
