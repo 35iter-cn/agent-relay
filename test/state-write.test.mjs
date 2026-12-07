@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureThread, setAgentSession, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureThread, rememberConversation, setAgentSession, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -49,4 +49,16 @@ test("TC-DB18 touchThread only moves the clock forward", () => {
   assert.equal(db.query("SELECT last_msg_at FROM threads WHERE id = ?").get(tid).last_msg_at, now + 5000);
   touchThread(db, tid, now);
   assert.equal(db.query("SELECT last_msg_at FROM threads WHERE id = ?").get(tid).last_msg_at, now + 5000, "an older stamp never rewinds the clock");
+});
+
+test("TC-DB20 a notice reply records the thread origin as notice", () => {
+  const db = fresh();
+  const job = { key: "slack-1796285886281549-pi", createdAt: new Date(now).toISOString(), inbound: { channel: "C0", rootText: "通知正文" } };
+  rememberConversation(db, job, { origin: "notice" });
+  const row = db.query("SELECT origin, root_text FROM threads").get();
+  assert.equal(row.origin, "notice");
+  assert.equal(row.root_text, "通知正文");
+  // 第二次以 user 身份命中同一 thread 也不改写来源
+  rememberConversation(db, job, { origin: "user" });
+  assert.equal(db.query("SELECT origin FROM threads").get().origin, "notice");
 });

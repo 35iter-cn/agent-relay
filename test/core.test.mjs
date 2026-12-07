@@ -3034,4 +3034,9 @@ test("TC-DB19 accepting a message writes its thread and conversation rows", asyn
   assert.equal(conv.thread_id, thread.id);
   assert.equal(conv.bot_id, "pi");
   assert.equal(db.query("SELECT count(*) c FROM conversations").get().c, 1);
+
+  // 每条消息都推进会话的时钟，否则 30 天清理会按第一句算
+  db.query("UPDATE threads SET last_msg_at = 0").run();
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  assert.ok(db.query("SELECT last_msg_at FROM threads").get().last_msg_at > 0, "accept must touch the thread clock");
 });

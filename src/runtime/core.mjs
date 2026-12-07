@@ -2533,7 +2533,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!entry.rootText) entry.rootText = job.inbound.rootText;
     if (notice) entry.noticeId = notice.id;
     state.convs[job.key] = entry;
-    if (db) rememberConversation(db, job);
+    if (db) rememberConversation(db, job, { origin: notice ? "notice" : "user" });
     pruneSeen();
     save();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });

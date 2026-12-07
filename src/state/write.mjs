@@ -49,7 +49,7 @@ export function touchThread(db, threadId, at = Date.now()) {
  * 一轮对话进来时，把这轮的会话落成行。只认 `slack-<ts>-<bot>`：
  * loop 轮与通知在各自的路径上落库，这里遇到就原样跳过。
  */
-export function rememberConversation(db, job) {
+export function rememberConversation(db, job, { origin = "user" } = {}) {
   const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(job?.key ?? ""));
   if (!match) return null;
   const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
@@ -58,10 +58,11 @@ export function rememberConversation(db, job) {
   const threadId = ensureThread(db, {
     threadTs,
     channel: inbound.channel ?? null,
-    origin: "user",
+    origin,
     rootText: inbound.rootText ?? null,
     at,
   });
+  touchThread(db, threadId, at);
   const conversationId = ensureConversation(db, { threadId, botId: match[2], at });
   return { threadId, conversationId };
 }
