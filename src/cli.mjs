@@ -655,15 +655,24 @@ async function serve(platform, config, log) {
     process.exit(1);
   }
   const release = () => lock.release();
-  process.on("exit", release);
+  /**
+   * The signal handlers and `exit` both flush this process's coalescing window: a
+   * restart must never come back to a snapshot older than what was already delivered.
+   */
+  let core = null;
+  const shutdown = () => {
+    core?.flushState?.();
+    release();
+  };
+  process.on("exit", shutdown);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     process.on(signal, () => {
-      release();
+      shutdown();
       process.exit(0);
     });
   }
   const adapter = await loadPlatform(platform, config, log);
-  const core = createCore({ adapter, config });
+  core = createCore({ adapter, config });
   core.pruneLogs();
   setInterval(() => core.pruneLogs(), 86_400_000).unref();
   const tick = () =>

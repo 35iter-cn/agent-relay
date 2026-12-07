@@ -39,7 +39,7 @@ export function matchNotice(notices, platform, replyIds = []) {
   return best;
 }
 
-export function createNoticeService({ state, save, adapter, now = () => Date.now(), log = () => {} }) {
+export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {} }) {
   state.notices = state.notices ?? {};
   state.meta = state.meta ?? {};
 
@@ -58,6 +58,9 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     const kept = bound ? { prompt: "", truncated: false } : truncatePrompt(prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
+    // The relay is about to put something on the platform that only this state can
+    // explain later; whatever the state decided before that is written first.
+    flush();
     const sent = await post(shown, { chatId, group, botId: owner, threadTs });
     const seq = Number(state.meta.noticeSeq ?? 0) + 1;
     state.meta.noticeSeq = seq;
@@ -77,6 +80,10 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     }
     state.notices[notice.id] = notice;
     save();
+    // The message is already in the channel. If this record were still only in memory
+    // when the process died, the notice would come back with a reused id and a match
+    // that points at a message nobody stored.
+    flush();
     log("info", "notice", notice.id, notice.messageId ?? "-", bound ? `bound:${binding.key}` : `${shown.length} chars`, group || "-");
     return { ...notice, chatId: sent?.chatId ? String(sent.chatId) : null };
   }
