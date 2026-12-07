@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/core.mjs";
 import { emptyState } from "../src/state/schema.mjs";
-import { DEFAULTS } from "../src/config.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -59,7 +58,7 @@ function controllableWorker() {
   return worker;
 }
 
-function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000, configRelay = null } = {}) {
+function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-session-del-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -100,7 +99,6 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000, config
     envFile: (name) => join(configDir, name),
     stateFile: (platform) => join(configDir, `relay-${platform}.json`),
     commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
-    ...(configRelay ? { options: { relay: configRelay } } : {}),
   };
   writeJsonAtomic(config.stateFile("fake"), emptyState());
   const replies = [];
@@ -128,7 +126,8 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000, config
     deps: {
       workerFactory: () => w,
       log: () => {},
-      ...(configRelay ? {} : { syntheticSettleMs, workerIdleMs }),
+      syntheticSettleMs,
+      workerIdleMs,
     },
   });
   return { core, replies, worker: w, dir };
@@ -311,12 +310,8 @@ test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle",
   assert.ok(worker.closed >= 1, "idle worker closes after WORKER_IDLE_MS");
 });
 
-test("TC-AP15b worker idle and synthetic settle come from relay.worker config", async () => {
-  const relay = {
-    ...DEFAULTS.relay,
-    worker: { ...DEFAULTS.relay.worker, idleMs: 80, syntheticSettleMs: 20 },
-  };
-  const { core, replies, worker } = harness({ configRelay: relay });
+test("TC-AP15b worker idle and synthetic settle are runtime values, not config keys", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 20, workerIdleMs: 80 });
   const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "c1", messageId: "M1", text: "hello" });
   await tick(30);
@@ -325,9 +320,9 @@ test("TC-AP15b worker idle and synthetic settle come from relay.worker config", 
   await tick(50);
   worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake-config" }] } });
   await tick(60);
-  assert.ok(replies.some((r) => r.text === "wake-config"), "syntheticSettleMs from config");
+  assert.ok(replies.some((r) => r.text === "wake-config"), "syntheticSettleMs from the runtime seam");
   await tick(120);
-  assert.ok(worker.closed >= 1, "worker.idleMs from config");
+  assert.ok(worker.closed >= 1, "workerIdleMs from the runtime seam");
 });
 
 test("TC-AP12f a tool boundary drops the narration and a later closing message is the only post", async () => {

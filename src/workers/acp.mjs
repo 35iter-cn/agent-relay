@@ -93,7 +93,7 @@ export function createAcpWorker({
 
   /**
    * @param {number | null | undefined} timeoutMs handshake default; `0` / `Infinity` / `null` = no wall clock
-   *   (conversation rounds already have stall + `turn.roundMaxMs` budget — same contract as pre-multi-bot pi RPC).
+   *   (conversation rounds already have stall + the conversation budget — same contract as pre-multi-bot pi RPC).
    */
   function request(method, params = {}, timeoutMs = handshakeMs) {
     if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));

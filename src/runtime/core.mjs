@@ -5,7 +5,28 @@ import { createWorkerFactory, createPoolFactory, expandAttachments, isPoolableKi
 import { INTERACTION_REQUEST } from "../workers/contract.mjs";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
-import { DEFAULTS } from "../config.mjs";
+import {
+  BUDGET_GRACE_MS,
+  DEFAULT_RESTART_UNIT,
+  LOOP_NOTICE_MAX,
+  LOOP_NOTICE_MS,
+  LOOP_PARK_MS,
+  LOOP_RENOTICE_MS,
+  POOL_ENABLED,
+  POOL_FIRST_FRAME_MS,
+  POOL_MAX_AGE_MS,
+  POOL_MAX_SESSIONS,
+  RESTART_HEALTH_MS,
+  RESTART_SETTLE_MS,
+  RESTART_SPAWN_MS,
+  RESTART_WAIT_MS,
+  ROUND_MAX_MS,
+  STALL_CHECK_MS,
+  STALL_SILENCE_MS,
+  STALL_TOOL_MS,
+  SYNTHETIC_SETTLE_MS,
+  WORKER_IDLE_MS,
+} from "../shared/limits.mjs";
 import { isoAt, localStamp } from "../shared/time.mjs";
 import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
@@ -31,10 +52,8 @@ import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
 import { appendRound, findRound, listRounds, pruneHistory } from "../loops/history.mjs";
 
 const RUNAWAY_PER_HOUR = 12;
-/** Hard-coded worker idle: no active job → close after 3h. Replaces former RPC_IDLE_MS (10m). Not a config knob. */
-export const WORKER_IDLE_MS = 3 * 60 * 60 * 1000;
-/** Synthetic auto-wake settle when ACP sends no terminal; aligns with stall.silence default (10m). Tool-open pauses the timer. */
-export const SYNTHETIC_SETTLE_MS = 10 * 60 * 1000;
+/** Re-exported for the tests that pin the worker idle policy; the values live in limits. */
+export { SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS };
 const PROBE_TIMEOUT_MS = 2_000;
 const DEFER_RETRY_MS = 30_000;
 const BACKLOG_LIMIT = 200;
@@ -76,27 +95,34 @@ export function createCore({ adapter, config, deps = {} }) {
   });
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
-  const opts = config.options?.relay ?? DEFAULTS.relay;
+  const configuredRestartUnit = config.options?.relay?.restart?.unit ?? DEFAULT_RESTART_UNIT;
+  const timings = {
+    stallMs: STALL_SILENCE_MS,
+    toolStallMs: STALL_TOOL_MS,
+    checkMs: STALL_CHECK_MS,
+    budgetGraceMs: BUDGET_GRACE_MS,
+    firstFrameMs: POOL_FIRST_FRAME_MS,
+    roundMaxMs: ROUND_MAX_MS,
+    loopNoticeMs: LOOP_NOTICE_MS,
+    loopRenoticeMs: LOOP_RENOTICE_MS,
+    loopNoticeMax: LOOP_NOTICE_MAX,
+    loopParkMs: LOOP_PARK_MS,
+    ...(deps.timings ?? {}),
+  };
+  const restartOpts = {
+    waitMs: RESTART_WAIT_MS,
+    settleMs: RESTART_SETTLE_MS,
+    healthMs: RESTART_HEALTH_MS,
+    spawnMs: RESTART_SPAWN_MS,
+    unit: configuredRestartUnit,
+    ...(deps.restart ?? {}),
+  };
   const poolOpts = {
-    enabled: Boolean(opts.pool?.enabled),
-    maxSessions: opts.pool?.maxSessions ?? 3,
-    maxAgeMs: opts.pool?.maxAgeMs ?? 4 * 3_600_000,
-    firstFrameMs: opts.pool?.firstFrameMs ?? 30 * 60_000,
+    enabled: POOL_ENABLED,
+    maxSessions: POOL_MAX_SESSIONS,
+    maxAgeMs: POOL_MAX_AGE_MS,
+    firstFrameMs: timings.firstFrameMs,
   };
-  const timingDefaults = {
-    stallMs: opts.stall.silenceMs,
-    toolStallMs: opts.stall.toolMs,
-    firstFrameMs: poolOpts.firstFrameMs,
-    roundMaxMs: opts.turn.roundMaxMs,
-    loopNoticeMs: opts.loop.noticeMs,
-    loopRenoticeMs: opts.loop.renoticeMs,
-    loopNoticeMax: opts.loop.noticeMax,
-    loopParkMs: opts.loop.parkMs,
-  };
-  const timings = timingDefaults;
-  const budgetGraceMs = opts.budget.graceMs;
-  const stallCheckMs = opts.stall.checkMs;
-  const restartOpts = { ...(DEFAULTS.relay.restart ?? {}), ...(opts.restart ?? {}) };
   const deliveryBackoff = Number.isFinite(deps.deliveryRetryMs)
     ? DELIVERY_BACKOFF_MS.map(() => deps.deliveryRetryMs)
     : Array.isArray(deps.deliveryBackoffMs)
@@ -118,7 +144,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const children = new Map();
   const stallTimers = new Map();
   const workers = new Map();
-  /** poolId → ACP pool (grok when relay.pool.enabled). */
+  /** poolId → ACP pool (grok; pooling is the only grok mode). */
   const pools = new Map();
   /** conversation key → { poolId, sessionId } — cross-pool unique. */
   const poolByKey = new Map();
@@ -136,12 +162,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const syntheticBuffers = new Map();
   /** key → last delivered body, in-process only; feeds the synthetic-duplicate log, never the send decision. */
   const lastDeliveredText = new Map();
-  const workerIdleMs = Number.isFinite(deps.workerIdleMs)
-    ? deps.workerIdleMs
-    : Number(opts.worker?.idleMs) || WORKER_IDLE_MS;
-  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
-    ? deps.syntheticSettleMs
-    : Number(opts.worker?.syntheticSettleMs) || SYNTHETIC_SETTLE_MS;
+  const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
+  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir(adapter.name);
   ensurePrivateDir(logDir);
@@ -384,9 +406,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const { tool } = progress(job, job.session);
     if (tool && !job.budgetGracedAt) {
       job.budgetGracedAt = isoNow();
-      job.budgetEndsAt = isoAt(now() + budgetGraceMs);
+      job.budgetEndsAt = isoAt(now() + timings.budgetGraceMs);
       save();
-      appendLog({ event: "budget-grace", job: job.id, key: job.key, tool: tool.name ?? null, graceMs: budgetGraceMs });
+      appendLog({ event: "budget-grace", job: job.id, key: job.key, tool: tool.name ?? null, graceMs: timings.budgetGraceMs });
       return null;
     }
     if (job.budgetGracedAt && now() < Date.parse(job.budgetEndsAt ?? "")) return null;
@@ -967,7 +989,7 @@ export function createCore({ adapter, config, deps = {} }) {
         .then(() => checkBudget(job))
         .then(() => checkLoopHealth(job))
         .catch((error) => log("warn", "stall", String(error?.message ?? error)));
-    }, stallCheckMs);
+    }, timings.checkMs);
     timer.unref?.();
     stallTimers.set(key, timer);
   }

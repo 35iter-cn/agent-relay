@@ -1,3 +1,5 @@
+import { MAX_RELAY_HOPS } from "../shared/limits.mjs";
+
 /** Mentions in Slack mrkdwn: `<@U123>` / `<@B123>` or with `|label`. */
 export function mentionedUserIds(text) {
   const ids = new Set();
@@ -35,9 +37,10 @@ export function repliesToBotMessage(event, botId, { threadOwner } = {}) {
 /**
  * Bot-to-bot handoff budget for one thread. `held` is `{count, ts, noticed}`;
  * the same message is counted once even though every bot socket sees it. A
- * person's message clears the budget in the adapter.
+ * person's message clears the budget in the adapter. The number lives in
+ * `src/shared/limits.mjs`.
  */
-export const MAX_RELAY_HOPS = 60;
+export { MAX_RELAY_HOPS };
 
 export function relayHopVerdict(held, { ts, max = MAX_RELAY_HOPS } = {}) {
   if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };

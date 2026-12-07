@@ -168,10 +168,10 @@ ExecStart=
 ExecStart=%h/.bun/bin/bun <worktree>/src/cli.mjs serve <platform>
 UNIT
 
-# 3. 池化旋钮与短超时；UAT 只改这四个，回滚时整份还原
-#    relay.pool.enabled / maxSessions / maxAgeMs / firstFrameMs
-#    relay.worker.idleMs / worker.syntheticSettleMs
-#    （键名和默认值见 README 调优表；不要用环境变量）
+# 3. 池化与短超时是常量，不是 config.json 键（retired key 会让 daemon 起不来）。
+#    UAT 要短超时，就在 worktree 里改 src/shared/limits.mjs：
+#    POOL_ENABLED / POOL_MAX_SESSIONS / POOL_MAX_AGE_MS / POOL_FIRST_FRAME_MS
+#    WORKER_IDLE_MS / SYNTHETIC_SETTLE_MS
 
 # 4. 先挂 10 分钟启动看门狗，再 daemon-reload
 systemd-run --user --on-active=10min --unit=uat-boot --collect <rollback.sh>
@@ -199,8 +199,9 @@ systemctl --user restart agent-relay@<platform>
 
 ### 6.3 池化用例
 
-配置：`pool.enabled=true`、`maxSessions=3`、`maxAgeMs=60s`、`firstFrameMs=120s`、
-`worker.idleMs=120s`、`worker.syntheticSettleMs=20s`。所有用例带 `UAT-<n>` marker。
+配置：`src/shared/limits.mjs` 里 `POOL_ENABLED=true`、`POOL_MAX_SESSIONS=3`、`POOL_MAX_AGE_MS=60s`、
+`POOL_FIRST_FRAME_MS=120s`、`WORKER_IDLE_MS=120s`、`SYNTHETIC_SETTLE_MS=20s`。所有用例带 `UAT-<n>` marker。
+config.json 里不再有这些键，改键会让 daemon 拒绝启动。
 
 - **UAT-13（AC-1）两个 thread 同 pid**：同 bot 两个新 thread 各问一句；`ps` 看一个 `agent-relay`
   worker pid，日志 `acp-session` 两行同 `poolId`。

@@ -1,0 +1,47 @@
+{
+  "slack": {
+    "bots": {
+      "pi": {
+        "appToken": "xapp-fake-pi",
+        "botToken": "xoxb-fake-pi",
+        "botUser": "U-FAKE-PI",
+        "worker": { "bin": "pi" },
+        "emoji": "pi"
+      },
+      "grok": {
+        "appToken": "xapp-fake-grok",
+        "botToken": "xoxb-fake-grok",
+        "botUser": "U-FAKE-GROK",
+        "worker": { "bin": "grok" },
+        "emoji": "grok"
+      },
+      "omp": {
+        "appToken": "xapp-fake-omp",
+        "botToken": "xoxb-fake-omp",
+        "botUser": "U-FAKE-OMP",
+        "worker": { "bin": "omp" },
+        "emoji": "omp"
+      },
+      "opencode": {
+        "appToken": "xapp-fake-opencode",
+        "botToken": "xoxb-fake-opencode",
+        "botUser": "U-FAKE-OPENCODE",
+        "worker": { "bin": "opencode" },
+        "emoji": "opencode"
+      }
+    },
+    "cookies": { "xoxc": "xoxc-fake", "xoxd": "xoxd-fake" },
+    "allowedUser": "U-FAKE-HUMAN",
+    "groups": {
+      "system": "C-FAKE-SYSTEM",
+      "loop": "C-FAKE-LOOP",
+      "hours": "C-FAKE-HOURS",
+      "notices": "C-FAKE-NOTICES"
+    },
+    "listen": { "deny": ["C-FAKE-DENY"] }
+  },
+  "relay": {
+    "pool": { "enabled": true },
+    "restart": { "waitMs": 0 }
+  }
+}

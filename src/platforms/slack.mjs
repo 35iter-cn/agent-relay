@@ -9,7 +9,8 @@ import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { unquoteMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
 import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
-import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, MAX_RELAY_HOPS, pruneThreadSpeak } from "./slack-route.mjs";
+import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../shared/limits.mjs";
+import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.mjs";
 import { createIdentityResolver } from "../threads/identity.mjs";
 import { replyText } from "../runtime/replies.mjs";
 
@@ -440,7 +441,7 @@ export function pruneThreads(threads, now = Date.now(), retentionMs = THREAD_RET
 
 export function createPlatform({ config, log: baseLog, deps = {} }) {
   const sectionRaw = config.platform("slack");
-  const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: config.options?.relay?.worker?.bin ?? "pi" });
+  const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: DEFAULT_WORKER_BIN });
   const section = normalized.section;
   const bots = normalized.bots;
   const botIds = Object.keys(bots);
@@ -554,7 +555,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!state || !thread || !ts) return { allowed: true, firstBlock: false };
     state.meta = state.meta ?? {};
     const hops = (state.meta.threadRelayHops = state.meta.threadRelayHops ?? {});
-    const max = Number(config?.options?.relay?.maxRelayHops ?? MAX_RELAY_HOPS);
+    const max = MAX_RELAY_HOPS;
     const verdict = relayHopVerdict(hops[thread], { ts, max });
     if (verdict.next !== hops[thread]) {
       hops[thread] = verdict.next;
@@ -572,7 +573,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
   /** Tell the thread once that the bots stopped talking to each other. */
   async function postHopNotice(botId, chatId, thread, ts) {
-    const max = Number(config?.options?.relay?.maxRelayHops ?? MAX_RELAY_HOPS);
+    const max = MAX_RELAY_HOPS;
     try {
       await runtimeFor({ botId }).reply(
         { chatId, replyTo: thread, messageId: ts },
@@ -818,8 +819,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     surface: "本 thread",
     allowedUser,
     chunkLimit: CHUNK_LIMIT,
-    maxWorkers: config.options.relay.queue.maxWorkers,
-    piBin: primary?.worker?.bin ?? config.options.relay.worker.bin,
+    maxWorkers: MAX_WORKERS,
+    piBin: primary?.worker?.bin ?? DEFAULT_WORKER_BIN,
     bots,
     sessionFor,
 
