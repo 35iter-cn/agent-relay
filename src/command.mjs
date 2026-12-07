@@ -10,8 +10,7 @@ import { HELP_HINT, refuse } from "./shared/refuse.mjs";
 // positional argument of its command, never a subcommand — the tree has exactly two
 // levels, so the library cannot grow a third one by accident.
 export const COMMANDS = [
-  { name: "serve", usage: "serve <slack>", summary: "run one platform's daemon, started by the supervisor" },
-  { name: "platforms", usage: "platforms", summary: "the platform names this build knows" },
+  { name: "serve", usage: "serve <slack>", summary: "run the daemon, started by the supervisor" },
   { name: "job", usage: "job <action> …", summary: "cancel, list, redeliver or restart a running round" },
   { name: "schedule", usage: "schedule [create|list|cancel] …", summary: "queue one round for a later moment" },
   { name: "loop", usage: "loop <action> …", summary: "a prompt on a clock, a fresh session every round" },
@@ -141,7 +140,6 @@ const SIMPLE_PAGES = {
     "  AGENT_RELAY_PLATFORM is the same platform, spelled where a daemon reads it",
     "",
   ].join("\n"),
-  platforms: ["agent-relay platforms — the platform names this build knows", "", "usage:", "  agent-relay platforms", ""].join("\n"),
   stall: [
     "agent-relay stall — gone",
     "",
@@ -216,7 +214,6 @@ export function createProgram({ run = {}, capture = null, stdout = process.stdou
       .argument("<platform>", "slack")
       .configureHelp({ formatHelp: () => SIMPLE_PAGES.serve })
       .action((platform) => run.serve?.({ verb: "serve", positional: [platform], flags: {} }));
-    program.command("platforms").configureHelp({ formatHelp: () => SIMPLE_PAGES.platforms }).action(() => run.platforms?.());
     program
       .command("stall")
       .allowExcessArguments(true)

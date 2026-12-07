@@ -861,7 +861,6 @@ export async function main(argv = process.argv.slice(2)) {
       if (positional[0] !== undefined && positional[0] !== PLATFORM) return refuse("bad-platform");
       await serve(config, log);
     },
-    platforms: () => process.stdout.write(`${PLATFORM}\n`),
     stall: stallCommand,
     job: (parsed) => jobCommand(parsed, config, log),
     schedule: (parsed) => scheduleCommand(parsed, config, log),

@@ -194,9 +194,11 @@ Design rules:
 
 - **Platform code never holds cross-call state.** Conversations live in the job
   and arrive via `ctx`; the adapter only translates protocol.
-- **Runtime never mentions a platform by name.** Differences live in
-  `src/platforms/<name>.mjs`; shared behaviour (root-text cache, conversation
-  pruning) lives in `src/platforms/shared/`.
+- **The adapter is the only place that knows Slack.** `src/platforms/slack.mjs`
+  owns every protocol detail and the runtime reaches it through `ctx`, never
+  through a platform name; shared behaviour (root-text cache, conversation
+  pruning) lives in `src/platforms/shared/`. There is one platform, so there is
+  no registry, no name to select and no per-platform branch.
 - **One prompt, one file.** `src/prompts/common.md` is the shared first-turn block
   (`<system>` + `<iron_rules>`): the conversation's own words come first, then it.
   `message.md` is the turn's message block, `notice.md` the notice entry,
