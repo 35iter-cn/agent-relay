@@ -80,7 +80,6 @@ const config = {
   cwd: dir,
   configDir,
   logDir,
-  sessionsDir,
   promptsDir,
   userPromptsDir,
   uploadsDir: join(configDir, "uploads"),
@@ -152,6 +151,9 @@ const alive = (pid) => {
 skew = -JOB_START_SKEW_MS;
 await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", channel: "c1", messageId: "m-1" });
 skew = 0;
+// A warm conversation carries its harness handle in state; the stall watchdog reads the
+// jsonl through that path. The fake worker reports no sessionFile, so seed it as pi would.
+core.state.convs[KEY] = { ...core.state.convs[KEY], harnessSessionId: SESSION, harnessSessionFile: sessionFile };
 
 const toolAt = Date.now();
 writeFileSync(

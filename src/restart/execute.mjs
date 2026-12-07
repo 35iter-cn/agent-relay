@@ -107,7 +107,17 @@ export function spawnBackfill({ config, platform, root = join(dirname(CLI_PATH),
   return new Promise((resolve) => {
     exec(
       process.execPath,
-      [join(root, "scripts", "backfill-sessions.mjs"), "--config-dir", config.configDir, "--platform", platform],
+      [
+        join(root, "scripts", "backfill-sessions.mjs"),
+        "--config-dir",
+        config.configDir,
+        "--platform",
+        platform,
+        "--home",
+        config.home,
+        "--cwd",
+        config.cwd,
+      ],
       { encoding: "utf8" },
       (error, stdout, stderr) => {
         resolve({

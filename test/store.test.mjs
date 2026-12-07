@@ -99,7 +99,6 @@ function coreHarness() {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir: join(ROOT, "src/prompts"),
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),

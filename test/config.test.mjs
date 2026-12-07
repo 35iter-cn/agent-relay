@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { dirname, join } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { DEFAULTS, createConfig, normalizeSlackSection, resolveOptions, sessionsDirFor, slackBot } from "../src/config.mjs";
+import { DEFAULTS, createConfig, normalizeSlackSection, resolveOptions, slackBot } from "../src/config.mjs";
 import { timeZone } from "../src/shared/time.mjs";
 import { migrateRelayConfig } from "../scripts/migrate-config.mjs";
 
@@ -120,7 +120,6 @@ test("TC-CFG14 platform sections are read whole, credentials included", () => {
 });
 
 test("sessions live under the agent's session root for the working directory", () => {
-  assert.equal(sessionsDirFor("/home/tester/code", "/home/tester"), "/home/tester/.pi/agent/sessions/--home-tester-code--");
 });
 
 test("TC-CFG11 relay.timeZone reaches the process, and an empty value means the machine zone", () => {

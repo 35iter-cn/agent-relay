@@ -208,30 +208,22 @@ export function createCore({ adapter, config, deps = {} }) {
     appendDailyJsonl(logDir, record, { now });
   }
 
-  function hasSession(session) {
-    try {
-      if (readdirSync(config.sessionsDir).some((file) => file.endsWith(`_${session}.jsonl`))) return true;
-    } catch {}
-    // Grok/ACP (and any harness that does not write pi jsonl): resume id on the conv entry.
-    const byKey = state.convs?.[session];
-    if (byKey?.harnessSessionId) return true;
-    for (const entry of Object.values(state.convs ?? {})) {
-      if (entry?.session === session && entry.harnessSessionId) return true;
-    }
-    return false;
+  /**
+   * A conversation is warm when the state already holds its harness handle: the file path
+   * an ACP-free harness resumes by (pi, omp) or the session id the server-side harnesses
+   * need (grok, opencode). Nothing here knows where a harness keeps its sessions.
+   */
+  function sessionBound(entry) {
+    return Boolean(entry?.harnessSessionId || entry?.harnessSessionFile);
   }
 
-  function sessionFileFor(session) {
-    try {
-      const name = readdirSync(config.sessionsDir).find((file) => file.endsWith(`_${session}.jsonl`));
-      return name ? join(config.sessionsDir, name) : null;
-    } catch {
-      return null;
-    }
+  function sessionFileFor(key) {
+    const file = state.convs?.[key]?.harnessSessionFile ?? null;
+    return file || null;
   }
 
-  function fallbackActivityAt(job, session) {
-    const file = sessionFileFor(session);
+  function fallbackActivityAt(job, key) {
+    const file = sessionFileFor(key);
     if (file) {
       try {
         return statSync(file).mtimeMs;
@@ -240,22 +232,22 @@ export function createCore({ adapter, config, deps = {} }) {
     return job.lease?.startedAt ?? Date.parse(job.createdAt);
   }
 
-  function progress(job, session) {
+  function progress(job, key) {
     const activity = job.activity;
     if (activity && Number.isFinite(activity.at)) {
       return activity.open ? { kind: "tool", at: activity.at, tool: activity.open } : { kind: "entry", at: activity.at, tool: null };
     }
-    const signal = readSessionSignal(sessionFileFor(session));
+    const signal = readSessionSignal(sessionFileFor(key));
     if (signal.ok) {
       if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: signal.open.startedAt, tool: signal.open };
       if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: signal.lastEntryAt, tool: null };
     }
-    return { kind: "fallback", at: fallbackActivityAt(job, session), tool: null };
+    return { kind: "fallback", at: fallbackActivityAt(job, key), tool: null };
   }
 
   async function checkStall(job) {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
-    const activity = progress(job, job.session);
+    const activity = progress(job, job.key);
     // Before first content frame: firstFrameMs applies only when there is no real
     // tool/entry activity yet (session-file or event). Pi e2e / RPC still stall on tools.
     if (job.waitingFirstFrame && activity.kind === "fallback") {
@@ -361,7 +353,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function parkLoopRound(job, elapsed) {
     if (job.loopParkedAt) return null;
-    const { at: lastAt } = progress(job, job.session);
+    const { at: lastAt } = progress(job, job.key);
     const billedMinutes = Math.max(0, Math.round((lastAt - roundStartedAt(job)) / 60_000));
     job.loopParkedAt = isoNow();
     job.parkedRoundMinutes = billedMinutes;
@@ -403,7 +395,7 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       return null;
     }
-    const { tool } = progress(job, job.session);
+    const { tool } = progress(job, job.key);
     if (tool && !job.budgetGracedAt) {
       job.budgetGracedAt = isoNow();
       job.budgetEndsAt = isoAt(now() + timings.budgetGraceMs);
@@ -894,7 +886,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function execute(job, entry) {
     const inbound = runtimeInbound(job);
-    const full = !hasSession(entry.session);
+    const full = !sessionBound(entry);
     if (isScheduledLike(job) || kindOf(job) === "loop") {
       const built = buildPrompt(job, entry, full);
       const render = (prompt) => {
@@ -1636,7 +1628,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const bin = bot?.worker?.bin ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
     const resumeSessionId =
-      kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null : null;
+      kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null
+      : kind === "pi" ? state.convs?.[key]?.harnessSessionId ?? session // pi resolves the id itself; the key is the fallback
+      : null;
     const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
 
     if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
@@ -1658,26 +1652,36 @@ export function createCore({ adapter, config, deps = {} }) {
     children.set(key, worker);
     attachSessionDelivery(key, worker);
     const snapshot = await worker.state();
-    if (kind === "pi" && snapshot?.sessionId && snapshot.sessionId !== session) {
-      const file = sessionFileFor(session);
-      if (file) await worker.command("switch_session", { sessionPath: file });
-      else await worker.command("new_session", {});
-    }
-    if ((kind === "grok" || kind === "opencode") && snapshot?.sessionId) {
+    // 每种 harness 都在这里留下自己的句柄，之后只由 state 回答「这个会话有没有 harness 会话」：
+    // pi 的 id 由 relay 指定（`--session-id <id ?? session>`），pi 报回来的不同就采纳它——
+    // 不再按路径 `switch_session`，路径只给看门狗读 jsonl 用。
+    const reportedId = snapshot?.sessionId ?? null;
+    if (reportedId && state.convs[key]?.harnessSessionId !== reportedId) {
       if (!state.convs[key]) state.convs[key] = { session: key };
-      if (state.convs[key].harnessSessionId !== snapshot.sessionId) {
-        state.convs[key].harnessSessionId = snapshot.sessionId;
-        save();
-        appendLog({ event: "acp-session", key, sessionId: snapshot.sessionId, resumed: Boolean(resumeSessionId), kind });
+      state.convs[key].harnessSessionId = reportedId;
+      save();
+      if (kind === "pi") {
+        appendLog({
+          event: reportedId === resumeSessionId ? "pi-session" : "pi-session-adopted",
+          key,
+          requested: resumeSessionId,
+          reported: reportedId,
+        });
+      } else {
+        appendLog({ event: "acp-session", key, sessionId: reportedId, resumed: Boolean(resumeSessionId), kind });
       }
     }
-    if (kind === "omp" && snapshot?.sessionFile) {
+    if (snapshot?.sessionFile && state.convs[key]?.harnessSessionFile !== snapshot.sessionFile) {
       if (!state.convs[key]) state.convs[key] = { session: key };
-      if (state.convs[key].harnessSessionFile !== snapshot.sessionFile) {
-        state.convs[key].harnessSessionFile = snapshot.sessionFile;
-        save();
-        appendLog({ event: "omp-session", key, sessionFile: snapshot.sessionFile, resumed: Boolean(resumeSessionFile) });
-      }
+      state.convs[key].harnessSessionFile = snapshot.sessionFile;
+      save();
+      appendLog({
+        event: kind === "omp" ? "omp-session" : "session-file",
+        key,
+        sessionFile: snapshot.sessionFile,
+        resumed: Boolean(resumeSessionFile),
+        kind,
+      });
     }
     return worker;
   }
@@ -2568,7 +2572,7 @@ export function createCore({ adapter, config, deps = {} }) {
     // conversation. A loop round's key maps elsewhere, so it opens its own thread.
     const sameSession = entry && (job.key === entry.session || adapter.sessionFor(job.key, botId) === entry.session);
     if (sameSession) {
-      if (!hasSession(entry.session)) return { error: "E4003" };
+      if (!sessionBound(entry)) return { error: "E4003" };
       return {
         key: job.key,
         session: entry.session,

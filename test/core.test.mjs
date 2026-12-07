@@ -44,7 +44,14 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const dir = mkdtempSync(join(tmpdir(), "relay-core-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
-  for (const name of sessions) writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`), "{}\n");
+  for (const name of sessions) {
+    const file = join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`);
+    writeFileSync(file, "{}\n");
+    // 热会话 = state 里有句柄。seed 一个 pi 会话文件，同时 seed 它的句柄。
+    const key = name.replace(/^fs-/, "");
+    state.convs = state.convs ?? {};
+    state.convs[key] = { ...(state.convs[key] ?? {}), session: name, harnessSessionFile: file };
+  }
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
   writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}");
@@ -73,7 +80,6 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
@@ -389,7 +395,7 @@ test("TC-MB9 same Slack thread under two bot keys runs both jobs at once", async
 test("TC-MB11 a follow-up turn carries the address card and the user text — no thread history is injected", async () => {
   const { core, prompts } = harness({ sessions: ["slack-1792558469808939-pi"] });
   const key = "slack-1792558469808939-pi";
-  core.state.convs[key] = { session: key, rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
+  core.state.convs[key] = { ...core.state.convs[key], rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
   assert.equal(
     await core.handle(inbound({ dedupeId: "pi:2", key, session: key, botId: "pi", text: "接着说" })),
     "accepted",

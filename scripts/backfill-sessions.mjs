@@ -93,7 +93,7 @@ export function backfill({ state, sessionsDir, dryRun: dry = false }) {
 }
 
 function main() {
-  const home = userInfo().homedir;
+  const home = flag("--home") || userInfo().homedir;
   const platform = flag("--platform") || PLATFORMS[0];
   const configDir = flag("--config-dir") || join(home, ".config/agent-relay");
   const stateFile = join(configDir, `relay-${platform}.json`);

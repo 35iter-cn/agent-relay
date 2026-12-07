@@ -55,7 +55,6 @@ const config = {
   cwd: dir,
   configDir,
   logDir,
-  sessionsDir,
   promptsDir,
   userPromptsDir,
   uploadsDir: join(configDir, "uploads"),
@@ -102,7 +101,13 @@ const readEvents = () =>
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const core1 = makeCore();
-core1.state.convs[KEY] = { session: SESSION, rootText: "", lastMsgTs: null, activeJob: null };
+core1.state.convs[KEY] = {
+  session: SESSION,
+  rootText: "",
+  lastMsgTs: null,
+  activeJob: null,
+  harnessSessionFile: join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`),
+};
 core1.save();
 
 const command = (payload) => {

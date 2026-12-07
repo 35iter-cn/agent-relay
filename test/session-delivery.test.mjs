@@ -91,7 +91,6 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),

@@ -37,7 +37,13 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   mkdirSync(promptsDir, { recursive: true });
   const configDir = join(dir, ".config/agent-relay");
   for (const path of [sessionsDir, promptsDir, configDir]) mkdirSync(path, { recursive: true });
-  for (const name of sessions) writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`), "{}\n");
+  for (const name of sessions) {
+    const file = join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`);
+    writeFileSync(file, "{}\n");
+    const key = name.replace(/^fs-/, "");
+    state.convs = state.convs ?? {};
+    state.convs[key] = { ...(state.convs[key] ?? {}), session: name, harnessSessionFile: file };
+  }
   writeFileSync(join(promptsDir, "common.md"), "COMMON");
   writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
   writeFileSync(join(promptsDir, "scheduled.md"), "<scheduled_round>\n{{head}}\n\n{{brief}}\n</scheduled_round>");
@@ -49,7 +55,6 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
@@ -102,7 +107,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
       now: clock ? () => clock.value : undefined,
     },
   });
-  core.state.convs["th-1"] = { session: "th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
+  core.state.convs["th-1"] = { ...core.state.convs["th-1"], session: "th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
   function command(payload) {
     const dirPath = config.commandDir();
     mkdirSync(dirPath, { recursive: true });
@@ -342,7 +347,7 @@ test("TC-SJ17 a key that is already a message id needs no recorded message", asy
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, replies, adapter } = harness({ clock, sessions: ["th-1", "1794206521.110229"] });
   adapter.resolveThread = (key) => (/^\d{10}\.\d+$/.test(String(key)) ? String(key) : null);
-  core.state.convs["1794206521.110229"] = { session: "1794206521.110229", rootText: "真人线程", lastMsgTs: null, messageId: null, activeJob: null };
+  core.state.convs["1794206521.110229"] = { ...core.state.convs["1794206521.110229"], session: "1794206521.110229", rootText: "真人线程", lastMsgTs: null, messageId: null, activeJob: null };
   await core.scheduleJob({ op: "schedule", key: "1794206521.110229", name: "human", prompt: "看进度", dueAt: null, graceMs: 6 * 3_600_000 });
   await tick();
   assert.equal(replies[0].replyTo, "1794206521.110229", "a user thread's key is a message id, so it is used as-is");

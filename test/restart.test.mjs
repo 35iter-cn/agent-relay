@@ -22,7 +22,6 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir: join(dir, "sessions"),
     promptsDir: PROMPTS,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),

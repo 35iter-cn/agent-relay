@@ -86,7 +86,6 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
