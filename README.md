@@ -289,7 +289,8 @@ Design rules:
   command result, a platform delivery, a process exit, the end of a turn. A reader
   of the state file therefore sees either the previous snapshot or the next
   complete one, never a partial write — and a `SIGKILL` can only lose the last
-  window's mutations, never the file.
+  window's mutations, never the file. The snapshot is compact JSON: this file is
+  machine-read, and the indentation was 2 MB of encoding per write.
 - **A lease is identity, not a liveness pulse.** A worker's lease is `pid` plus
   the process start ticks read once at spawn; nothing refreshes it on a timer,
   and no elapsed time makes it expire. A job is alive only while that exact

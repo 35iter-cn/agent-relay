@@ -30,7 +30,7 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
     if (!dirty) return false;
     const at = performance.now();
     try {
-      const bytes = writeJsonAtomic(file, state);
+      const bytes = writeJsonAtomic(file, state, { pretty: false });
       dirty = false;
       const ms = performance.now() - at;
       stats.flushes += 1;
