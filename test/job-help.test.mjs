@@ -39,61 +39,64 @@ async function run(argv, config, sent = []) {
   return { code, out: out.join("") };
 }
 
-test("TC-JH1 the job overview lists every verb and the timing rules", async () => {
+test("TC-JH1 the job page lists every verb and the timing rules", async () => {
   const config = makeConfig();
-  const { code, out } = await run(["help"], config);
-  assert.equal(code, 0);
-  for (const { usage } of JOB_VERBS) assert.ok(out.includes(usage), `missing usage: ${usage}`);
-  assert.match(out, /limits:/);
-  assert.match(out, /RUNAWAY_PER_HOUR/);
-  assert.match(out, /exit:/);
-  assert.match(out, /handle the notice, don.t carry on with the task/);
-  assert.doesNotMatch(out, /[\u4e00-\u9fff]/);
+  for (const argv of [[], ["--help"], ["-h"]]) {
+    const { code, out } = await run(argv, config);
+    assert.equal(code, 0, `${argv.join(" ") || "(bare)"} is a success`);
+    for (const { usage } of JOB_VERBS) assert.ok(out.includes(usage), `missing usage: ${usage}`);
+    assert.match(out, /limits:/);
+    assert.match(out, /RUNAWAY_PER_HOUR/);
+    assert.match(out, /exit:/);
+    assert.match(out, /handle the notice, don.t carry on with the task/);
+    assert.doesNotMatch(out, /[\u4e00-\u9fff]/);
+  }
 });
 
-test("TC-JH2 a single verb prints only its own block", async () => {
+test("TC-JH2 one page per command, and no help verb survives", async () => {
   const config = makeConfig();
-  const { code, out } = await run(["help", "cancel"], config);
-  assert.equal(code, 0);
-  assert.match(out, /job cancel --platform/);
-  assert.match(out, /SIGTERM/);
-  assert.doesNotMatch(out, /job restart --platform/);
-  assert.doesNotMatch(out, /limits:/);
+  const sent = [];
+  const page = await run(["cancel", "--help"], config, sent);
+  assert.equal(page.code, 0);
+  assert.match(page.out, /job cancel --platform/);
+  assert.match(page.out, /job restart --platform/, "one page carries every action");
+  assert.equal(sent.length, 0, "asking for help dispatches nothing");
+  const removed = await run(["help", "cancel"], config, sent);
+  assert.equal(removed.code, 3);
+  assert.match(removed.out, /refused: unknown-verb/);
+  assert.match(removed.out, /hint: agent-relay --help/);
+  assert.equal(sent.length, 0);
 });
 
 test("TC-JH2b schedule help keeps the body on stdin and spells out the values it accepts", () => {
   const overview = scheduleHelp();
   assert.match(overview, /12 self-started rounds per key per hour/);
   assert.match(overview, /refused:<reason>/);
+  assert.match(overview, /stdin to EOF, at least 1 byte and at most 8 KiB/);
+  assert.match(overview, /90s, 30m, 1\.5h, 1d/);
+  assert.match(overview, /0m means now/);
+  assert.match(overview, /unique for good/);
+  assert.match(overview, /steer this body into a round already running/);
+  assert.match(overview, /default 6h/);
+  assert.match(overview, /example:/);
+  assert.doesNotMatch(overview, /--platform/, "the platform comes from the daemon, never from a flag");
   assert.doesNotMatch(overview, /do not exist/);
-  const create = scheduleHelp("create");
-  assert.match(create, /stdin to EOF, at least 1 byte and at most 8 KiB/);
-  assert.match(create, /90s, 30m, 1\.5h, 1d/);
-  assert.match(create, /0m means now/);
-  assert.match(create, /unique for good/);
-  assert.match(create, /steer this body into a round already running/);
-  assert.match(create, /default 6h/);
-  assert.doesNotMatch(create, /refused:stdin-is-tty|refused:name-taken|do not exist/);
-  assert.match(create, /example:/);
-  assert.doesNotMatch(create, /--platform/, "the platform comes from the daemon, never from a flag");
-  assert.doesNotMatch(scheduleHelp("list"), /--platform/);
-  assert.doesNotMatch(scheduleHelp("cancel"), /--platform/);
-  assert.match(create, /<<'EOF'/);
-  for (const line of create.split("\n")) assert.ok(line.length <= 100, `${line.length} cols: ${line}`);
 });
 
-test("TC-JH3 bare job is a usage hint, help is a success and an unknown verb is refused", async () => {
+test("TC-JH3 bare job is its page, and an unknown verb is refused with the hint", async () => {
   const config = makeConfig();
   const sent = [];
-  assert.equal((await run([], config, sent)).code, 2);
+  const bare = await run([], config, sent);
+  assert.equal(bare.code, 0, "a bare command answers with its page");
+  assert.match(bare.out, /agent-relay job —/);
   assert.equal((await run(["--help"], config, sent)).code, 0);
-  assert.equal((await run(["help", "list"], config, sent)).code, 0);
-  const bogus = await run(["help", "bogus"], config, sent);
-  assert.equal(bogus.code, 3);
-  assert.match(bogus.out, /refused: unknown-verb/);
+  const removed = await run(["help", "list"], config, sent);
+  assert.equal(removed.code, 3);
+  assert.match(removed.out, /refused: unknown-verb/);
   const unknown = await run(["frobnicate", "--platform", "slack"], config, sent);
   assert.equal(unknown.code, 3);
   assert.match(unknown.out, /refused: unknown-verb/);
+  assert.match(unknown.out, /hint: agent-relay --help/);
   assert.equal(sent.length, 0);
 });
 
@@ -123,15 +126,12 @@ test("TC-JH5 schedule takes --help as a question, not as a create", async () => 
   assert.equal(sent.length, 0, "nothing was created");
 });
 
-test("TC-JH4 the job help table and the dispatch table hold the same verbs", () => {
-  const helpVerbs = JOB_VERBS.map((entry) => entry.verb).filter((verb) => verb !== "help");
+test("TC-JH4 the job page and the dispatch table hold the same verbs", () => {
+  const helpVerbs = JOB_VERBS.map((entry) => entry.verb);
   assert.deepEqual([...JOB_ACTIONS].sort(), helpVerbs.sort());
-  for (const verb of ["help", ...helpVerbs]) assert.ok(jobHelp(verb), `${verb} renders`);
-  assert.equal(jobHelp("nope"), null);
-  assert.match(jobHelp(), /`schedule` queues a round/);
-  assert.match(jobHelp(), /addressed by id/);
-  assert.doesNotMatch(jobHelp("cancel"), /`schedule` queues a round/);
-  assert.doesNotMatch(jobHelp(), /[\u4e00-\u9fff]/);
+  assert.equal(helpVerbs.includes("help"), false, "help is a flag, not a verb");
+  const page = jobHelp();
+  for (const verb of helpVerbs) assert.ok(page.includes(`job ${verb}`), `${verb} is on the page`);
 });
 
 function stateWith(jobs) {

@@ -4,23 +4,22 @@ function usageLines(usage, label) {
   return [`${label}${first}`, ...rest.map((line) => `      ${line}`)];
 }
 
-export function renderHelp({ title, summary = [], verbs, sections = [], verb = "" }) {
-  const wanted = String(verb ?? "");
-  const entry = wanted ? verbs.find((item) => item.verb === wanted) : null;
-  if (wanted && !entry) return null;
-  if (entry) {
-    const lines = [title, "", ...usageLines(entry.usage, "usage: ")];
-    if (entry.detail?.length) lines.push("", ...entry.detail);
-    if (entry.example) lines.push("", "example:", `  ${entry.example}`);
-    return `${lines.join("\n")}\n`;
-  }
+// One page per command: every action with its usage, then the sections that answer the
+// questions the flags do not (limits, exit codes, flow).
+export function renderHelp({ title, summary = [], verbs, sections = [] }) {
   const lines = [title, ""];
   if (summary.length) lines.push(...summary, "");
   lines.push("usage:");
-  for (const item of verbs) lines.push(...usageLines(item.usage, "  "));
+  for (const item of verbs) {
+    lines.push(...usageLines(item.usage, "  "));
+    for (const line of item.detail ?? []) lines.push(`      ${line}`);
+    if (item.example) lines.push(`      example: ${String(item.example).replace(/\n/g, "\n      ")}`);
+  }
   for (const section of sections) {
     lines.push("", `${section.heading}:`);
     for (const line of section.lines) lines.push(`  ${line}`);
   }
   return `${lines.join("\n")}\n`;
 }
+
+export { usageLines };

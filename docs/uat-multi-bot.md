@@ -23,7 +23,7 @@ ps -eo pid,lstart,args | grep '[c]li.mjs serve slack'
 
 ```bash
 cat ~/.config/agent-relay/bin/agent-relay        # 第一行 shebang，第二行 exec …/cli.mjs
-~/.config/agent-relay/bin/agent-relay thread help | head -3
+~/.config/agent-relay/bin/agent-relay thread --help | head -5
 ```
 
 ### 0.2 取值（本文不写死任何平台 id）

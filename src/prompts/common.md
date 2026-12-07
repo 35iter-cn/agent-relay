@@ -18,7 +18,7 @@
 - `thread`：读当前 thread 的聊天记录
 - `restart`：重启 relay
 
-任何一条命令都可以用 `agent-relay --help` 查详细用法。
+任何一条命令都可以用 `agent-relay <命令> --help` 查那个命令的全部动作和参数，`agent-relay --help` 是命令索引。
 
 铁律：
 - 开始前先通过 `thread read` 读 thread 里的历史消息，了解对话背景；`--channel` / `--thread` 取上面「本轮所属」的值，`--through` 有消息块时取它的 `<message_ts>`，没有就不带。

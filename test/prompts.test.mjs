@@ -50,11 +50,11 @@ test("TC-P1 the prompt tree is one file per prompt, plus the messages the relay 
 test("TC-P2 conversation and notice open with the task, then the shared Slack common block", () => {
   for (const entry of ["conversation", "notice"]) {
     const text = render("slack", entry);
-    const position = text.indexOf("<system>");
-    const rules = text.indexOf("<iron_rules>");
+    const position = text.indexOf("<developer>");
+    const rules = text.indexOf("铁律：");
     const head = text.slice(0, position);
     assert.ok(head.trim().length > 0, `${entry} starts with the task, not the rules`);
-    assert.doesNotMatch(head, /<system>|<iron_rules>/, `${entry} carries no rule above the task`);
+    assert.doesNotMatch(head, /<developer>|铁律：/, `${entry} carries no rule above the task`);
     assert.ok(position >= head.length && rules > position, `${entry} ordering`);
     assert.doesNotMatch(text, /\{\{/);
     assert.doesNotMatch(text, /## 派发规则/, `${entry} folds dispatch into 回复规则`);
@@ -69,7 +69,7 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
   for (const verb of ["job", "schedule", "loop", "thread", "restart"]) {
     assert.match(common, new RegExp(`\`${verb}\``), `${verb} is listed`);
   }
-  assert.match(common, /agent-relay <命令> help/, "the help form is stated once, not per command");
+  assert.match(common, /agent-relay <命令> --help/, "the per-command help form is stated once, not per command");
   assert.match(common, /^- channel：\{\{channel\}\}/m, "the round names its own channel");
   assert.match(common, /^- thread：\{\{thread\}\}/m, "the round names its own thread");
   assert.match(common, /^- workspace：\{\{workspace\}\}/m, "the round names the workspace it belongs to");
@@ -85,7 +85,7 @@ test("TC-P3 the common block is Slack-facing and lists the relay commands", () =
 
 test("TC-P16 reply rules key the @ on the sender, without hop numbers", () => {
   const common = readFileSync(join(PROMPTS, "common.md"), "utf8");
-  const reply = common.slice(common.indexOf("<iron_rules>"));
+  const reply = common.slice(common.indexOf("铁律："));
   assert.doesNotMatch(common, /## 派发规则/);
   assert.match(reply, /想让某个 bot 继续，正文里必须显式写 <@U…>/);
   assert.match(reply, /只是告知、汇报、结束，不要 @/);
@@ -124,7 +124,7 @@ test("TC-P24 every turn carries this round's message ts, not the first round's",
   assert.match(first, /<message_ts>T2<\/message_ts>/);
   assert.match(next, /<message_ts>T3<\/message_ts>/);
   assert.doesNotMatch(next, /<message_ts>T2<\/message_ts>/, "the later turn must not reuse the first ts");
-  assert.doesNotMatch(next, /<system>/, "later turns stay message-only");
+  assert.doesNotMatch(next, /<developer>/, "later turns stay message-only");
 
   const scheduled = prompts.scheduled({
     platform: "slack",
@@ -159,7 +159,7 @@ test("TC-P4 the reply rules live in the shared common block", () => {
   const slack = render("slack", "conversation");
   assert.match(slack, /!\[\]\(\/绝对路径\.png\)/);
   assert.doesNotMatch(slack, /飞书/);
-  assert.equal(slack.split("<iron_rules>").length - 1, 1);
+  assert.equal(slack.split("铁律：").length - 1, 1);
 });
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
@@ -221,7 +221,7 @@ test("TC-P8 the quiet-word rule lives in the loop entry; loop rounds skip the co
   const loop = render("slack", "loop");
   assert.match(loop, /NOOP/);
   assert.match(loop, /LOOP-BODY/);
-  assert.doesNotMatch(loop, /<situation>|<iron_rules>|<commands>/);
+  assert.doesNotMatch(loop, /<situation>|铁律：|<commands>/);
   assert.doesNotMatch(loop, /第 3 轮|signals-slack 第|只汇报做了的事/);
   // Three blocks: this round's context, its delivery boundary, and the loop's own prompt.
   assert.match(loop, /^<round_context>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/round_context>\n/);
@@ -248,11 +248,11 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   assert.equal(warm.split("\n")[0], "<scheduled_round>");
   assert.match(warm, /^<scheduled_round>\n\[relay\] kind=scheduled name=vps/m);
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /<system>|<iron_rules>/);
+  assert.doesNotMatch(warm, /<developer>|铁律：/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
-  assert.match(cold, /<system>/);
-  assert.match(cold, /<iron_rules>/);
-  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("<iron_rules>"), "the task comes before the rules it is run under");
+  assert.match(cold, /<developer>/);
+  assert.match(cold, /铁律：/);
+  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("铁律："), "the task comes before the rules it is run under");
 });
 
 test("TC-P10 every message the relay says is a code, not a prompt template", () => {
@@ -316,7 +316,7 @@ test("TC-P17 a full conversation puts one message_sender above the user text", (
   assert.equal(text.split("<message_sender>").length - 1, 1);
   assert.match(text, /<message_content>\n你好\n<\/message_content>/);
   assert.ok(text.indexOf("<message_sender>") < text.indexOf("你好"));
-  assert.ok(text.indexOf("你好") < text.indexOf("<system>"));
+  assert.ok(text.indexOf("你好") < text.indexOf("<developer>"));
 });
 
 test("TC-P18 a bot sender uses user_type: bot", () => {
@@ -326,7 +326,7 @@ test("TC-P18 a bot sender uses user_type: bot", () => {
     inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "评审一下", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
   });
   assert.match(text, /^<message_sender>\nusername: grok\nuser_id: U-GROK\nuser_type: bot\n<\/message_sender>/);
-  assert.doesNotMatch(text.slice(0, text.indexOf("<system>")), /iron_rules/);
+  assert.doesNotMatch(text.slice(0, text.indexOf("<developer>")), /铁律：/);
 });
 
 test("TC-P19 a human sender uses user_type: human", () => {
@@ -382,7 +382,7 @@ test("TC-P4 the reply rules live in the shared common block", () => {
   const slack = render("slack", "conversation");
   assert.match(slack, /!\[\]\(\/绝对路径\.png\)/);
   assert.doesNotMatch(slack, /飞书/);
-  assert.equal(slack.split("<iron_rules>").length - 1, 1);
+  assert.equal(slack.split("铁律：").length - 1, 1);
 });
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
@@ -444,7 +444,7 @@ test("TC-P8 the quiet-word rule lives in the loop entry; loop rounds skip the co
   const loop = render("slack", "loop");
   assert.match(loop, /NOOP/);
   assert.match(loop, /LOOP-BODY/);
-  assert.doesNotMatch(loop, /<situation>|<iron_rules>|<commands>/);
+  assert.doesNotMatch(loop, /<situation>|铁律：|<commands>/);
   assert.doesNotMatch(loop, /第 3 轮|signals-slack 第|只汇报做了的事/);
   // Three blocks: this round's context, its delivery boundary, and the loop's own prompt.
   assert.match(loop, /^<round_context>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/round_context>\n/);
@@ -471,11 +471,11 @@ test("TC-P9 a scheduled round sends only the origin line when the session exists
   assert.equal(warm.split("\n")[0], "<scheduled_round>");
   assert.match(warm, /^<scheduled_round>\n\[relay\] kind=scheduled name=vps/m);
   assert.match(warm, /VPS 报告/);
-  assert.doesNotMatch(warm, /<system>|<iron_rules>/);
+  assert.doesNotMatch(warm, /<developer>|铁律：/);
   const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
-  assert.match(cold, /<system>/);
-  assert.match(cold, /<iron_rules>/);
-  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("<iron_rules>"), "the task comes before the rules it is run under");
+  assert.match(cold, /<developer>/);
+  assert.match(cold, /铁律：/);
+  assert.ok(cold.indexOf("VPS 报告") < cold.indexOf("铁律："), "the task comes before the rules it is run under");
 });
 
 test("TC-P10 every message the relay says is a code, not a prompt template", () => {

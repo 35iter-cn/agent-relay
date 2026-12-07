@@ -280,8 +280,8 @@ test("TC-SJ11 a cold session gets its task first and the rules after it", () => 
     brief: "外部推来的一轮",
     full: true,
   });
-  assert.match(text, /<system>/);
-  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("<iron_rules>"), "the round's own words lead");
+  assert.match(text, /<developer>/);
+  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("铁律："), "the round's own words lead");
   assert.doesNotMatch(text, /\{\{/);
 });
 
