@@ -1179,6 +1179,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.loopOutput = null;
       job.loopRoundStatus = status;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       try {
         const at = now();

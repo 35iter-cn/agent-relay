@@ -67,6 +67,9 @@ export function rememberConversation(db, job, { origin = "user" } = {}) {
   return { threadId, conversationId };
 }
 
+/** jobs.status 的 CHECK 允许的集合；retrying / answered 只是内存态，落库会炸，直接不写。 */
+const DB_STATUSES = new Set(["scheduled", "queued", "running", "done", "failed", "cancelled", "interrupted"]);
+
 const JOB_COLUMNS = [
   "id", "conversation_id", "kind", "status", "chain", "created_at", "updated_at", "due_at", "expires_at",
   "late_ms", "elapsed_ms", "channel", "thread", "reply_to", "message_id", "author_id", "author_username",
@@ -93,6 +96,8 @@ const botFromKey = (key) => /^slack-\d+-([a-z][a-z0-9-]*)$/.exec(String(key ?? "
 export function saveJob(db, job, { conversationId = null, targetRoundId = null } = {}) {
   const id = Number(String(job.id ?? "").replace(/^job-/, ""));
   if (!Number.isFinite(id)) throw new Error(`saveJob: bad id ${job?.id}`);
+  // 这一轮还没结束（retrying / answered）：行留在上一次的合法状态，等终态再写
+  if (!DB_STATUSES.has(String(job.status ?? ""))) return id;
   const inbound = job.inbound ?? {};
   const row = {
     id,
