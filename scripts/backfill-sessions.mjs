@@ -15,7 +15,7 @@ import { copyFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { PLATFORMS } from "../src/platforms/contract.mjs";
+import { PLATFORM } from "../src/config.mjs";
 
 const argv = process.argv.slice(2);
 function flag(name, fallback = "") {
@@ -94,7 +94,7 @@ export function backfill({ state, sessionsDir, dryRun: dry = false }) {
 
 function main() {
   const home = flag("--home") || userInfo().homedir;
-  const platform = flag("--platform") || PLATFORMS[0];
+  const platform = flag("--platform") || PLATFORM;
   const configDir = flag("--config-dir") || join(home, ".config/agent-relay");
   const stateFile = join(configDir, `relay-${platform}.json`);
   if (!existsSync(stateFile)) {

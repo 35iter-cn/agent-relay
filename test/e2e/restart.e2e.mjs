@@ -45,7 +45,7 @@ const piDir = join(dir, ".pi/agent/sessions", `--${slug}--`);
 mkdirSync(piDir, { recursive: true });
 const piFile = join(piDir, "2026-01-01T00-00-00_th-1.jsonl");
 writeFileSync(piFile, `${JSON.stringify({ type: "session", version: 3, id: "th-1", cwd })}\n`);
-const statePath = join(configDir, "relay-e2e.json");
+const statePath = join(configDir, "relay-slack.json");
 writeFileSync(statePath, `${JSON.stringify({ convs: { "th-1": { session: "th-1", rootText: "" } } })}\n`);
 writeFileSync(join(binDir, "systemctl"), systemctlShim);
 chmodSync(join(binDir, "systemctl"), 0o755);

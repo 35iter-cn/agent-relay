@@ -392,7 +392,7 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
       healthMs: deps.healthMs ?? RESTART_HEALTH_MS,
       sleep: deps.sleep,
       log,
-      backfill: deps.backfill ?? (() => spawnBackfill({ config, platform, log })),
+      backfill: deps.backfill ?? (() => spawnBackfill({ config, platform: PLATFORM, log })),
     });
     if (result.code === 0) {
       process.stdout.write(`restart ok (request ${request}, pid ${result.before} -> ${result.pid})\n`);
