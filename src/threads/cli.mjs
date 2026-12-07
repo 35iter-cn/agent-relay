@@ -4,8 +4,6 @@ import { readThreadStore, threadStoreFile, writeThreadStore } from "./store.mjs"
 import { fetchConversationMembers, fetchThreadReplies } from "./slack.mjs";
 import { createIdentityResolver } from "./identity.mjs";
 
-export const THREAD_ACTIONS = new Set(["read", "help"]);
-
 export function threadUsage() {
   return [
     "usage:",

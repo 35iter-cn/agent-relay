@@ -466,11 +466,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     return bots[botId] ?? primary;
   }
 
-  function identityForBot(id) {
-    const bot = botOf(id);
-    return bot?.botUser ? `${id}:${bot.botUser}` : null;
-  }
-
   function splitLabel(label, fallbackId) {
     const text = String(label ?? "");
     const cut = text.lastIndexOf(":");

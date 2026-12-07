@@ -92,17 +92,6 @@ export function validateLoopPromptSource({ id, prompt, promptFile, configDir, al
   return "empty-prompt";
 }
 
-export function validateLoopPrompt({ prompt, promptFile } = {}) {
-  const file = String(promptFile ?? "").trim();
-  if (file) return validatePromptFile(file);
-  return validatePrompt(prompt);
-}
-
-export function validateLoopChange(change = {}) {
-  const refused = validateSchedule(change.schedule ?? {}) ?? validateLoopPrompt(change);
-  return refused ?? null;
-}
-
 export function loopBotId(loop) {
   const id = String(loop?.botId ?? "pi").trim();
   return id || "pi";

@@ -13,7 +13,6 @@ import {
   nextLoopId,
   platformOfLoopId,
   validateBotId,
-  validateLoopPrompt,
   validateLoopPromptSource,
   validateLoopTitle,
   validatePrompt,
@@ -192,7 +191,6 @@ test("TC-LP13 a loop can carry a prompt file, and that file is read at round tim
   const loop = createLoop({ id: "intake-slack", prompt: "ignored", promptFile: file, every: "30m", nowIso: "t" });
   assert.equal(loop.promptFile, file);
   assert.equal(loop.prompt, "");
-  assert.equal(validateLoopPrompt({ promptFile: file }), null);
   assert.deepEqual(resolveLoopPrompt(loop), { text: "看 CI" });
   writeFileSync(file, "新规则");
   assert.deepEqual(resolveLoopPrompt(loop), { text: "新规则" }, "the round reads the file, not a stored copy");

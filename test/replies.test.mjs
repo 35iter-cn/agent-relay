@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MESSAGES, messageText, noticeText, replyText } from "../src/runtime/replies.mjs";
+import { MESSAGES, messageText, replyText } from "../src/runtime/replies.mjs";
 import { configureTimeZone, localIso } from "../src/shared/time.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -93,9 +93,8 @@ test("TC-REPLY7 an unknown code throws instead of posting a guess", () => {
   assert.throws(() => messageText("", AT), /unknown code/);
 });
 
-test("TC-REPLY8 the aliases are the one renderer and N9000 takes the sender's title", () => {
+test("TC-REPLY8 the reply alias is the one renderer and N9000 takes the sender's title", () => {
   assert.equal(replyText, messageText);
-  assert.equal(noticeText, messageText);
   assert.match(messageText("N9000", AT, { title: "工时" }), / 工时$/);
   assert.match(messageText("N9000", AT), / 外部通知$/);
 });

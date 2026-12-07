@@ -210,10 +210,6 @@ export function normalizeSlackSection(section, { defaultWorkerBin = "pi" } = {})
   return { section: next, bots, problems, warnings, migratedFromFlat };
 }
 
-export function listSlackBotIds(section) {
-  return Object.keys(normalizeSlackSection(section).bots);
-}
-
 export function slackBot(section, botId) {
   return normalizeSlackSection(section).bots[botId] ?? null;
 }
@@ -284,8 +280,6 @@ export function createConfig({ env = process.env } = {}) {
     uploadsDir: join(configDir, "uploads"),
     loopHistoryDir: join(configDir, "loops"),
     cli: "agent-relay",
-    readEnv: (path) => readEnvFile(path),
-    envFile: (name) => join(configDir, name),
     stateFile: (platform) => join(configDir, `relay-${platform}.json`),
     commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
     platform: (name) => (loaded.config?.[name] && typeof loaded.config[name] === "object" ? loaded.config[name] : null),

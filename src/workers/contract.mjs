@@ -9,8 +9,6 @@
  * Core must not import Pi RPC frame types; only this contract.
  */
 
-export const WORKER_KINDS = ["pi", "grok", "omp", "opencode"];
-
 /**
  * ACP methods a harness uses to ask the client a question mid-turn. They arrive as
  * server→client *requests*, so the worker has to answer them or the round waits forever.
