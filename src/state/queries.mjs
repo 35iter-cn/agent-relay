@@ -1,0 +1,66 @@
+/**
+ * 运行时对库的具名查询。core 里每一处 `state.convs[key]` / `state.jobs[id]` 最后都落到这里，
+ * 没有一个函数返回「整份状态」：返回的永远是一行，调用方拿到的就是表的形状。
+ */
+
+const FINISHED = `('done','failed','cancelled','interrupted')`;
+
+export function conversationFor(db, threadTs, botId) {
+  return db
+    .query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?")
+    .get(String(threadTs ?? ""), String(botId ?? "")) ?? null;
+}
+
+export function conversationById(db, id) {
+  return db.query("SELECT * FROM conversations WHERE id = ?").get(Number(id)) ?? null;
+}
+
+export function threadFor(db, key) {
+  return db.query("SELECT * FROM threads WHERE id = ?").get(Number(key)) ?? null;
+}
+
+export function roundFor(db, loopId, round) {
+  return db.query("SELECT * FROM loop_rounds WHERE loop_id = ? AND round = ?").get(String(loopId ?? ""), Number(round)) ?? null;
+}
+
+export function roundById(db, id) {
+  return db.query("SELECT * FROM loop_rounds WHERE id = ?").get(Number(id)) ?? null;
+}
+
+export function jobById(db, id) {
+  return db.query("SELECT * FROM jobs WHERE id = ?").get(Number(id)) ?? null;
+}
+
+/** `<loopId>-r<N>` → `(loopId, N)`；不是轮次 key 就返回 null。 */
+export function parseRoundKey(key) {
+  const match = /^(.+)-r(\d+)$/.exec(String(key ?? ""));
+  return match ? { loopId: match[1], round: Number(match[2]) } : null;
+}
+
+/**
+ * 上一轮还没跑完的那条 job。round 行比 job 活得久，所以不能只问行在不在：
+ * job_id 为空（job 已被清理）或 job 已终态，都算没有在跑的一轮。
+ */
+export function openRoundJob(db, lastRunId) {
+  const parsed = parseRoundKey(lastRunId);
+  if (!parsed) return null;
+  return db
+    .query(`SELECT j.* FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
+             WHERE r.loop_id = ? AND r.round = ? AND j.status NOT IN ${FINISHED}`)
+    .get(parsed.loopId, parsed.round) ?? null;
+}
+
+/** 排程名字在保留期内唯一；job 被清理后名字才释放。 */
+export function nameTaken(db, name) {
+  return Boolean(db.query("SELECT 1 FROM jobs WHERE name = ? LIMIT 1").get(String(name ?? "")));
+}
+
+/**
+ * 队列顺序就是**最近一次入队**：到期从 scheduled 推进 queued 时写 updated_at，
+ * `deferJob` 重排时也重写它并推到队尾。按 created_at 排会把重试插到新消息前面。
+ */
+export function queuedJobs(db, nowMs = Date.now()) {
+  return db
+    .query("SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id")
+    .all(Number(nowMs));
+}
