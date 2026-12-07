@@ -13,7 +13,9 @@
  * actually reached the disk, `blockedMs` the main-thread time those snapshots took.
  *
  * `--delay <ms>` makes the fixture worker take that long before it answers, so the turn
- * spans several flush windows.
+ * spans several flush windows. `--warmup <n>` writes n snapshots before the turn starts
+ * (a daemon that has been serving for hours is not a cold process); those writes are not
+ * counted.
  *
  * Seed: `--seed <file>` or `$AGENT_RELAY_STATE_SEED` copies an existing state file;
  * without one the script generates the baseline shape (2107 jobs / 2183 convs /
@@ -219,6 +221,13 @@ core = createCore({
     },
   },
 });
+
+const warmup = Number(arg("warmup") ?? 0);
+for (let i = 0; i < warmup; i += 1) {
+  store.save();
+  store.flush();
+}
+events.length = 0;
 
 const key = `bench-${startedAt}`;
 await core.handle({ key, session: key, dedupeId: `bench-${startedAt}`, authorId: "U0BENCH", text: "how did the last turn go?", chatId: "C0BENCH" });

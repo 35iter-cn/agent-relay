@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { readJson, writeJsonAtomic } from "../shared/json.mjs";
 import { emptyState, SCHEMA_VERSION, upgradeState } from "./schema.mjs";
 
@@ -30,7 +31,10 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
     if (!dirty) return false;
     const at = performance.now();
     try {
-      const bytes = writeJsonAtomic(file, state, { pretty: false });
+      writeJsonAtomic(file, state, { pretty: false });
+      // The file size, not the string length: the document is mostly UTF-8 (Chinese
+      // text is three bytes per character), and this is the number that reaches the disk.
+      const bytes = statSync(file).size;
       dirty = false;
       const ms = performance.now() - at;
       stats.flushes += 1;
