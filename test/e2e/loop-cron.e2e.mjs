@@ -36,7 +36,6 @@ const config = {
   cwd: dir,
   configDir,
   logDir,
-  sessionsDir,
   promptsDir,
   userPromptsDir: join(configDir, "prompts"),
   uploadsDir: join(configDir, "uploads"),

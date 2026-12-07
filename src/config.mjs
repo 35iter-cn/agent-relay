@@ -239,11 +239,6 @@ export function readEnvFile(file) {
   return out;
 }
 
-export function sessionsDirFor(cwd, home) {
-  const slug = join(cwd).replace(/^\//, "").replace(/[/\\:]/g, "-");
-  return join(home, ".pi/agent/sessions", `--${slug}--`);
-}
-
 export function createConfig({ env = process.env } = {}) {
   const home = env.HOME;
   const configDir = env.AGENT_RELAY_CONFIG_DIR ?? join(home, ".config/agent-relay");
@@ -264,7 +259,6 @@ export function createConfig({ env = process.env } = {}) {
     configProblem: problem,
     options: resolved.options,
     logDir: join(configDir, "logs"),
-    sessionsDir: env.AGENT_RELAY_SESSIONS_DIR ?? sessionsDirFor(cwd, home),
     promptsDir: join(SRC_DIR, "prompts"),
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),

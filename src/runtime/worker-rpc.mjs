@@ -6,9 +6,10 @@ export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
-export function createRpcWorker({ bin, session, cwd, env = {}, log = () => {}, deps = {}, handshakeMs = HANDSHAKE_MS, args = null }) {
+export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env = {}, log = () => {}, deps = {}, handshakeMs = HANDSHAKE_MS, args = null }) {
   const spawn = deps.spawn ?? spawnProcess;
-  const child = spawn(bin, args ?? ["--mode", "rpc", "--session-id", session], {
+  // `session` is the conversation key; pi resolves the id itself, so a recorded id wins.
+  const child = spawn(bin, args ?? ["--mode", "rpc", "--session-id", resumeSessionId ?? session], {
     cwd,
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],

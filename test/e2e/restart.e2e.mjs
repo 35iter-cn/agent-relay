@@ -24,7 +24,8 @@ unit="\${2:-}"
 echo "$unit $*" >> "${dir}/systemctl.log"
 case "$1" in
   is-active) echo active ;;
-  restart)
+  stop) ;;
+  start|restart)
     if [ "\${RELAY_E2E_STUCK:-0}" = "1" ]; then exit 0; fi
     current="$(cat "${dir}/pid" 2>/dev/null || echo 7000)"
     echo "$((current + 1))" > "${dir}/pid"
@@ -33,12 +34,24 @@ case "$1" in
   *) echo "" ;;
 esac
 `;
-writeFileSync(join(configDir, "config.json"), `${JSON.stringify({ relay: { restart: { healthMs: 1_500 } } })}\n`);
+const cwd = join(dir, "code");
+mkdirSync(cwd, { recursive: true });
+writeFileSync(join(configDir, "config.json"), `${JSON.stringify({ relay: { workdir: cwd } })}\n`);
+
+// The one conversation the backfill has to adopt: its pi session file is named after the
+// id relay passed, and the state entry has no handle yet.
+const slug = cwd.replace(/^\//, "").replace(/[/\\:]/g, "-");
+const piDir = join(dir, ".pi/agent/sessions", `--${slug}--`);
+mkdirSync(piDir, { recursive: true });
+const piFile = join(piDir, "2026-01-01T00-00-00_th-1.jsonl");
+writeFileSync(piFile, `${JSON.stringify({ type: "session", version: 3, id: "th-1", cwd })}\n`);
+const statePath = join(configDir, "relay-slack.json");
+writeFileSync(statePath, `${JSON.stringify({ convs: { "th-1": { session: "th-1", rootText: "" } } })}\n`);
 writeFileSync(join(binDir, "systemctl"), systemctlShim);
 chmodSync(join(binDir, "systemctl"), 0o755);
 writeFileSync(join(dir, "pid"), "7000");
 
-const env = { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ""}`, AGENT_RELAY_CONFIG_DIR: configDir };
+const env = { ...process.env, HOME: dir, PATH: `${binDir}:${process.env.PATH ?? ""}`, AGENT_RELAY_CONFIG_DIR: configDir };
 
 function run(args, extraEnv = {}) {
   return new Promise((resolve) => {
@@ -62,7 +75,9 @@ function check(name, ok, detail = "") {
 const healthy = await run(["restart", "--execute", "--unit", "agent-relay@e2e", "--request", "7"]);
 check("E-1 the executor reports the restart with both pids", healthy.code === 0 && /restart ok \(request 7, pid 7000 -> 7001\)/.test(healthy.out), `code=${healthy.code} out=${healthy.out.trim()} err=${healthy.err.trim()}`);
 const shimLog = existsSync(join(dir, "systemctl.log")) ? readFileSync(join(dir, "systemctl.log"), "utf8") : "";
-check("E-2 the executor drove the configured unit", /restart agent-relay@e2e/.test(shimLog), shimLog.trim());
+check("E-2 the executor drove the configured unit", /stop agent-relay@e2e/.test(shimLog) && /start agent-relay@e2e/.test(shimLog) && shimLog.indexOf("stop agent-relay@e2e") < shimLog.indexOf("start agent-relay@e2e"), shimLog.trim());
+const adopted = JSON.parse(readFileSync(statePath, "utf8")).convs["th-1"] ?? {};
+check("E-2b the restart adopted the pi session handle between stop and start", adopted.harnessSessionFile === piFile && adopted.harnessSessionId === "th-1", JSON.stringify(adopted));
 
 // E-3 a unit that never comes back with a new pid is a failure, never a silent success
 const stuck = await run(["restart", "--execute", "--unit", "agent-relay@e2e", "--request", "8"], { RELAY_E2E_STUCK: "1" });

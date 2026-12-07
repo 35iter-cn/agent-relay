@@ -18,7 +18,7 @@ import { findRound, listRounds } from "./loops/history.mjs";
 import { withHead } from "./notices/title.mjs";
 import { resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
-import { createSystemctl, executeRestart, spawnDetachedRestart } from "./restart/execute.mjs";
+import { createSystemctl, executeRestart, spawnBackfill, spawnDetachedRestart } from "./restart/execute.mjs";
 import { threadCommand } from "./threads/cli.mjs";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
@@ -391,6 +391,8 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
       systemctl,
       healthMs: deps.healthMs ?? RESTART_HEALTH_MS,
       sleep: deps.sleep,
+      log,
+      backfill: deps.backfill ?? (() => spawnBackfill({ config, platform: PLATFORM, log })),
     });
     if (result.code === 0) {
       process.stdout.write(`restart ok (request ${request}, pid ${result.before} -> ${result.pid})\n`);

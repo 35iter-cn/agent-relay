@@ -22,7 +22,6 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir: join(dir, "sessions"),
     promptsDir: PROMPTS,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
@@ -244,7 +243,7 @@ test("TC-RS10 the executor reports a dead unit and a healthy one", async () => {
   const calls = [];
   const systemctl = async (...args) => {
     calls.push(args.join(" "));
-    if (args[0] === "restart") return "";
+    if (args[0] === "stop" || args[0] === "start") return "";
     if (args[0] === "is-active") return "active";
     return calls.filter((line) => line.startsWith("show")).length > 1 ? "9001" : "9000";
   };
@@ -252,10 +251,56 @@ test("TC-RS10 the executor reports a dead unit and a healthy one", async () => {
   assert.equal(ok.code, 0);
   assert.equal(ok.before, "9000");
   assert.equal(ok.pid, "9001");
+  assert.deepEqual(calls.slice(0, 3), ["show agent-relay@fake -p MainPID --value", "stop agent-relay@fake", "start agent-relay@fake"], "a restart is stop, (backfill), start");
 
   const stuck = async (...args) => (args[0] === "is-active" ? "active" : "9000");
   const failed = await executeRestart({ unit: "agent-relay@fake", request: 4, systemctl: stuck, healthMs: 30, sleep: () => {} });
   assert.equal(failed.code, 1, "an unchanged MainPID never counts as a restart");
+});
+
+test("TC-RS20 the backfill runs between stop and start, and its failure does not block the start", async () => {
+  const order = [];
+  const systemctl = async (...args) => {
+    order.push(args[0]);
+    if (args[0] === "is-active") return "active";
+    if (args[0] === "show") return order.filter((name) => name === "show").length > 1 ? "9001" : "9000";
+    return "";
+  };
+  const ok = await executeRestart({
+    unit: "agent-relay@fake",
+    request: 5,
+    systemctl,
+    healthMs: 50,
+    sleep: () => {},
+    backfill: async () => {
+      order.push("backfill");
+      return { ok: true, out: '{"filled":3}' };
+    },
+  });
+  assert.equal(ok.code, 0);
+  assert.deepEqual(order.slice(0, 3), ["show", "stop", "backfill"], "the state file is only rewritten while the daemon is down");
+  assert.equal(order[3], "start", "a slow backfill never delays the start beyond itself");
+
+  const failedOrder = [];
+  const withFailure = await executeRestart({
+    unit: "agent-relay@fake",
+    request: 6,
+    systemctl: async (...args) => {
+      failedOrder.push(args[0]);
+      if (args[0] === "is-active") return "active";
+      if (args[0] === "show") return failedOrder.filter((name) => name === "show").length > 1 ? "9001" : "9000";
+      return "";
+    },
+    healthMs: 50,
+    sleep: () => {},
+    backfill: async () => {
+      failedOrder.push("backfill");
+      throw new Error("no sessions directory");
+    },
+    log: () => {},
+  });
+  assert.equal(withFailure.code, 0, "a failed backfill still boots the unit");
+  assert.ok(failedOrder.includes("start"));
 });
 
 function runCli(argv, config, deps) {

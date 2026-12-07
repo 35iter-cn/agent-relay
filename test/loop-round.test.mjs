@@ -44,7 +44,6 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    sessionsDir,
     promptsDir,
     uploadsDir: join(configDir, "uploads"),
     loopHistoryDir: join(configDir, "loops"),
