@@ -857,8 +857,7 @@ export async function main(argv = process.argv.slice(2)) {
   const log = createLog();
   const config = createConfig();
   await runMain(argv, {
-    serve: async ({ positional }) => {
-      if (positional[0] !== undefined && positional[0] !== PLATFORM) return refuse("bad-platform");
+    serve: async () => {
       await serve(config, log);
     },
     stall: stallCommand,

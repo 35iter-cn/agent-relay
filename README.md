@@ -133,7 +133,7 @@ the call came from inside a relay turn (the child carries `AGENT_RELAY_SELF_CHAI
 `AGENT_RELAY_KEY`, the conversation key its session belongs to, so a background job started
 in that turn can schedule a round back into the same conversation after the turn is gone),
 `origin: "external"` means it came from anywhere else. The wake prompt tells the model
-which one it is, and that a brief quoting third-party text is data. `serve slack`
+which one it is, and that a brief quoting third-party text is data. The daemon
 sweeps the one state file; a stopped daemon delays its own turns.
 
 ## Loops
@@ -299,11 +299,11 @@ Design rules:
   Platform-connection heartbeats (Slack `ping`/`pong`) are a different
   mechanism and stay where they are.
 
-## Platforms
+## The adapter
 
-| platform | transport | reply identity |
-| --- | --- | --- |
-| slack | Socket Mode | `thread_ts` |
+One platform: Slack over Socket Mode, and a reply lands in the thread its `ts` names.
+There is no platform registry and nothing selects a platform — `src/platforms/slack.mjs`
+is imported directly.
 
 Adapter contract (`src/platforms/slack.mjs`): every method the runtime calls is
 required. `postNotice` must be callable before `start()` so the CLI can emit notices
@@ -344,7 +344,7 @@ sends every text chunk first and the images after, and only the adapters that im
 ```bash
 bun scripts/install.mjs            # link agent-relay into ~/.local/bin
 bun scripts/install.mjs --systemd  # also link the systemd template unit
-agent-relay serve slack
+agent-relay serve
 ```
 
 Configuration lives in `~/.config/agent-relay/` (override the directory with

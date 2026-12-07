@@ -97,9 +97,8 @@ test("TC-CL5 an unknown flag, a missing argument and an extra verb keep their re
   assert.match(bogus.err, /error: unknown option '--bogus'/);
   assert.match(bogus.err, /hint: agent-relay --help/);
 
-  const serve = await cli(["serve"]);
-  assert.equal(serve.code, 3);
-  assert.match(serve.err, /missing required argument 'platform'/);
+  const serve = COMMANDS.find((command) => command.name === "serve");
+  assert.equal(serve.usage, "serve", "serve takes no platform argument");
 
   const unknown = await cli(["frobnicate"]);
   assert.equal(unknown.code, 3);
