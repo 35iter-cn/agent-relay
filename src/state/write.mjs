@@ -161,3 +161,21 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
   ).run(...columns.map((name) => row[name]));
   return id;
 }
+
+/**
+ * 一轮 loop 的行。`(loop_id, round)` 是唯一键，重复开同一轮只更新 job_id——
+ * job 可能在轮次被清理后不在了，下一轮不会再写同一个 (loop_id, round)。
+ */
+export function rememberRound(db, { loopId, round, jobId = null, sessionId = null, startedAt = Date.now() } = {}) {
+  const id = jobId == null ? null : Number(String(jobId).replace(/^job-/, ""));
+  const held = db.query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = ?").get(String(loopId), Number(round));
+  if (held) {
+    if (id != null) db.query("UPDATE loop_rounds SET job_id = ? WHERE id = ?").run(id, held.id);
+    return held.id;
+  }
+  return Number(
+    db
+      .query("INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)")
+      .run(id, String(loopId), Number(round), sessionId == null ? null : String(sessionId), Number(startedAt)).lastInsertRowid,
+  );
+}

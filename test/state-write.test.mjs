@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureThread, rememberConversation, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -142,4 +142,19 @@ test("TC-DB25 a turn that is not finished yet leaves its row alone", () => {
   job.status = "failed";
   saveJob(db, job);
   assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, "failed");
+});
+
+test("TC-DB26 a round row is keyed by (loop, round) and points back at its job once", () => {
+  const db = fresh();
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake-slack", "0 9 * * *", "armed", now);
+  const loopJob = (id) => saveJob(db, { id, kind: "loop", status: "running", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "r", rootText: "r", dedupeId: id } });
+  loopJob("job-21");
+  loopJob("job-22");
+  const first = rememberRound(db, { loopId: "intake-slack", round: 5, jobId: "job-21", startedAt: now });
+  const again = rememberRound(db, { loopId: "intake-slack", round: 5, jobId: "job-21", startedAt: now + 1000 });
+  assert.equal(again, first, "same round, same row");
+  assert.equal(db.query("SELECT job_id FROM loop_rounds WHERE id = ?").get(first).job_id, 21);
+  const other = rememberRound(db, { loopId: "intake-slack", round: 6, jobId: "job-22", startedAt: now });
+  assert.notEqual(other, first);
+  assert.equal(db.query("SELECT count(*) c FROM loop_rounds").get().c, 2);
 });

@@ -41,7 +41,7 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { rememberConversation, saveJob } from "../state/write.mjs";
+import { rememberConversation, rememberRound, saveJob } from "../state/write.mjs";
 import { conversationIdForKey } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
@@ -1317,6 +1317,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = createJob(state, inbound, isoNow);
     job.ephemeral = true;
     job.status = "running";
+    persistJob(job);
     job.instanceId = instanceId;
     const worker = workers.get(key);
     job.lease = {
@@ -2270,6 +2271,7 @@ export function createCore({ adapter, config, deps = {} }) {
     entry.activeJob = job.id;
     state.convs[job.key] = entry;
     job.status = "running";
+    persistJob(job);
     job.instanceId = instanceId;
     delete job.retryAt;
     job.lease = { pid: null, startTicks: null, startedAt: now() };
@@ -2804,6 +2806,10 @@ export function createCore({ adapter, config, deps = {} }) {
       lateMs,
       botId: ownerBot,
     };
+    if (db) {
+      persistJob(job);
+      rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
+    }
     loop.lastRound = round;
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
