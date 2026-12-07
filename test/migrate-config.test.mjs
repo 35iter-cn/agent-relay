@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { emptyState } from "../src/state/schema.mjs";
 import { createJob } from "../src/jobs/model.mjs";
 import { dropInflight, migrateRelayConfig, stripRetiredRelayKeys } from "../scripts/migrate-config.mjs";
