@@ -97,15 +97,48 @@ export async function spawnDetachedRestart({ unit, request, spawn = spawnProcess
   return true;
 }
 
+/**
+ * One-shot session backfill, run between `stop` and `start`. The daemon is the only writer
+ * of the state file, so this is the only window in which the file may be rewritten under
+ * it; a failure is reported and never blocks the start (a stale handle costs one warm
+ * decision, an unbooted daemon costs the service).
+ */
+export function spawnBackfill({ config, platform, root = join(dirname(CLI_PATH), ".."), exec = execFile }) {
+  return new Promise((resolve) => {
+    exec(
+      process.execPath,
+      [join(root, "scripts", "backfill-sessions.mjs"), "--config-dir", config.configDir, "--platform", platform],
+      { encoding: "utf8" },
+      (error, stdout, stderr) => {
+        resolve({
+          ok: !error,
+          out: String(stdout ?? "").trim(),
+          err: String(error?.message ?? stderr ?? "").trim(),
+        });
+      },
+    );
+  });
+}
+
 // Returns 0 when the unit came back with a new MainPID, 1 when it did not.
-export async function executeRestart({ unit, request, systemctl, healthMs = 60_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export async function executeRestart({ unit, request, systemctl, healthMs = 60_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), backfill = null, log = () => {} }) {
   let before = "";
   try {
     before = await systemctl("show", unit, "-p", "MainPID", "--value");
   } catch (error) {
     before = "";
   }
-  await systemctl("restart", unit);
+  // stop → backfill → start: the backfill needs the daemon stopped, so this cannot be a
+  // single `systemctl restart`.
+  await systemctl("stop", unit);
+  if (backfill) {
+    const done = await Promise.resolve()
+      .then(backfill)
+      .catch((error) => ({ ok: false, err: String(error?.message ?? error) }));
+    if (done?.ok) log("info", "restart-backfill", done.out || "ok");
+    else log("warn", "restart-backfill", done?.err || "failed");
+  }
+  await systemctl("start", unit);
   const deadline = Date.now() + healthMs;
   while (Date.now() < deadline) {
     const [pid, active] = await Promise.all([
