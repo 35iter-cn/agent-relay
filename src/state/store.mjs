@@ -12,6 +12,8 @@ import { emptyState, SCHEMA_VERSION, upgradeState } from "./schema.mjs";
  * `flush()` first — a command result, a delivery, a process exit. See `src/runtime/core.mjs`.
  */
 export const STATE_FLUSH_MS = 200;
+/** Ceiling for the retry a failed flush arms; a broken disk costs one attempt per interval. */
+export const STATE_RETRY_MAX_MS = 30_000;
 
 export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_MS, onWrite = null }) {
   const loaded = readJson(file, null);
@@ -21,6 +23,7 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
   const stats = { saves: 0, flushes: 0, ms: 0, bytes: 0 };
   let dirty = false;
   let timer = null;
+  let retryMs = 0;
 
   /** Write the pending snapshot now. A no-op when nothing changed. */
   function flush() {
@@ -36,6 +39,7 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
       // text is three bytes per character), and this is the number that reaches the disk.
       const bytes = statSync(file).size;
       dirty = false;
+      retryMs = 0;
       const ms = performance.now() - at;
       stats.flushes += 1;
       stats.ms += ms;
@@ -44,18 +48,21 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
       return true;
     } catch (error) {
       // A full or read-only disk must not take the daemon down; the state stays dirty
-      // and the next save (or boundary) tries again.
+      // and a retry is armed behind it. The retry backs off so a disk that stays broken
+      // costs one attempt per interval instead of a spin.
       log("warn", "state-save", String(error?.message ?? error));
+      retryMs = Math.min(retryMs ? retryMs * 2 : flushMs, STATE_RETRY_MAX_MS);
+      arm(retryMs);
       return false;
     }
   }
 
-  function arm() {
+  function arm(delay = flushMs) {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
       flush();
-    }, flushMs);
+    }, delay);
     timer.unref?.();
   }
 

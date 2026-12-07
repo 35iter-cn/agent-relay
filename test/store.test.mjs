@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,25 @@ test("TC-CO2 flush writes at once (no waiting for the window) and is a no-op whe
   store.flush();
   assert.equal(flushes().length, 1, "a clean state is never written twice");
   assert.equal(store.isDirty(), false);
+});
+
+test("TC-CO6 a failed flush arms a retry, so the state is not stranded in memory", async () => {
+  const { dir, file, store, flushes } = tempStore();
+  chmodSync(dir, 0o500);
+  try {
+    store.state.meta.jobSeq = 7;
+    store.save();
+    await sleep(150);
+    assert.equal(flushes().length, 0, "the write failed, so nothing reached the disk");
+    assert.equal(store.isDirty(), true, "the state is still pending");
+    assert.equal(readJson(file, {}).meta.jobSeq === 7, false, "the disk still holds the previous snapshot");
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  await sleep(300);
+  assert.equal(store.isDirty(), false, "the retry wrote it without another save");
+  assert.equal(readJson(file, {}).meta.jobSeq, 7, "the retry carries the state, not a stale copy");
+  assert.equal(flushes().length >= 1, true);
 });
 
 function fakeChild({ stdout = "ok", code = 0 } = {}) {
