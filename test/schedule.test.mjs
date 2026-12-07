@@ -516,3 +516,21 @@ test("TC-DB29 a scheduled turn writes its row with the name and the due time", a
   assert.equal(row.status, "scheduled");
   assert.equal(row.text, "到点看一眼");
 });
+
+test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  // 父行与轮次由跑过的一轮 loop 提供
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake-slack", "0 9 * * *", "armed", Date.now());
+  db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)")
+    .run(Date.now(), Date.now(), "r2", "r", "r");
+  const loopJobId = db.query("SELECT id FROM jobs").get().id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "intake-slack", 2, Date.now());
+  const round = db.query("SELECT id FROM loop_rounds").get().id;
+
+  const sent = await core.scheduleJob({ key: "", name: "round-check-1", prompt: "七天后复查", dueAt: new Date(Date.now() + 86_400_000).toISOString(), targetRoundId: round });
+  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
+  const row = db.query("SELECT * FROM jobs WHERE name = 'round-check-1'").get();
+  assert.equal(row.conversation_id, null);
+  assert.equal(row.target_loop_round_id, round);
+});

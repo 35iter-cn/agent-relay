@@ -42,7 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { ensureLoop, rememberConversation, rememberRound, saveJob, touchLoop } from "../state/write.mjs";
-import { conversationIdForKey, parseRoundKey, roundFor } from "../state/queries.mjs";
+import { conversationIdForKey, parseRoundKey, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -139,14 +139,14 @@ export function createCore({ adapter, config, deps = {} }) {
   /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
   const persistJob = (job) => {
     if (!db) return;
+    // 排程用 --loop-round 直接给行 id：显式整数优先，且这一轮没有会话
+    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
     let conversationId = conversationIdForKey(db, job.key);
     if (!conversationId && String(job.kind) !== "loop") {
       // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
       conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
     }
     if (conversationId) return saveJob(db, job, { conversationId });
-    // 排程用 --loop-round 直接给行 id，不靠 key 的形状
-    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
     if (String(job.kind) === "loop") return saveJob(db, job);
     // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
     const parsed = parseRoundKey(job.key);
@@ -2695,7 +2695,13 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null } = {}) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
-    if (!state.convs[key]) return { rejected: "unknown-key" };
+    let key2 = key;
+    if (targetRoundId != null) {
+      const round = roundById(db, targetRoundId);
+      if (!round) return { rejected: "unknown-round" };
+      key2 = `${round.loop_id}-r${round.round}`;
+    } else if (!state.convs[key]) return { rejected: "unknown-key" };
+    key = key2;
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
