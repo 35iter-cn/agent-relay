@@ -3054,3 +3054,15 @@ test("TC-DB22 the accepted turn has a job row with its conversation", async () =
   assert.equal(job.text, "入库这一条");
   assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1);
 });
+
+test("TC-DB24 a finished turn ends its row, not just the in-memory job", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  const { core } = harness({ deps: { db } });
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "跑完这一条", channel: "C0" })), "accepted");
+  await tick();
+  assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "内存里那一轮结束");
+  const row = db.query("SELECT status, answer, conversation_id FROM jobs").get();
+  assert.equal(row.status, "done", "库里那一行也要结束");
+  assert.equal(row.conversation_id, db.query("SELECT id FROM conversations").get().id);
+});
