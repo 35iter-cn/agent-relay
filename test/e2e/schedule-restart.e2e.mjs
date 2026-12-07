@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 const { writeJsonAtomic } = await import("../../src/shared/json.mjs");
@@ -31,6 +32,7 @@ const repliesPath = join(dir, "replies.jsonl");
 const dispatched = [];
 
 const adapter = {
+  ...adapterSurface(),
   name: "e2e",
   allowedUser: "u-1",
   chunkLimit: 4000,
@@ -45,7 +47,7 @@ const adapter = {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  selfContext: (key) => ({ chatId: "c1", threadId: null, replyTo: key }),
+  selfContext: (key) => ({ channel: "c1", thread: null, replyTo: key }),
 };
 
 const config = {
@@ -60,8 +62,8 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-  commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  stateFile: () => join(configDir, "relay-fake.json"),
+  commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 const statePath = config.stateFile(adapter.name);
 const commandDir = config.commandDir(adapter.name);

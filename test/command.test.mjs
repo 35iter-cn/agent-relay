@@ -72,7 +72,7 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const sent = [];
   const config = { options: {}, stateFile: () => box.state, commandDir: () => join(box.configDir, "cmd") };
   await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
-    sendCommand: async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true, result: { request: 1 } }),
+    sendCommand: async (cfg, command) => (sent.push({ command }), { delivered: true, result: { request: 1 } }),
   });
   assert.equal(process.exitCode, 0);
   process.exitCode = 0;

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,6 @@ import { createPrompts } from "../src/runtime/prompts.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { pruneState } from "../src/state/prune.mjs";
 import { createJob } from "../src/jobs/model.mjs";
-import { definePlatform } from "../src/platforms/contract.mjs";
 import { DEFAULTS } from "../src/config.mjs";
 import { createPlatform as createSlack } from "../src/platforms/slack.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
@@ -56,15 +56,16 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  const stateFile = config.stateFile("fake");
+  const stateFile = config.stateFile();
   writeJsonAtomic(stateFile, state);
   const replies = [];
   const logs = [];
   const prompts = [];
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 2000,
@@ -76,7 +77,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     sessionFor: (key) => key,
     reply: async (ctx, text) => (replies.push({ key: ctx.key, replyTo: ctx.replyTo, text }), { messageId: `m-${replies.length}` }),
     postNotice: async (text) => (replies.push({ key: "notice", text }), { messageId: "notice-1" }),
-    selfContext: (key) => ({ chatId: "c1", threadId: null, replyTo: null, boundKey: key }),
+    selfContext: (key) => ({ channel: "c1", thread: null, replyTo: null, boundKey: key }),
   };
   const spawnFn = spawn ?? (() => fakeChild({ stdout: "ok" }));
   const workerDeps = rpc
@@ -103,7 +104,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   });
   core.state.convs["th-1"] = { session: "th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
   function command(payload) {
-    const dirPath = config.commandDir("fake");
+    const dirPath = config.commandDir();
     mkdirSync(dirPath, { recursive: true });
     writeFileSync(join(dirPath, `${Date.now()}-1.json`), JSON.stringify({ at: new Date().toISOString(), ...payload }));
   }
@@ -171,7 +172,7 @@ test("TC-SJ4 while the same key is busy the due job keeps waiting instead of que
   hold.stderr = new EventEmitter();
   hold.kill = () => {};
   const { core, prompts } = harness({ clock, spawn: () => hold });
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "用户的活", chatId: "c1" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "用户的活", channel: "c1" });
   const job = await core.scheduleJob({ ...brief({ name: "d-wait" }), dueAt: new Date(clock.value + 1000).toISOString() });
   clock.value += 2000;
   await core.startDueJobs();
@@ -275,8 +276,8 @@ test("TC-SJ11 a cold session gets its task first and the rules after it", () => 
   const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
-    adapter: { surface: "本会话", chunkLimit: 8000 },
-    inbound: { key: "th-1", chatId: "c1", text: "外部推来的一轮" },
+    adapter: { name: "slack", surface: "本会话", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },
+    inbound: { key: "th-1", channel: "c1", text: "外部推来的一轮" },
     brief: "外部推来的一轮",
     full: true,
   });
@@ -294,13 +295,6 @@ test("TC-SJ12 cancel moves a scheduled job to cancelled and a started one is lef
   assert.equal(core.cancelScheduled({ name: "cancel-me" }).rejected, "already-started");
 });
 
-test("TC-SJ13 a platform without selfContext cannot be scheduled", async () => {
-  const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
-  const { core, adapter } = harness({ clock });
-  delete adapter.selfContext;
-  assert.deepEqual(await core.scheduleJob({ ...brief({ name: "no-ctx" }), dueAt: null }), { rejected: "platform" });
-});
-
 test("TC-SJ14 slack keeps the conversation key and says which keys are already message ids", () => {
   const slack = createSlack({
     config: {
@@ -308,23 +302,18 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
       configFile: "/tmp/config.json",
       configProblem: null,
       options: DEFAULTS,
-      platform: (name) => (name === "slack" ? { appToken: "xapp", botToken: "xoxb", allowedUser: "U1", defaultGroup: "system", groups: { system: "C1" } } : null),
+      slack: { appToken: "xapp", botToken: "xoxb", allowedUser: "U1", defaultGroup: "system", groups: { system: "C1" } },
     },
     log: () => {},
   });
-  assert.deepEqual(slack.selfContext("1793850902.242119"), { chatId: "C1", threadId: "1793850902.242119", replyTo: "1793850902.242119", boundKey: "1793850902.242119", botId: "pi" });
-  assert.deepEqual(slack.selfContext("slack-1793850902242119-grok"), { chatId: "C1", threadId: "1793850902.242119", replyTo: "1793850902.242119", boundKey: "slack-1793850902242119-grok", botId: "grok" });
+  assert.deepEqual(slack.selfContext("1793850902.242119"), { channel: "C1", thread: "1793850902.242119", replyTo: "1793850902.242119", boundKey: "1793850902.242119", botId: "pi" });
+  assert.deepEqual(slack.selfContext("slack-1793850902242119-grok"), { channel: "C1", thread: "1793850902.242119", replyTo: "1793850902.242119", boundKey: "slack-1793850902242119-grok", botId: "grok" });
   assert.deepEqual(slack.selfContext("sentry-fixer-slack-r82").boundKey, "sentry-fixer-slack-r82");
   assert.equal(slack.selfContext("slack-1793850902242119-grok").botId, "grok");
   assert.equal(slack.resolveThread("1793850902.242119"), "1793850902.242119");
   assert.equal(slack.resolveThread("slack-1793850902242119-pi"), "1793850902.242119", "a session key answers with its own thread");
   assert.equal(slack.resolveThread("sentry-fixer-slack-r82"), null);
   assert.equal(slack.resolveThread("notice-ntc-166"), null);
-
-  const base = { name: "slack", start: () => {}, reply: () => {}, sessionFor: (key) => key };
-  assert.doesNotThrow(() => definePlatform(base));
-  assert.throws(() => definePlatform({ ...base, selfContext: "nope" }), /selfContext:function/);
-  assert.throws(() => definePlatform({ ...base, resolveThread: "nope" }), /resolveThread:function/);
 });
 
 test("TC-SJ16 a scheduled turn threads under the conversation's bound message, a notice's own message, or the channel top", async () => {
@@ -365,7 +354,7 @@ test("TC-SJ18 a job scheduled before the fix still lands on the round's message 
   seed.meta.schemaVersion = 3;
   seed.convs["sentry-fixer-slack-r2"] = { session: "fs-r2", rootText: "第 2 轮", lastMsgTs: null, activeJob: null };
   seed.notices["ntc-84"] = { id: "ntc-84", messageId: "1794812345.000100", sentAt: "2026-11-09T10:00:00.000Z", reply: { mode: "conversation", key: "sentry-fixer-slack-r2" } };
-  const legacy = createJob(seed, { key: "sentry-fixer-slack-r2", session: "fs-r2", dedupeId: "sentry-recheck-legacy", text: "复核", chatId: "c1", replyTo: "sentry-fixer-slack-r2" });
+  const legacy = createJob(seed, { key: "sentry-fixer-slack-r2", session: "fs-r2", dedupeId: "sentry-recheck-legacy", text: "复核", channel: "c1", replyTo: "sentry-fixer-slack-r2" });
   legacy.status = "scheduled";
   legacy.dueAt = new Date(clock.value - 60_000).toISOString();
   legacy.expiresAt = new Date(clock.value + 6 * 3_600_000).toISOString();
@@ -444,7 +433,7 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
   const { core, replies, adapter } = harness({ spawn: () => child, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", channel: "c1", authorId: "u-ok" });
   await tick();
   assert.equal(child.prompted, 1, "the first message started the turn");
   const before = Object.keys(core.state.jobs).length;
@@ -475,7 +464,7 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   const made = await core.scheduleJob({ ...brief({ name: "due-wake" }), dueAt: new Date(clock.value + 1000).toISOString(), join: true });
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", chatId: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", channel: "c1", authorId: "u-ok" });
   await tick();
   clock.value += 3000;
   await core.startDueJobs();

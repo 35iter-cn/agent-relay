@@ -13,9 +13,9 @@ const inbound = {
   session: "fs-th-x",
   dedupeId: "om_1",
   text: "hi",
-  chatId: "oc_1",
+  channel: "oc_1",
   messageId: "om_1",
-  threadId: "om_root",
+  thread: "om_root",
   rootText: "root",
   authorId: "ou_me",
 };

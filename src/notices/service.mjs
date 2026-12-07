@@ -27,12 +27,11 @@ export function normalizeReply(reply) {
   return key ? { mode, key } : null;
 }
 
-export function matchNotice(notices, platform, replyIds = []) {
+export function matchNotice(notices, replyIds = []) {
   const ids = new Set((replyIds ?? []).filter(Boolean).map(String));
   if (!ids.size) return null;
   let best = null;
   for (const notice of Object.values(notices ?? {})) {
-    if (notice.platform !== platform) continue;
     if (!notice.messageId || !ids.has(String(notice.messageId))) continue;
     if (!best || String(notice.sentAt) > String(best.sentAt)) best = notice;
   }
@@ -43,12 +42,11 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
   state.notices = state.notices ?? {};
   state.meta = state.meta ?? {};
 
-  function post(text, { chatId = null, group = "", botId = null, threadTs = null } = {}) {
-    if (typeof adapter.postNotice !== "function") throw new Error(`platform ${adapter.name} cannot post notices`);
-    return adapter.postNotice(text, { ...(chatId ? { chatId } : {}), group, threadTs, ...(botId ? { botId } : {}) });
+  function post(text, { channel = null, group = "", botId = null, thread = null } = {}) {
+    return adapter.postNotice(text, { ...(channel ? { channel } : {}), group, thread, ...(botId ? { botId } : {}) });
   }
 
-  async function emit({ head = "", text = "", prompt = "", reply = null, chatId = null, group = "", botId = null, threadTs = null, at = null } = {}) {
+  async function emit({ head = "", text = "", prompt = "", reply = null, channel = null, group = "", botId = null, thread = null, at = null } = {}) {
     const binding = normalizeReply(reply);
     const bound = binding?.mode === "conversation";
     const body = String(text ?? "").trim();
@@ -61,7 +59,7 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     // The relay is about to put something on the platform that only this state can
     // explain later; whatever the state decided before that is written first.
     flush();
-    const sent = await post(shown, { chatId, group, botId: owner, threadTs });
+    const sent = await post(shown, { channel, group, botId: owner, thread });
     const seq = Number(state.meta.noticeSeq ?? 0) + 1;
     state.meta.noticeSeq = seq;
     const code = headCode(head);
@@ -85,7 +83,7 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     // that points at a message nobody stored.
     flush();
     log("info", "notice", notice.id, notice.messageId ?? "-", bound ? `bound:${binding.key}` : `${shown.length} chars`, group || "-");
-    return { ...notice, chatId: sent?.chatId ? String(sent.chatId) : null };
+    return { ...notice, channel: sent?.channel ? String(sent.channel) : null };
   }
 
   function get(id) {
@@ -93,7 +91,7 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
   }
 
   function match(replyIds) {
-    return matchNotice(state.notices, adapter.name, replyIds);
+    return matchNotice(state.notices, replyIds);
   }
 
   return { emit, get, match };

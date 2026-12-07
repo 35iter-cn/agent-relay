@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { emptyState } = await import("../../src/state/schema.mjs");
 const { writeJsonAtomic } = await import("../../src/shared/json.mjs");
@@ -43,11 +44,12 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-  commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  stateFile: () => join(configDir, "relay-fake.json"),
+  commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
 const adapter = {
+  ...adapterSurface(),
   name: "slack",
   allowedUser: "u-1",
   chunkLimit: 4000,

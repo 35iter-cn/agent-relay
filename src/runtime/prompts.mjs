@@ -56,8 +56,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   }
 
   function threadRead(inbound) {
-    const channel = String(inbound?.chatId ?? "").trim();
-    const thread = String(inbound?.replyTo ?? inbound?.threadId ?? "").trim();
+    const channel = String(inbound?.channel ?? "").trim();
+    const thread = String(inbound?.replyTo ?? inbound?.thread ?? "").trim();
     const through = String(inbound?.messageId ?? "").trim();
     const parts = [];
     if (channel) parts.push(`--channel ${channel}`);
@@ -66,16 +66,16 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
-  function values({ platform, adapter, inbound, notice = null, loop = null, extra = null }) {
+  function values({ adapter, inbound, notice = null, loop = null, extra = null }) {
     const authorBotId = inbound?.authorBotId ?? null;
     const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
     const userId = String(inbound?.authorId ?? "");
     const userType = inbound?.authorType ?? (authorBotId ? "bot" : "human");
-    const selfLabel = String(adapter?.identityFor?.(inbound?.botId) ?? "");
+    const selfLabel = String(adapter.identityFor(inbound?.botId) ?? "");
     const selfCut = selfLabel.lastIndexOf(":");
     const selfUserId = selfCut > 0 ? selfLabel.slice(selfCut + 1) : "unknown";
     return {
-      platform,
+      platform: adapter.name,
       cli,
       config_dir: configDir,
       surface: adapter?.surface ?? "本会话",
@@ -90,9 +90,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
         .map((file) => String(file?.path ?? ""))
         .filter(Boolean)
         .join("\n"),
-      channel: String(inbound?.chatId ?? ""),
-      thread: String(inbound?.replyTo ?? inbound?.threadId ?? ""),
-      workspace: String(adapter?.workspaceFor?.(inbound?.botId) ?? ""),
+      channel: String(inbound?.channel ?? ""),
+      thread: String(inbound?.replyTo ?? inbound?.thread ?? ""),
+      workspace: String(adapter.workspaceFor(inbound?.botId) ?? ""),
       notice_id: notice?.id ?? "",
       loop_prompt: String(loop?.prompt ?? "").trim(),
       loop_label: loopLabel(loop),
@@ -130,19 +130,19 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   // The task block opens the prompt and the shared Slack block follows it; loop rounds
   // are only their own file (quiet-word + the loop's prompt).
-  function compose({ entry, platform, adapter, inbound, notice = null, loop = null }) {
-    const v = values({ platform, adapter, inbound, notice, loop });
+  function compose({ entry, adapter, inbound, notice = null, loop = null }) {
+    const v = values({ adapter, inbound, notice, loop });
     if (entry === "loop") return render(read(LOOP_FILE), v, "loop");
     const head = entry === "notice" ? [read(NOTICE_FILE), messageBlock(v)] : [messageBlock(v)];
     return render([...head, read(COMMON_FILE)].join("\n\n"), v, entry);
   }
 
-  function turnMessage({ platform, adapter, inbound }) {
-    return messageBlock(values({ platform, adapter, inbound }));
+  function turnMessage({ adapter, inbound }) {
+    return messageBlock(values({ adapter, inbound }));
   }
 
-  function scheduled({ platform, adapter, inbound, head = "", brief, full = false }) {
-    const v = values({ platform, adapter, inbound });
+  function scheduled({ adapter, inbound, head = "", brief, full = false }) {
+    const v = values({ adapter, inbound });
     v.head = String(head ?? "").trim();
     v.brief = String(brief ?? "").trim();
     const round = render(read(SCHEDULED_FILE), v, "scheduled").trim();

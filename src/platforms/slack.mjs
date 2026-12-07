@@ -67,7 +67,7 @@ function slackFailure(message, slackError) {
   return Object.assign(new Error(message), { slackError });
 }
 
-export function createMediaUploader({ channel, token, log = () => {}, reply, fetchFn = (...args) => fetch(...args), alertOnce = () => {} }) {
+export function createMediaUploader({ defaultChannel, token, log = () => {}, reply, fetchFn = (...args) => fetch(...args), alertOnce = () => {} }) {
   async function form(method, body) {
     const res = await fetchFn(`https://slack.com/api/${method}`, {
       method: "POST",
@@ -87,7 +87,7 @@ export function createMediaUploader({ channel, token, log = () => {}, reply, fet
   }
 
   async function complete(ctx, ids) {
-    const body = new URLSearchParams({ files: JSON.stringify(ids.map((id) => ({ id }))), channel_id: ctx?.chatId ?? channel });
+    const body = new URLSearchParams({ files: JSON.stringify(ids.map((id) => ({ id }))), channel_id: ctx?.channel ?? defaultChannel });
     if (ctx?.replyTo) body.set("thread_ts", ctx.replyTo);
     const parsed = await form("files.completeUploadExternal", body);
     if (!parsed.ok) throw slackFailure(`completeUploadExternal ${parsed.error ?? "unknown"}`, parsed.error);
@@ -96,7 +96,7 @@ export function createMediaUploader({ channel, token, log = () => {}, reply, fet
 
   async function degrade(ctx, files, reason) {
     alertOnce("media", MEDIA_ALERT);
-    log("warn", "postMedia-degrade", `${files.length} file(s): ${reason}`);
+    log("warn", "postMedia-degrade", ` file(s): `);
     await reply(ctx, replyText("E4001", Date.now()));
     return { messageId: null, degraded: true };
   }
@@ -126,13 +126,13 @@ export async function sendMarkdown(api, method, { text, ...rest }, log = () => {
   return api(method, { ...rest, text: source });
 }
 
-export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
+export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI }) {
   let effectiveEmoji = emoji;
   let fallbackLogged = false;
   let permissionLogged = false;
 
   async function addReaction(ctx, name) {
-    const target = { channel: ctx?.chatId ?? channel, timestamp: ctx.messageId, name };
+    const target = { channel: ctx?.channel ?? defaultChannel, timestamp: ctx.messageId, name };
     const res = await api("reactions.add", target);
     if (!res.ok && res.error === "invalid_name" && name !== PROGRESS_EMOJI) {
       if (!fallbackLogged) {
@@ -156,7 +156,7 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
   }
 
   async function postMessage(ctx, text) {
-    const target = ctx?.chatId ?? channel;
+    const target = ctx?.channel ?? defaultChannel;
     const params = { channel: target, text, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) };
     const res = await sendMarkdown(api, "chat.postMessage", params, log);
     if (!res.ok) throw deliveryError(`postMessage ${res.error ?? "failed"}`, { retryable: !PERMANENT_REPLY_ERRORS.has(res.error), code: res.error ?? null });
@@ -177,7 +177,7 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
 
     async edit(ctx, messageId, text) {
       if (!api || !messageId) return false;
-      const res = await sendMarkdown(api, "chat.update", { channel: ctx?.chatId ?? channel, ts: messageId, text }, log);
+      const res = await sendMarkdown(api, "chat.update", { channel: ctx?.channel ?? defaultChannel, ts: messageId, text }, log);
       if (res.ok) return true;
       log("warn", "edit", res.error);
       return false;
@@ -206,13 +206,13 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
       }
       // The receipt remembers where it was put: it is removed long after the inbound
       // context is gone, and the fallback channel is the default group, not this message's.
-      return { messageId: ctx.messageId, name, chatId: ctx?.chatId ?? channel };
+      return { messageId: ctx.messageId, name, channel: ctx?.channel ?? defaultChannel };
     },
 
     async removeReceipt(ctx) {
       const receipt = ctx.receipt;
       if (!api || !receipt?.messageId) return;
-      const res = await api("reactions.remove", { channel: ctx?.chatId ?? receipt.chatId ?? channel, timestamp: receipt.messageId, name: receipt.name ?? effectiveEmoji });
+      const res = await api("reactions.remove", { channel: ctx?.channel ?? receipt.channel ?? defaultChannel, timestamp: receipt.messageId, name: receipt.name ?? effectiveEmoji });
       if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "receipt-remove", res.error);
     },
 
@@ -220,7 +220,7 @@ export function createRuntime({ api, log, channel, emoji = PROGRESS_EMOJI }) {
       const entry = ctx.progress;
       if (!api || !entry) return;
       if (entry.mode === "reaction") {
-        const res = await api("reactions.remove", { channel: ctx?.chatId ?? channel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? effectiveEmoji });
+        const res = await api("reactions.remove", { channel: ctx?.channel ?? defaultChannel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? effectiveEmoji });
         if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "progress-remove", res.error);
       }
     },
@@ -231,13 +231,13 @@ export function normalizeForMatch(text) {
   return String(text ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-export function createReplyLocator({ channel, tokenFor, log = () => {}, fetchFn = (...args) => fetch(...args) }) {
-  async function threadMessages(thread, oldest, chatId = channel, token) {
+export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, fetchFn = (...args) => fetch(...args) }) {
+  async function threadMessages(thread, oldest, channel = defaultChannel, token) {
     const res = await fetchFn("https://slack.com/api/conversations.replies", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
       body: new URLSearchParams({
-        channel: chatId,
+        channel: channel,
         ts: thread,
         oldest: String(oldest),
         inclusive: "true",
@@ -250,7 +250,7 @@ export function createReplyLocator({ channel, tokenFor, log = () => {}, fetchFn 
   }
 
   return async function locateReply(ctx, { text, since } = {}) {
-    const thread = ctx?.replyTo ?? ctx?.threadId ?? ctx?.messageId ?? null;
+    const thread = ctx?.replyTo ?? ctx?.thread ?? ctx?.messageId ?? null;
     const wanted = normalizeForMatch(text);
     if (!thread || wanted.length < LOCATE_MIN_CHARS) return null;
     const token = tokenFor(ctx);
@@ -261,7 +261,7 @@ export function createReplyLocator({ channel, tokenFor, log = () => {}, fetchFn 
     const startedAt = Number(since);
     const oldest = Number.isFinite(startedAt) ? Math.max(0, Math.floor((startedAt - LOCATE_SKEW_MS) / 1000)) : 0;
     try {
-      const messages = await threadMessages(thread, oldest, ctx?.chatId ?? channel, token);
+      const messages = await threadMessages(thread, oldest, ctx?.channel ?? defaultChannel, token);
       const hit = messages.find((message) => message?.bot_id && normalizeForMatch(message.text) === wanted);
       return hit?.ts ?? null;
     } catch (error) {
@@ -367,7 +367,7 @@ export function shouldAlertFiles(parsed) {
   return parsed.failed.length > 0 && parsed.saved.length === 0;
 }
 
-export function createAttachmentDownloader({ config, log, channel, token, api, fetchFn = (...args) => fetch(...args) }) {
+export function createAttachmentDownloader({ config, log, defaultChannel, token, api, fetchFn = (...args) => fetch(...args) }) {
   async function resolveFile(file) {
     const base = fileOf(file);
     if (base.url) return base;
@@ -387,10 +387,10 @@ export function createAttachmentDownloader({ config, log, channel, token, api, f
     return { bytes: Buffer.from(await res.arrayBuffer()), type };
   }
 
-  return async function downloadAttachments(files, chatId = channel) {
+  return async function downloadAttachments(files, channel = defaultChannel) {
     const all = Array.isArray(files) ? files.slice() : [];
     const picked = all.slice(0, MAX_ATTACHMENTS);
-    const dir = uploadDirFor(config.configDir, chatId ?? channel);
+    const dir = uploadDirFor(config.configDir, channel ?? defaultChannel);
     const saved = [];
     const failed = [];
     for (const file of picked) {
@@ -440,7 +440,7 @@ export function pruneThreads(threads, now = Date.now(), retentionMs = THREAD_RET
 }
 
 export function createPlatform({ config, log: baseLog, deps = {} }) {
-  const sectionRaw = config.platform("slack");
+  const sectionRaw = config.slack;
   const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: DEFAULT_WORKER_BIN });
   const section = normalized.section;
   const bots = normalized.bots;
@@ -448,7 +448,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const primaryId = botIds.includes("pi") ? "pi" : botIds[0] ?? null;
   const primary = primaryId ? bots[primaryId] : null;
   const defaultTarget = groupChannel(section, "");
-  const channel = defaultTarget.chatId ?? null;
+  const defaultChannel = defaultTarget.channel ?? null;
   const allowedUser = section?.allowedUser ?? null;
   const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
   const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
@@ -515,10 +515,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
   const membership = createMemberCache({
     bots,
-    listMembers: async (channelId) => {
+    listMembers: async (channel) => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
       if (!token) throw new Error("no bot token for conversations.members");
-      return listConversationMembers(apiFormFor(token), channelId);
+      return listConversationMembers(apiFormFor(token), channel);
     },
     log,
   });
@@ -572,11 +572,11 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   }
 
   /** Tell the thread once that the bots stopped talking to each other. */
-  async function postHopNotice(botId, chatId, thread, ts) {
+  async function postHopNotice(botId, channel, thread, ts) {
     const max = MAX_RELAY_HOPS;
     try {
       await runtimeFor({ botId }).reply(
-        { chatId, replyTo: thread, messageId: ts },
+        { channel, replyTo: thread, messageId: ts },
         `（自动转交已连续 ${max} 次，先停在这里。用户回一句话就继续。）`,
       );
     } catch (error) {
@@ -780,11 +780,11 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     runtimes.set(id, createRuntime({
       api: bot.botToken ? apiFor(bot.botToken) : null,
       log,
-      channel,
+      defaultChannel,
       emoji: bot.emoji ?? PROGRESS_EMOJI,
     }));
     mediaUploaders.set(id, createMediaUploader({
-      channel,
+      defaultChannel,
       token: bot.botToken ?? null,
       log,
       reply: (ctx, text) => runtimeFor(ctx).reply(ctx, text),
@@ -807,7 +807,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     return createAttachmentDownloader({
       config,
       log,
-      channel,
+      defaultChannel,
       token: bot?.botToken ?? null,
       api: bot?.botToken ? apiFor(bot.botToken) : null,
       fetchFn,
@@ -825,8 +825,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     sessionFor,
 
     selfContext: (key) => ({
-      chatId: state?.convs?.[key]?.chatId ?? channel,
-      threadId: resolveThread(key),
+      channel: state?.convs?.[key]?.channel ?? defaultChannel,
+      thread: resolveThread(key),
       replyTo: resolveThread(key),
       boundKey: key,
       botId: botIdOf(key),
@@ -859,8 +859,8 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         log("error", "bad-config", config.configFile, normalized.problems.join("; "));
         process.exit(1);
       }
-      if (!botIds.length || !primary?.appToken || !primary?.botToken || !channel || !allowedUser) {
-        log("error", "missing-config", config.configFile, !botIds.length ? "slack.bots" : !primary?.appToken ? "slack.bots.*.appToken" : !primary?.botToken ? "slack.bots.*.botToken" : !channel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
+      if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel || !allowedUser) {
+        log("error", "missing-config", config.configFile, !botIds.length ? "slack.bots" : !primary?.appToken ? "slack.bots.*.appToken" : !primary?.botToken ? "slack.bots.*.botToken" : !defaultChannel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
         process.exit(1);
       }
       const denyProblemText = denyProblem(section.listen?.deny);
@@ -924,7 +924,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           relayed: Boolean(verdict.relayed),
           mentioned,
           text,
-          chatId: verdict.channel,
+          channel: verdict.channel,
           rootText: text,
           replyTo: thread,
           replyIds: [thread, event.thread_ts].filter(Boolean),
@@ -932,7 +932,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         });
       };
 
-      log("info", "start", `channel=${channel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile("slack")}`);
+      log("info", "start", `channel=${defaultChannel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
       await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
@@ -1039,7 +1039,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
     postMedia,
 
-    locateReply: createReplyLocator({ channel, tokenFor: (ctx) => botOf(ctx?.botId)?.botToken ?? null, log }),
+    locateReply: createReplyLocator({ defaultChannel, tokenFor: (ctx) => botOf(ctx?.botId)?.botToken ?? null, log }),
 
     async edit(ctx, messageId, text) {
       return runtimeFor(ctx).edit(ctx, messageId, text);
@@ -1067,20 +1067,20 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       return pruneUploads(config.uploadsDir);
     },
 
-    async postNotice(text, { chatId = null, group = "", botId = primaryId, threadTs = null } = {}) {
+    async postNotice(text, { channel = null, group = "", botId = primaryId, thread = null } = {}) {
       const bot = botOf(botId ?? primaryId);
       if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
-      const explicit = String(chatId ?? "").trim();
+      const explicit = String(channel ?? "").trim();
       const target = explicit ? null : groupChannel(section, group);
       if (target?.refused) throw new Error(`postNotice ${target.refused}`);
       if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);
       const owner = botId ?? primaryId;
-      const thread = String(threadTs ?? "").trim() || null;
-      const send = async (channelId) => {
+      const replyTo = String(thread ?? "").trim() || null;
+      const send = async (channel) => {
         let last = null;
         for (const part of chunkText(text, CHUNK_LIMIT)) {
-          const res = await sendMarkdown(api, "chat.postMessage", { channel: channelId, text: part, ...(thread ? { thread_ts: thread } : {}) }, log);
+          const res = await sendMarkdown(api, "chat.postMessage", { channel, text: part, ...(replyTo ? { thread_ts: replyTo } : {}) }, log);
           if (!res.ok) {
             const error = Object.assign(new Error(`postNotice ${res.error}`), { slackError: res.error });
             throw error;
@@ -1089,19 +1089,19 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
           // a bare reply in its thread is a reply to that bot, not a broadcast.
           // A notice inside an existing thread is an ordinary message and does
           // not take the thread over.
-          if (owner && res.ts && !thread) setThreadSpeakers(String(res.ts), [owner]);
+          if (owner && res.ts && !replyTo) setThreadSpeakers(String(res.ts), [owner]);
           last = res.ts ?? last;
         }
-        return { messageId: last, chatId: channelId };
+        return { messageId: last, channel };
       };
-      // An explicit chatId is the sender's answer: never reroute it to a group.
+      // An explicit channel is the sender's answer: never reroute it to a group.
       if (explicit) return send(explicit);
       try {
-        return await send(target.chatId);
+        return await send(target.channel);
       } catch (error) {
-        if (!ROUTE_FALLBACK_ERRORS.has(error?.slackError) || !channel || target.chatId === channel) throw error;
-        log("warn", "notice-group-fallback", String(error.slackError), `${target.chatId} → ${channel}`);
-        return send(channel);
+        if (!ROUTE_FALLBACK_ERRORS.has(error?.slackError) || !defaultChannel || target.channel === defaultChannel) throw error;
+        log("warn", "notice-group-fallback", String(error.slackError), `${target.channel} → ${defaultChannel}`);
+        return send(defaultChannel);
       }
     },
   };

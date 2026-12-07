@@ -30,13 +30,13 @@ export function createMemberCache({ bots, listMembers, log = () => {}, ttlMs = M
     return new Set(botIds);
   }
 
-  function write(channelId, memberUsers, status = "ok") {
+  function write(channel, memberUsers, status = "ok") {
     const present = new Set();
     for (const user of memberUsers) {
       const id = userToBot.get(user);
       if (id) present.add(id);
     }
-    byChannel.set(channelId, { botIds: present, status, at: now() });
+    byChannel.set(channel, { botIds: present, status, at: now() });
     return present;
   }
 
@@ -44,65 +44,65 @@ export function createMemberCache({ bots, listMembers, log = () => {}, ttlMs = M
     isMembershipEvent,
 
     /** @returns {Set<string> | null} null when the channel has never been refreshed */
-    present(channelId) {
-      const entry = byChannel.get(channelId);
+    present(channel) {
+      const entry = byChannel.get(channel);
       return entry ? new Set(entry.botIds) : null;
     },
 
-    status(channelId) {
-      return byChannel.get(channelId)?.status ?? null;
+    status(channel) {
+      return byChannel.get(channel)?.status ?? null;
     },
 
-    async refresh(channelId) {
-      if (!channelId) return allBots();
+    async refresh(channel) {
+      if (!channel) return allBots();
       try {
-        const users = await listMembers(channelId);
-        const present = write(channelId, users, "ok");
-        log("info", "members", channelId, `bots=${[...present].join(",") || "-"}`);
+        const users = await listMembers(channel);
+        const present = write(channel, users, "ok");
+        log("info", "members", channel, `bots=${[...present].join(",") || "-"}`);
         return present;
       } catch (error) {
-        log("warn", "members-failed", channelId, String(error?.message ?? error));
-        byChannel.set(channelId, { botIds: allBots(), status: "unknown", at: now() });
+        log("warn", "members-failed", channel, String(error?.message ?? error));
+        byChannel.set(channel, { botIds: allBots(), status: "unknown", at: now() });
         return allBots();
       }
     },
 
     /** Ensure a channel is loaded and fresh; stale or unknown entries refresh. */
-    async presentOrRefresh(channelId) {
-      const held = byChannel.get(channelId);
+    async presentOrRefresh(channel) {
+      const held = byChannel.get(channel);
       if (held && now() - held.at < ttlMs) return new Set(held.botIds);
-      return this.refresh(channelId);
+      return this.refresh(channel);
     },
 
     apply(event) {
       if (!isMembershipEvent(event)) return false;
-      const channelId = event.channel;
+      const channel = event.channel;
       const user = event.user;
-      if (!channelId || !user) return false;
+      if (!channel || !user) return false;
       const botId = userToBot.get(user);
       if (!botId) return false;
 
-      let entry = byChannel.get(channelId);
+      let entry = byChannel.get(channel);
       if (!entry) {
         entry = { botIds: new Set(), status: "ok", at: now() };
-        byChannel.set(channelId, entry);
+        byChannel.set(channel, entry);
       }
       if (entry.status === "unknown") return false;
       entry.at = now();
 
       if (event.type === "member_joined_channel" || event.type === "group_join") entry.botIds.add(botId);
       else entry.botIds.delete(botId);
-      log("info", "members-event", event.type, channelId, botId);
+      log("info", "members-event", event.type, channel, botId);
       return true;
     },
   };
 }
 
-export async function listConversationMembers(api, channelId) {
+export async function listConversationMembers(api, channel) {
   const users = new Set();
   let cursor;
   do {
-    const params = { channel: channelId, limit: 200 };
+    const params = { channel, limit: 200 };
     if (cursor) params.cursor = cursor;
     const res = await api("conversations.members", params);
     if (!res?.ok) throw new Error(`conversations.members ${res?.error ?? "unknown"}`);

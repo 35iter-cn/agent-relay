@@ -10,6 +10,9 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 export const CONFIG_FILE = "config.json";
 export const MIGRATE_CONFIG_COMMAND = "bun scripts/migrate-config.mjs";
 
+/** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
+export const PLATFORM = "slack";
+
 // Deployment identity only. How the relay behaves is a constant in
 // src/shared/limits.mjs; the per-platform sections carry credentials, channels
 // and bot identity.
@@ -207,11 +210,11 @@ export function groupChannel(section, group) {
   const fallbackName = section?.defaultGroup ?? "system";
   const fallback = groups[fallbackName] ?? null;
   const name = String(group ?? "").trim();
-  if (!name) return { chatId: fallback, group: fallbackName };
+  if (!name) return { channel: fallback, group: fallbackName };
   if (!GROUP_PATTERN.test(name)) return { refused: "bad-group" };
   const hit = groups[name];
-  if (hit) return { chatId: hit, group: name };
-  return { chatId: fallback, group: fallbackName, unmapped: name };
+  if (hit) return { channel: hit, group: name };
+  return { channel: fallback, group: fallbackName, unmapped: name };
 }
 
 export function readConfigFile(file) {
@@ -267,9 +270,9 @@ export function createConfig({ env = process.env } = {}) {
     uploadsDir: join(configDir, "uploads"),
     loopHistoryDir: join(configDir, "loops"),
     cli: "agent-relay",
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
-    platform: (name) => (loaded.config?.[name] && typeof loaded.config[name] === "object" ? loaded.config[name] : null),
+    stateFile: () => join(configDir, `relay-${PLATFORM}.json`),
+    commandDir: () => join(configDir, `relay-${PLATFORM}.cmd`),
+    slack: isPlainObject(loaded.config?.slack) ? loaded.config.slack : null,
     log: defaultLog,
   };
 }

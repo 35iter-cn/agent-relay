@@ -9,10 +9,10 @@ import { createPrompts } from "../src/runtime/prompts.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "prompts");
 const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexistent-user-prompts", configDir });
-const adapter = { surface: "本 thread", chunkLimit: 3500 };
+const adapter = { name: "slack", surface: "本 thread", chunkLimit: 3500, identityFor: () => null, workspaceFor: () => "" };
 const identity = { pi: "pi:U-PI", grok: "grok:U-GROK", opencode: "opencode:U-OC" };
 const addressAdapter = { ...adapter, identityFor: (id) => identity[id] ?? null };
-const inbound = { key: "th-1", chatId: "chat-1", text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？" };
+const inbound = { key: "th-1", channel: "chat-1", text: "上游镜像 PR 被 force push 覆盖了，怎么恢复？" };
 
 // Slack-only common (platform folded in) + @ handoff + dispatch surface; measured ~1119 on the sample turn.
 // Raised 1400 → 1600 with Spec 08 dispatch rules so the guard is not what decides capacity.
@@ -100,7 +100,7 @@ test("TC-P22 a mention stays in the body; the message block no longer carries an
     platform: "slack",
     adapter: addressAdapter,
     inbound: {
-      key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2",
+      key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T2",
       text: "<@U-GROK> <@U-OC> 看一下", mentioned: ["grok", "opencode"],
       authorId: "U-HAO", authorUsername: "Hao", authorType: "human",
     },
@@ -114,12 +114,12 @@ test("TC-P24 every turn carries this round's message ts, not the first round's",
   const first = prompts.conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "第一轮" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "第一轮" },
   });
   const next = prompts.turnMessage({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T3", text: "第二轮" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T3", text: "第二轮" },
   });
   assert.match(first, /<message_ts>T2<\/message_ts>/);
   assert.match(next, /<message_ts>T3<\/message_ts>/);
@@ -129,7 +129,7 @@ test("TC-P24 every turn carries this round's message ts, not the first round's",
   const scheduled = prompts.scheduled({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", text: "定时任务" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", text: "定时任务" },
     head: "[relay] kind=scheduled",
     brief: "查一下",
     full: true,
@@ -145,7 +145,7 @@ test("TC-AP10 rendered prompts expand key and the thread read usage", () => {
   const text = prompts.conversation({
     platform: "slack",
     adapter: adapterWithId,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
   });
   assert.match(text, /- `schedule`：排未来的 job/);
   assert.match(text, /- channel：C1/);
@@ -178,7 +178,7 @@ test("TC-P5 the first turn still fits the budget", () => {
       adapter,
       inbound: {
         key: "slack-1796000000000001-pi",
-        chatId: "C1",
+        channel: "C1",
         replyTo: "1796000000000001",
         botId: "pi",
         messageId: "1796000000000009",
@@ -310,7 +310,7 @@ test("TC-P17 a full conversation puts one message_sender above the user text", (
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "你好", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "你好", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
   });
   assert.match(text, /^<message_sender>\nusername: Hao\nuser_id: U-HAO\nuser_type: human\n<\/message_sender>/);
   assert.equal(text.split("<message_sender>").length - 1, 1);
@@ -323,7 +323,7 @@ test("TC-P18 a bot sender uses user_type: bot", () => {
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "评审一下", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
+    inbound: { key: "slack-1-pi", channel: "C1", botId: "pi", text: "评审一下", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
   });
   assert.match(text, /^<message_sender>\nusername: grok\nuser_id: U-GROK\nuser_type: bot\n<\/message_sender>/);
   assert.doesNotMatch(text.slice(0, text.indexOf("<developer>")), /铁律：/);
@@ -333,7 +333,7 @@ test("TC-P19 a human sender uses user_type: human", () => {
   const text = builtin().conversation({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "你们看下", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
+    inbound: { key: "slack-1-pi", channel: "C1", botId: "pi", text: "你们看下", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
   });
   assert.match(text, /username: Hao\nuser_id: U-HAO\nuser_type: human/);
 });
@@ -341,7 +341,7 @@ test("TC-P19 a human sender uses user_type: human", () => {
 test("TC-P20 notice carries the sender; loop and scheduled do not", () => {
   assert.match(render("slack", "notice"), /<message_sender>/);
   assert.doesNotMatch(render("slack", "loop"), /<message_sender>/);
-  const scheduledInbound = { key: "s", chatId: "C1", botId: "pi", text: "x", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" };
+  const scheduledInbound = { key: "s", channel: "C1", botId: "pi", text: "x", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" };
   const full = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: true });
   const short = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: false });
   assert.doesNotMatch(full, /<message_sender>/);
@@ -352,7 +352,7 @@ test("TC-P21 turnMessage is sender + content, with no common", () => {
   const text = builtin().turnMessage({
     platform: "slack",
     adapter: addressAdapter,
-    inbound: { key: "slack-1-pi", chatId: "C1", botId: "pi", text: "下一句", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
+    inbound: { key: "slack-1-pi", channel: "C1", botId: "pi", text: "下一句", authorId: "U-GROK", authorBotId: "grok", authorUsername: "grok", authorType: "bot" },
   });
   assert.match(text, /^<message_sender>\nusername: grok\nuser_id: U-GROK\nuser_type: bot\n<\/message_sender>/);
   assert.match(text, /<message_content>\n下一句\n<\/message_content>/);
@@ -368,7 +368,7 @@ test("TC-AP10 rendered prompts expand key and the thread read usage", () => {
   const text = prompts.conversation({
     platform: "slack",
     adapter: adapterWithId,
-    inbound: { key: "slack-1-pi", chatId: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
+    inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", messageId: "T2", text: "hi" },
   });
   assert.match(text, /- `schedule`：排未来的 job/);
   assert.match(text, /- channel：C1/);
@@ -401,7 +401,7 @@ test("TC-P5 the first turn still fits the budget", () => {
       adapter,
       inbound: {
         key: "slack-1796000000000001-pi",
-        chatId: "C1",
+        channel: "C1",
         replyTo: "1796000000000001",
         botId: "pi",
         messageId: "1796000000000009",

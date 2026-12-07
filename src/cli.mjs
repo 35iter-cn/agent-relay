@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createConfig } from "./config.mjs";
+import { createConfig, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
 import { createCore } from "./runtime/core.mjs";
 import { acquireInstanceLock } from "./runtime/instance-lock.mjs";
-import { definePlatform, isPlatform, PLATFORMS } from "./platforms/contract.mjs";
+import { createPlatform } from "./platforms/slack.mjs";
 import { durationMs } from "./shared/duration.mjs";
 import { DEFAULT_RESTART_UNIT, RESTART_HEALTH_MS, RESTART_SPAWN_MS, RESTART_WAIT_MS } from "./shared/limits.mjs";
 import { readJson } from "./shared/json.mjs";
 import { localStamp } from "./shared/time.mjs";
-import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
+import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
@@ -26,11 +26,6 @@ export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
-
-export async function loadPlatform(platform, config, log) {
-  const module = await import(`./platforms/${platform}.mjs`);
-  return definePlatform(module.createPlatform({ config, log }));
-}
 
 import { parseFamily, runMain } from "./command.mjs";
 import { refuse } from "./shared/refuse.mjs";
@@ -59,8 +54,8 @@ export function promptPath(config, name) {
   return join(config.userPromptsDir, "jobs", String(name), "prompt.md");
 }
 
-export async function sendCommand(config, platform, command, { waitMs = COMMAND_WAIT_MS, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
-  const dir = ensurePrivateDir(config.commandDir(platform));
+export async function sendCommand(config, command, { waitMs = COMMAND_WAIT_MS, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const dir = ensurePrivateDir(config.commandDir());
   const file = join(dir, `${Date.now()}-${process.pid}.json`);
   const resultFile = `${file}.result`;
   writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, { encoding: "utf8", mode: 0o600 });
@@ -212,23 +207,17 @@ export async function readNoticeText(value, { stdin = process.stdin } = {}) {
   return { text: spec.trim() };
 }
 
-export async function emitNotice(config, platform, text, { title = "", group = "", chatId = null, threadTs = null, code = "N9000", at = Date.now(), log = createLog() } = {}) {
+export async function emitNotice(config, text, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = createLog() } = {}) {
   const head = messageText(code, at, title ? { title } : {});
   const sentAt = new Date(at).toISOString();
-  const sent = await sendCommand(config, platform, { op: "emit", head, text, group, chatId, threadTs, at: sentAt }).catch((error) => {
+  const sent = await sendCommand(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error) => {
     log("warn", "notice-command", String(error?.message ?? error));
     return { delivered: false };
   });
   if (sent.delivered) return { delivered: true };
-  const adapter = await loadPlatform(platform, config, log);
-  const posted = await adapter.postNotice(withHead(head, text), { group, chatId, threadTs });
-  return { delivered: false, messageId: posted?.messageId ?? null, chatId: posted?.chatId ?? null };
-}
-
-export function loopPlatform(flags, env = process.env) {
-  const explicit = typeof flags.platform === "string" ? flags.platform : "";
-  if (isPlatform(explicit)) return explicit;
-  return isPlatform(env.AGENT_RELAY_PLATFORM) ? env.AGENT_RELAY_PLATFORM : "";
+  const adapter = createPlatform({ config, log });
+  const posted = await adapter.postNotice(withHead(head, text), { group, channel, thread });
+  return { delivered: false, messageId: posted?.messageId ?? null, channel: posted?.channel ?? null };
 }
 
 export function readLoops(file) {
@@ -237,12 +226,13 @@ export function readLoops(file) {
 }
 
 /**
- * A bot id the platform's own table does not list is a typo, not a choice: the round
- * would run on the fallback worker and post under a bot that owns nothing. Platforms
- * without a bot table (`bots` absent) have nothing to check against, so they pass.
+ * A bot id the slack table does not list is a typo, not a choice: the round
+ * would run on the fallback worker and post under a bot that owns nothing. A
+ * config without the section has no table to check against; the daemon refuses
+ * to start on that anyway.
  */
-export function unknownBotProblem(config, platform, botId) {
-  const section = config?.platform?.(platform);
+export function unknownBotProblem(config, botId) {
+  const section = config?.slack;
   const table = section && typeof section === "object" ? section.bots : null;
   if (!table || typeof table !== "object") return null;
   const ids = Object.keys(table);
@@ -250,23 +240,20 @@ export function unknownBotProblem(config, platform, botId) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config, platforms, { all = false, nowMs = Date.now() } = {}) {
+export function listLoopRows(config, { all = false, nowMs = Date.now() } = {}) {
   const rows = [];
-  for (const platform of platforms) {
-    for (const loop of Object.values(readLoops(config.stateFile(platform)))) {
-      if (!all && loop.state === "deleted") continue;
-      const due = loopDueAt(loop);
-      rows.push({
-        platform,
-        id: loop.id,
-        state: loop.state,
-        schedule: `cron ${loop.cron ?? "-"}`,
-        due,
-        overMs: loop.state === "armed" && Number.isFinite(due) ? Math.max(0, nowMs - due) : 0,
-        lastOutcome: loop.lastOutcome ?? "-",
-        prompt: String(loop.promptFile ?? loop.prompt ?? ""),
-      });
-    }
+  for (const loop of Object.values(readLoops(config.stateFile()))) {
+    if (!all && loop.state === "deleted") continue;
+    const due = loopDueAt(loop);
+    rows.push({
+      id: loop.id,
+      state: loop.state,
+      schedule: `cron ${loop.cron ?? "-"}`,
+      due,
+      overMs: loop.state === "armed" && Number.isFinite(due) ? Math.max(0, nowMs - due) : 0,
+      lastOutcome: loop.lastOutcome ?? "-",
+      prompt: String(loop.promptFile ?? loop.prompt ?? ""),
+    });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
@@ -279,52 +266,49 @@ export function formatLoopRows(rows) {
   });
 }
 
-export function doctorLoopRows(config, platforms) {
+export function doctorLoopRows(config) {
   const allowedWarnings = new Set(["legacy-id", "inline-prompt-allowed", "skip-recent"]);
   const rows = [];
-  for (const platform of platforms) {
-    for (const loop of Object.values(readLoops(config.stateFile(platform)))) {
-      if (loop.state === "deleted") continue;
-      const id = String(loop.id ?? "");
-      const problems = [];
-      if (!isLoopId(id)) problems.push("bad-loop-id");
-      else if (/^loop-[a-z]+-\d+$/.test(id)) problems.push("legacy-id");
-      if (loop.promptFile) {
-        if (resolve(String(loop.promptFile)) !== resolve(canonicalPromptPath(config.configDir, id))) problems.push("prompt-file-not-canonical");
-        const refused = validatePromptFile(loop.promptFile);
-        if (refused) problems.push(refused);
-      } else if (String(loop.prompt ?? "").trim()) {
-        problems.push(loop.promptInline ? "inline-prompt-allowed" : "inline-prompt");
-      } else {
-        problems.push("empty-prompt");
-      }
-      if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
-      const botRefused = unknownBotProblem(config, platform, loopBotId(loop));
-      if (botRefused) problems.push(botRefused);
-      const skippedAt = Date.parse(loop.lastSkipAt ?? "");
-      if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000) problems.push("skip-recent");
-      const level = !problems.length ? "ok" : problems.every((item) => allowedWarnings.has(item)) ? "warn" : "fail";
-      rows.push({ platform, id, level, problems });
+  for (const loop of Object.values(readLoops(config.stateFile()))) {
+    if (loop.state === "deleted") continue;
+    const id = String(loop.id ?? "");
+    const problems = [];
+    if (!isLoopId(id)) problems.push("bad-loop-id");
+    else if (/^loop-[a-z]+-\d+$/.test(id)) problems.push("legacy-id");
+    if (loop.promptFile) {
+      if (resolve(String(loop.promptFile)) !== resolve(canonicalPromptPath(config.configDir, id))) problems.push("prompt-file-not-canonical");
+      const refused = validatePromptFile(loop.promptFile);
+      if (refused) problems.push(refused);
+    } else if (String(loop.prompt ?? "").trim()) {
+      problems.push(loop.promptInline ? "inline-prompt-allowed" : "inline-prompt");
+    } else {
+      problems.push("empty-prompt");
     }
+    if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
+    const botRefused = unknownBotProblem(config, loopBotId(loop));
+    if (botRefused) problems.push(botRefused);
+    const skippedAt = Date.parse(loop.lastSkipAt ?? "");
+    if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000) problems.push("skip-recent");
+    const level = !problems.length ? "ok" : problems.every((item) => allowedWarnings.has(item)) ? "warn" : "fail";
+    rows.push({ id, level, problems });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
 
-export function restartUnitFor(config, platform) {
+export function restartUnitFor(config) {
   const unit = config.options?.relay?.restart?.unit ?? DEFAULT_RESTART_UNIT;
-  return String(unit).replace("%p", platform);
+  return String(unit).replace("%p", PLATFORM);
 }
 
-export function readRestartSlot(config, platform) {
-  const state = readJson(config.stateFile(platform));
+export function readRestartSlot(config) {
+  const state = readJson(config.stateFile());
   return state?.restart ?? null;
 }
 
-// Every platform, one request each. A platform that cannot take one is reported and
-// the others still go: a fan-out has no rollback.
+// One request to the one daemon. A daemon that cannot take one is reported, not
+// hidden: the restart path has no rollback.
 export async function requestRestartAll(config, flags, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
-  const paths = deps.PLATFORMS ?? PLATFORMS;
   const fallbackWait = deps.waitMs ?? RESTART_WAIT_MS;
   let ask = fallbackWait;
   if (flags.wait === "0") ask = 0;
@@ -339,33 +323,27 @@ export async function requestRestartAll(config, flags, deps = {}) {
   const by = process.env.AGENT_RELAY_KEY ?? "";
   const lines = [];
   let code = 0;
-  for (const platform of paths) {
-    let sent = null;
-    try {
-      sent = await dispatch(config, platform, { op: "restart", waitMs: ask, reason: String(flags.reason ?? ""), by });
-    } catch (error) {
-      sent = { delivered: false };
-    }
-    if (sent?.result?.refused === "unknown-command") {
-      // The daemon predates this verb (it is the one being upgraded): nothing to queue.
-      const line = await restartDirectOrSkip(config, platform, deps, "daemon too old for this verb");
-      lines.push(`${platform}: ${line}`);
-      code = Math.max(code, 1);
-      continue;
-    }
-    if (sent?.result?.refused) {
-      lines.push(`${platform}: refused: ${sent.result.refused}`);
-      code = Math.max(code, 3);
-      continue;
-    }
-    if (!sent?.delivered) {
-      const line = await restartDirectOrSkip(config, platform, deps);
-      lines.push(`${platform}: ${line}`);
-      code = Math.max(code, 1);
-      continue;
-    }
+  let sent = null;
+  try {
+    sent = await dispatch(config, { op: "restart", waitMs: ask, reason: String(flags.reason ?? ""), by });
+  } catch (error) {
+    sent = { delivered: false };
+  }
+  if (sent?.result?.refused === "unknown-command") {
+    // The daemon predates this verb (it is the one being upgraded): nothing to queue.
+    const line = await restartDirectOrSkip(config, deps, "daemon too old for this verb");
+    lines.push(`${PLATFORM}: ${line}`);
+    code = Math.max(code, 1);
+  } else if (sent?.result?.refused) {
+    lines.push(`${PLATFORM}: refused: ${sent.result.refused}`);
+    code = Math.max(code, 3);
+  } else if (!sent?.delivered) {
+    const line = await restartDirectOrSkip(config, deps);
+    lines.push(`${PLATFORM}: ${line}`);
+    code = Math.max(code, 1);
+  } else {
     const { request, superseded } = sent.result;
-    lines.push(superseded ? `${platform}: superseded (request ${request} replaced ${superseded})` : `${platform}: queued (request ${request})`);
+    lines.push(superseded ? `${PLATFORM}: superseded (request ${request} replaced ${superseded})` : `${PLATFORM}: queued (request ${request})`);
   }
   process.stdout.write(`${lines.join("\n")}\n`);
   process.exitCode = code;
@@ -375,13 +353,12 @@ export async function requestRestartAll(config, flags, deps = {}) {
 // No daemon answered: nothing is running that we could wait for, so restart the unit —
 // detached, through the same executor, because this is exactly the first upgrade and the
 // unit we restart may be the one this command is running on.
-async function restartDirectOrSkip(config, platform, deps = {}, reason = "daemon not running") {
+async function restartDirectOrSkip(config, deps = {}, reason = "daemon not running") {
   const systemctl = deps.systemctl ?? createSystemctl();
-  const unit = restartUnitFor(config, platform);
+  const unit = restartUnitFor(config);
   const active = await systemctl("is-active", unit).catch(() => "");
   if (active !== "active") return `${reason}; unit not active, skipped`;
   const spawned = await spawnDetachedRestart({
-    platform,
     unit,
     request: 0,
     spawn: deps.spawn,
@@ -400,7 +377,6 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
 async function restartCommand({ verb, flags }, config, log, deps = {}) {
   const action = verb || "restart";
   if (flags.execute) {
-    const platform = typeof flags.platform === "string" ? flags.platform : "";
     const unit = typeof flags.unit === "string" && flags.unit ? flags.unit : "";
     const request = Number(flags.request ?? 0) || 0;
     if (!unit) {
@@ -421,60 +397,50 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
       process.exitCode = 0;
       return;
     }
-    if (platform) {
-      await emitNotice(config, platform, "", { group: "system", code: "E6001", log }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
-    }
+    await emitNotice(config, "", { group: "system", code: "E6001", log }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
     process.stderr.write(`restart failed (request ${request}): ${unit} is not active or MainPID did not change\n`);
     process.exitCode = 1;
     return;
   }
   if (action === "status") {
-    const paths = deps.PLATFORMS ?? PLATFORMS;
-    const lines = [];
-    for (const platform of paths) {
-      const slot = readRestartSlot(config, platform);
-      if (!slot) {
-        lines.push(`${platform}: nothing pending`);
-        continue;
-      }
+    const slot = readRestartSlot(config);
+    let line = `${PLATFORM}: nothing pending`;
+    if (slot) {
       const waited = slot.requestedAt ? Math.max(0, Math.round((Date.now() - Date.parse(slot.requestedAt)) / 60_000)) : 0;
       const deadline = slot.deadlineAt ? `deadline ${localStamp(Date.parse(slot.deadlineAt))}` : "no deadline";
-      if (slot.status === "pending") lines.push(`${platform}: request ${slot.seq} pending, ${waited} min waited, ${deadline}`);
-      else if (slot.status === "stopping") lines.push(`${platform}: request ${slot.seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`);
-      else if (slot.status === "done") lines.push(`${platform}: request ${slot.seq} done, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited, ${Number(slot.finishedJobs) || 0} round(s) finished`);
-      else lines.push(`${platform}: request ${slot.seq} ${slot.status}`);
+      if (slot.status === "pending") line = `${PLATFORM}: request ${slot.seq} pending, ${waited} min waited, ${deadline}`;
+      else if (slot.status === "stopping") line = `${PLATFORM}: request ${slot.seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`;
+      else if (slot.status === "done") line = `${PLATFORM}: request ${slot.seq} done, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited, ${Number(slot.finishedJobs) || 0} round(s) finished`;
+      else line = `${PLATFORM}: request ${slot.seq} ${slot.status}`;
     }
-    process.stdout.write(`${lines.join("\n")}\n`);
+    process.stdout.write(`${line}\n`);
     return;
   }
   if (action === "cancel") {
     const dispatch = deps.sendCommand ?? sendCommand;
-    const paths = deps.PLATFORMS ?? PLATFORMS;
-    const lines = [];
     let code = 0;
-    for (const platform of paths) {
-      let sent = null;
-      try {
-        sent = await dispatch(config, platform, { op: "restart-cancel", by: process.env.AGENT_RELAY_KEY ?? "" });
-      } catch (error) {
-        sent = { delivered: false };
-      }
-      if (sent?.result?.refused === "unknown-command") {
-        lines.push(`${platform}: old daemon; nothing to cancel`);
-        code = Math.max(code, 1);
-      } else if (sent?.result?.refused === "nothing-pending") {
-        lines.push(`${platform}: nothing pending`);
-      } else if (sent?.result?.refused) {
-        lines.push(`${platform}: refused: ${sent.result.refused}`);
-        code = Math.max(code, 3);
-      } else if (sent?.delivered) {
-        lines.push(`${platform}: cancelled (request ${sent.result.request ?? "-"})`);
-      } else {
-        lines.push(`${platform}: daemon not running; nothing to cancel`);
-        code = Math.max(code, 1);
-      }
+    let line = "";
+    let sent = null;
+    try {
+      sent = await dispatch(config, { op: "restart-cancel", by: process.env.AGENT_RELAY_KEY ?? "" });
+    } catch (error) {
+      sent = { delivered: false };
     }
-    process.stdout.write(`${lines.join("\n")}\n`);
+    if (sent?.result?.refused === "unknown-command") {
+      line = `${PLATFORM}: old daemon; nothing to cancel`;
+      code = Math.max(code, 1);
+    } else if (sent?.result?.refused === "nothing-pending") {
+      line = `${PLATFORM}: nothing pending`;
+    } else if (sent?.result?.refused) {
+      line = `${PLATFORM}: refused: ${sent.result.refused}`;
+      code = Math.max(code, 3);
+    } else if (sent?.delivered) {
+      line = `${PLATFORM}: cancelled (request ${sent.result.request ?? "-"})`;
+    } else {
+      line = `${PLATFORM}: daemon not running; nothing to cancel`;
+      code = Math.max(code, 1);
+    }
+    process.stdout.write(`${line}\n`);
     process.exitCode = code;
     return;
   }
@@ -495,35 +461,34 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   if (!verb) return refuse("action-required");
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
-  const platform = flags.platform;
-  if (!isPlatform(platform)) return refuse("bad-platform");
+  if (flags.platform !== undefined && flags.platform !== PLATFORM) return refuse("bad-platform");
   if (verb === "list") {
-    const lines = listJobs(config.stateFile(platform), typeof flags.key === "string" ? flags.key : null);
+    const lines = listJobs(config.stateFile(), typeof flags.key === "string" ? flags.key : null);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
   if (verb === "redeliver") {
     const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
     if (!target) return refuse("target-required");
-    const job = findRedeliverable(config.stateFile(platform), target);
+    const job = findRedeliverable(config.stateFile(), target);
     if (!job) {
       process.stderr.write("refused: nothing-to-redeliver\n");
       process.exitCode = 3;
       return;
     }
-    const sent = await dispatch(config, platform, { op: "redeliver", job: job.id, key: job.key });
+    const sent = await dispatch(config, { op: "redeliver", job: job.id, key: job.key });
     reportSent(sent, "redelivered");
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
   if (!id) return refuse("missing-id");
   if (verb === "cancel") {
-    const sent = await dispatch(config, platform, { op: "cancel-job", job: id });
+    const sent = await dispatch(config, { op: "cancel-job", job: id });
     reportSent(sent, "cancelled");
     return;
   }
   const text = positional.slice(1).join(" ").trim();
-  const sent = await dispatch(config, platform, { op: "restart-job", job: id, text });
+  const sent = await dispatch(config, { op: "restart-job", job: id, text });
   reportSent(sent, "restarted");
 }
 
@@ -539,28 +504,27 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   const action = verb || "create";
   if (flags.platform !== undefined) {
     refuse("unknown-flag --platform");
-    process.stderr.write("平台由 daemon 的 AGENT_RELAY_PLATFORM 决定，schedule 不再接受 --platform\n");
     return;
   }
-  const platform = isPlatform(env.AGENT_RELAY_PLATFORM) ? env.AGENT_RELAY_PLATFORM : "";
+  const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   if (action === "list") {
-    if (!isPlatform(platform)) return refuse("bad-platform");
-    const lines = listJobs(config.stateFile(platform), null).filter((line) => line.startsWith("scheduled\t"));
+    if (!active) return refuse("bad-platform");
+    const lines = listJobs(config.stateFile(), null).filter((line) => line.startsWith("scheduled\t"));
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
   if (action === "cancel") {
     const name = jobCancelName(flags, positional);
-    if (!isPlatform(platform)) return refuse("bad-platform");
+    if (!active) return refuse("bad-platform");
     if (!name) return refuse("name-required");
-    const sent = await dispatch(config, platform, { op: "cancel-schedule", name });
+    const sent = await dispatch(config, { op: "cancel-schedule", name });
     reportSent(sent, "cancelled");
     return;
   }
   if (action !== "create") return refuse("unknown-verb");
   const key = typeof flags.key === "string" ? flags.key : "";
   const name = jobCancelName(flags, []);
-  if (!isPlatform(platform)) return refuse("bad-platform");
+  if (!active) return refuse("bad-platform");
   if (!key) return refuse("key-required");
   if (!name) return refuse("name-required");
   if (process.stdin.isTTY) {
@@ -574,13 +538,13 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   const prompt = stdin.text.trim();
   const refused =
     (stdin.overflow ? "too-long" : null) ??
-    precheckSchedule(config.stateFile(platform), { key, name, prompt, taken: existsSync(promptPath(config, name)) });
+    precheckSchedule(config.stateFile(), { key, name, prompt, taken: existsSync(promptPath(config, name)) });
   if (refused) {
     process.stderr.write(`refused: ${refused}\n`);
     process.exitCode = 3;
     return;
   }
-  const sent = await dispatch(config, platform, {
+  const sent = await dispatch(config, {
     op: "schedule",
     key,
     name,
@@ -592,12 +556,12 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if (!reportSent(sent, `scheduled\t${promptPath(config, name)}`)) return;
 }
 
-async function serve(platform, config, log) {
+async function serve(config, log) {
   ensurePrivateDir(config.configDir);
   ensurePrivateDir(config.logDir);
-  const lock = acquireInstanceLock({ dir: config.configDir, platform });
+  const lock = acquireInstanceLock({ dir: config.configDir });
   if (!lock) {
-    log("error", "serve-lock", `another instance already serves ${platform} (${config.configDir})`);
+    log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);
     process.exit(1);
   }
   const release = () => lock.release();
@@ -617,7 +581,7 @@ async function serve(platform, config, log) {
       process.exit(0);
     });
   }
-  const adapter = await loadPlatform(platform, config, log);
+  const adapter = createPlatform({ config, log });
   core = createCore({ adapter, config });
   core.pruneLogs();
   setInterval(() => core.pruneLogs(), 86_400_000).unref();
@@ -661,14 +625,12 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
   if (!verb) return refuse("action-required");
   if (!LOOP_ACTIONS.has(verb)) return refuse("unknown-verb");
   const dispatch = deps.sendCommand ?? sendCommand;
-  const send = async (command, platform) => {
-    const sent = await dispatch(config, platform, command);
+  const send = async (command) => {
+    const sent = await dispatch(config, command);
     reportSent(sent, "delivered");
   };
   if (verb === "list") {
-    const platform = typeof flags.platform === "string" ? flags.platform : "";
-    const platforms = isPlatform(platform) ? [platform] : PLATFORMS;
-    const rows = listLoopRows(config, platforms, { all: Boolean(flags.all) });
+    const rows = listLoopRows(config, { all: Boolean(flags.all) });
     const lines = formatLoopRows(rows);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
@@ -692,9 +654,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     return;
   }
   if (verb === "doctor") {
-    const platform = typeof flags.platform === "string" ? flags.platform : "";
-    const platforms = isPlatform(platform) ? [platform] : PLATFORMS;
-    const rows = doctorLoopRows(config, platforms);
+    const rows = doctorLoopRows(config);
     const lines = rows.map((row) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     process.exitCode = rows.some((row) => row.level === "fail") ? 3 : 0;
@@ -707,12 +667,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     }
   }
   if (verb === "create") {
-    const platform = loopPlatform(flags, deps.env ?? process.env);
-    if (!isPlatform(platform)) {
-      refuse("bad-platform");
-      return;
-    }
-    const loops = readLoops(config.stateFile(platform));
+    const loops = readLoops(config.stateFile());
     const source = loopPromptFlags(flags);
     if (source.error) {
       refuse(source.error);
@@ -725,14 +680,14 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
       return;
     }
     const cron = typeof flags.cron === "string" ? flags.cron : null;
-    const id = loopIdForSlug(slug, platform);
+    const id = loopIdForSlug(slug);
     const title = typeof flags.title === "string" ? flags.title.trim() : null;
     const botId = typeof flags.bot === "string" ? flags.bot.trim() : "";
     const refused =
       validateSchedule({ cron }) ??
       (slug ? validateSlug(slug) : "slug-required") ??
       validateBotId(botId) ??
-      unknownBotProblem(config, platform, botId) ??
+      unknownBotProblem(config, botId) ??
       validateLoopTitle(title) ??
       validateLoopPromptSource({ id, prompt: source.prompt, promptFile: source.promptFile, configDir: config.configDir, allowInline });
     if (refused) {
@@ -756,7 +711,6 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
         botId,
         createdBy: process.env.AGENT_RELAY_KEY ?? null,
       },
-      platform,
     );
     return;
   }
@@ -764,12 +718,11 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     refuse("missing-id");
     return;
   }
-  const owner = platformOfLoopId(id);
-  if (!isPlatform(owner)) {
+  if (!isLoopId(id)) {
     refuse("bad-loop-id");
     return;
   }
-  const target = readLoops(config.stateFile(owner))[id];
+  const target = readLoops(config.stateFile())[id];
   if (!target || target.state === "deleted") {
     refuse("not-found");
     return;
@@ -791,12 +744,12 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     return;
   }
   if (verb === "run") {
-    await send({ op: "loop-run", id }, owner);
+    await send({ op: "loop-run", id });
     return;
   }
   if (verb === "pause" || verb === "resume" || verb === "delete") {
     const state = verb === "pause" ? "paused" : verb === "resume" ? "armed" : "deleted";
-    await send({ op: "loop-state", id, state }, owner);
+    await send({ op: "loop-state", id, state });
     return;
   }
   if (verb === "update") {
@@ -816,7 +769,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     }
     if (flags.bot !== undefined) {
       const botId = String(flags.bot ?? "").trim();
-      const refused = validateBotId(botId) ?? unknownBotProblem(config, owner, botId);
+      const refused = validateBotId(botId) ?? unknownBotProblem(config, botId);
       if (refused) {
         refuse(refused);
         return;
@@ -853,7 +806,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
       }
       command.title = title;
     }
-    await send(command, owner);
+    await send(command);
     return;
   }
   refuse("unknown-verb");
@@ -865,7 +818,7 @@ async function noticeCommand({ verb, positional, flags }, config, log) {
     const id = positional[0] ?? "";
     if (unknown) return refuse(`unknown-flag --${unknown}`);
     if (!id) return refuse("notice-id-required");
-    const notice = readNotice(config.stateFile("slack"), id);
+    const notice = readNotice(config.stateFile(), id);
     if (!notice) return refuse("no-payload");
     const body = String(notice.text ?? "").trim();
     const prompt = String(notice.prompt ?? "").trim();
@@ -877,16 +830,16 @@ async function noticeCommand({ verb, positional, flags }, config, log) {
   if (unknown) return refuse(`unknown-flag --${unknown}`);
   const title = typeof flags.title === "string" ? flags.title.trim() : "";
   const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
-  const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
+  const thread = typeof flags.thread === "string" ? flags.thread.trim() : "";
   const { text, error } = await readNoticeText(flags.text);
   if (error || !text) return refuse(error ?? "text-required");
-  const target = resolveNoticeTarget(config, { channel, threadTs, state: readJson(config.stateFile("slack"), null) });
+  const target = resolveNoticeTarget(config, { channel, thread, state: readJson(config.stateFile(), null) });
   if (target.refused) return refuse(target.refused);
-  const result = await emitNotice(config, "slack", text, {
+  const result = await emitNotice(config, text, {
     title,
     group: target.group ?? "",
-    chatId: target.chatId ?? null,
-    threadTs: threadTs || null,
+    channel: target.channel ?? null,
+    thread: thread || null,
     log,
   });
   process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
@@ -905,11 +858,10 @@ export async function main(argv = process.argv.slice(2)) {
   const config = createConfig();
   await runMain(argv, {
     serve: async ({ positional }) => {
-      const [platform] = positional;
-      if (!isPlatform(platform)) return refuse("bad-platform");
-      await serve(platform, config, log);
+      if (positional[0] !== undefined && positional[0] !== PLATFORM) return refuse("bad-platform");
+      await serve(config, log);
     },
-    platforms: () => process.stdout.write(`${PLATFORMS.join("\n")}\n`),
+    platforms: () => process.stdout.write(`${PLATFORM}\n`),
     stall: stallCommand,
     job: (parsed) => jobCommand(parsed, config, log),
     schedule: (parsed) => scheduleCommand(parsed, config, log),

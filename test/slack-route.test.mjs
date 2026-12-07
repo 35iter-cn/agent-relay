@@ -120,8 +120,8 @@ test("TC-MB8 membership cache intersects channel members with configured bots", 
   const calls = [];
   const cache = createMemberCache({
     bots,
-    listMembers: async (channelId) => {
-      calls.push(channelId);
+    listMembers: async (channel) => {
+      calls.push(channel);
       return new Set(["UPI", "UHUMAN", "USOMEONE"]);
     },
   });

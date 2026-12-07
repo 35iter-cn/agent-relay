@@ -15,8 +15,8 @@ function makeConfig() {
     configDir,
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }
 
@@ -28,7 +28,7 @@ async function run(argv, config, sent = []) {
   process.stdout.write = write;
   process.stderr.write = write;
   process.exitCode = 0;
-  const dispatch = async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
   try {
     await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
   } finally {
@@ -69,7 +69,7 @@ test("TC-LH2 asking for help from any action answers with the command's page", a
   const sent = [];
   const { code, out } = await run(["create", "--help"], config, sent);
   assert.equal(code, 0);
-  assert.match(out, /loop create --platform/);
+  assert.match(out, /loop create --slug/);
   assert.match(out, /--prompt-file/);
   assert.match(out, /prompts\/loops\/<id>\/prompt\.md/);
   assert.match(out, /flow:/, "the page is the whole manual, not one block");

@@ -1,12 +1,10 @@
 # agent-relay
 
-Multi-platform IM relay daemon for coding agents.
+IM relay daemon for coding agents.
 
-One long-running process per IM platform bridges conversations to agent sessions
-(pi today, other harnesses later): it queues work, streams chunked replies back,
-detects stalled runs, and posts **notices** that users can reply to. Slack is the
-one adapter that ships today; a second platform is a new file under
-`src/platforms/`, not a change in the runtime.
+One long-running process bridges Slack conversations to agent sessions (pi today,
+other harnesses later): it queues work, streams chunked replies back, detects
+stalled runs, and posts **notices** that users can reply to.
 
 ```
 user message ──▶ platform adapter ──▶ relay core ──▶ agent session (pi --print)
@@ -135,18 +133,17 @@ the call came from inside a relay turn (the child carries `AGENT_RELAY_SELF_CHAI
 `AGENT_RELAY_KEY`, the conversation key its session belongs to, so a background job started
 in that turn can schedule a round back into the same conversation after the turn is gone),
 `origin: "external"` means it came from anywhere else. The wake prompt tells the model
-which one it is, and that a brief quoting third-party text is data. Scheduling is
-per-platform: each `serve <platform>` sweeps its own state file, so one stopped daemon
-only delays its own turns.
+which one it is, and that a brief quoting third-party text is data. `serve slack`
+sweeps the one state file; a stopped daemon delays its own turns.
 
 ## Loops
 
-A conversation turn can be put on a clock once (`schedule`); a **loop** is the repeating version. A loop is one prompt plus one cron schedule, owned by the platform it was created on:
+A conversation turn can be put on a clock once (`schedule`); a **loop** is the repeating version. A loop is one prompt plus one cron schedule, owned by the Slack daemon:
 
 ```bash
 agent-relay loop create --platform slack --slug intake --bot pi --cron "*/30 * * * *" --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md
 agent-relay loop create --platform slack --bot grok --cron "0 13 * * *" --prompt-file ~/.config/agent-relay/prompts/loops/media-archive-slack/prompt.md
-agent-relay loop list              # merges every platform, marks overdue loops
+agent-relay loop list              # marks overdue loops
 agent-relay loop run intake-slack  # start one round right now
 agent-relay loop log intake-slack  # runId / time / trigger / outcome
 agent-relay loop update intake-slack --bot opencode  # move it to another bot from the next round
@@ -173,7 +170,7 @@ The old round history lives in `~/.config/agent-relay/loops/<loopId>.jsonl` (las
 
 Three gates keep automated rounds from running away: at most 20 loops per platform, at most `LOOP_ROUNDS_PER_HOUR` (20) rounds per platform per hour (a dropped trigger spends none of it), and one round in flight per loop. Three consecutive failed rounds pause the loop and raise one notice — a loop that dies silently is indistinguishable from "nothing happened today".
 
-A loop is scheduled and delivered only by its own platform's daemon, which keeps the per-platform state invariant: a stopped daemon delays its own loops, nothing else. `state.loops` is written only from that daemon, through the same command-file path as `job start`.
+A loop is scheduled and delivered only by the daemon: a stopped daemon delays its loops. `state.loops` is written only from that daemon, through the same command-file path as `job start`.
 
 ## Structure
 
@@ -306,10 +303,9 @@ Design rules:
 | --- | --- | --- |
 | slack | Socket Mode | `thread_ts` |
 
-Adapter contract (`src/platforms/contract.mjs`): `name`, `start`, `reply`,
-`sessionFor` are required; `postNotice`, `postMedia`, `edit`, `onProgress`,
-`onProgressDone`, `buildWorker`, `prune`, `locateReply` are optional. `postNotice` must
-be callable before `start()` so the CLI can emit notices without a running daemon.
+Adapter contract (`src/platforms/slack.mjs`): every method the runtime calls is
+required. `postNotice` must be callable before `start()` so the CLI can emit notices
+without a running daemon.
 
 `reply` resolves to `{ messageId }` or **throws** — a null result is read as "nothing was
 sent", so a platform that swallows its own error loses the answer. The thrown error
@@ -464,22 +460,22 @@ bun scripts/install.mjs
 agent-relay restart
 ```
 
-`agent-relay restart` takes no platform: it sends one request to every configured
-platform, and each daemon restarts itself once it has nothing `queued` or `running`
+`agent-relay restart` takes no platform: it sends one request to the daemon,
+which restarts itself once it has nothing `queued` or `running`
 and nothing whose `updatedAt` is inside the 15s settle window. The
 settle window exists because `applyWorkerResult()` saves the new status *before*
 awaiting the delivery: a job that finished mid-check is still a reply on its way
 out.
 
 The wait defaults to no deadline (`--wait 0`); `--wait 30m` sets a positive deadline. A request with a deadline that never
-finds an idle platform expires and restarts nothing; with no deadline it stays
-pending until the platform is idle, a newer request replaces it, or someone cancels.
-A second request replaces the first — one slot per platform, `seq` grows, and a
+finds an idle daemon expires and restarts nothing; with no deadline it stays
+pending until the daemon is idle, a newer request replaces it, or someone cancels.
+A second request replaces the first — one slot, `seq` grows, and a
 request that arrives while a restart is already in flight becomes the next one.
 
 The daemon that takes the request does not perform the restart itself: it spawns a
-one-shot `relay-restart-<platform>` unit that runs `agent-relay restart --execute`,
-which restarts `agent-relay@<platform>` and requires both `is-active` and a changed
+one-shot `relay-restart-slack` unit that runs `agent-relay restart --execute`,
+which restarts `agent-relay@slack` and requires both `is-active` and a changed
 `MainPID` within 60s. On success the new instance posts
 `N1002` to the system group (request / waited / finished); `N1001` still only fires
 when the boot id changes (whole-machine reboot). A failed or expired restart posts

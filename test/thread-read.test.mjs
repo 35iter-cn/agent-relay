@@ -14,7 +14,7 @@ function fakeConfig() {
   const configDir = mkdtempSync(join(tmpdir(), "relay-threads-"));
   return {
     configDir,
-    platform: () => ({ bots: { pi: { botToken: "xoxb-test", botUser: BOT }, grok: { botToken: "xoxb-grok", botUser: "UBOTGROK" } } }),
+    slack: { bots: { pi: { botToken: "xoxb-test", botUser: BOT }, grok: { botToken: "xoxb-grok", botUser: "UBOTGROK" } } },
   };
 }
 
@@ -90,7 +90,7 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
   const first = replyFetch([
     { ok: true, messages: [msg("1796189699.000001", "第一条"), msg("1796189700.000002", "我自己发的", BOT)], has_more: false },
   ]);
-  const one = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: first.fetchFn });
+  const one = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.slack.bots, config, fetchFn: first.fetchFn });
   assert.equal(one.ok, true);
   assert.deepEqual(one.messages.map((m) => m.content), ["第一条", "我自己发的"]);
   assert.deepEqual(one.messages.map((m) => m.user_type), ["human", "bot"]);
@@ -104,14 +104,14 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
       has_more: false,
     },
   ]);
-  const two = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: second.fetchFn });
+  const two = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.slack.bots, config, fetchFn: second.fetchFn });
   assert.deepEqual(two.messages.map((m) => m.content), ["新消息", "我又回了一条"], "the bot's own reply is visible on the next read");
   assert.deepEqual(two.messages.map((m) => m.user_type), ["human", "bot"]);
   assert.equal(two.latest, "1796189702.000004");
   assert.match(second.calls[0].init.body, /oldest=1796189700\.000002/, "only new messages are fetched");
 
   const third = replyFetch([]);
-  const three = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.platform().bots, config, fetchFn: third.fetchFn });
+  const three = await readThread({ channel: "C1", thread: "1796189699.000001", botId: "pi", bots: config.slack.bots, config, fetchFn: third.fetchFn });
   assert.deepEqual(three.messages, [], "a re-read never repeats what the cursor already passed");
   assert.equal(three.cursor, "1796189702.000004", "the cursor never moves backwards");
 
@@ -123,9 +123,9 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
 test("TC-MB25 a failed fetch still answers from cache and says it is stale", async () => {
   const config = fakeConfig();
   const good = replyFetch([{ ok: true, messages: [msg("1.0", "缓存里的")], has_more: false }]);
-  await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn: good.fetchFn });
+  await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn: good.fetchFn });
   const failing = () => Promise.reject(new Error("network down"));
-  const result = await readThread({ channel: "C1", thread: "1.0", botId: "grok", bots: config.platform().bots, config, fetchFn: failing });
+  const result = await readThread({ channel: "C1", thread: "1.0", botId: "grok", bots: config.slack.bots, config, fetchFn: failing });
   assert.equal(result.ok, true);
   assert.equal(result.stale, true);
   assert.deepEqual(result.messages.map((m) => m.content), ["缓存里的"], "grok reads the same cache with its own cursor");
@@ -134,7 +134,7 @@ test("TC-MB25 a failed fetch still answers from cache and says it is stale", asy
 test("TC-MB26 an unreadable thread answers in the same shape instead of throwing", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: false, error: "thread_not_found" }]);
-  const result = await readThread({ channel: "C1", thread: "9.9", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  const result = await readThread({ channel: "C1", thread: "9.9", botId: "pi", bots: config.slack.bots, config, fetchFn });
   assert.equal(result.ok, false);
   assert.match(result.error, /thread_not_found/);
   assert.match(result.hint, /不要重试/);
@@ -179,7 +179,7 @@ test("TC-MB31 authors read as username + user_id; mentions stay in Slack form", 
       has_more: false,
     },
   ], { UHAO: "Hao", UOTHER: "Ross" });
-  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn });
   assert.equal(out.messages[0].username, "Hao", "a human author reads as a name");
   assert.equal(out.messages[0].user_id, "UHAO");
   assert.equal(out.messages[0].user_type, "human");
@@ -200,7 +200,7 @@ test("TC-MB31 authors read as username + user_id; mentions stay in Slack form", 
 test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to a guess", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "<@UGHOST> 在吗")], has_more: false }], {});
-  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.platform().bots, config, fetchFn });
+  const out = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn });
   assert.equal(out.messages[0].username, "unknown");
   assert.equal(out.messages[0].user_id, "UHAO");
   assert.equal(out.messages[0].user_type, "human");
@@ -223,7 +223,7 @@ test("TC-MB43 a wake round reads up to A; a later round still sees B", async () 
     channel: "C1",
     thread: "1796189699.000001",
     botId: "pi",
-    bots: config.platform().bots,
+    bots: config.slack.bots,
     config,
     through: "1796189699.000001",
     fetchFn: first.fetchFn,
@@ -237,7 +237,7 @@ test("TC-MB43 a wake round reads up to A; a later round still sees B", async () 
     channel: "C1",
     thread: "1796189699.000001",
     botId: "pi",
-    bots: config.platform().bots,
+    bots: config.slack.bots,
     config,
     through: "1796189700.000002",
     fetchFn: second.fetchFn,

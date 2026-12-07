@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -423,13 +424,14 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
     ...(relay ? { options: { relay } } : {}),
   };
-  writeJsonAtomic(config.stateFile("fake"), emptyState());
+  writeJsonAtomic(config.stateFile(), emptyState());
   const replies = [];
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 2000,
@@ -441,7 +443,7 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     replyRules: "RULES",
     sessionFor: (key) => `fs-${key}`,
     reply: async (inbound, text) => {
-      replies.push({ key: inbound.key, text, chatId: inbound.chatId, replyTo: inbound.replyTo });
+      replies.push({ key: inbound.key, text, channel: inbound.channel, replyTo: inbound.replyTo });
       return { messageId: `m-${replies.length}` };
     },
     postNotice: async () => ({ messageId: "n1" }),
@@ -463,7 +465,7 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
 }
 
 function inbound(overrides = {}) {
-  return { key: "th-abc", session: "fs-th-abc", dedupeId: "m1", authorId: "u-ok", text: "hello", chatId: "C1", replyTo: "T1", messageId: "M1", ...overrides };
+  return { key: "th-abc", session: "fs-th-abc", dedupeId: "m1", authorId: "u-ok", text: "hello", channel: "C1", replyTo: "T1", messageId: "M1", ...overrides };
 }
 
 async function until(predicate, { timeoutMs = 2_000, stepMs = 5 } = {}) {

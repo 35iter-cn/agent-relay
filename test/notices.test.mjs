@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, normalizeReply, truncatePrompt } from "../src/notices/service.mjs";
-import { chatIdForThread, resolveNoticeTarget } from "../src/notices/target.mjs";
+import { channelForThread, resolveNoticeTarget } from "../src/notices/target.mjs";
 import { withHead } from "../src/notices/title.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
@@ -16,14 +16,11 @@ test("matchNotice resolves a reply id to the newest matching notice only", () =>
   const notices = {
     "ntc-1": { id: "ntc-1", platform: "slack", messageId: "m-1", sentAt: iso(1) },
     "ntc-2": { id: "ntc-2", platform: "slack", messageId: "m-1", sentAt: iso(2) },
-    "ntc-3": { id: "ntc-3", platform: "feishu", messageId: "m-9", sentAt: iso(3) },
     "ntc-4": { id: "ntc-4", platform: "slack", messageId: null, sentAt: iso(4) },
   };
-  assert.equal(matchNotice(notices, "slack", ["m-1"]).id, "ntc-2");
-  assert.equal(matchNotice(notices, "slack", ["m-2"]), null);
-  assert.equal(matchNotice(notices, "slack", []), null);
-  assert.equal(matchNotice(notices, "slack", ["m-9"]), null, "a notice from the retired channel and the reply id from the live one never match");
-  assert.equal(matchNotice(notices, "feishu", ["m-9"]).id, "ntc-3", "a stored notice keeps its own platform");
+  assert.equal(matchNotice(notices, ["m-1"]).id, "ntc-2");
+  assert.equal(matchNotice(notices, ["m-2"]), null);
+  assert.equal(matchNotice(notices, []), null);
 });
 
 test("TC-NT3 a conversation binding keeps no text or prompt, a prompt notice keeps both", async () => {
@@ -80,7 +77,7 @@ test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", as
     now: () => now(),
   });
   const notice = await service.emit({ head: "N3001:2026-10-26T20:00:00+08:00 任务卡住了", text: "stall", group: "system", botId: "grok" });
-  assert.deepEqual(options[0], { group: "system", botId: "grok", threadTs: null });
+  assert.deepEqual(options[0], { group: "system", botId: "grok", thread: null });
   assert.equal(notice.botId, "grok");
 });
 
@@ -128,7 +125,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
   assert.equal(notice.prompt, "杀掉或继续");
   assert.equal(notice.code, "N2001");
   assert.deepEqual(Object.keys(state.notices["ntc-1"]).sort(), ["code", "id", "messageId", "platform", "prompt", "sentAt", "text"]);
-  assert.equal(notice.chatId, null);
+  assert.equal(notice.channel, null);
   assert.equal(service.match(["m-42"]).id, "ntc-1");
 
   writeJsonAtomic(file, state);
@@ -148,11 +145,6 @@ test("emit without text is rejected and an over-long prompt is truncated and log
   assert.ok(logs.some((line) => line.includes("truncated")));
 });
 
-test("emit fails loudly when the platform cannot post notices", async () => {
-  const service = createNoticeService({ state: emptyState(), save: () => {}, adapter: { name: "fake" }, now });
-  await assert.rejects(() => service.emit({ text: "hi" }), /cannot post notices/);
-});
-
 test("TC-NT9 a root notice keeps its own ts as the reply target; threading is opt-in", async () => {
   const state = emptyState();
   const calls = [];
@@ -165,28 +157,28 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
   };
   const service = createNoticeService({ state, save: () => {}, adapter, now });
   const notice = await service.emit({ text: "卡住了" });
-  assert.deepEqual(calls[0][1], { group: "", threadTs: null });
+  assert.deepEqual(calls[0][1], { group: "", thread: null });
   assert.equal(notice.thread, undefined);
   assert.equal(service.match([notice.messageId]).id, notice.id);
 
-  const threaded = await service.emit({ text: "thread 内提示", threadTs: "1792558000.000100" });
-  assert.deepEqual(calls[1][1], { group: "", threadTs: "1792558000.000100" });
+  const threaded = await service.emit({ text: "thread 内提示", thread: "1792558000.000100" });
+  assert.deepEqual(calls[1][1], { group: "", thread: "1792558000.000100" });
   assert.equal(service.match(["1792558000.000100"]), null, "a reply in that thread carries the root, not the notice's own ts");
 });
 
 test("TC-NT14 a notice target is a configured group, a channel id, or the thread's own channel", () => {
   const configDir = mkdtempSync(join(tmpdir(), "relay-target-"));
-  const config = { configDir, platform: () => ({ groups: { system: "CCHANSYS", hours: "CCHANHOURS" }, defaultGroup: "system" }) };
+  const config = { configDir, slack: { groups: { system: "CCHANSYS", hours: "CCHANHOURS" }, defaultGroup: "system" } };
 
   assert.deepEqual(resolveNoticeTarget(config, { channel: "hours" }), { group: "hours" }, "a configured group name stays a group");
-  assert.deepEqual(resolveNoticeTarget(config, { channel: "CCHANMAIN" }), { chatId: "CCHANMAIN" }, "a channel id is the chatId");
+  assert.deepEqual(resolveNoticeTarget(config, { channel: "CCHANMAIN" }), { channel: "CCHANMAIN" }, "a channel id is the channel");
   assert.deepEqual(resolveNoticeTarget(config, { channel: "typo" }), { refused: "bad-channel" }, "neither is refused, never the default group");
   assert.deepEqual(resolveNoticeTarget(config, {}), {}, "no target means the default group");
 
-  const state = { convs: { "slack-1796189699000001-pi": { chatId: "CCHANCONV" }, "th-other": { chatId: "CCHANOTHER" } } };
+  const state = { convs: { "slack-1796189699000001-pi": { channel: "CCHANCONV" }, "th-other": { channel: "CCHANOTHER" } } };
   assert.deepEqual(
-    resolveNoticeTarget(config, { threadTs: "1796189699.000001", state }),
-    { chatId: "CCHANCONV" },
+    resolveNoticeTarget(config, { thread: "1796189699.000001", state }),
+    { channel: "CCHANCONV" },
     "state.convs names the thread's channel",
   );
 
@@ -196,24 +188,24 @@ test("TC-NT14 a notice target is a configured group, a channel id, or the thread
     JSON.stringify({ channel: "CCHANCACHE", thread: "1796000000.000002" }),
   );
   assert.deepEqual(
-    resolveNoticeTarget(config, { threadTs: "1796000000.000002", state }),
-    { chatId: "CCHANCACHE" },
+    resolveNoticeTarget(config, { thread: "1796000000.000002", state }),
+    { channel: "CCHANCACHE" },
     "the threads cache answers when no conversation owns the thread",
   );
-  assert.equal(chatIdForThread({ state, configDir }, "1796000000.000002"), "CCHANCACHE");
+  assert.equal(channelForThread({ state, configDir }, "1796000000.000002"), "CCHANCACHE");
   assert.deepEqual(
-    resolveNoticeTarget(config, { threadTs: "111.000001", state }),
+    resolveNoticeTarget(config, { thread: "111.000001", state }),
     { refused: "thread-unresolved" },
     "an unknown thread is refused, not rerouted",
   );
   assert.deepEqual(
-    resolveNoticeTarget(config, { channel: "hours", threadTs: "111.000001", state }),
+    resolveNoticeTarget(config, { channel: "hours", thread: "111.000001", state }),
     { group: "hours" },
     "an explicit channel wins over thread resolution",
   );
 });
 
-test("TC-NT15 emit forwards chatId to postNotice and stores the posted channel", async () => {
+test("TC-NT15 emit forwards channel to postNotice and stores the posted channel", async () => {
   const options = [];
   const service = createNoticeService({
     state: emptyState(),
@@ -222,7 +214,7 @@ test("TC-NT15 emit forwards chatId to postNotice and stores the posted channel",
       name: "slack",
       postNotice: async (text, opts = {}) => {
         options.push(opts);
-        return { messageId: `m-${options.length}`, chatId: opts.chatId };
+        return { messageId: `m-${options.length}`, channel: opts.channel };
       },
     },
     now: () => now(),
@@ -230,10 +222,10 @@ test("TC-NT15 emit forwards chatId to postNotice and stores the posted channel",
   const notice = await service.emit({
     head: "N9000:2026-10-26T20:00:00+08:00 外部通知",
     text: "thread 内",
-    chatId: "CCHANCONV",
+    channel: "CCHANCONV",
     group: "system",
-    threadTs: "1796189699.000001",
+    thread: "1796189699.000001",
   });
-  assert.deepEqual(options[0], { chatId: "CCHANCONV", group: "system", threadTs: "1796189699.000001" });
-  assert.equal(notice.chatId, "CCHANCONV");
+  assert.deepEqual(options[0], { channel: "CCHANCONV", group: "system", thread: "1796189699.000001" });
+  assert.equal(notice.channel, "CCHANCONV");
 });

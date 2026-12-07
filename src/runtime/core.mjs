@@ -45,7 +45,7 @@ import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
@@ -128,7 +128,7 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = createStateStore({ file: config.stateFile(adapter.name), log, onWrite: deps.onStateWrite ?? null });
+  const store = createStateStore({ file: config.stateFile(), log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
@@ -165,7 +165,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
-  const commandDir = config.commandDir(adapter.name);
+  const commandDir = config.commandDir();
   ensurePrivateDir(logDir);
   ensurePrivateDir(commandDir);
 
@@ -574,8 +574,8 @@ export function createCore({ adapter, config, deps = {} }) {
 
   // A restart is a request the platform records, not a shell command: the daemon
   // knows when its own rounds are done, and the new instance closes the loop.
-  function restartUnit(platform) {
-    return String(restartOpts.unit ?? "agent-relay@%p").replace("%p", platform);
+  function restartUnit() {
+    return String(restartOpts.unit ?? "agent-relay@%p").replace("%p", adapter.name);
   }
 
   function busyCounts() {
@@ -654,8 +654,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function spawnRestartUnit(request) {
     return spawnDetachedRestart({
-      platform: adapter.name,
-      unit: restartUnit(adapter.name),
+      unit: restartUnit(),
       request,
       spawn,
       log,
@@ -757,15 +756,15 @@ export function createCore({ adapter, config, deps = {} }) {
       let result = { ok: true };
       try {
         if (command.op === "emit") {
-          const threadTs = String(command.threadTs ?? "").trim() || null;
+          const thread = String(command.thread ?? "").trim() || null;
           const direct = {
-            chatId: String(command.chatId ?? "").trim() || null,
+            channel: String(command.channel ?? "").trim() || null,
             group: String(command.group ?? "").trim(),
           };
           // A bare emit that names only a thread has to find the thread's channel;
           // if nothing knows it, refuse instead of rerouting to the default group.
-          const target = !direct.chatId && !direct.group && threadTs
-            ? resolveNoticeTarget(config, { threadTs, state })
+          const target = !direct.channel && !direct.group && thread
+            ? resolveNoticeTarget(config, { thread, state })
             : direct;
           if (target.refused) {
             result = { ok: false, refused: target.refused };
@@ -775,9 +774,9 @@ export function createCore({ adapter, config, deps = {} }) {
               text: command.text ?? "",
               prompt: command.prompt ?? "",
               reply: command.reply ?? null,
-              chatId: target.chatId ?? null,
+              channel: target.channel ?? null,
               group: target.group ?? "",
-              threadTs,
+              thread,
               at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
             });
           }
@@ -883,7 +882,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
-    const base = { platform: adapter.name, adapter, inbound };
+    const base = { adapter, inbound };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
@@ -912,7 +911,7 @@ export function createCore({ adapter, config, deps = {} }) {
       };
       return typeof built?.then === "function" ? built.then(render) : render(built);
     }
-    if (!full) return spawnWorker(job, entry, inbound, prompts.turnMessage({ platform: adapter.name, adapter, inbound }), false);
+    if (!full) return spawnWorker(job, entry, inbound, prompts.turnMessage({ adapter, inbound }), false);
     const built = buildPrompt(job, entry, full);
     const run = (prompt) => {
       if (String(prompt ?? "").trim()) return spawnWorker(job, entry, inbound, prompt, true);
@@ -1003,7 +1002,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function startProgress(job) {
     const existing = progressPromises.get(job.id);
     if (existing) return existing;
-    const progressPromise = Promise.resolve(adapter.onProgress?.(ctxOf(job)))
+    const progressPromise = Promise.resolve(adapter.onProgress(ctxOf(job)))
       .then((progress) => {
         if (!progress) return null;
         job.progress = progress;
@@ -1026,7 +1025,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (pending) await pending.catch(() => null);
     progressPromises.delete(job.id);
     try {
-      await adapter.onProgressDone?.(ctxOf(job));
+      await adapter.onProgressDone(ctxOf(job));
     } catch (error) {
       log("warn", "progress-done", String(error?.message ?? error));
     }
@@ -1256,15 +1255,15 @@ export function createCore({ adapter, config, deps = {} }) {
     const entry = state.convs[key];
     if (!entry || !inbound) return;
     entry.deliveryCtx = {
-      chatId: inbound.chatId ?? entry.chatId ?? null,
+      channel: inbound.channel ?? entry.channel ?? null,
       replyTo: inbound.replyTo ?? null,
       messageId: inbound.messageId ?? null,
-      threadId: inbound.threadId ?? null,
+      thread: inbound.thread ?? null,
       botId: inbound.botId ?? null,
       authorId: inbound.authorId ?? null,
       channelPost: inbound.channelPost ?? null,
     };
-    if (inbound.chatId) entry.chatId = inbound.chatId;
+    if (inbound.channel) entry.channel = inbound.channel;
   }
 
   function deliveryInboundFor(key) {
@@ -1273,10 +1272,10 @@ export function createCore({ adapter, config, deps = {} }) {
     return {
       key,
       session: entry?.session ?? key,
-      chatId: ctx.chatId ?? entry?.chatId ?? null,
+      channel: ctx.channel ?? entry?.channel ?? null,
       replyTo: ctx.replyTo ?? null,
       messageId: ctx.messageId ?? null,
-      threadId: ctx.threadId ?? null,
+      thread: ctx.thread ?? null,
       botId: ctx.botId ?? null,
       authorId: ctx.authorId ?? null,
       channelPost: ctx.channelPost ?? null,
@@ -1572,7 +1571,7 @@ export function createCore({ adapter, config, deps = {} }) {
       AGENT_RELAY_KEY: key,
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
-      ...(inbound?.chatId ? { AGENT_RELAY_CHANNEL: String(inbound.chatId) } : {}),
+      ...(inbound?.channel ? { AGENT_RELAY_CHANNEL: String(inbound.channel) } : {}),
       ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
     };
   }
@@ -2027,7 +2026,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function mediaFor(job) {
-    if (typeof adapter.postMedia !== "function") return null;
     const media = extractMedia(job.answer ?? "");
     return media.files.length || media.invalid.length ? media : null;
   }
@@ -2035,11 +2033,11 @@ export function createCore({ adapter, config, deps = {} }) {
   function conversationTarget(key) {
     if (!key) return null;
     const entry = state.convs[key];
-    if (entry?.messageId) return { messageId: String(entry.messageId), chatId: entry.chatId ?? null };
+    if (entry?.messageId) return { messageId: String(entry.messageId), channel: entry.channel ?? null };
     const noticePrefix = "notice-";
     if (String(key).startsWith(noticePrefix)) {
       const messageId = state.notices?.[String(key).slice(noticePrefix.length)]?.messageId;
-      if (messageId) return { messageId: String(messageId), chatId: entry?.chatId ?? null };
+      if (messageId) return { messageId: String(messageId), channel: entry?.channel ?? null };
     }
     return null;
   }
@@ -2049,7 +2047,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!bound) return job.inbound?.replyTo ?? null;
     const recorded = conversationTarget(bound);
     if (recorded) return recorded.messageId;
-    return typeof adapter.resolveThread === "function" ? adapter.resolveThread(bound) : null;
+    return adapter.resolveThread(bound);
   }
 
   function sendContext(job) {
@@ -2057,17 +2055,15 @@ export function createCore({ adapter, config, deps = {} }) {
     const bound = job.inbound?.boundKey ? conversationTarget(job.inbound.boundKey) : null;
     return {
       ...ctx,
-      chatId: ctx.chatId ?? bound?.chatId ?? state.convs?.[job.key]?.chatId ?? null,
+      channel: ctx.channel ?? bound?.channel ?? state.convs?.[job.key]?.channel ?? null,
       replyTo: ctx.replyTo ?? deliveryTarget(job),
     };
   }
 
   async function deliverParts(job) {
-    const canEdit = typeof adapter.edit === "function";
-    const canLocate = typeof adapter.locateReply === "function";
     const media = mediaFor(job);
     if (job.answer == null && !media) return;
-    const plan = planParts({ answer: media ? media.text : job.answer ?? "", parts: job.parts, chunkLimit: adapter.chunkLimit, canEdit, media });
+    const plan = planParts({ answer: media ? media.text : job.answer ?? "", parts: job.parts, chunkLimit: adapter.chunkLimit, canEdit: true, media });
     for (const step of plan) {
       if (step.action === "skip") continue;
       // Before any part touches the platform, the state that decided it is on disk — and
@@ -2075,7 +2071,7 @@ export function createCore({ adapter, config, deps = {} }) {
       flush();
       try {
         if (step.action === "locate-or-send") {
-          const located = canLocate ? await adapter.locateReply(sendContext(job), { text: step.text, since: step.since }) : null;
+          const located = await adapter.locateReply(sendContext(job), { text: step.text, since: step.since });
           if (located) {
             job.parts = [...job.parts.filter((part) => part.i !== step.i), { i: step.i, messageId: String(located), hash: hashOf(step.text), sentAt: isoNow(), located: true }];
             job.updatedAt = isoNow();
@@ -2083,7 +2079,7 @@ export function createCore({ adapter, config, deps = {} }) {
             appendLog({ event: "delivery-located", job: job.id, key: job.key, part: step.i, messageId: String(located) });
             continue;
           }
-          appendLog({ event: canLocate ? "delivery-locate-missed" : "delivery-no-locator", job: job.id, key: job.key, part: step.i });
+          appendLog({ event: "delivery-locate-missed", job: job.id, key: job.key, part: step.i });
         }
         if (step.kind === "media") {
           const posted = await adapter.postMedia(sendContext(job), step.files);
@@ -2183,7 +2179,7 @@ export function createCore({ adapter, config, deps = {} }) {
       answer: media ? media.text : job.answer,
       parts: job.parts ?? [],
       chunkLimit: adapter.chunkLimit,
-      canEdit: typeof adapter.edit === "function",
+      canEdit: true,
       media,
     });
     const kinds = new Set();
@@ -2253,7 +2249,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function startJob(job) {
     const entry = state.convs[job.key] ?? { session: job.session, rootText: job.inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
-    entry.chatId = job.inbound.chatId ?? entry.chatId ?? null;
+    entry.channel = job.inbound.channel ?? entry.channel ?? null;
     entry.activeJob = job.id;
     state.convs[job.key] = entry;
     job.status = "running";
@@ -2375,7 +2371,6 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function recover() {
     migrateScheduledPrompts();
-    const canEdit = typeof adapter.edit === "function";
     let touched = 0;
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set();
@@ -2388,7 +2383,7 @@ export function createCore({ adapter, config, deps = {} }) {
           if (job.progress || (job.receipts ?? []).length) {
             if (job.progress) {
               try {
-                await adapter.onProgressDone?.(ctxOf(job));
+                await adapter.onProgressDone(ctxOf(job));
               } catch (error) {
                 log("warn", "progress-done", String(error?.message ?? error));
               }
@@ -2400,7 +2395,7 @@ export function createCore({ adapter, config, deps = {} }) {
           continue;
         }
         if (job.instanceId === instanceId) continue;
-        const action = nextAction(job, { canEdit, chunkLimit: adapter.chunkLimit, media: mediaFor(job), readStartTicks, probeAlive });
+        const action = nextAction(job, { canEdit: true, chunkLimit: adapter.chunkLimit, media: mediaFor(job), readStartTicks, probeAlive });
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
@@ -2577,21 +2572,21 @@ export function createCore({ adapter, config, deps = {} }) {
       return {
         key: job.key,
         session: entry.session,
-        chatId: entry.chatId ?? null,
-        threadTs: adapter.resolveThread?.(job.key) ?? entry.messageId ?? job.inbound?.replyTo ?? null,
+        channel: entry.channel ?? null,
+        thread: adapter.resolveThread(job.key) ?? entry.messageId ?? job.inbound?.replyTo ?? null,
       };
     }
     // Any other round key (a loop round) has no conversation to continue: it belongs to
     // the thread its own last message opened, and that thread gets a fresh session.
     const noticeId = /^notice-(.+)$/.exec(String(job.key ?? ""))?.[1];
-    const threadTs = entry?.messageId
+    const thread = entry?.messageId
       ?? (noticeId ? state.notices?.[noticeId]?.messageId : null)
       ?? job.inbound?.replyTo
-      ?? adapter.resolveThread?.(job.key)
+      ?? adapter.resolveThread(job.key)
       ?? null;
-    if (!threadTs) return { error: "E4002" };
-    const key = adapter.sessionFor(threadTs, botId);
-    return { key, session: adapter.sessionFor(key, botId), chatId: entry?.chatId ?? null, threadTs };
+    if (!thread) return { error: "E4002" };
+    const key = adapter.sessionFor(thread, botId);
+    return { key, session: adapter.sessionFor(key, botId), channel: entry?.channel ?? null, thread };
   }
 
   async function failScheduledRound(job, code) {
@@ -2606,7 +2601,7 @@ export function createCore({ adapter, config, deps = {} }) {
       await notices.emit({
         head: messageText(code, at),
         group: SYSTEM_GROUP,
-        chatId: job.inbound?.chatId ?? null,
+        channel: job.inbound?.channel ?? null,
         botId: botIdOfJob(job),
         at,
       });
@@ -2641,8 +2636,8 @@ export function createCore({ adapter, config, deps = {} }) {
         ...job.inbound,
         key: target.key,
         session: target.session,
-        chatId: target.chatId ?? job.inbound?.chatId ?? null,
-        replyTo: target.threadTs,
+        channel: target.channel ?? job.inbound?.channel ?? null,
+        replyTo: target.thread,
       };
     }
     if (keyIsBusy(job.key)) {
@@ -2662,7 +2657,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS } = {}) {
-    if (typeof adapter.selfContext !== "function") return { rejected: "platform" };
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     if (!state.convs[key]) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
@@ -2673,7 +2667,6 @@ export function createCore({ adapter, config, deps = {} }) {
     const parsed = Date.parse(dueAt ?? "");
     const at = Number.isFinite(parsed) ? parsed : now();
     const context = adapter.selfContext(key);
-    if (!context) return { rejected: "platform" };
     let promptFile;
     try {
       promptFile = writePromptFile(String(name), body);
@@ -2768,9 +2761,9 @@ export function createCore({ adapter, config, deps = {} }) {
       dedupeId: runId,
       text: header,
       rootText: header,
-      chatId: null,
+      channel: null,
       messageId: null,
-      threadId: null,
+      thread: null,
       replyTo: null,
       attachments: [],
       botId: ownerBot,
@@ -2850,7 +2843,7 @@ export function createCore({ adapter, config, deps = {} }) {
         const entry = state.convs[job.key];
         if (entry) {
           if (notice.messageId) entry.messageId = String(notice.messageId);
-          if (notice.chatId) entry.chatId = String(notice.chatId);
+          if (notice.channel) entry.channel = String(notice.channel);
         }
         job.status = "done";
         job.answer = undefined;
@@ -2985,8 +2978,7 @@ export function createCore({ adapter, config, deps = {} }) {
   async function applyLoopCommand(command) {
     const op = String(command.op ?? "");
     const loops = state.loops;
-    const platform = platformOfLoopId(command.id);
-    /** The bots this platform actually configured. No table (tests, bot-less platforms) means nothing to check. */
+    /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {
       const table = adapter.bots;
       return table && typeof table === "object" && Object.keys(table).length ? table : null;
@@ -2994,7 +2986,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const botProblem = (botId) => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
     if (op === "loop-create") {
       const id = String(command.id ?? "");
-      if (!isLoopId(id) || platformOfLoopId(id) !== adapter.name) return { op, refused: "bad-loop-id" };
+      if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
       const promptFile = String(command.promptFile ?? "").trim();
       const allowInline = Boolean(command.promptInline);
       const refused =
@@ -3164,9 +3156,8 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function addReceipt(inbound, key = inbound.key ?? null) {
-    if (typeof adapter.addReceipt !== "function") return null;
     try {
-      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, chatId: inbound.chatId ?? null, threadId: inbound.threadId ?? null, key });
+      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, channel: inbound.channel ?? null, thread: inbound.thread ?? null, key });
       return receipt ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null } : null;
     } catch (error) {
       log("warn", "receipt-add", String(error?.message ?? error));
@@ -3182,9 +3173,9 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         // The channel and bot travel with the receipt: by now the job's inbound context is gone,
         // and a platform's fallback channel is its default group, not this message's.
-        await adapter.removeReceipt?.({
+        await adapter.removeReceipt({
           messageId: receipt.messageId ?? null,
-          chatId: receipt.chatId ?? job.inbound?.chatId ?? null,
+          channel: receipt.channel ?? job.inbound?.channel ?? null,
           botId: receipt.botId ?? job.inbound?.botId ?? null,
           key: job.key,
           receipt,
@@ -3430,7 +3421,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const jobs = pruneState(state, now());
       if (jobs) save();
       try {
-        const pruned = adapter.prune?.();
+        const pruned = adapter.prune();
         if (pruned && typeof pruned.catch === "function") pruned.catch((error) => log("warn", "prune", String(error?.message ?? error)));
       } catch (error) {
         log("warn", "prune", String(error?.message ?? error));

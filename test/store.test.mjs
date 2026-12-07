@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -106,14 +107,15 @@ function coreHarness() {
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  const file = config.stateFile("fake");
+  const file = config.stateFile();
   writeFileSync(file, JSON.stringify(emptyState()));
   const events = [];
   const replies = [];
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 4000,
@@ -140,7 +142,7 @@ function coreHarness() {
 
 test("TC-CO3 one turn coalesces its saves into two writes, and the outcome is on disk", async () => {
   const { core, file, flushes, saves } = coreHarness();
-  await core.handle({ key: "th-co", session: "fs-th-co", dedupeId: "m1", authorId: "u-ok", text: "hello", chatId: "c1" });
+  await core.handle({ key: "th-co", session: "fs-th-co", dedupeId: "m1", authorId: "u-ok", text: "hello", channel: "c1" });
   await sleep(30);
   const job = Object.values(core.state.jobs)[0];
   assert.equal(job.status, "done");

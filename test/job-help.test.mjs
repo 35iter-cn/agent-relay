@@ -14,8 +14,8 @@ function makeConfig() {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }
 
@@ -27,7 +27,7 @@ async function run(argv, config, sent = []) {
   process.stdout.write = write;
   process.stderr.write = write;
   process.exitCode = 0;
-  const dispatch = async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
   try {
     await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
   } finally {
@@ -58,8 +58,8 @@ test("TC-JH2 one page per command, and no help verb survives", async () => {
   const sent = [];
   const page = await run(["cancel", "--help"], config, sent);
   assert.equal(page.code, 0);
-  assert.match(page.out, /job cancel --platform/);
-  assert.match(page.out, /job restart --platform/, "one page carries every action");
+  assert.match(page.out, /job cancel <job-id>/);
+  assert.match(page.out, /job restart <job-id>/, "one page carries every action");
   assert.equal(sent.length, 0, "asking for help dispatches nothing");
   const removed = await run(["help", "cancel"], config, sent);
   assert.equal(removed.code, 3);
@@ -110,7 +110,7 @@ test("TC-JH5 schedule takes --help as a question, not as a create", async () => 
   process.stderr.write = write;
   process.exitCode = 0;
   const sent = [];
-  const dispatch = async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
   let code = null;
   try {
     await handleScheduleCommand(["--help"], config, () => {}, { sendCommand: dispatch, env: {} });
@@ -137,7 +137,7 @@ test("TC-JH4 the job page and the dispatch table hold the same verbs", () => {
 function stateWith(jobs) {
   const config = makeConfig();
   mkdirSync(config.configDir, { recursive: true });
-  writeFileSync(config.stateFile("slack"), JSON.stringify({ jobs }));
+  writeFileSync(config.stateFile(), JSON.stringify({ jobs }));
   return config;
 }
 
@@ -149,7 +149,7 @@ test("TC-RD3 redeliver sends the failed job id to the daemon and reports it", as
   const { code, out } = await run(["redeliver", "--platform", "slack", "th-abc"], config, sent);
   assert.equal(code, 0);
   assert.match(out, /redelivered/);
-  assert.deepEqual(sent, [{ platform: "slack", command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
+  assert.deepEqual(sent, [{ command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
 });
 
 test("TC-RD3b a job id may be given instead of the conversation key", async () => {

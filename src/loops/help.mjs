@@ -5,16 +5,16 @@ const PROMPT_DIR = "~/.config/agent-relay/prompts/loops/<id>/prompt.md";
 export const LOOP_VERBS = [
   {
     verb: "create",
-    usage: 'loop create --platform <p> --slug <name> --bot <id> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
+    usage: 'loop create --slug <name> --bot <id> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
     detail: [
-      "--slug <name>    required; the id becomes <name>-<platform>, so \"intake\" → intake-slack",
-      "--bot <id>       required; the bot that runs and posts this loop, one this platform configured",
+      "--slug <name>    required; the id becomes <name>-slack, so \"intake\" → intake-slack",
+      "--bot <id>       required; the bot that runs and posts this loop, one of this relay's bots",
       "--prompt-file    the canonical path only, read fresh every round:",
       `                 ${PROMPT_DIR}`,
       "--prompt <text>  inline text in place of a file, paired with --allow-inline",
       "--title <text>   the name in each message header, ≤80 bytes, defaults to the loop id",
     ],
-    example: `agent-relay loop create --platform slack --slug intake --bot pi --cron "0 9 * * 1-5" \\
+    example: `agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5" \\
     --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md`,
   },
   {
@@ -31,9 +31,9 @@ export const LOOP_VERBS = [
   },
   {
     verb: "list",
-    usage: "loop list [--platform <p>] [--all]",
-    detail: ["every platform when --platform is omitted; --all keeps the deleted ones too"],
-    example: "agent-relay loop list --platform slack",
+    usage: "loop list [--all]",
+    detail: ["--all keeps the deleted and paused ones too"],
+    example: "agent-relay loop list",
   },
   { verb: "show", usage: "loop show <id>", detail: ["definition, state, next due point and the last round"], example: "agent-relay loop show intake-slack" },
   {
@@ -59,12 +59,12 @@ export const LOOP_VERBS = [
   { verb: "delete", usage: "loop delete <id>", detail: ["gone from the list; the round history stays on disk"], example: "agent-relay loop delete intake-slack" },
   {
     verb: "doctor",
-    usage: "loop doctor [--platform <p>]",
+    usage: "loop doctor",
     detail: [
       "read-only audit: id shape, canonical prompt path, a non-empty file, a schedule that still resolves",
       "prints <id>\\t<ok|warn|fail>\\t<problems>; exit 3 when anything fails",
     ],
-    example: "agent-relay loop doctor --platform slack",
+    example: "agent-relay loop doctor",
   },
 ];
 
@@ -74,7 +74,7 @@ const SECTIONS = [
     lines: [
       "mkdir -p ~/.config/agent-relay/prompts/loops/intake-slack",
       "$EDITOR ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md    # one line, see prompt:",
-      'agent-relay loop create --platform slack --slug intake --bot pi --cron "0 9 * * 1-5"',
+      'agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5"',
       "agent-relay loop run intake-slack        # prove one round before trusting the schedule",
       "agent-relay loop log intake-slack        # then read what it actually said",
     ],

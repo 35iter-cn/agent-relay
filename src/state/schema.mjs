@@ -1,7 +1,31 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 const LEGACY_THREAD_KEY = /^\d{10}\.\d+$/;
 const LEGACY_SESSION = /^slack-(\d+)$/;
+
+/** `chatId`/`threadId`/`threadTs` became `channel`/`thread`; state written before that keeps the old keys. */
+function migrateNaming(state) {
+  const rename = (record, from, to) => {
+    if (!record || record[from] === undefined || record[to] !== undefined) return;
+    record[to] = record[from];
+    delete record[from];
+  };
+  for (const entry of Object.values(state.convs ?? {})) {
+    if (!entry) continue;
+    rename(entry, "chatId", "channel");
+    if (entry.deliveryCtx) {
+      rename(entry.deliveryCtx, "chatId", "channel");
+      rename(entry.deliveryCtx, "threadId", "thread");
+    }
+  }
+  for (const job of Object.values(state.jobs ?? {})) {
+    if (!job) continue;
+    rename(job.inbound, "chatId", "channel");
+    rename(job.inbound, "threadId", "thread");
+    for (const receipt of job.receipts ?? []) rename(receipt, "chatId", "channel");
+  }
+  for (const notice of Object.values(state.notices ?? {})) rename(notice, "chatId", "channel");
+}
 
 function migrateConversationKeys(state) {
   const convs = state.convs ?? {};
@@ -133,6 +157,7 @@ export function upgradeState(state) {
     bindLegacyConversations(next);
     migrateJobs(next.jobs);
     if (from === undefined || from < 6) migrateConversationKeys(next);
+    if (from === undefined || from < 7) migrateNaming(next);
     next.meta.schemaVersion = SCHEMA_VERSION;
   }
   return next;

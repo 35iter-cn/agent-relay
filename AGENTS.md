@@ -67,7 +67,7 @@ The install comes before the restart, and the order is load-bearing: `pull` land
 `package.json` and `bun.lock`, and a daemon that starts before `node_modules` matches
 cannot resolve a runtime dependency — systemd retries a boot that cannot succeed.
 
-`agent-relay restart` sends one request to every platform; each daemon waits until it
+`agent-relay restart` sends one request to the daemon; it waits until it
 has nothing queued or running, so the turn that asked for the restart finishes first.
 `--wait 0` waits with no deadline; a second request replaces the first. The restart
 itself kills that platform's sessions, new messages included, until it is back.
@@ -78,7 +78,7 @@ itself kills that platform's sessions, new messages included, until it is back.
 | --- | --- |
 | `src/runtime/core.mjs` | job lifecycle, stall detection, termination, delivery |
 | `src/jobs/` | job model, leases, delivery planning, session signals |
-| `src/platforms/` | one adapter per IM platform |
+| `src/platforms/` | the Slack adapter + shared helpers |
 | `src/workers/` | harness adapters (`pi`, `grok`, `omp`, `opencode`); shared ACP in `acp.mjs`, the opencode HTTP client in `opencode-server.mjs` |
 | `src/prompts/` | prompt templates; a same-named file under `~/.config/agent-relay/prompts/` wins |
 | `src/state/`, `src/notices/` | state schema + atomic store, replyable notices |

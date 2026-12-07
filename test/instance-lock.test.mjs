@@ -11,7 +11,7 @@ function dir() {
 
 test("the first instance takes the lock and writes its pid", () => {
   const base = dir();
-  const lock = acquireInstanceLock({ dir: base, platform: "slack", pid: 4242 });
+  const lock = acquireInstanceLock({ dir: base, pid: 4242 });
   assert.ok(lock);
   assert.equal(lock.file, join(base, "serve-slack.pid"));
   assert.equal(readFileSync(lock.file, "utf8"), "4242\n");
@@ -21,26 +21,25 @@ test("the first instance takes the lock and writes its pid", () => {
 
 test("a live holder blocks a second instance", () => {
   const base = dir();
-  assert.ok(acquireInstanceLock({ dir: base, platform: "slack", pid: 4242, alive: () => true }));
-  assert.equal(acquireInstanceLock({ dir: base, platform: "slack", pid: 5151, alive: () => true }), null);
+  assert.ok(acquireInstanceLock({ dir: base, pid: 4242, alive: () => true }));
+  assert.equal(acquireInstanceLock({ dir: base, pid: 5151, alive: () => true }), null);
 });
 
 test("a stale pid file is reclaimed", () => {
   const base = dir();
-  writeFileSync(lockFileFor(base, "probe"), "999999\n");
-  const lock = acquireInstanceLock({ dir: base, platform: "probe", pid: 5151, alive: () => false });
+  writeFileSync(lockFileFor(base), "999999\n");
+  const lock = acquireInstanceLock({ dir: base, pid: 5151, alive: () => false });
   assert.ok(lock);
   assert.equal(readFileSync(lock.file, "utf8"), "5151\n");
 });
 
-test("locks are per platform and released cleanly", () => {
+test("the lock is released cleanly", () => {
   const base = dir();
-  const slack = acquireInstanceLock({ dir: base, platform: "slack", pid: 4242, alive: () => true });
-  const probe = acquireInstanceLock({ dir: base, platform: "probe", pid: 4242, alive: () => true });
-  assert.ok(slack && probe);
-  slack.release();
-  assert.equal(existsSync(slack.file), false);
-  assert.ok(acquireInstanceLock({ dir: base, platform: "slack", pid: 7777, alive: () => true }));
+  const held = acquireInstanceLock({ dir: base, pid: 4242, alive: () => true });
+  assert.ok(held);
+  held.release();
+  assert.equal(existsSync(held.file), false);
+  assert.ok(acquireInstanceLock({ dir: base, pid: 7777, alive: () => true }));
 });
 
 test("the default liveness probe treats missing and own pids correctly", () => {

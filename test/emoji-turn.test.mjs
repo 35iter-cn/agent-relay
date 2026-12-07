@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -92,13 +93,14 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  writeJsonAtomic(config.stateFile("fake"), emptyState());
+  writeJsonAtomic(config.stateFile(), emptyState());
   const reactions = [];
   const w = controllableWorker({ steerable });
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 2000,
@@ -111,16 +113,16 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     sessionFor: (key) => `fs-${key}`,
     reply: async () => ({ messageId: "out-1" }),
     postNotice: async () => ({ messageId: "n1" }),
-    addReceipt: async ({ messageId, chatId }) => {
-      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, chatId });
-      return { messageId, name: PROGRESS_EMOJI, chatId };
+    addReceipt: async ({ messageId, channel }) => {
+      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, channel });
+      return { messageId, name: PROGRESS_EMOJI, channel };
     },
     removeReceipt: async ({ receipt }) => {
       reactions.push({ op: "remove", name: receipt?.name ?? PROGRESS_EMOJI, messageId: receipt?.messageId });
     },
-    onProgress: async ({ messageId, chatId }) => {
+    onProgress: async ({ messageId, channel }) => {
       if (progressDelay) await new Promise((r) => setTimeout(r, progressDelay));
-      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, chatId });
+      reactions.push({ op: "add", name: PROGRESS_EMOJI, messageId, channel });
       return { mode: "reaction", messageId, name: PROGRESS_EMOJI };
     },
     onProgressDone: async ({ progress }) => {
@@ -145,7 +147,7 @@ const conversation = (key, over = {}) => ({
   key,
   session: `fs-${key}`,
   authorId: "u-ok",
-  chatId: "C1",
+  channel: "C1",
   replyTo: "T1",
   ...over,
 });

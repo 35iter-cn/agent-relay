@@ -1,10 +1,11 @@
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { PLATFORM } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 
-export function lockFileFor(dir, platform) {
-  return join(dir, `serve-${platform}.pid`);
+export function lockFileFor(dir) {
+  return join(dir, `serve-${PLATFORM}.pid`);
 }
 
 export function isProcessAlive(pid, probe = (target) => process.kill(target, 0)) {
@@ -17,9 +18,9 @@ export function isProcessAlive(pid, probe = (target) => process.kill(target, 0))
   }
 }
 
-export function acquireInstanceLock({ dir, platform, pid = process.pid, alive = isProcessAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync } = {}) {
+export function acquireInstanceLock({ dir, pid = process.pid, alive = isProcessAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync } = {}) {
   ensurePrivateDir(dir);
-  const file = lockFileFor(dir, platform);
+  const file = lockFileFor(dir);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const fd = open(file, "wx", 0o600);

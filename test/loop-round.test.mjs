@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -50,13 +51,14 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const seeded = { ...emptyState(), ...state };
-  writeJsonAtomic(config.stateFile("fake"), seeded);
+  writeJsonAtomic(config.stateFile(), seeded);
   const replies = [];
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 4000,
@@ -104,7 +106,7 @@ const agoMinutes = (minutes) => new Date(Date.now() - minutes * 60_000).toISOStr
 
 function seededLoop(overrides = {}) {
   return {
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     prompt: "看我的 open PR 有没有 CI 挂掉",
     cron: "*/10 * * * *",
     state: "armed",
@@ -122,33 +124,33 @@ function seededLoop(overrides = {}) {
 }
 
 test("TC-LR1 a due loop starts a round in a fresh session and posts it to the channel", async () => {
-  const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() } } });
+  const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() } } });
   assert.equal(await core.startDueLoops(), 1);
   await settle();
   const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   assert.ok(job);
-  assert.equal(job.key, "loop-fake-1-r1");
-  assert.equal(job.session, "fs-loop-fake-1-r1");
-  assert.equal(core.state.loops["loop-fake-1"].lastRound, 1);
-  assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "ok");
+  assert.equal(job.key, "loop-slack-1-r1");
+  assert.equal(job.session, "fs-loop-slack-1-r1");
+  assert.equal(core.state.loops["loop-slack-1"].lastRound, 1);
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
   assert.equal(replies.length, 1);
   assert.equal(replies[0].key, "notice");
-  assert.equal(replies[0].text, "loop-fake-1 · 第 1 轮\n轮次输出");
+  assert.equal(replies[0].text, "loop-slack-1 · 第 1 轮\n轮次输出");
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
   assert.equal(notice.messageId, replies[0].messageId);
   assert.equal(notice.reply, undefined, "a result notice is a handover, not a resumed round");
   assert.match(notice.text, /轮次输出/, "an unbound notice keeps the delivered body");
-  assert.equal(core.state.loops["loop-fake-1"].lastMessageId, replies[0].messageId);
+  assert.equal(core.state.loops["loop-slack-1"].lastMessageId, replies[0].messageId);
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -156,36 +158,36 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR2 the round prompt carries the loop prompt and never the previous output", async () => {
   const { core, adapter, prompts } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ lastRound: 4, lastRunId: "loop-fake-1-r4", lastRunAt: agoMinutes(30), lastOutcome: "ok" }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ lastRound: 4, lastRunId: "loop-slack-1-r4", lastRunAt: agoMinutes(30), lastOutcome: "ok" }) } },
     spawn: () => fakeChild({ stdout: "第二轮输出" }),
   });
   await core.startDueLoops();
@@ -193,17 +195,17 @@ test("TC-LR2 the round prompt carries the loop prompt and never the previous out
   assert.equal(prompts().length, 1);
   assert.match(prompts()[0], /PROMPT-BEGIN/);
   assert.match(prompts()[0], /PROMPT-BEGIN\n看我的 open PR 有没有 CI 挂掉\nPROMPT-END/);
-  assert.doesNotMatch(prompts()[0], /loop-fake-1-r4/);
+  assert.doesNotMatch(prompts()[0], /loop-slack-1-r4/);
   assert.doesNotMatch(prompts()[0], /第二轮输出/);
-  assert.equal(core.state.convs["loop-fake-1-r5"].session, "fs-loop-fake-1-r5");
+  assert.equal(core.state.convs["loop-slack-1-r5"].session, "fs-loop-slack-1-r5");
   assert.equal(typeof adapter.sessionFor, "function");
 });
 
 test("TC-LR3 replying to a round message starts a new conversation on the notice thread", async () => {
-  const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() } } });
+  const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() } } });
   await core.startDueLoops();
   await settle();
-  const roundKey = "loop-fake-1-r1";
+  const roundKey = "loop-slack-1-r1";
   assert.equal(replies.length, 1);
   const roundJob = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   await core.handle({
@@ -212,7 +214,7 @@ test("TC-LR3 replying to a round message starts a new conversation on the notice
     dedupeId: "reply-1",
     authorId: "u-ok",
     text: "那个卡住的 PR 重试了吗？",
-    chatId: "c1",
+    channel: "c1",
     replyIds: [replies[0].messageId],
   });
   await settle();
@@ -234,43 +236,43 @@ test("TC-LR4 a round still running keeps the next tick from starting another one
     child.kill = () => {};
     return child;
   };
-  const { core } = harness({ state: { loops: { "loop-fake-1": seededLoop() } }, spawn: hanging });
-  core.state.loops["loop-fake-1"].lastRunAt = agoMinutes(30);
+  const { core } = harness({ state: { loops: { "loop-slack-1": seededLoop() } }, spawn: hanging });
+  core.state.loops["loop-slack-1"].lastRunAt = agoMinutes(30);
   const started = await core.startDueLoops();
   assert.equal(started, 1);
-  core.state.loops["loop-fake-1"].lastRunAt = agoMinutes(30);
+  core.state.loops["loop-slack-1"].lastRunAt = agoMinutes(30);
   const second = await core.startDueLoops();
   assert.equal(second, 0);
-  assert.ok(core.state.loops["loop-fake-1"].lastSkipAt, "the dropped trigger is recorded");
+  assert.ok(core.state.loops["loop-slack-1"].lastSkipAt, "the dropped trigger is recorded");
   assert.equal(Object.values(core.state.jobs).filter((job) => job.kind === "loop").length, 1);
 });
 
 test("TC-LR5 three failed rounds pause the loop and raise one notice", async () => {
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "boom", code: 1 }),
   });
   for (let round = 0; round < 3; round += 1) {
-    core.state.loops["loop-fake-1"].lastRunAt = agoMinutes(30);
+    core.state.loops["loop-slack-1"].lastRunAt = agoMinutes(30);
     await core.startDueLoops();
     await settle();
   }
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(loop.failStreak, 3);
   assert.equal(loop.state, "paused");
   const pauseNotices = Object.values(core.state.notices).filter((notice) => notice.code === "N2001");
   assert.equal(pauseNotices.length, 1);
-  assert.match(pauseNotices[0].text, /^N2001:.* loop 已暂停\nloop-fake-1$/m);
+  assert.match(pauseNotices[0].text, /^N2001:.* loop 已暂停\nloop-slack-1$/m);
 });
 
 test("TC-LR6 a round whose notice has no message id is failed and never bound", async () => {
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: { postNotice: async () => ({}) },
   });
   await core.startDueLoops();
   await settle();
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(loop.lastOutcome, "failed");
   assert.equal(loop.failStreak, 1);
   assert.equal(loop.lastMessageId, null);
@@ -278,9 +280,9 @@ test("TC-LR6 a round whose notice has no message id is failed and never bound", 
 
 test("TC-LR7 the hourly round budget skips the tick and warns once", async () => {
   const stamps = Array.from({ length: 20 }, () => agoMinutes(5));
-  const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() }, meta: { schemaVersion: 3, jobSeq: 0, noticeSeq: 0, loopRoundStamps: stamps } } });
+  const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() }, meta: { schemaVersion: 3, jobSeq: 0, noticeSeq: 0, loopRoundStamps: stamps } } });
   assert.equal(await core.startDueLoops(), 0);
-  assert.equal(core.state.loops["loop-fake-1"].lastRound, 0);
+  assert.equal(core.state.loops["loop-slack-1"].lastRound, 0);
   await settle();
   assert.equal(replies.filter((item) => item.key === "notice").length, 1);
 });
@@ -288,33 +290,33 @@ test("TC-LR7 the hourly round budget skips the tick and warns once", async () =>
 test("TC-LR8 a delivered round binds its message to the conversation and opens no thread", async () => {
   const calls = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
-    adapterOverrides: { openRoundThread: async (args) => (calls.push(args), { threadId: "t-9", key: args.key }) },
+    state: { loops: { "loop-slack-1": seededLoop() } },
+    adapterOverrides: { openRoundThread: async (args) => (calls.push(args), { thread: "t-9", key: args.key }) },
   });
   await core.startDueLoops();
   await settle();
   assert.equal(calls.length, 0, "a round stays at the channel top; nothing opens a thread");
-  assert.equal(core.state.convs["loop-fake-1-r1"].messageId, "n-1", "the round's message id is the conversation's bound message");
+  assert.equal(core.state.convs["loop-slack-1-r1"].messageId, "n-1", "the round's message id is the conversation's bound message");
 });
 
 test("TC-LR9 loop commands start a manual round and push the anchor", async () => {
-  const { core, config } = harness({ state: { loops: { "loop-fake-1": seededLoop({ lastRunAt: new Date().toISOString() }) } } });
-  mkdirSync(config.commandDir("fake"), { recursive: true });
-  writeJsonAtomic(join(config.commandDir("fake"), "1.json"), { op: "loop-run", id: "loop-fake-1", at: new Date().toISOString() });
+  const { core, config } = harness({ state: { loops: { "loop-slack-1": seededLoop({ lastRunAt: new Date().toISOString() }) } } });
+  mkdirSync(config.commandDir(), { recursive: true });
+  writeJsonAtomic(join(config.commandDir(), "1.json"), { op: "loop-run", id: "loop-slack-1", at: new Date().toISOString() });
   await core.drainCommands();
   await settle();
   const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   assert.ok(job);
   assert.equal(job.loop.trigger, "manual");
 
-  assert.equal(core.state.loops["loop-fake-1"].lastRunAt !== null, true, "a manual round moves the anchor");
-  assert.equal(core.state.loops["loop-fake-1"].state, "armed", "a manual round keeps the loop armed");
+  assert.equal(core.state.loops["loop-slack-1"].lastRunAt !== null, true, "a manual round moves the anchor");
+  assert.equal(core.state.loops["loop-slack-1"].state, "armed", "a manual round keeps the loop armed");
 });
 
 test("TC-LR10 an empty loop prompt template fails the round instead of spawning a blind worker", async () => {
   let spawned = 0;
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     sections: false,
     spawn: () => (spawned += 1, fakeChild()),
   });
@@ -328,13 +330,13 @@ test("TC-LR10 an empty loop prompt template fails the round instead of spawning 
 
 test("TC-LR11 the command envelope timestamp never becomes the loop's own schedule", async () => {
   const { core, config } = harness({ state: { loops: {} } });
-  const promptFile = join(config.configDir, "prompts", "loops", "loop-fake-2", "prompt.md");
+  const promptFile = join(config.configDir, "prompts", "loops", "loop-slack-2", "prompt.md");
   mkdirSync(dirname(promptFile), { recursive: true });
   writeFileSync(promptFile, "看 CI\n");
-  mkdirSync(config.commandDir("fake"), { recursive: true });
-  writeJsonAtomic(join(config.commandDir("fake"), "2.json"), {
+  mkdirSync(config.commandDir(), { recursive: true });
+  writeJsonAtomic(join(config.commandDir(), "2.json"), {
     op: "loop-create",
-    id: "loop-fake-2",
+    id: "loop-slack-2",
     prompt: "",
     promptFile,
     cron: "*/10 * * * *",
@@ -342,65 +344,65 @@ test("TC-LR11 the command envelope timestamp never becomes the loop's own schedu
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  const created = core.state.loops["loop-fake-2"];
+  const created = core.state.loops["loop-slack-2"];
   assert.ok(created, "the loop was created");
   assert.equal(created.cron, "*/10 * * * *");
   assert.equal(created.every, undefined);
   assert.equal(created.at, undefined);
 
-  const promptFile3 = join(config.configDir, "prompts", "loops", "loop-fake-3", "prompt.md");
+  const promptFile3 = join(config.configDir, "prompts", "loops", "loop-slack-3", "prompt.md");
   mkdirSync(dirname(promptFile3), { recursive: true });
   writeFileSync(promptFile3, "旧记录\n");
-  writeJsonAtomic(join(config.commandDir("fake"), "3.json"), {
+  writeJsonAtomic(join(config.commandDir(), "3.json"), {
     op: "loop-create",
-    id: "loop-fake-3",
+    id: "loop-slack-3",
     prompt: "",
     promptFile: promptFile3,
     botId: "pi",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  assert.equal(core.state.loops["loop-fake-3"], undefined, "a loop without cron is refused");
+  assert.equal(core.state.loops["loop-slack-3"], undefined, "a loop without cron is refused");
 });
 
 test("TC-LR12 a NOOP round posts nothing and still counts as a healthy round", async () => {
   const { core, replies, config } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "NOOP" }),
   });
   await core.startDueLoops();
   await settle();
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(replies.length, 0, `no message for a quiet round, got ${JSON.stringify(replies)}`);
   assert.equal(loop.lastOutcome, "noop");
   assert.equal(loop.lastMessageId, null);
   assert.equal(loop.failStreak, 0);
-  const rounds = listRounds(config.loopHistoryDir, "loop-fake-1");
+  const rounds = listRounds(config.loopHistoryDir, "loop-slack-1");
   assert.equal(rounds[0].outcome, "noop");
 });
 
 test("TC-LR13 an empty round is quiet too, and a NOOP line after a body still posts", async () => {
-  const quiet = harness({ state: { loops: { "loop-fake-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "   " }) });
+  const quiet = harness({ state: { loops: { "loop-slack-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "   " }) });
   await quiet.core.startDueLoops();
   await settle();
   assert.equal(quiet.replies.length, 0);
-  assert.equal(quiet.core.state.loops["loop-fake-1"].lastOutcome, "noop");
+  assert.equal(quiet.core.state.loops["loop-slack-1"].lastOutcome, "noop");
 
-  const loud = harness({ state: { loops: { "loop-fake-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "今天有 2 个 PR 挂了\nNOOP" }) });
+  const loud = harness({ state: { loops: { "loop-slack-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "今天有 2 个 PR 挂了\nNOOP" }) });
   await loud.core.startDueLoops();
   await settle();
   assert.equal(loud.replies.length, 1);
-  assert.equal(loud.core.state.loops["loop-fake-1"].lastOutcome, "ok");
+  assert.equal(loud.core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -408,52 +410,52 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR20 a body after a NOOP line is content, so the round still posts", async () => {
   const loud = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "NOOP\n本轮没有候选，只输出一行 NOOP。" }),
   });
   await loud.core.startDueLoops();
   await settle();
   assert.equal(loud.replies.length, 1, `a trailing explanation is content: ${JSON.stringify(loud.replies)}`);
-  assert.equal(loud.core.state.loops["loop-fake-1"].lastOutcome, "ok");
+  assert.equal(loud.core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -461,49 +463,49 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR21 a NOOP wrapped in whitespace stays quiet", async () => {
-  const quiet = harness({ state: { loops: { "loop-fake-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "\n\n  NOOP  \n\n" }) });
+  const quiet = harness({ state: { loops: { "loop-slack-1": seededLoop() } }, spawn: () => fakeChild({ stdout: "\n\n  NOOP  \n\n" }) });
   await quiet.core.startDueLoops();
   await settle();
   assert.equal(quiet.replies.length, 0, `whitespace is not content: ${JSON.stringify(quiet.replies)}`);
-  assert.equal(quiet.core.state.loops["loop-fake-1"].lastOutcome, "noop");
+  assert.equal(quiet.core.state.loops["loop-slack-1"].lastOutcome, "noop");
 });
 
 test("TC-LR14 a cron round leaves the loop armed and schedules the next cron match", async () => {
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(5) }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(5) }) } },
   });
   assert.equal(await core.startDueLoops(), 1);
   await settle();
   assert.equal(replies.length, 1);
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(loop.lastOutcome, "ok");
   assert.equal(loop.state, "armed", "a cron loop never becomes done");
   assert.equal(await core.startDueLoops(), 0, "the next match is in the future");
@@ -515,45 +517,45 @@ test("TC-LR14 a cron round leaves the loop armed and schedules the next cron mat
 
 test("TC-LR15 loop-update replaces the cron expression and clears the dropped-trigger record", async () => {
   const { core, config } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ cron: "10 * * * *", lastSkipAt: agoMinutes(5) }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ cron: "10 * * * *", lastSkipAt: agoMinutes(5) }) } },
   });
-  mkdirSync(config.commandDir("fake"), { recursive: true });
-  writeJsonAtomic(join(config.commandDir("fake"), "10.json"), {
+  mkdirSync(config.commandDir(), { recursive: true });
+  writeJsonAtomic(join(config.commandDir(), "10.json"), {
     op: "loop-update",
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     cron: "0 13 * * *",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  const switched = core.state.loops["loop-fake-1"];
+  const switched = core.state.loops["loop-slack-1"];
   assert.equal(switched.cron, "0 13 * * *");
   assert.equal(switched.lastSkipAt, null, "a new expression anchors on the last run, not on a dropped trigger");
 
-  writeJsonAtomic(join(config.commandDir("fake"), "11.json"), {
+  writeJsonAtomic(join(config.commandDir(), "11.json"), {
     op: "loop-update",
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     every: "2h",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  assert.equal(core.state.loops["loop-fake-1"].cron, "0 13 * * *", "an every update is refused, the expression stays");
+  assert.equal(core.state.loops["loop-slack-1"].cron, "0 13 * * *", "an every update is refused, the expression stays");
 });
 
 test("TC-LR28 loop-update moves the loop to another bot and the next round runs and records there", async () => {
   const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
   const { core, config } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ botId: "pi", failStreak: 2, lastRound: 7 }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ botId: "pi", failStreak: 2, lastRound: 7 }) } },
     adapterOverrides: { bots },
   });
-  mkdirSync(config.commandDir("fake"), { recursive: true });
-  writeJsonAtomic(join(config.commandDir("fake"), "12.json"), {
+  mkdirSync(config.commandDir(), { recursive: true });
+  writeJsonAtomic(join(config.commandDir(), "12.json"), {
     op: "loop-update",
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     botId: "opencode",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  const switched = core.state.loops["loop-fake-1"];
+  const switched = core.state.loops["loop-slack-1"];
   assert.equal(switched.botId, "opencode");
   assert.equal(switched.lastRound, 7, "the switch is not a rebuild: the counter stays");
   assert.equal(switched.failStreak, 0, "a new bot does not inherit the old bot's failed rounds");
@@ -562,19 +564,19 @@ test("TC-LR28 loop-update moves the loop to another bot and the next round runs 
   await settle();
   const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   assert.equal(job.loop.botId, "opencode");
-  assert.equal(core.state.loops["loop-fake-1"].lastRound, 8);
-  const round = listRounds(config.loopHistoryDir, "loop-fake-1")[0];
+  assert.equal(core.state.loops["loop-slack-1"].lastRound, 8);
+  const round = listRounds(config.loopHistoryDir, "loop-slack-1")[0];
   assert.equal(round.bot, "opencode", "the round records who ran it");
 
-  writeJsonAtomic(join(config.commandDir("fake"), "13.json"), {
+  writeJsonAtomic(join(config.commandDir(), "13.json"), {
     op: "loop-update",
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     botId: "ghost",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  assert.equal(core.state.loops["loop-fake-1"].botId, "opencode", "a bot this platform never configured is refused");
-  const refused = JSON.parse(readFileSync(join(config.commandDir("fake"), "13.json.result"), "utf8"));
+  assert.equal(core.state.loops["loop-slack-1"].botId, "opencode", "a bot this platform never configured is refused");
+  const refused = JSON.parse(readFileSync(join(config.commandDir(), "13.json.result"), "utf8"));
   assert.equal(refused.refused, "unknown-bot");
 });
 
@@ -586,30 +588,30 @@ test("TC-LR29 a round accepted before a bot switch never lands its failure on th
   child.kill = () => {};
   const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
   const { core, config } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ botId: "pi", lastRound: 4 }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ botId: "pi", lastRound: 4 }) } },
     adapterOverrides: { bots },
     spawn: () => child,
   });
   assert.equal(await core.startDueLoops(), 1, "the round is accepted under pi");
-  mkdirSync(config.commandDir("fake"), { recursive: true });
-  writeJsonAtomic(join(config.commandDir("fake"), "14.json"), {
+  mkdirSync(config.commandDir(), { recursive: true });
+  writeJsonAtomic(join(config.commandDir(), "14.json"), {
     op: "loop-update",
-    id: "loop-fake-1",
+    id: "loop-slack-1",
     botId: "opencode",
     at: new Date().toISOString(),
   });
   await core.drainCommands();
-  assert.equal(core.state.loops["loop-fake-1"].botId, "opencode", "the switch landed while the round was in flight");
+  assert.equal(core.state.loops["loop-slack-1"].botId, "opencode", "the switch landed while the round was in flight");
 
   child.stdout.emit("data", "boom");
   child.emit("close", 1);
   await settle();
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(loop.lastOutcome, "failed", "the round is recorded as the failure it was");
   assert.equal(loop.failStreak, 0, "the failure stays on the bot that ran it, not on the one that replaced it");
   assert.equal(loop.state, "armed", "an inherited failure never trips the pause");
   assert.equal(Object.values(core.state.notices).filter((notice) => notice.code === "N2001").length, 0);
-  const round = listRounds(config.loopHistoryDir, "loop-fake-1")[0];
+  const round = listRounds(config.loopHistoryDir, "loop-slack-1")[0];
   assert.equal(round.bot, "pi", "the history names the bot that actually ran the round");
 });
 
@@ -623,22 +625,22 @@ test("TC-LR16 a cron loop catches up exactly once after a long stop and does not
     return child;
   };
   const busy = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(5) }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(5) }) } },
     spawn: hanging,
   });
   assert.equal(await busy.core.startDueLoops(), 1);
   const anchor = agoMinutes(30);
-  busy.core.state.loops["loop-fake-1"].lastRunAt = anchor;
+  busy.core.state.loops["loop-slack-1"].lastRunAt = anchor;
   assert.equal(await busy.core.startDueLoops(), 0, "the previous round is still in flight");
-  assert.equal(busy.core.state.loops["loop-fake-1"].lastRunAt, anchor, "a skipped tick never moves the anchor");
+  assert.equal(busy.core.state.loops["loop-slack-1"].lastRunAt, anchor, "a skipped tick never moves the anchor");
 
   const stopped = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(3 * 24 * 60) }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ cron: "* * * * *", createdAt: agoMinutes(3 * 24 * 60) }) } },
   });
   assert.equal(await stopped.core.startDueLoops(), 1);
   await settle();
   assert.equal(await stopped.core.startDueLoops(), 0, "three days of missed minutes still start one round");
-  assert.equal(listRounds(stopped.config.loopHistoryDir, "loop-fake-1").length, 1);
+  assert.equal(listRounds(stopped.config.loopHistoryDir, "loop-slack-1").length, 1);
 });
 
 test("TC-LR17 a dense cron expression stays under the hourly round budget", () => {
@@ -655,7 +657,7 @@ test("TC-LR18 a file-backed loop reads the file at each round start", async () =
   const file = join(mkdtempSync(join(tmpdir(), "relay-lrfile-")), "prompt.md");
   writeFileSync(file, "第一版规则");
   const { core, prompts } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ prompt: "", promptFile: file }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ prompt: "", promptFile: file }) } },
     spawn: () => fakeChild({ stdout: "NOOP" }),
   });
   await core.startDueLoops();
@@ -664,7 +666,7 @@ test("TC-LR18 a file-backed loop reads the file at each round start", async () =
   assert.match(prompts()[0], /PROMPT-BEGIN\n第一版规则\nPROMPT-END/);
 
   writeFileSync(file, "第二版规则");
-  core.state.loops["loop-fake-1"].lastRunAt = agoMinutes(30);
+  core.state.loops["loop-slack-1"].lastRunAt = agoMinutes(30);
   await core.startDueLoops();
   await settle();
   assert.equal(prompts().length, 2);
@@ -673,7 +675,7 @@ test("TC-LR18 a file-backed loop reads the file at each round start", async () =
 
 test("TC-LR19 an unreadable prompt file fails the round, posts nothing and counts towards the pause", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "relay-lrfile-")), "prompt.md");
-  const { core, replies, config } = harness({ state: { loops: { "loop-fake-1": seededLoop({ prompt: "", promptFile: file }) } } });
+  const { core, replies, config } = harness({ state: { loops: { "loop-slack-1": seededLoop({ prompt: "", promptFile: file }) } } });
   await core.startDueLoops();
   await settle();
   const round = Object.values(core.state.jobs).find((item) => item.kind === "loop");
@@ -681,9 +683,9 @@ test("TC-LR19 an unreadable prompt file fails the round, posts nothing and count
   assert.equal(round.status, "failed");
   assert.equal(round.error, "prompt-unreadable");
   assert.equal(replies.length, 0, "a failed prompt resolution posts nothing");
-  assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "failed");
-  assert.equal(core.state.loops["loop-fake-1"].failStreak, 1);
-  const rounds = listRounds(config.loopHistoryDir, "loop-fake-1");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "failed");
+  assert.equal(core.state.loops["loop-slack-1"].failStreak, 1);
+  const rounds = listRounds(config.loopHistoryDir, "loop-slack-1");
   assert.equal(rounds[0].outcome, "failed");
   assert.equal(rounds[0].error, "prompt-unreadable");
 });
@@ -691,11 +693,11 @@ test("TC-LR19 an unreadable prompt file fails the round, posts nothing and count
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -703,38 +705,38 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR22 the delivered header names the loop by its title, and the header alone", async () => {
   const calls = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ title: "每日简报" }) } },
-    adapterOverrides: { openRoundThread: async (args) => (calls.push(args), { threadId: "t-9", key: args.key }) },
+    state: { loops: { "loop-slack-1": seededLoop({ title: "每日简报" }) } },
+    adapterOverrides: { openRoundThread: async (args) => (calls.push(args), { thread: "t-9", key: args.key }) },
   });
   await core.startDueLoops();
   await settle();
@@ -742,20 +744,20 @@ test("TC-LR22 the delivered header names the loop by its title, and the header a
   assert.equal(replies[0].text, "每日简报 · 第 1 轮\n轮次输出");
   assert.equal(calls.length, 0, "the header no longer names a thread");
 
-  const cleared = harness({ state: { loops: { "loop-fake-1": seededLoop({ title: null }) } } });
+  const cleared = harness({ state: { loops: { "loop-slack-1": seededLoop({ title: null }) } } });
   await cleared.core.startDueLoops();
   await settle();
-  assert.equal(cleared.replies[0].text, "loop-fake-1 · 第 1 轮\n轮次输出", "no title falls back to the id");
+  assert.equal(cleared.replies[0].text, "loop-slack-1 · 第 1 轮\n轮次输出", "no title falls back to the id");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -763,45 +765,45 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR23 a loop stored without a cron expression is paused once at boot, never left silently dead", async () => {
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop({ cron: null, every: "30m", lastRunAt: agoMinutes(30) }) } },
+    state: { loops: { "loop-slack-1": seededLoop({ cron: null, every: "30m", lastRunAt: agoMinutes(30) }) } },
   });
   assert.equal(await core.startDueLoops(), 0, "an unreadable schedule never fires");
   await core.recover();
   await settle();
-  const loop = core.state.loops["loop-fake-1"];
+  const loop = core.state.loops["loop-slack-1"];
   assert.equal(loop.state, "paused");
   const told = Object.values(core.state.notices).filter((notice) => notice.code === "N2001");
   assert.equal(told.length, 1, "one notice tells the owner why the loop stopped");
-  assert.match(told[0].text, /^N2001:.* loop 已暂停\nloop-fake-1$/m);
+  assert.match(told[0].text, /^N2001:.* loop 已暂停\nloop-slack-1$/m);
 
   await core.recover();
   await settle();
@@ -812,11 +814,11 @@ test("TC-LR23 a loop stored without a cron expression is paused once at boot, ne
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -824,63 +826,63 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR23b the hourly round limit posts N2002 with the skipped loop's id", async () => {
   const stamps = Array.from({ length: LOOP_ROUNDS_PER_HOUR }, () => new Date().toISOString());
-  const { core, replies } = harness({ state: { loops: { "loop-fake-1": seededLoop() }, meta: { loopRoundStamps: stamps } } });
+  const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() }, meta: { loopRoundStamps: stamps } } });
   assert.equal(await core.startDueLoops(), 0, "a throttled trigger starts no round");
   await settle();
   const notice = replies.find((item) => item.key === "notice");
   assert.ok(notice);
   assert.match(notice.text, /^N2002:.* loop 触发限速$/m);
-  assert.match(notice.text, /^loop-fake-1$/m);
+  assert.match(notice.text, /^loop-slack-1$/m);
 });
 
 test("TC-LR24 prose that is not the bare word is content, so the round still posts", async () => {
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "本轮没有候选，只输出一行 NOOP。" }),
   });
   await core.startDueLoops();
   await settle();
   assert.equal(replies.length, 1, `prose beside the word is content: ${JSON.stringify(replies)}`);
-  assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "ok");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -888,54 +890,54 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR25 a NOOP the model dressed up still reads as one word, so the round stays quiet", async () => {
   for (const raw of ["`NOOP`", "**NOOP**", "  noop  ", "_NOOP_", "``NOOP``"]) {
     const { core, replies } = harness({
-      state: { loops: { "loop-fake-1": seededLoop() } },
+      state: { loops: { "loop-slack-1": seededLoop() } },
       spawn: () => fakeChild({ stdout: raw }),
     });
     await core.startDueLoops();
     await settle();
     assert.equal(replies.length, 0, `${JSON.stringify(raw)} is the quiet word: ${JSON.stringify(replies)}`);
-    assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "noop", `${JSON.stringify(raw)} is a quiet round`);
+    assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "noop", `${JSON.stringify(raw)} is a quiet round`);
   }
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -943,53 +945,53 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR26 prose above the quiet word is delivered whole, the round is never silently swallowed", async () => {
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "台账 20 条，六个 PR 全在等复审。\nNOOP" }),
   });
   await core.startDueLoops();
   await settle();
   assert.equal(replies.length, 1, `a body that is not the bare word is content: ${JSON.stringify(replies)}`);
   assert.match(replies[0].text, /台账 20 条/);
-  assert.equal(core.state.loops["loop-fake-1"].lastOutcome, "ok");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {
   const seen = [];
   const { core } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
     },
   });
@@ -997,36 +999,36 @@ test("TC-GR1 a loop round goes to the loop group and records the channel it land
   await settle();
   assert.equal(seen.length, 1);
   assert.equal(seen[0].group, "loop");
-  assert.equal(core.state.convs["loop-fake-1-r1"].chatId, "CLOOP");
+  assert.equal(core.state.convs["loop-slack-1-r1"].channel, "CLOOP");
 });
 
 test("TC-GR2 a reply to the round returns to the group recorded on the conversation", async () => {
   const seen = [];
   const { core, replies } = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     adapterOverrides: {
       postNotice: async (_text, options = {}) => {
         seen.push(options);
-        return { messageId: `n-${seen.length}`, chatId: "CLOOP" };
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
       },
       reply: async (ctx, text) => {
-        replies.push({ key: ctx.key, text, chatId: ctx.chatId });
+        replies.push({ key: ctx.key, text, channel: ctx.channel });
         return { messageId: `m-${replies.length}` };
       },
     },
   });
   await core.startDueLoops();
   await settle();
-  await core.handle({ key: "loop-fake-1-r1", session: "fs-loop-fake-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", chatId: null });
+  await core.handle({ key: "loop-slack-1-r1", session: "fs-loop-slack-1-r1", dedupeId: "wake-1", authorId: "u-ok", text: "继续", channel: null });
   await settle();
-  const reply = replies.find((item) => item.key === "loop-fake-1-r1");
+  const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CLOOP");
+  assert.equal(reply.channel, "CLOOP");
 });
 
 test("TC-LR27 a marker-looking line is plain text, never a delivery signal", async () => {
   const marked = harness({
-    state: { loops: { "loop-fake-1": seededLoop() } },
+    state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "先查台账\n[无输出] stop=stop\nreview-fixer backend#1441 已请求 zce 复审" }),
   });
   await marked.core.startDueLoops();
