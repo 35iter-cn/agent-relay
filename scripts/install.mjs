@@ -2,7 +2,7 @@
 import { chmodSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PLATFORMS } from "../src/platforms/contract.mjs";
+import { PLATFORM } from "../src/config.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOME = process.env.HOME;
@@ -42,7 +42,7 @@ function main(argv) {
 }
 
 function unitsToEnable() {
-  return PLATFORMS.map((name) => `agent-relay@${name}`).join(" ");
+  return `agent-relay@${PLATFORM}`;
 }
 
 main(process.argv.slice(2));

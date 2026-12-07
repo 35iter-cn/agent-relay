@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -79,12 +80,13 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  const stateFile = config.stateFile("fake");
+  const stateFile = config.stateFile();
   writeJsonAtomic(stateFile, state);
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 20,
@@ -95,8 +97,8 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     piBin: "/bin/true",
     replyRules: "RULES",
     sessionFor: (key) => `fs-${key}`,
-    reply: async (inbound, text) => (replies.push({ key: inbound.key, text, chatId: inbound.chatId }), { messageId: `m-${replies.length}` }),
-    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, threadTs: options.threadTs ?? null, group: options.group ?? "", chatId: options.chatId ?? null }), { messageId: `notice-${replies.length}` }),
+    reply: async (inbound, text) => (replies.push({ key: inbound.key, text, channel: inbound.channel }), { messageId: `m-${replies.length}` }),
+    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, thread: options.thread ?? null, group: options.group ?? "", channel: options.channel ?? null }), { messageId: `notice-${replies.length}` }),
     ...adapterOverrides,
   };
   const logs = [];
@@ -121,7 +123,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
 }
 
 function inbound(overrides = {}) {
-  return { key: "th-abc", session: "fs-th-abc", dedupeId: "m1", authorId: "u-ok", text: "hello", chatId: "c1", ...overrides };
+  return { key: "th-abc", session: "fs-th-abc", dedupeId: "m1", authorId: "u-ok", text: "hello", channel: "c1", ...overrides };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -249,7 +251,7 @@ test("TC-7b pruneLogs drops stale commands, old finished jobs and asks the platf
   let pruned = 0;
   let files = 0;
   const { core, config } = harness({ adapterOverrides: { prune: () => { pruned += 1; } } });
-  const cmdDir = config.commandDir("fake");
+  const cmdDir = config.commandDir();
   mkdirSync(cmdDir, { recursive: true });
   const stale = join(cmdDir, "stale.json");
   writeFileSync(stale, "{}");
@@ -511,19 +513,6 @@ test("TC-23 a permanent reply failure ends the job as failed instead of leaving 
   assert.equal(job.deliveryAttempts, 3);
   assert.equal(await core.handle(inbound({ dedupeId: "m2", text: "还在吗" })), "accepted");
   assert.ok(core.state.jobs[core.state.seen.m2], "the retrying job does not swallow new work");
-});
-
-test("TC-23 an adapter without edit never tries to patch", async () => {
-  const { core } = harness({
-    adapterOverrides: {
-      reply: async () => ({ messageId: "m-1" }),
-    },
-  });
-  await core.handle(inbound());
-  await tick();
-  const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(job.status, "done");
-  assert.equal(typeof core.state.jobs[core.state.seen.m1].answer, "undefined");
 });
 
 test("TC-DL1 a reply that returns no message id counts as a failure and is retried", async () => {
@@ -857,7 +846,7 @@ test("TC-RT4 a retrying job survives a restart and its due delivery lands", asyn
     key: "th-abc",
     session: "fs-th-abc",
     status: "retrying",
-    inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", chatId: "c1" },
+    inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", channel: "c1" },
     answer: "答案",
     parts: [],
     deliveryRetryAt: new Date(clock.now).toISOString(),
@@ -883,7 +872,7 @@ test("TC-RT5 a chunk that failed last time is looked up before it is sent again"
     key: "th-abc",
     session: "fs-th-abc",
     status: "retrying",
-    inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", chatId: "c1" },
+    inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", channel: "c1" },
     answer: "答案",
     parts: [{ i: 0, messageId: null, hash: hashOf("答案"), sentAt: new Date(clock.now).toISOString(), uncertainSince: clock.now - 20_000 }],
     deliveryRetryAt: new Date(clock.now).toISOString(),
@@ -929,7 +918,7 @@ function jobState({ status = "running", lease = null, parts = [], answer = null 
     key: "th-abc",
     session: "fs-th-abc",
     status,
-    inbound: { text: "hello", rootText: "hello", chatId: "c1", authorId: "u-ok", dedupeId: "m1", messageId: "om_1", threadId: null, replyTo: null, channelPost: null },
+    inbound: { text: "hello", rootText: "hello", channel: "c1", authorId: "u-ok", dedupeId: "m1", messageId: "om_1", thread: null, replyTo: null, channelPost: null },
     answer,
     parts,
     progress: null,
@@ -973,14 +962,14 @@ test("TC-21 a restart reports an interrupted run instead of rerunning it", async
 test("TC-21g a job that finished in a crash window still loses its progress mark and receipts", async () => {
   const state = jobState({ status: "done" });
   state.jobs["job-1"].progress = { mode: "reaction", messageId: "om_1", name: "thinking_face" };
-  state.jobs["job-1"].receipts = [{ messageId: "om_9", chatId: "c1", name: "thinking_face" }];
+  state.jobs["job-1"].receipts = [{ messageId: "om_9", channel: "c1", name: "thinking_face" }];
   const marks = [];
   const removed = [];
   const { core } = harness({
     state,
     adapterOverrides: {
       onProgressDone: async ({ progress }) => marks.push(progress.messageId),
-      removeReceipt: async ({ messageId, chatId }) => removed.push([messageId, chatId]),
+      removeReceipt: async ({ messageId, channel }) => removed.push([messageId, channel]),
     },
   });
   await core.recover();
@@ -1190,7 +1179,7 @@ test("TC-20 a queued job left by a crash is picked up again", async () => {
     key: "th-abc",
     session: "fs-th-abc",
     status: "queued",
-    inbound: { text: "hello", rootText: "hello", chatId: "c1", authorId: "u-ok", dedupeId: "m1", messageId: "om_1", threadId: null, replyTo: null, channelPost: null },
+    inbound: { text: "hello", rootText: "hello", channel: "c1", authorId: "u-ok", dedupeId: "m1", messageId: "om_1", thread: null, replyTo: null, channelPost: null },
     answer: null,
     parts: [],
     progress: null,
@@ -1516,15 +1505,15 @@ test("TC-GR3 relay-raised notices carry the system group, never the default one"
   assert.equal(notice.group, "system");
 });
 
-test("TC-GR4 a conversation with no inbound channel replies through its recorded chatId", async () => {
+test("TC-GR4 a conversation with no inbound channel replies through its recorded channel", async () => {
   const { core, replies } = harness({
-    state: { convs: { "wake-key": { session: "fs-wake-key", rootText: "", lastMsgTs: null, messageId: "m-1", chatId: "CSYS", activeJob: null } } },
+    state: { convs: { "wake-key": { session: "fs-wake-key", rootText: "", lastMsgTs: null, messageId: "m-1", channel: "CSYS", activeJob: null } } },
   });
-  await core.handle({ key: "wake-key", session: "fs-wake-key", dedupeId: "wake-9", authorId: "u-ok", text: "接着做", chatId: null });
+  await core.handle({ key: "wake-key", session: "fs-wake-key", dedupeId: "wake-9", authorId: "u-ok", text: "接着做", channel: null });
   await tick();
   const reply = replies.find((item) => item.key === "wake-key");
   assert.ok(reply, "the wake was answered");
-  assert.equal(reply.chatId, "CSYS");
+  assert.equal(reply.channel, "CSYS");
 });
 
 test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool from another", async () => {
@@ -1787,31 +1776,6 @@ test("TC-30 a failed media step is retried without resending the text", async ()
   assert.deepEqual(delivered, ["结论"], "the text is sent exactly once");
   assert.equal(attempts, 2, "the media step is retried");
   assert.deepEqual(job.parts.map((part) => part.kind ?? "text"), ["text", "media"]);
-});
-
-test("TC-31 an adapter without postMedia keeps the image line as plain text", async () => {
-  const delivered = [];
-  let shot = null;
-  const { core, dir } = harness({
-    spawn: () => fakeChild({ stdout: `结论\n![](${shot})` }),
-    adapterOverrides: {
-      reply: async (ctx, text) => {
-        delivered.push(text);
-        return { messageId: `m-${delivered.length}` };
-      },
-    },
-  });
-  shot = join(dir, "shot.png");
-  writeFileSync(shot, "png");
-  await core.handle(inbound());
-  await tick();
-  const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(job.status, "done");
-  const whole = delivered.join("");
-  assert.match(whole, /^结论/);
-  assert.equal(whole.includes(`![](${shot})`), true, "the reference stays in the text verbatim");
-  assert.equal(job.parts.length, delivered.length, "every chunk is recorded as a text part");
-  assert.equal(job.parts.every((part) => part.kind === undefined), true, "no media step is planned");
 });
 
 test("TC-NT7 an emit command carries its head into the posted body", async () => {
@@ -2448,9 +2412,9 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", chatId: "c1" }));
+  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", chatId: "c1" }));
+  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
   child.settle();
   await tick();
@@ -2472,20 +2436,20 @@ test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not t
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
-      addReceipt: async ({ messageId, chatId }) => ({ messageId, chatId, name: "mark" }),
-      removeReceipt: async ({ messageId, chatId, receipt }) => removed.push({ messageId, chatId, receiptChatId: receipt.chatId }),
+      addReceipt: async ({ messageId, channel }) => ({ messageId, channel, name: "mark" }),
+      removeReceipt: async ({ messageId, channel, receipt }) => removed.push({ messageId, channel, receiptChatId: receipt.channel }),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", chatId: "c-channel" }));
+  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c-channel" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", chatId: "c-channel" }));
+  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c-channel" }));
   await tick();
   child.settle();
   await tick();
   const steerRemoved = removed.find((row) => row.messageId === "m-2");
-  assert.deepEqual(steerRemoved, { messageId: "m-2", chatId: "c-channel", receiptChatId: "c-channel" });
+  assert.deepEqual(steerRemoved, { messageId: "m-2", channel: "c-channel", receiptChatId: "c-channel" });
   assert.ok(
-    removed.every((row) => row.chatId === "c-channel" && row.receiptChatId === "c-channel"),
+    removed.every((row) => row.channel === "c-channel" && row.receiptChatId === "c-channel"),
     "accept + steer receipts leave in the channel they arrived in",
   );
 });
@@ -2503,9 +2467,9 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", chatId: "c1" }));
+  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", chatId: "c1" }));
+  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
   child.pendingMessageCount = 1;
   child.settle();
@@ -2832,17 +2796,17 @@ test("TC-MB51 a legacy loop-round binding does not pull the reply back into the 
 
 test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thread is refused with zero posts", async () => {
   const state = emptyState();
-  state.convs["slack-1796189699000001-pi"] = { chatId: "C0CONV" };
+  state.convs["slack-1796189699000001-pi"] = { channel: "C0CONV" };
   const { core, replies, config } = harness({ state });
-  const cmdDir = config.commandDir("fake");
+  const cmdDir = config.commandDir();
   mkdirSync(cmdDir, { recursive: true });
   const head = "N9000:2026-12-04T18:00:31+08:00 外部通知";
   const emit = (name, body) => writeFileSync(join(cmdDir, name), JSON.stringify({ op: "emit", head, at: new Date().toISOString(), ...body }));
 
-  emit("1-emit.json", { text: "conv 里的", threadTs: "1796189699.000001" });
+  emit("1-emit.json", { text: "conv 里的", thread: "1796189699.000001" });
   assert.equal(await core.drainCommands(), 1);
-  assert.equal(replies.at(-1).chatId, "C0CONV", "state.convs names the thread's channel");
-  assert.equal(replies.at(-1).threadTs, "1796189699.000001");
+  assert.equal(replies.at(-1).channel, "C0CONV", "state.convs names the thread's channel");
+  assert.equal(replies.at(-1).thread, "1796189699.000001");
   assert.equal(replies.at(-1).group, "");
 
   mkdirSync(join(config.configDir, "threads"), { recursive: true });
@@ -2850,12 +2814,12 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
     join(config.configDir, "threads", "C0CACHE__1796000000.000002.json"),
     JSON.stringify({ channel: "C0CACHE", thread: "1796000000.000002" }),
   );
-  emit("2-emit.json", { text: "缓存里的", threadTs: "1796000000.000002" });
+  emit("2-emit.json", { text: "缓存里的", thread: "1796000000.000002" });
   assert.equal(await core.drainCommands(), 1);
-  assert.equal(replies.at(-1).chatId, "C0CACHE", "the threads cache answers when no conversation owns it");
+  assert.equal(replies.at(-1).channel, "C0CACHE", "the threads cache answers when no conversation owns it");
 
   const posts = replies.length;
-  emit("3-emit.json", { text: "没处去", threadTs: "111.000001" });
+  emit("3-emit.json", { text: "没处去", thread: "111.000001" });
   assert.equal(await core.drainCommands(), 1);
   assert.equal(replies.length, posts, "an unresolved thread posts nothing");
   assert.deepEqual(JSON.parse(readFileSync(join(cmdDir, "3-emit.json.result"), "utf8")), {

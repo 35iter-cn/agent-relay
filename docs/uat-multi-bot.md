@@ -14,7 +14,7 @@
 ```bash
 systemctl --user is-active agent-relay@slack
 journalctl --user -u agent-relay@slack --since '-5 min' --no-pager | grep -E 'socket-hello|error' | tail
-ps -eo pid,lstart,args | grep '[c]li.mjs serve slack'
+ps -eo pid,lstart,args | grep '[c]li.mjs serve'
 ```
 
 - 每个配置的 bot 都要有一条 `socket-hello`。

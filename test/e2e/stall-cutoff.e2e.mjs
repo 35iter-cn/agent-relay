@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 
 
 const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { localDay, localStamp, isoAt } = await import("../../src/shared/time.mjs");
 
@@ -48,6 +49,7 @@ const receiptsCleared = [];
 let workerPid = null;
 
 const adapter = {
+  ...adapterSurface(),
   name: "e2e",
   allowedUser: "u-1",
   chunkLimit: 4000,
@@ -63,7 +65,7 @@ const adapter = {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "thinking_face", chatId: "c1" }),
+  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "thinking_face", channel: "c1" }),
   removeReceipt: async ({ receipt }) => {
     receiptsCleared.push(receipt?.name ?? "thinking_face");
   },
@@ -85,11 +87,10 @@ const config = {
   cli: "agent-relay",
   configFile: join(configDir, "config.json"),
   configProblem: null,
-  platform: () => null,
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-  commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  stateFile: () => join(configDir, "relay-fake.json"),
+  commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
 const statePath = config.stateFile(adapter.name);
@@ -149,7 +150,7 @@ const alive = (pid) => {
 };
 
 skew = -JOB_START_SKEW_MS;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", chatId: "c1", messageId: "m-1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", channel: "c1", messageId: "m-1" });
 skew = 0;
 
 const toolAt = Date.now();

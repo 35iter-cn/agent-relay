@@ -1,6 +1,7 @@
 import { execFile, spawn as spawnProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PLATFORM } from "../config.mjs";
 
 const CLI_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "cli.mjs");
 
@@ -22,7 +23,7 @@ export function createSystemctl({ run = execFile } = {}) {
   };
 }
 
-export function detachedArgs({ platform, unit, request, cliPath = CLI_PATH, execPath = process.execPath, env = process.env }) {
+export function detachedArgs({ unit, request, cliPath = CLI_PATH, execPath = process.execPath, env = process.env }) {
   return [
     "--user",
     "--collect",
@@ -30,9 +31,9 @@ export function detachedArgs({ platform, unit, request, cliPath = CLI_PATH, exec
     // unit to finish, which for a restart is the health check — the caller would be
     // blocked for a minute to learn what the queue already told it in a millisecond.
     "--no-block",
-    `--unit=relay-restart-${platform}`,
+    `--unit=relay-restart-${PLATFORM}`,
     "--description",
-    `relay restart ${platform}`,
+    `relay restart ${PLATFORM}`,
     "--setenv",
     `HOME=${env.HOME ?? ""}`,
     "--setenv",
@@ -41,8 +42,6 @@ export function detachedArgs({ platform, unit, request, cliPath = CLI_PATH, exec
     cliPath,
     "restart",
     "--execute",
-    "--platform",
-    platform,
     "--unit",
     unit,
     "--request",
@@ -59,10 +58,10 @@ export function detachedArgs({ platform, unit, request, cliPath = CLI_PATH, exec
 // bus request lands — the unit never exists and nobody notices. systemd-run exiting 0
 // means systemd owns the job, which is the fact worth telling anyone; the restart
 // itself is the unit's business from there.
-export async function spawnDetachedRestart({ platform, unit, request, spawn = spawnProcess, log = () => {}, cliPath, execPath, env, exitMs = DEFAULT_SPAWN_MS } = {}) {
+export async function spawnDetachedRestart({ unit, request, spawn = spawnProcess, log = () => {}, cliPath, execPath, env, exitMs = DEFAULT_SPAWN_MS } = {}) {
   let child;
   try {
-    child = spawn("systemd-run", detachedArgs({ platform, unit, request, cliPath, execPath, env }), { detached: true, stdio: "ignore" });
+    child = spawn("systemd-run", detachedArgs({ unit, request, cliPath, execPath, env }), { detached: true, stdio: "ignore" });
   } catch (error) {
     log("warn", "restart-systemd-run", String(error?.message ?? error));
     return false;

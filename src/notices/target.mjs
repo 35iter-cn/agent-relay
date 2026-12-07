@@ -10,7 +10,7 @@ export function looksLikeChannelId(value) {
 
 /** The configured group table; a config without a slack section has none. */
 export function noticeGroups(config) {
-  const slack = typeof config?.platform === "function" ? config.platform("slack") : config?.slack;
+  const slack = config?.slack;
   const groups = slack?.groups;
   return groups && typeof groups === "object" ? groups : {};
 }
@@ -21,12 +21,12 @@ export function noticeGroups(config) {
  * (`<configDir>/threads/<channel>__<ts>.json`). Slack has no ts→channel API, so an
  * unknown thread has no answer — the caller must say so instead of guessing a channel.
  */
-export function chatIdForThread({ state = null, configDir = "" } = {}, threadTs) {
-  const ts = String(threadTs ?? "").trim();
+export function channelForThread({ state = null, configDir = "" } = {}, thread) {
+  const ts = String(thread ?? "").trim();
   if (!ts) return null;
   const digits = ts.replace(".", "");
   for (const [key, entry] of Object.entries(state?.convs ?? {})) {
-    if (key.startsWith(`slack-${digits}-`) && entry?.chatId) return String(entry.chatId);
+    if (key.startsWith(`slack-${digits}-`) && entry?.channel) return String(entry.channel);
   }
   const dir = join(configDir, "threads");
   let names = [];
@@ -49,21 +49,21 @@ export function chatIdForThread({ state = null, configDir = "" } = {}, threadTs)
 /**
  * Resolve what `notice emit` targets.
  * - `--channel` names a configured group → the group (the adapter maps it to its channel);
- * - `--channel` is a channel id → that chatId;
+ * - `--channel` is a channel id → that channel;
  * - only `--thread` → the channel that owns the thread, or a refusal;
  * - nothing → the default group.
  */
-export function resolveNoticeTarget(config, { channel = "", threadTs = "", state = null } = {}) {
+export function resolveNoticeTarget(config, { channel = "", thread = "", state = null } = {}) {
   const name = String(channel ?? "").trim();
-  const thread = String(threadTs ?? "").trim();
+  const ts = String(thread ?? "").trim();
   if (name) {
     if (noticeGroups(config)[name]) return { group: name };
-    if (looksLikeChannelId(name)) return { chatId: name };
+    if (looksLikeChannelId(name)) return { channel: name };
     return { refused: "bad-channel" };
   }
-  if (thread) {
-    const chatId = chatIdForThread({ state, configDir: config?.configDir ?? "" }, thread);
-    return chatId ? { chatId } : { refused: "thread-unresolved" };
+  if (ts) {
+    const found = channelForThread({ state, configDir: config?.configDir ?? "" }, ts);
+    return found ? { channel: found } : { refused: "thread-unresolved" };
   }
   return {};
 }

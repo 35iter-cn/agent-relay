@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 
@@ -41,6 +42,7 @@ const failuresPath = join(dir, "failures.jsonl");
 let mode = "transient";
 
 const adapter = {
+  ...adapterSurface(),
   name: "e2e",
   allowedUser: "u-1",
   chunkLimit: 4000,
@@ -81,8 +83,8 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-  commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  stateFile: () => join(configDir, "relay-fake.json"),
+  commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
 const statePath = config.stateFile(adapter.name);
@@ -130,7 +132,7 @@ const jobFor = (key) =>
     .filter((item) => item.key === key)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e delivery", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e delivery", channel: "c1" });
 await tick(600);
 
 const transient = jobFor(KEY);
@@ -143,7 +145,7 @@ check("E-3 the delivered part carries the platform message id", Boolean(transien
 
 mode = "permanent";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m2", authorId: "u-1", text: "e2e delivery permanent", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m2", authorId: "u-1", text: "e2e delivery permanent", channel: "c1" });
 await tick(600);
 
 const failedJob = jobFor(KEY);
@@ -168,7 +170,7 @@ check(
 
 mode = "located";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m3", authorId: "u-1", text: "e2e delivery located", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m3", authorId: "u-1", text: "e2e delivery located", channel: "c1" });
 await tick(600);
 
 const located = jobFor(KEY);
@@ -182,7 +184,7 @@ check(
 
 mode = "outage";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m4", authorId: "u-1", text: "e2e delivery outage", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m4", authorId: "u-1", text: "e2e delivery outage", channel: "c1" });
 await tick(600);
 
 const queued = jobFor(KEY);
@@ -208,7 +210,7 @@ check(
 mode = "outage";
 clock.now += 1_000;
 const toldBefore = readReplies().filter((item) => String(item.text).startsWith("E4001:")).length;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m5", authorId: "u-1", text: "e2e delivery gives up", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m5", authorId: "u-1", text: "e2e delivery gives up", channel: "c1" });
 await tick(600);
 clock.now += 5 * 60_000 + 1;
 await core.startDueDeliveries();

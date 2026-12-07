@@ -166,7 +166,7 @@ function harness({ handlers, api, emoji } = {}) {
   const runtime = createRuntime({
     api: fake.api,
     log: (level, ...args) => logs.push([level, ...args]),
-    channel: "CTESTCHANNEL",
+    defaultChannel: "CTESTCHANNEL",
     emoji,
   });
   return { runtime, calls: fake.calls, logs };
@@ -176,9 +176,9 @@ function progressCtx(over = {}) {
   return {
     jobId: "j1",
     key: "1792558469.808939",
-    chatId: "CTESTCHANNEL",
+    channel: "CTESTCHANNEL",
     messageId: "1792558469.808939",
-    threadId: null,
+    thread: null,
     replyTo: "1792558469.808939",
     progress: null,
     text: "hi",
@@ -217,8 +217,8 @@ test("AC-2 an already removed reaction is not an error", async () => {
 
 test("TC-RC1 a receipt remembers the channel it was put in, and is removed there", async () => {
   const { runtime, calls } = harness({ handlers: { "reactions.add": { ok: true }, "reactions.remove": { ok: true } } });
-  const receipt = await runtime.addReceipt({ messageId: "1792558469.808939", chatId: "COWNCHANNEL", threadId: null });
-  assert.equal(receipt.chatId, "COWNCHANNEL");
+  const receipt = await runtime.addReceipt({ messageId: "1792558469.808939", channel: "COWNCHANNEL", thread: null });
+  assert.equal(receipt.channel, "COWNCHANNEL");
   await runtime.removeReceipt({ messageId: receipt.messageId, receipt });
   assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
 });
@@ -371,7 +371,7 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
   ];
   const fetches = [];
   const locateReply = createReplyLocator({
-    channel: "CTESTCHANNEL",
+    defaultChannel: "CTESTCHANNEL",
     tokenFor: () => "xoxb-test",
     fetchFn: async (url, init) => {
       fetches.push([url, init]);
@@ -389,7 +389,7 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
 test("TC-19 the locator never claims a message it cannot match exactly", async () => {
   const thread = [{ ts: "1792559000.000001", bot_id: "BBOT", text: "别的内容" }];
   const locateReply = createReplyLocator({
-    channel: "CTESTCHANNEL",
+    defaultChannel: "CTESTCHANNEL",
     tokenFor: () => "xoxb-test",
     fetchFn: async () => ({ json: async () => ({ ok: true, messages: thread }) }),
   });
@@ -402,7 +402,7 @@ test("TC-19 the locator never claims a message it cannot match exactly", async (
 test("TC-19 a bot with no token means no dedupe, not a failed reply", async () => {
   const logs = [];
   const locateReply = createReplyLocator({
-    channel: "CTESTCHANNEL",
+    defaultChannel: "CTESTCHANNEL",
     tokenFor: () => null,
     log: (level, ...rest) => logs.push([level, ...rest].join(" ")),
   });
@@ -461,7 +461,7 @@ function attachmentHarness({ files, response, info } = {}) {
   const download = createAttachmentDownloader({
     config: { configDir: dir },
     log: (level, ...args) => logs.push([level, ...args]),
-    channel: "CTESTCHANNEL",
+    defaultChannel: "CTESTCHANNEL",
     token: "xoxb-test",
     api: async (method, params) => {
       infos.push([method, params]);
@@ -612,8 +612,8 @@ export function slackConfig(section = {}) {
     configFile: "/tmp/config.json",
     configProblem: null,
     options: DEFAULTS,
-    platform: (name) => (name === "slack" ? slack : null),
-    stateFile: (name) => `/tmp/relay-${name}.json`,
+    slack,
+    stateFile: () => "/tmp/relay-slack.json",
     uploadsDir: "/tmp/uploads",
     log: () => {},
   };
@@ -655,7 +655,7 @@ function mediaRig({ fetchFn, alertOnce = () => {}, reply = async () => {}, token
   return {
     posts,
     postMedia: createMediaUploader({
-      channel: "CTEST",
+      defaultChannel: "CTEST",
       token,
       log: () => {},
       reply,
@@ -714,7 +714,7 @@ test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one a
 test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
   const replies = [];
   const alerts = [];
-  const postMedia = createMediaUploader({ channel: "CTEST", token: null, log: () => {}, reply: async (ctx, text) => replies.push(text), alertOnce: (kind) => alerts.push(kind) });
+  const postMedia = createMediaUploader({ defaultChannel: "CTEST", token: null, log: () => {}, reply: async (ctx, text) => replies.push(text), alertOnce: (kind) => alerts.push(kind) });
   const result = await postMedia({ replyTo: "1" }, [shotFile()]);
   assert.deepEqual(result, { messageId: null, degraded: true });
   assert.deepEqual(alerts, ["media"]);
@@ -833,8 +833,8 @@ test("TC-MB6 reply and postNotice use the bot token that owns the turn", async (
     log: () => {},
     deps: { fetch: fetchFn },
   });
-  await adapter.reply({ botId: "pi", chatId: "CTEST", replyTo: "1.1" }, "from-pi");
-  await adapter.reply({ botId: "grok", chatId: "CTEST", replyTo: "1.1" }, "from-grok");
+  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1.1" }, "from-pi");
+  await adapter.reply({ botId: "grok", channel: "CTEST", replyTo: "1.1" }, "from-grok");
   await adapter.postNotice("notice-pi", { botId: "pi" });
   await adapter.postNotice("notice-grok", { botId: "grok" });
   const posts = auths.filter((item) => item.url.includes("chat.postMessage"));
@@ -859,9 +859,9 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
   section.bots.omp = { appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" };
   const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
 
-  const pi = await adapter.onProgress({ botId: "pi", chatId: "CTEST", messageId: "1.1" });
-  const grok = await adapter.onProgress({ botId: "grok", chatId: "CTEST", messageId: "1.2" });
-  const omp = await adapter.onProgress({ botId: "omp", chatId: "CTEST", messageId: "1.3" });
+  const pi = await adapter.onProgress({ botId: "pi", channel: "CTEST", messageId: "1.1" });
+  const grok = await adapter.onProgress({ botId: "grok", channel: "CTEST", messageId: "1.2" });
+  const omp = await adapter.onProgress({ botId: "omp", channel: "CTEST", messageId: "1.3" });
   assert.deepEqual(pi, { mode: "reaction", messageId: "1.1", name: "pi" });
   assert.deepEqual(grok, { mode: "reaction", messageId: "1.2", name: "grok" });
   assert.deepEqual(omp, { mode: "reaction", messageId: "1.3", name: "thinking_face" });
@@ -883,10 +883,10 @@ test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
   section.bots.grok.emoji = "grok";
   const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
 
-  const receipt = await adapter.addReceipt({ key: "slack-123-grok", messageId: "1.1", chatId: "CTEST" });
+  const receipt = await adapter.addReceipt({ key: "slack-123-grok", messageId: "1.1", channel: "CTEST" });
   assert.equal(receipt.botId, "grok");
   assert.equal(receipt.name, "grok");
-  await adapter.removeReceipt({ botId: receipt.botId, key: "slack-123-grok", messageId: receipt.messageId, chatId: receipt.chatId, receipt });
+  await adapter.removeReceipt({ botId: receipt.botId, key: "slack-123-grok", messageId: receipt.messageId, channel: receipt.channel, receipt });
 
   assert.deepEqual(calls.map((c) => [c.method, c.body.name]), [["reactions.add", "grok"], ["reactions.remove", "grok"]]);
   assert.ok(calls[0].auth.includes("xoxb-grok"));
@@ -1126,7 +1126,7 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
   try {
-    await adapter.postNotice("thread notice", { botId: "grok", threadTs: "1792558000.000100" });
+    await adapter.postNotice("thread notice", { botId: "grok", thread: "1792558000.000100" });
     assert.equal(posts.length, 1);
     assert.equal(posts[0].thread_ts, "1792558000.000100", "the notice is posted inside the thread");
     assert.deepEqual(state.threadSpeak, {}, "a threaded notice does not become the thread owner");
@@ -1223,7 +1223,7 @@ test("TC-MB48 conversations.members is called with a form-encoded body", async (
   assert.match(String(memberCalls[0].body), /channel=CTEST/);
 });
 
-test("TC-NT16 an explicit chatId wins over the group and carries the thread", async () => {
+test("TC-NT16 an explicit channel wins over the group and carries the thread", async () => {
   const controller = new AbortController();
   const posts = [];
   const fetchFn = async (url, init) => {
@@ -1244,10 +1244,10 @@ test("TC-NT16 an explicit chatId wins over the group and carries the thread", as
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
   try {
-    const sent = await adapter.postNotice("thread notice", { chatId: "CCHANCONV", group: "system", threadTs: "1792558000.000100" });
-    assert.equal(posts[0].channel, "CCHANCONV", "chatId wins over the group's channel CCHANSYS");
+    const sent = await adapter.postNotice("thread notice", { channel: "CCHANCONV", group: "system", thread: "1792558000.000100" });
+    assert.equal(posts[0].channel, "CCHANCONV", "channel wins over the group's channel CCHANSYS");
     assert.equal(posts[0].thread_ts, "1792558000.000100");
-    assert.equal(sent.chatId, "CCHANCONV");
+    assert.equal(sent.channel, "CCHANCONV");
     await adapter.postNotice("hours notice", { group: "hours" });
     assert.equal(posts[1].channel, "CCHANHOURS", "a configured group name lands in that group's channel");
     assert.equal(posts[1].thread_ts, undefined);

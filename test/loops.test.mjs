@@ -11,7 +11,6 @@ import {
   isLoopId,
   loopIdForSlug,
   nextLoopId,
-  platformOfLoopId,
   validateBotId,
   validateLoopPromptSource,
   validateLoopTitle,
@@ -44,10 +43,10 @@ test("TC-LP2 a prompt over four kilobytes or an empty one is refused", () => {
 
 test("TC-LP3 ids carry the platform and continue from the highest sequence", () => {
   const loops = { "loop-slack-2": {}, "loop-slack-7": {}, "loop-probe-1": {} };
-  assert.equal(nextLoopId(loops, "slack"), "loop-slack-8");
-  assert.equal(nextLoopId(loops, "probe"), "loop-probe-2");
-  assert.equal(platformOfLoopId("loop-slack-7"), "slack");
-  assert.equal(platformOfLoopId("loop-7"), null);
+  assert.equal(nextLoopId(loops), "loop-slack-8");
+  assert.equal(isLoopId("loop-slack-7"), true);
+  assert.equal(isLoopId("loop-7"), false);
+  assert.equal(isLoopId("loop-other-12"), false, "only the slack numeric form is a loop id");
   assert.equal(isLoopId("loop-slack-12"), true);
   assert.equal(isLoopId("loop-slack-x"), false);
   assert.equal(activeLoopCount({ ...loops, "loop-slack-3": { state: "deleted" } }), 3);
@@ -163,18 +162,12 @@ test("TC-LP9 history appends, reads back newest first, finds a run and keeps the
   assert.deepEqual(listRounds(dir, "loop-slack-1").map((round) => round.runId), ["loop-slack-1-r3"]);
 });
 
-test("TC-LP12 a slug turns the id into a readable handle, and the numeric form still parses", () => {
-  assert.equal(loopIdForSlug("intake", "slack"), "intake-slack");
-  assert.equal(loopIdForSlug("intake-", "slack"), "");
-  assert.equal(platformOfLoopId("intake-slack"), "slack");
-  assert.equal(platformOfLoopId("loop-telegram-12"), "telegram", "the numeric legacy form still parses");
-  assert.equal(platformOfLoopId("media-archive-feishu"), null, "the feishu channel is gone, so its slug id is not a loop id");
-  assert.equal(isLoopId("media-archive-feishu"), false);
-  assert.equal(platformOfLoopId("media-archive-discord"), null);
-  assert.equal(isLoopId("media-archive-discord"), false);
-  assert.equal(platformOfLoopId("intake"), null);
-  assert.equal(platformOfLoopId("intake-slack-r3"), null);
+test("TC-LP12 a slug turns the id into a readable handle, and only the slack forms parse", () => {
+  assert.equal(loopIdForSlug("intake"), "intake-slack");
+  assert.equal(loopIdForSlug("intake-"), "");
   assert.equal(isLoopId("intake-slack"), true);
+  assert.equal(isLoopId("media-archive-other"), false, "a slug that does not end in -slack is not a loop id");
+  assert.equal(isLoopId("intake"), false);
   assert.equal(isLoopId("intake-slack-r3"), false);
   assert.equal(validateSlug("intake"), null);
   assert.equal(validateSlug("media-archive"), null);

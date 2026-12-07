@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 
@@ -32,6 +33,7 @@ for (const [name, body] of [
 const repliesPath = join(dir, "replies.jsonl");
 
 const adapter = {
+  ...adapterSurface(),
   name: "e2e-nt",
   allowedUser: "u-1",
   chunkLimit: 4000,
@@ -58,8 +60,8 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-  commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+  stateFile: () => join(configDir, "relay-fake.json"),
+  commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
 const statePath = config.stateFile(adapter.name);
@@ -103,7 +105,7 @@ const readEvents = () =>
     .map((line) => JSON.parse(line));
 
 const startedAt = Date.now();
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "a turn that takes its time", chatId: "c1" });
+await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "a turn that takes its time", channel: "c1" });
 
 while (Date.now() - startedAt < WAIT_MS) {
   let replies = [];

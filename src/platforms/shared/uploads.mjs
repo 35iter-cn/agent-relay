@@ -12,9 +12,9 @@ const CLOCK_INTS = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2
 
 export const uploadClock = () => zoneFormatter("en-CA", CLOCK_INTS);
 
-export function uploadDirFor(configDir, chatId, date = new Date(), format = uploadClock()) {
+export function uploadDirFor(configDir, channel, date = new Date(), format = uploadClock()) {
   const day = format.format(date).slice(0, 10).replaceAll("-", "");
-  return join(configDir, "uploads", chatId, day);
+  return join(configDir, "uploads", channel, day);
 }
 
 export function pruneUploads(root, ttl = UPLOAD_TTL_MS, now = Date.now()) {

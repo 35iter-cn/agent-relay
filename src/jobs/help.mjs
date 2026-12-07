@@ -3,12 +3,12 @@ import { renderHelp } from "../help.mjs";
 export const JOB_VERBS = [
   {
     verb: "list",
-    usage: "job list --platform <p> [--key <k>]",
+    usage: "job list [--key <k>]",
     detail: ["rounds running now and just finished: status, job id, key, name, deadline, prompt file", "a round that has not started yet is `agent-relay schedule list`"],
   },
   {
     verb: "cancel",
-    usage: "job cancel --platform <p> <job-id>",
+    usage: "job cancel <job-id>",
     detail: [
       "stops the running round: SIGTERM to the process group, SIGKILL after 5s",
       "the record is cut at the last progress if a stall notice was sent, at the stop time otherwise",
@@ -17,7 +17,7 @@ export const JOB_VERBS = [
   },
   {
     verb: "restart",
-    usage: "job restart --platform <p> <job-id> [what to change]",
+    usage: "job restart <job-id> [what to change]",
     detail: [
       "stops the round, then starts a new one in the same agent session",
       "default prompt: `The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.`, your words appended",
@@ -26,7 +26,7 @@ export const JOB_VERBS = [
   },
   {
     verb: "redeliver",
-    usage: "job redeliver --platform <p> <job-id|key>",
+    usage: "job redeliver <job-id|key>",
     detail: ["re-sends a reply whose delivery failed while its body is still in state", "a body already reclaimed is refused: nothing-to-redeliver"],
   },
 ];

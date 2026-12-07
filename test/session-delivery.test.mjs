@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -97,12 +98,13 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  writeJsonAtomic(config.stateFile("fake"), emptyState());
+  writeJsonAtomic(config.stateFile(), emptyState());
   const replies = [];
   const adapter = {
+    ...adapterSurface(),
     name: "fake",
     allowedUser: "u-ok",
     chunkLimit: 2000,
@@ -114,7 +116,7 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     replyRules: "RULES",
     sessionFor: (key) => `fs-${key}`,
     reply: async (inbound, text) => {
-      replies.push({ key: inbound.key, text, chatId: inbound.chatId, replyTo: inbound.replyTo });
+      replies.push({ key: inbound.key, text, channel: inbound.channel, replyTo: inbound.replyTo });
       return { messageId: `m-${replies.length}` };
     },
     postNotice: async () => ({ messageId: "n1" }),
@@ -143,7 +145,7 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
     dedupeId: "m1",
     authorId: "u-ok",
     text: "hello",
-    chatId: "C1",
+    channel: "C1",
     replyTo: "T1",
     messageId: "M1",
   });
@@ -168,7 +170,7 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   const wake = replies.find((r) => r.text === "auto-wake-body");
   assert.ok(wake, `expected auto-wake reply, got ${JSON.stringify(replies)}`);
   assert.equal(wake.key, "th-abc");
-  assert.equal(wake.chatId, "C1");
+  assert.equal(wake.channel, "C1");
 });
 
 test("TC-AP12b orphan NOOP after settle is not posted", async () => {
@@ -179,7 +181,7 @@ test("TC-AP12b orphan NOOP after settle is not posted", async () => {
     dedupeId: "m2",
     authorId: "u-ok",
     text: "hi",
-    chatId: "C1",
+    channel: "C1",
     replyTo: "T1",
   });
   await tick(30);
@@ -207,7 +209,7 @@ test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", asyn
     dedupeId: "m3",
     authorId: "u-ok",
     text: "hi",
-    chatId: "C1",
+    channel: "C1",
     replyTo: "T1",
   });
   await tick(30);
@@ -228,7 +230,7 @@ test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", asyn
 
 test("TC-AP12d orphan streaming frames open a synthetic job and hold the next user turn", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 60 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "s1", messageId: "M1", text: "hello" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
@@ -253,7 +255,7 @@ test("TC-AP12d orphan streaming frames open a synthetic job and hold the next us
 
 test("TC-AP12g a wake whose body repeats the last delivery is still posted, and logged as a duplicate", async () => {
   const { core, replies, worker, dir } = harness({ syntheticSettleMs: 40 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   const body = "同一个答案";
   await core.handle({ ...base, dedupeId: "d1", messageId: "M1", text: "hello" });
   await tick(30);
@@ -280,7 +282,7 @@ test("TC-AP12g a wake whose body repeats the last delivery is still posted, and 
 
 test("TC-AP12e pre-tool narration is not posted after settle", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 40 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "t1", messageId: "M1", text: "hello" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
@@ -294,7 +296,7 @@ test("TC-AP12e pre-tool narration is not posted after settle", async () => {
 
 test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle", async () => {
   const { core, worker } = harness({ workerIdleMs: 60 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "i1", messageId: "M1", text: "first" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
@@ -312,7 +314,7 @@ test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle",
 
 test("TC-AP15b worker idle and synthetic settle are runtime values, not config keys", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 20, workerIdleMs: 80 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "c1", messageId: "M1", text: "hello" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
@@ -327,7 +329,7 @@ test("TC-AP15b worker idle and synthetic settle are runtime values, not config k
 
 test("TC-AP12f a tool boundary drops the narration and a later closing message is the only post", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", chatId: "C1", replyTo: "T1" };
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "f1", messageId: "M1", text: "hello" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });

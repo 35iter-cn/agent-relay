@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, createConfig, normalizeSlackSection, resolveOptions, sessionsDirFor, slackBot } from "../src/config.mjs";
 import { timeZone } from "../src/shared/time.mjs";
@@ -28,10 +28,10 @@ test("the built-in prompts directory is the one that ships with the sources", ()
 
 test("config paths default under ~/.config/agent-relay and stay overridable", () => {
   assert.equal(config.configDir, "/home/tester/.config/agent-relay");
-  assert.equal(config.stateFile("slack"), "/home/tester/.config/agent-relay/relay-slack.json");
-  assert.equal(config.commandDir("slack"), "/home/tester/.config/agent-relay/relay-slack.cmd");
+  assert.equal(config.stateFile(), "/home/tester/.config/agent-relay/relay-slack.json");
+  assert.equal(config.commandDir(), "/home/tester/.config/agent-relay/relay-slack.cmd");
   const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: "/srv/relay" } });
-  assert.equal(custom.stateFile("slack"), "/srv/relay/relay-slack.json");
+  assert.equal(custom.stateFile(), "/srv/relay/relay-slack.json");
 });
 
 test("TC-CFG9 the worker binary is per bot; relay.worker.bin is retired", () => {
@@ -40,7 +40,7 @@ test("TC-CFG9 the worker binary is per bot; relay.worker.bin is retired", () => 
   });
   const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
   assert.equal(custom.configProblem, null);
-  assert.equal(slackBot(custom.platform("slack"), "pi").worker.bin, "/opt/pi/bin/pi");
+  assert.equal(slackBot(custom.slack, "pi").worker.bin, "/opt/pi/bin/pi");
   const ignored = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir, AGENT_RELAY_WORKER_BIN: "/usr/bin/other" } });
   assert.equal(ignored.configProblem, null);
   const retired = resolveOptions({ worker: { bin: "pi" } });
@@ -96,8 +96,15 @@ test("TC-CFG16 a config that still sets opencode.transport is reported as remove
   }
 });
 
-test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () => {
-  const empty = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith() } });
+test("TC-CFG18 the live config shape still starts: the deployed file resolves with no configProblem", { skip: !existsSync(join(homedir(), ".config/agent-relay/config.json")) }, () => {
+  const live = createConfig({ env: { HOME: homedir() } });
+  assert.equal(live.configProblem, null);
+  assert.ok(live.slack && typeof live.slack === "object", "the slack section resolves whole");
+  assert.ok(live.slack.bots && Object.keys(live.slack.bots).length > 0, "the deployed bots table resolves");
+  assert.equal(live.stateFile(), join(homedir(), ".config/agent-relay/relay-slack.json"));
+});
+
+test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () => {  const empty = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith() } });
   assert.match(empty.configProblem, /missing-config/);
   assert.equal(empty.config, null);
   const broken = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith("{oops") } });
@@ -108,8 +115,7 @@ test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () 
 test("TC-CFG14 platform sections are read whole, credentials included", () => {
   const dir = configDirWith({ slack: { botToken: "xoxb-1", groups: { system: "C1" }, defaultGroup: "system" } });
   const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
-  assert.equal(custom.platform("slack").botToken, "xoxb-1");
-  assert.equal(custom.platform("matrix"), null);
+  assert.equal(custom.slack.botToken, "xoxb-1");
   assert.equal(custom.configFile, join(dir, "config.json"));
 });
 

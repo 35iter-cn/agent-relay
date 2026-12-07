@@ -26,10 +26,10 @@ test("the job verbs are list, cancel, restart and redeliver", () => {
 });
 
 test("the declared surface splits flags from positional words", () => {
-  assert.deepEqual(parseFamily("job", ["list", "--platform", "slack", "--key=th-1"]), {
+  assert.deepEqual(parseFamily("job", ["list", "--key=th-1"]), {
     verb: "list",
     positional: [],
-    flags: { platform: "slack", key: "th-1" },
+    flags: { key: "th-1" },
   });
   // A flag the command does not declare is an error, not a positional that swallows
   // the word after it.
@@ -37,22 +37,22 @@ test("the declared surface splits flags from positional words", () => {
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "abc-123"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "abc-123"]);
   assert.equal(jobCancelName(flags, positional), "abc-123");
 });
 
 test("TC-J2 schedule cancel prefers --name when both forms are given", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "--name", "xyz", "abc"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "--name", "xyz", "abc"]);
   assert.equal(jobCancelName(flags, positional), "xyz");
 });
 
 test("TC-J3 schedule cancel has no target when the name is missing", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel"]);
   assert.equal(jobCancelName(flags, positional), "");
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = parseFamily("schedule", ["create", "--platform", "slack", "--key", "k1", "--name", "n1", "--in", "30m"]);
+  const { verb, flags, positional } = parseFamily("schedule", ["create", "--key", "k1", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
   assert.equal(flags.key, "k1");
   assert.equal(flags.name, "n1");
@@ -61,29 +61,30 @@ test("TC-J4 schedule keeps its flags out of the positional words", () => {
 
 test("sendCommand reports delivered only after the daemon wrote a result", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-cmd-"));
-  const config = { commandDir: (platform) => join(dir, platform) };
+  const config = { commandDir: () => join(dir, "slack") };
   const answer = () => {
     for (const name of readdirSync(join(dir, "slack"))) {
       if (name.endsWith(".json")) writeFileSync(join(dir, "slack", `${name}.result`), JSON.stringify({ ok: true }));
     }
   };
-  const delivered = await sendCommand(config, "slack", { op: "cancel-job", job: "job-1" }, { sleep: async () => answer(), waitMs: 1_000 });
+  const delivered = await sendCommand(config, { op: "cancel-job", job: "job-1" }, { sleep: async () => answer(), waitMs: 1_000 });
   assert.equal(delivered.delivered, true);
   assert.equal(delivered.result.ok, true);
-  const refused = await sendCommand(config, "slack", { op: "cancel-job", job: "job-2" }, { sleep: async () => {
+  const refused = await sendCommand(config, { op: "cancel-job", job: "job-2" }, { sleep: async () => {
     for (const name of readdirSync(join(dir, "slack"))) {
       if (name.endsWith(".json")) writeFileSync(join(dir, "slack", `${name}.result`), JSON.stringify({ ok: false, refused: "not-running" }));
     }
   }, waitMs: 1_000 });
   assert.equal(refused.result.refused, "not-running");
-  const pending = await sendCommand(config, "quiet", { op: "cancel-job", job: "job-3" }, { waitMs: 0 });
+  const quiet = { commandDir: () => join(dir, "quiet") };
+  const pending = await sendCommand(quiet, { op: "cancel-job", job: "job-3" }, { waitMs: 0 });
   assert.equal(pending.delivered, false);
 });
 
 test("the command directory is private so other users cannot inject commands", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-cmd-mode-"));
-  const config = { commandDir: (platform) => join(dir, platform) };
-  await sendCommand(config, "slack", { op: "action" }, { waitMs: 0 });
+  const config = { commandDir: () => join(dir, "slack") };
+  await sendCommand(config, { op: "action" }, { waitMs: 0 });
   assert.equal(statSync(join(dir, "slack")).mode & 0o777, 0o700);
 });
 
@@ -184,7 +185,7 @@ test("TC-ST21 stall is gone and points at job cancel/restart", async () => {
 test("TC-NT10 notice emit builds --code and --title into the head", async () => {
   configureTimeZone("Asia/Shanghai");
   const dir = mkdtempSync(join(tmpdir(), "relay-notice-emit-"));
-  const config = { commandDir: (platform) => join(dir, platform) };
+  const config = { commandDir: () => join(dir, "slack") };
   const written = [];
   const seen = new Set();
   const timer = setInterval(() => {
@@ -204,9 +205,9 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
   }, 5);
   try {
     const at = Date.parse("2026-12-04T01:00:00Z");
-    const sent = await emitNotice(config, "slack", "累计 8h20m", { title: "工时", group: "system", at, log: () => {} });
+    const sent = await emitNotice(config, "累计 8h20m", { title: "工时", group: "system", at, log: () => {} });
     assert.equal(sent.delivered, true);
-    const coded = await emitNotice(config, "slack", "", { group: "system", code: "N2001", at, log: () => {} });
+    const coded = await emitNotice(config, "", { group: "system", code: "N2001", at, log: () => {} });
     assert.equal(coded.delivered, true);
   } finally {
     clearInterval(timer);
@@ -215,8 +216,8 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
   assert.equal(written[0].head, "N9000:2026-12-04T09:00:00+08:00 工时");
   assert.equal(written[0].text, "累计 8h20m");
   assert.equal(written[0].at, "2026-12-04T01:00:00.000Z");
-  assert.equal(written[0].chatId, null);
-  assert.equal(written[0].threadTs, null);
+  assert.equal(written[0].channel, null);
+  assert.equal(written[0].thread, null);
   assert.equal(written[1].head, "N2001:2026-12-04T09:00:00+08:00 loop 已暂停");
   assert.equal(written[1].text, "");
 });
@@ -232,7 +233,7 @@ test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, 
   );
   writeFileSync(
     join(configDir, "relay-slack.json"),
-    JSON.stringify({ convs: { "slack-1796189699000001-pi": { chatId: "CCHANCONV" } } }),
+    JSON.stringify({ convs: { "slack-1796189699000001-pi": { channel: "CCHANCONV" } } }),
   );
   writeFileSync(
     join(configDir, "threads", "CCHANCACHE__1796000000.000002.json"),
@@ -269,22 +270,22 @@ test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, 
   try {
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "conv 里的", "--thread", "1796189699.000001"]);
-    assert.equal(written[0].chatId, "CCHANCONV", "state.convs names the thread's channel");
-    assert.equal(written[0].threadTs, "1796189699.000001");
+    assert.equal(written[0].channel, "CCHANCONV", "state.convs names the thread's channel");
+    assert.equal(written[0].thread, "1796189699.000001");
     assert.equal(process.exitCode, 0);
 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "缓存里的", "--thread", "1796000000.000002"]);
-    assert.equal(written[1].chatId, "CCHANCACHE", "the threads cache names the channel when state.convs does not");
+    assert.equal(written[1].channel, "CCHANCACHE", "the threads cache names the channel when state.convs does not");
 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "整点", "--channel", "hours"]);
     assert.equal(written[2].group, "hours", "a configured group name stays a group");
-    assert.equal(written[2].chatId, null);
+    assert.equal(written[2].channel, null);
 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "直接", "--channel", "CCHANMAIN"]);
-    assert.equal(written[3].chatId, "CCHANMAIN", "a channel id goes there directly");
+    assert.equal(written[3].channel, "CCHANMAIN", "a channel id goes there directly");
 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "没处去", "--thread", "111.000001"]);
@@ -295,7 +296,7 @@ test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "old", "--platform", "slack"]);
     assert.equal(process.exitCode, 3);
-    assert.match(err.join(""), /refused: unknown-flag --platform/);
+    assert.match(err.join(""), /unknown option '--platform'/);
     assert.equal(written.length, 4);
 
     process.exitCode = 0;

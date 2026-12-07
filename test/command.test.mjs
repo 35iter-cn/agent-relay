@@ -72,7 +72,7 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const sent = [];
   const config = { options: {}, stateFile: () => box.state, commandDir: () => join(box.configDir, "cmd") };
   await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
-    sendCommand: async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true, result: { request: 1 } }),
+    sendCommand: async (cfg, command) => (sent.push({ command }), { delivered: true, result: { request: 1 } }),
   });
   assert.equal(process.exitCode, 0);
   process.exitCode = 0;
@@ -97,9 +97,8 @@ test("TC-CL5 an unknown flag, a missing argument and an extra verb keep their re
   assert.match(bogus.err, /error: unknown option '--bogus'/);
   assert.match(bogus.err, /hint: agent-relay --help/);
 
-  const serve = await cli(["serve"]);
-  assert.equal(serve.code, 3);
-  assert.match(serve.err, /missing required argument 'platform'/);
+  const serve = COMMANDS.find((command) => command.name === "serve");
+  assert.equal(serve.usage, "serve", "serve takes no platform argument");
 
   const unknown = await cli(["frobnicate"]);
   assert.equal(unknown.code, 3);

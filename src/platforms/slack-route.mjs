@@ -24,7 +24,7 @@ export function acceptsAuthor(event, allowedUser) {
 
 /**
  * True when the message is a thread reply that belongs to this bot.
- * `threadOwner(threadTs, botId)` returns whether that bot is the exclusive
+ * `threadOwner(thread, botId)` returns whether that bot is the exclusive
  * speaker for the thread (see `threadSpeak` in the slack adapter).
  */
 export function repliesToBotMessage(event, botId, { threadOwner } = {}) {

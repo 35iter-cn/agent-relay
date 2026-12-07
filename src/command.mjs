@@ -10,8 +10,7 @@ import { HELP_HINT, refuse } from "./shared/refuse.mjs";
 // positional argument of its command, never a subcommand — the tree has exactly two
 // levels, so the library cannot grow a third one by accident.
 export const COMMANDS = [
-  { name: "serve", usage: "serve <slack>", summary: "run one platform's daemon, started by the supervisor" },
-  { name: "platforms", usage: "platforms", summary: "the platform names this build knows" },
+  { name: "serve", usage: "serve", summary: "run the daemon, started by the supervisor" },
   { name: "job", usage: "job <action> …", summary: "cancel, list, redeliver or restart a running round" },
   { name: "schedule", usage: "schedule [create|list|cancel] …", summary: "queue one round for a later moment" },
   { name: "loop", usage: "loop <action> …", summary: "a prompt on a clock, a fresh session every round" },
@@ -28,7 +27,7 @@ export const FAMILIES = {
   job: {
     page: jobHelp,
     actions: ["cancel", "list", "redeliver", "restart"],
-    options: [["--platform <p>", "the platform whose daemon answers"], ["--key <k>", "the conversation key"], ["--job <id>", "the job id"]],
+    options: [["--key <k>", "the conversation key"], ["--job <id>", "the job id"]],
   },
   schedule: {
     page: scheduleHelp,
@@ -41,15 +40,13 @@ export const FAMILIES = {
       ["--at <iso>", "when it is due, as a timestamp"],
       ["--grace <dur>", "how long a due round may wait for the thread"],
       ["--join", "steer into a round already running at that moment"],
-      ["--platform <p>", "removed: the daemon's env decides the platform"],
     ],
   },
   loop: {
     page: loopHelp,
     actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"],
     options: [
-      ["--platform <p>", "the platform the loop belongs to"],
-      ["--slug <name>", "the id becomes <name>-<platform>"],
+      ["--slug <name>", "the id becomes <name>-slack"],
       ["--bot <id>", "the bot that runs and posts this loop"],
       ["--cron <expr>", "five fields: min hour dom mon dow"],
       ["--prompt-file <path>", "the canonical prompt path, read fresh every round"],
@@ -72,7 +69,6 @@ export const FAMILIES = {
       ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
       ["--reason <text>", "the reason, carried into the notice"],
       ["--execute", "internal: the executor path"],
-      ["--platform <p>", "internal: which platform the executor serves"],
       ["--unit <unit>", "internal: the unit to restart"],
       ["--request <n>", "internal: the request being executed"],
     ],
@@ -95,7 +91,6 @@ export const FAMILIES = {
       ["--title <text>", "the line above the body"],
       ["--channel <group|channel-id>", "where it lands"],
       ["--thread <ts>", "the thread to answer, when there is one"],
-      ["--platform <p>", "removed: the daemon's env decides the platform"],
     ],
   },
 };
@@ -135,13 +130,12 @@ const SIMPLE_PAGES = {
     "agent-relay serve — one platform's daemon, in the foreground",
     "",
     "usage:",
-    "  agent-relay serve <slack>",
+    "  agent-relay serve",
     "",
     "  a supervisor starts it and restarts it; the CLI never does",
     "  AGENT_RELAY_PLATFORM is the same platform, spelled where a daemon reads it",
     "",
   ].join("\n"),
-  platforms: ["agent-relay platforms — the platform names this build knows", "", "usage:", "  agent-relay platforms", ""].join("\n"),
   stall: [
     "agent-relay stall — gone",
     "",
@@ -213,10 +207,11 @@ export function createProgram({ run = {}, capture = null, stdout = process.stdou
   if (!capture) {
     program
       .command("serve")
-      .argument("<platform>", "slack")
+      // An older unit file still passes the platform name; it is one platform, so the
+      // word is ignored instead of making a boot fail after an upgrade.
+      .allowExcessArguments(true)
       .configureHelp({ formatHelp: () => SIMPLE_PAGES.serve })
-      .action((platform) => run.serve?.({ verb: "serve", positional: [platform], flags: {} }));
-    program.command("platforms").configureHelp({ formatHelp: () => SIMPLE_PAGES.platforms }).action(() => run.platforms?.());
+      .action(() => run.serve?.({ verb: "serve", positional: [], flags: {} }));
     program
       .command("stall")
       .allowExcessArguments(true)

@@ -14,8 +14,8 @@ function makeConfig() {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, "relay-fake.json"),
+    commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }
 
@@ -27,7 +27,7 @@ async function run(argv, config, sent = []) {
   process.stdout.write = write;
   process.stderr.write = write;
   process.exitCode = 0;
-  const dispatch = async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
   try {
     await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
   } finally {
@@ -58,8 +58,8 @@ test("TC-JH2 one page per command, and no help verb survives", async () => {
   const sent = [];
   const page = await run(["cancel", "--help"], config, sent);
   assert.equal(page.code, 0);
-  assert.match(page.out, /job cancel --platform/);
-  assert.match(page.out, /job restart --platform/, "one page carries every action");
+  assert.match(page.out, /job cancel <job-id>/);
+  assert.match(page.out, /job restart <job-id>/, "one page carries every action");
   assert.equal(sent.length, 0, "asking for help dispatches nothing");
   const removed = await run(["help", "cancel"], config, sent);
   assert.equal(removed.code, 3);
@@ -93,7 +93,7 @@ test("TC-JH3 bare job is its page, and an unknown verb is refused with the hint"
   const removed = await run(["help", "list"], config, sent);
   assert.equal(removed.code, 3);
   assert.match(removed.out, /refused: unknown-verb/);
-  const unknown = await run(["frobnicate", "--platform", "slack"], config, sent);
+  const unknown = await run(["frobnicate"], config, sent);
   assert.equal(unknown.code, 3);
   assert.match(unknown.out, /refused: unknown-verb/);
   assert.match(unknown.out, /hint: agent-relay --help/);
@@ -110,7 +110,7 @@ test("TC-JH5 schedule takes --help as a question, not as a create", async () => 
   process.stderr.write = write;
   process.exitCode = 0;
   const sent = [];
-  const dispatch = async (cfg, platform, command) => (sent.push({ platform, command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
   let code = null;
   try {
     await handleScheduleCommand(["--help"], config, () => {}, { sendCommand: dispatch, env: {} });
@@ -137,7 +137,7 @@ test("TC-JH4 the job page and the dispatch table hold the same verbs", () => {
 function stateWith(jobs) {
   const config = makeConfig();
   mkdirSync(config.configDir, { recursive: true });
-  writeFileSync(config.stateFile("slack"), JSON.stringify({ jobs }));
+  writeFileSync(config.stateFile(), JSON.stringify({ jobs }));
   return config;
 }
 
@@ -146,10 +146,10 @@ test("TC-RD3 redeliver sends the failed job id to the daemon and reports it", as
     "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "--platform", "slack", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
   assert.equal(code, 0);
   assert.match(out, /redelivered/);
-  assert.deepEqual(sent, [{ platform: "slack", command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
+  assert.deepEqual(sent, [{ command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
 });
 
 test("TC-RD3b a job id may be given instead of the conversation key", async () => {
@@ -157,7 +157,7 @@ test("TC-RD3b a job id may be given instead of the conversation key", async () =
     "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code } = await run(["redeliver", "--platform", "slack", "job-9"], config, sent);
+  const { code } = await run(["redeliver", "job-9"], config, sent);
   assert.equal(code, 0);
   assert.equal(sent[0].command.job, "job-9");
 });
@@ -167,13 +167,13 @@ test("TC-RD4 nothing to resend is refused before the daemon is touched", async (
     "job-9": { id: "job-9", key: "th-abc", status: "done", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "--platform", "slack", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
   assert.equal(code, 3);
   assert.match(out, /refused: nothing-to-redeliver/);
   assert.equal(sent.length, 0);
 });
 
-test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", async () => {
+test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
   const config = makeConfig();
   const out = [];
   const write = (chunk) => (out.push(String(chunk)), true);
@@ -184,13 +184,14 @@ test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", a
   process.exitCode = 0;
   let code = null;
   try {
-    await handleScheduleCommand(["--platform", "slack", "--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
+    await handleScheduleCommand(["--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
     code = process.exitCode;
   } finally {
     process.stdout.write = stdout;
     process.stderr.write = stderr;
     process.exitCode = 0;
   }
-  assert.equal(code, 3, "a platform flag is refused");
-  assert.match(out.join(""), /refused: unknown-flag/);
+  assert.equal(code, 3, "a schedule outside a daemon turn is refused");
+  assert.match(out.join(""), /refused: bad-platform/);
+  assert.doesNotMatch(scheduleHelp(), /--platform/, "no flag can carry a platform");
 });

@@ -1,6 +1,5 @@
 import { join, resolve } from "node:path";
-import { BOT_ID_PATTERN } from "../config.mjs";
-import { PLATFORMS } from "../platforms/contract.mjs";
+import { BOT_ID_PATTERN, PLATFORM } from "../config.mjs";
 import { cronNext, parseCron } from "./cron.mjs";
 import { validatePromptFile } from "./prompt.mjs";
 
@@ -8,17 +7,9 @@ export const MAX_LOOPS = 20;
 export const MAX_PROMPT_BYTES = 4 * 1024;
 export const MAX_TITLE_BYTES = 80;
 
-const ID_PATTERN = /^loop-([a-z]+)-(\d+)$/;
+const ID_PATTERN = new RegExp(`^loop-${PLATFORM}-(\\d+)$`);
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
-const SLUG_ID_PATTERN = new RegExp(`^([a-z][a-z0-9-]{0,31})-(${[...PLATFORMS].sort((a, b) => b.length - a.length).join("|")})$`);
-
-export function platformOfLoopId(id) {
-  const value = String(id ?? "");
-  const legacy = ID_PATTERN.exec(value);
-  if (legacy) return legacy[1];
-  const slug = SLUG_ID_PATTERN.exec(value);
-  return slug ? slug[2] : null;
-}
+const SLUG_ID_PATTERN = new RegExp(`^([a-z][a-z0-9-]{0,31})-${PLATFORM}$`);
 
 export function isLoopId(id) {
   const value = String(id ?? "");
@@ -31,14 +22,14 @@ export function validateSlug(slug) {
   return null;
 }
 
-export function loopIdForSlug(slug, platform) {
+export function loopIdForSlug(slug) {
   const value = String(slug ?? "").trim();
   if (!value || validateSlug(value)) return "";
-  return `${value}-${platform}`;
+  return `${value}-${PLATFORM}`;
 }
 
-export function nextLoopId(loops, platform) {
-  const prefix = `loop-${platform}-`;
+export function nextLoopId(loops) {
+  const prefix = `loop-${PLATFORM}-`;
   let max = 0;
   for (const id of Object.keys(loops ?? {})) {
     if (!id.startsWith(prefix)) continue;

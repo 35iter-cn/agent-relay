@@ -3,8 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { join } from "node:path";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { upgradeState } from "../src/state/schema.mjs";
-import { PLATFORMS } from "../src/platforms/contract.mjs";
-import { RETIRED_KEYS } from "../src/config.mjs";
+import { PLATFORM, RETIRED_KEYS } from "../src/config.mjs";
 
 const HOME = process.env.HOME;
 const SOURCE = process.env.AGENT_RELAY_LEGACY_DIR ?? join(HOME, ".config/taskradar");
@@ -99,18 +98,17 @@ function main(argv) {
     done.push(`copy ${name} (0600)`);
   }
 
-  for (const platform of PLATFORMS) {
-    const from = join(SOURCE, `relay-${platform}.json`);
-    const to = join(TARGET, `relay-${platform}.json`);
-    if (!existsSync(from)) continue;
-    if (existsSync(to) && !force) {
-      done.push(`skip relay-${platform}.json (exists)`);
-      continue;
+  const fromState = join(SOURCE, `relay-${PLATFORM}.json`);
+  const toState = join(TARGET, `relay-${PLATFORM}.json`);
+  if (existsSync(fromState)) {
+    if (existsSync(toState) && !force) {
+      done.push(`skip relay-${PLATFORM}.json (exists)`);
+    } else {
+      const state = upgradeState(JSON.parse(readFileSync(fromState, "utf8")));
+      const dropped = dropInflightJobs ? dropInflight(state) : 0;
+      if (!dryRun) writeJsonAtomic(toState, state);
+      done.push(`upgrade relay-${PLATFORM}.json (schema v${state.meta.schemaVersion}, jobs=${Object.keys(state.jobs).length}${dropped ? `, dropped ${dropped} in-flight` : ""})`);
     }
-    const state = upgradeState(JSON.parse(readFileSync(from, "utf8")));
-    const dropped = dropInflightJobs ? dropInflight(state) : 0;
-    if (!dryRun) writeJsonAtomic(to, state);
-    done.push(`upgrade relay-${platform}.json (schema v${state.meta.schemaVersion}, jobs=${Object.keys(state.jobs).length}${dropped ? `, dropped ${dropped} in-flight` : ""})`);
   }
 
   const promptsSource = join(SOURCE, "prompts");

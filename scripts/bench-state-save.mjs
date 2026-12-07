@@ -71,7 +71,7 @@ function seedJob(i) {
       rootText: pad(`${FILLER} #${i} `, 200),
       authorId: "U0BENCH",
       authorType: "human",
-      chatId: `C0BENCH${i % 9}`,
+      channel: `C0BENCH${i % 9}`,
       messageId: `${1_700_000_000 + i}.000100`,
       botId: i % 7 === 0 ? "grok" : "pi",
     },
@@ -98,7 +98,7 @@ function seedState() {
       rootText: `${FILLER} #${i}`,
       lastMsgTs: `${1_700_000_000 + i}.000100`,
       messageId: `${1_700_000_000 + i}.000100`,
-      chatId: `C0BENCH${i % 9}`,
+      channel: `C0BENCH${i % 9}`,
       activeJob: null,
     };
   }
@@ -134,8 +134,8 @@ function makeConfig(dir) {
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: (platform) => join(configDir, `relay-${platform}.json`),
-    commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
+    stateFile: () => join(configDir, `relay-${PLATFORM}.json`),
+    commandDir: () => join(configDir, `relay-${PLATFORM}.cmd`),
   };
 }
 
@@ -149,8 +149,8 @@ const round = (value) => Math.round(value * 100) / 100;
 
 const dir = mkdtempSync(join(tmpdir(), "relay-bench-"));
 const config = makeConfig(dir);
-const statePath = config.stateFile(PLATFORM);
-mkdirSync(config.commandDir(PLATFORM), { recursive: true });
+const statePath = config.stateFile();
+mkdirSync(config.commandDir(), { recursive: true });
 
 const seedFile = arg("seed") ?? process.env.AGENT_RELAY_STATE_SEED ?? null;
 let seed;
@@ -234,7 +234,7 @@ for (let i = 0; i < warmup; i += 1) {
 events.length = 0;
 
 const key = `bench-${startedAt}`;
-await core.handle({ key, session: key, dedupeId: `bench-${startedAt}`, authorId: "U0BENCH", text: "how did the last turn go?", chatId: "C0BENCH" });
+await core.handle({ key, session: key, dedupeId: `bench-${startedAt}`, authorId: "U0BENCH", text: "how did the last turn go?", channel: "C0BENCH" });
 
 // Wait for the job to settle, then for the coalescing window to go quiet.
 const deadline = Date.now() + 20_000;
