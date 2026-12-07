@@ -91,3 +91,32 @@ test("TC-DB21 saveJob writes the row and updates it in place", () => {
   assert.equal(row.answer, "回答");
   assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1, "upsert, not a second row");
 });
+
+test("TC-DB23 saveJob keeps an existing conversation when the update omits it, and reads ntc-/key fields", () => {
+  const db = fresh();
+  const tid = ensureThread(db, { threadTs: "1796285886.281549", channel: "C0", rootText: "通知", at: now });
+  const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
+  const job = {
+    id: "job-9",
+    key: "slack-1796285886281549-pi",
+    kind: "conversation",
+    status: "queued",
+    createdAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    noticeId: "ntc-12",
+    inbound: { text: "回通知", rootText: "通知", dedupeId: "d9", channel: "C0" },
+  };
+  saveJob(db, job, { conversationId: cid });
+  let row = db.query("SELECT * FROM jobs WHERE id = 9").get();
+  assert.equal(row.conversation_id, cid);
+  assert.equal(row.notice_id, 12, "ntc-12 落成整数 12");
+  assert.equal(row.bot_id, "pi", "bot 从 key 后缀补上");
+
+  // 终态写入不带 conversationId：外键必须留原值，否则 CHECK 会炸
+  job.status = "done";
+  job.answer = "ok";
+  saveJob(db, job);
+  row = db.query("SELECT * FROM jobs WHERE id = 9").get();
+  assert.equal(row.conversation_id, cid);
+  assert.equal(row.status, "done");
+});

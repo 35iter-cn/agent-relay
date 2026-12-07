@@ -81,6 +81,13 @@ const ms = (value) => {
   return Number.isFinite(at) ? at : null;
 };
 const opt = (value) => (value == null ? null : String(value));
+const noticeSeq = (value) => {
+  if (value == null || value === "") return null;
+  const n = Number(String(value).replace(/^ntc-/, ""));
+  return Number.isFinite(n) ? n : null;
+};
+/** Slack 的 bot 在 key 后缀里；inbound 不带 botId 时从 key 拆。 */
+const botFromKey = (key) => /^slack-\d+-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""))?.[1] ?? null;
 
 /** 内存里的 job 对象 → 一行。幂等：同一 id 反复存只更新可变列。 */
 export function saveJob(db, job, { conversationId = null, targetRoundId = null } = {}) {
@@ -110,7 +117,7 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     mentioned: Array.isArray(inbound.mentioned) && inbound.mentioned.length ? JSON.stringify(inbound.mentioned) : null,
     dedupe_id: String(inbound.dedupeId ?? job.id),
     name: opt(inbound.name),
-    bot_id: opt(inbound.botId ?? job.botId),
+    bot_id: opt(inbound.botId ?? job.botId) ?? botFromKey(job.key),
     text: String(inbound.text ?? job.text ?? ""),
     root_text: String(inbound.rootText ?? job.rootText ?? inbound.text ?? ""),
     answer: opt(job.answer),
@@ -119,7 +126,7 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     noop: job.noop ? 1 : 0,
     ephemeral: job.ephemeral ? 1 : 0,
     auto: opt(job.auto),
-    notice_id: Number.isFinite(Number(job.noticeId)) ? Number(job.noticeId) : null,
+    notice_id: noticeSeq(job.noticeId),
     notice_sent: job.noticeSent ? 1 : 0,
     attempts: Number(job.attempts ?? 1),
     delivery_attempts: Number(job.deliveryAttempts ?? 0),
@@ -134,11 +141,18 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     wait_logged_at: ms(job.waitLoggedAt),
     target_loop_round_id: targetRoundId,
   };
-  const columns = JOB_COLUMNS.concat(row.target_loop_round_id == null ? [] : ["target_loop_round_id"]);
-  const updates = columns.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`).join(", ");
+  // 外键这次没传就沿用库里的值。必须在 INSERT 之前读：CHECK 在 UPSERT 的插入阶段就会求值，
+  // 只靠 DO UPDATE 里的 COALESCE 已经太晚。
+  const held = db.query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = ?").get(id);
+  row.conversation_id = conversationId ?? held?.conversation_id ?? null;
+  row.target_loop_round_id = targetRoundId ?? held?.target_loop_round_id ?? null;
+  const columns = JOB_COLUMNS.concat(["target_loop_round_id"]);
+  const updates = columns
+    .filter((name) => name !== "id")
+    .map((name) => `${name} = excluded.${name}`);
   db.query(
     `INSERT INTO jobs (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})
-     ON CONFLICT(id) DO UPDATE SET ${updates}`,
+     ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}`,
   ).run(...columns.map((name) => row[name]));
   return id;
 }
