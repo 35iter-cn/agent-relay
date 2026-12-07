@@ -41,7 +41,7 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { rememberConversation, rememberRound, saveJob } from "../state/write.mjs";
+import { ensureLoop, rememberConversation, rememberRound, saveJob } from "../state/write.mjs";
 import { conversationIdForKey } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
@@ -139,7 +139,10 @@ export function createCore({ adapter, config, deps = {} }) {
   /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
   const persistJob = (job) => {
     if (!db) return;
-    saveJob(db, job, { conversationId: conversationIdForKey(db, job.key) });
+    const conversationId = conversationIdForKey(db, job.key);
+    // 解析不出会话的非 loop 轮（合成轮常见）在库里没有位置，宁可不写也不炸 CHECK
+    if (!conversationId && String(job.kind) !== "loop") return;
+    saveJob(db, job, { conversationId });
   };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
@@ -1384,6 +1387,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (entry?.activeJob === job.id) entry.activeJob = null;
       job.updatedAt = isoNow();
       job.elapsedMs = now() - (job.startedAt ?? now());
+      persistJob(job);
       save();
       appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       scheduleIdleClose(key);
@@ -2807,6 +2811,7 @@ export function createCore({ adapter, config, deps = {} }) {
       botId: ownerBot,
     };
     if (db) {
+      ensureLoop(db, loop, at);
       persistJob(job);
       rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
     }
@@ -2822,6 +2827,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = source.error;
       job.loopRoundStatus = "failed";
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "prompt-source", loop: loop.id, runId, error: source.error, path: loop.promptFile ?? null });
       await finishRound(job);
@@ -2853,6 +2859,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.noop = true;
       job.answer = undefined;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
       return job.status;

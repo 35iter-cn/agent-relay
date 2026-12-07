@@ -179,3 +179,15 @@ export function rememberRound(db, { loopId, round, jobId = null, sessionId = nul
       .run(id, String(loopId), Number(round), sessionId == null ? null : String(sessionId), Number(startedAt)).lastInsertRowid,
   );
 }
+
+/** loop 定义必须先有行，round 才能引用它。只补最小必填列，已有的不覆盖。 */
+export function ensureLoop(db, loop, at = Date.now()) {
+  const id = String(loop?.id ?? "");
+  if (!id) throw new Error("ensureLoop needs an id");
+  const held = db.query("SELECT id FROM loops WHERE id = ?").get(id);
+  if (held) return id;
+  db.query("INSERT INTO loops (id,title,cron,state,bot_id,prompt,prompt_file,prompt_inline,created_at,last_round,fail_streak) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    .run(id, loop.title ?? null, String(loop.cron ?? ""), String(loop.state ?? "armed"), loop.botId ?? null,
+      loop.prompt ?? null, loop.promptFile ?? null, loop.promptInline ? 1 : 0, at, Number(loop.lastRound ?? 0), Number(loop.failStreak ?? 0));
+  return id;
+}

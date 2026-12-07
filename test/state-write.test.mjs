@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -157,4 +157,15 @@ test("TC-DB26 a round row is keyed by (loop, round) and points back at its job o
   const other = rememberRound(db, { loopId: "intake-slack", round: 6, jobId: "job-22", startedAt: now });
   assert.notEqual(other, first);
   assert.equal(db.query("SELECT count(*) c FROM loop_rounds").get().c, 2);
+});
+
+test("TC-DB27 ensureLoop provides the parent row a round needs, without overwriting", () => {
+  const db = fresh();
+  const loop = { id: "intake-slack", cron: "0 9 * * *", state: "armed", title: "intake" };
+  assert.equal(ensureLoop(db, loop, now), "intake-slack");
+  assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake");
+  assert.equal(ensureLoop(db, { ...loop, title: "changed" }, now), "intake-slack");
+  assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake", "已有的行不覆盖");
+  const round = rememberRound(db, { loopId: "intake-slack", round: 1, jobId: null, startedAt: now });
+  assert.ok(round, "父行补上之后 round 才插得进去");
 });
