@@ -64,3 +64,14 @@ export function queuedJobs(db, nowMs = Date.now()) {
     .query("SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id")
     .all(Number(nowMs));
 }
+
+/** `slack-<ts>-<bot>` → 那个会话的行 id；不是会话 key 就返回 null。 */
+export function conversationIdForKey(db, key) {
+  const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""));
+  if (!match) return null;
+  const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
+  const row = db
+    .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?")
+    .get(threadTs, match[2]);
+  return row?.id ?? null;
+}

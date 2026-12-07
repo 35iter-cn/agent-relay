@@ -42,6 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { rememberConversation, saveJob } from "../state/write.mjs";
+import { conversationIdForKey } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -135,6 +136,11 @@ export function createCore({ adapter, config, deps = {} }) {
   /** 过渡期：给了 db 就同时写行；没给就还是纯 JSON（旧路径）。 */
   const db = deps.db ?? null;
   const save = store.save;
+  /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
+  const persistJob = (job) => {
+    if (!db) return;
+    saveJob(db, job, { conversationId: conversationIdForKey(db, job.key) });
+  };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
    * process can see — a command result, a platform delivery, process exit — flushes first.
@@ -1141,6 +1147,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "done";
       job.lease = null;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
       runtimeInbounds.delete(job.id);
@@ -1154,6 +1161,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.lease = null;
       if (quiet) job.noop = true;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet });
       runtimeInbounds.delete(job.id);
@@ -2166,6 +2174,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.answer = undefined;
     }
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     return job.status;
   }
