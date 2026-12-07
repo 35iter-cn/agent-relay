@@ -102,11 +102,18 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = createStateStore({ file: config.stateFile(adapter.name), log });
+  const store = createStateStore({ file: config.stateFile(adapter.name), log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
-  const notices = deps.notices ?? createNoticeService({ state, save, adapter, now, log });
+  /**
+   * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
+   * process can see — a command result, a platform delivery, process exit — flushes first.
+   */
+  const flush = () => {
+    store.flush?.();
+  };
+  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
   const children = new Map();
   const stallTimers = new Map();
@@ -401,6 +408,7 @@ export function createCore({ adapter, config, deps = {} }) {
   async function replyToJob(job, text) {
     if (!job) return false;
     try {
+      flush();
       await adapter.reply(sendContext(job), text);
       return true;
     } catch (error) {
@@ -654,6 +662,9 @@ export function createCore({ adapter, config, deps = {} }) {
     req.waitedMs = at - Date.parse(req.requestedAt);
     req.finishedJobs = finishedSince(req.requestedAt);
     save();
+    // The unit this spawns is about to take this process down: the request's state has
+    // to be on disk before it is, or the next instance restarts all over again.
+    flush();
     appendLog({ event: "restart-stopping", request: req.seq, waitedMs: req.waitedMs, finished: req.finishedJobs });
     if (!(await spawnRestartUnit(req.seq))) {
       // No systemd-run: restart anyway, but nothing is left to report the health check.
@@ -788,6 +799,8 @@ export function createCore({ adapter, config, deps = {} }) {
         result = { ok: false, refused: "failed" };
       }
       try {
+        // The CLI reads this file after the result lands: flush before publishing it.
+        flush();
         writeFileSync(`${file}.result`, JSON.stringify(result), { mode: 0o600 });
       } catch (error) {
         log("warn", "command-result", String(error?.message ?? error));
@@ -1039,6 +1052,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const plan = planParts({ answer: media ? media.text : segment.text, parts: [], chunkLimit: adapter.chunkLimit, canEdit: false, media });
     try {
       let sent = 0;
+      // The answer goes to the platform before the job records it (that is today's order);
+      // whatever state the turn already decided on is on disk before the first frame.
+      flush();
       for (const step of plan) {
         if (step.action === "skip") continue;
         if (step.kind === "media") await adapter.postMedia(sendContext(job), step.files);
@@ -2032,6 +2048,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const plan = planParts({ answer: media ? media.text : job.answer ?? "", parts: job.parts, chunkLimit: adapter.chunkLimit, canEdit, media });
     for (const step of plan) {
       if (step.action === "skip") continue;
+      // Before any part touches the platform, the state that decided it is on disk — and
+      // after the previous part was recorded, that record is on disk too.
+      flush();
       try {
         if (step.action === "locate-or-send") {
           const located = canLocate ? await adapter.locateReply(sendContext(job), { text: step.text, since: step.since }) : null;
@@ -2175,6 +2194,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const at = now();
     const text = replyText("E4001", at);
     try {
+      flush();
       const sent = await adapter.reply(sendContext(job), text);
       if (!sent?.messageId) throw deliveryError("reply returned no messageId", { code: "no-message-id" });
       job.code = "E4001";
@@ -2235,6 +2255,9 @@ export function createCore({ adapter, config, deps = {} }) {
         job.updatedAt = isoNow();
         runtimeInbounds.delete(job.id);
         save();
+        // The turn is over: its outcome must be on disk before the next turn, a CLI read,
+        // or a restart can look at it.
+        flush();
         drainInbox();
       });
   }
@@ -2302,6 +2325,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const at = now();
       const code = terminationCode(job);
       try {
+        flush();
         if (kindOf(job) === "loop") {
           await notices.emit({ head: messageText(code, at), text: identifierLine(job), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
         } else {
@@ -3355,6 +3379,7 @@ export function createCore({ adapter, config, deps = {} }) {
   return {
     state,
     save,
+    flushState: flush,
     handle,
     recover,
     onReady,

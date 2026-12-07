@@ -28,7 +28,7 @@ is not repeated here.
   targets with `--channel`: a configured group name goes to that group's channel, a
   channel id goes there directly, a bare `--thread` must resolve to the thread's own
   channel (conversation state, then the thread cache) and refuses when it cannot.
-- **Notices are not pruned, and a bound notice carries no payload.** `emit` stores `text`/`prompt` only for prompt-mode notices; a bound one keeps `{messageId, reply}` alone, because the state file is rewritten on every job change and the body already exists elsewhere.
+- **Notices are not pruned, and a bound notice carries no payload.** `emit` stores `text`/`prompt` only for prompt-mode notices; a bound one keeps `{messageId, reply}` alone, because the state document is rewritten as a whole (one snapshot per flush window) and the body already exists elsewhere.
 
 ## Tests
 

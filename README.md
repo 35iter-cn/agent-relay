@@ -164,7 +164,7 @@ The schedule is cron, five fields, on wall-clock minutes in `Asia/Shanghai` (`0 
 
 Every round is a **fresh session**: the round's conversation key is `<loopId>-r<round>`, so nothing from the previous round leaks in. The round's output goes out through the **notice entry** as a channel-root delivery with no conversation binding: the posting bot owns the root, and a reply opens the ordinary conversation on that thread (`slack-<notice ts>-<bot>`). The round is finished work; a reply is a new conversation that reads the delivered body, not a resumed round.
 
-A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state file is rewritten on every job change.
+A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state document is rewritten as a whole (one snapshot per flush window).
 
 An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
@@ -283,6 +283,14 @@ Design rules:
   `src/runtime/replies.mjs`, never a marker spliced into the model's text.
   Keeping working notes out of the message is the prompt's job — a rule the kernel
   would have to guess at is a rule it gets wrong.
+- **State is written once per window, not once per mutation.** `save()` marks the
+  document dirty; the store writes one atomic snapshot per flush window
+  (`STATE_FLUSH_MS`, 200 ms). Anything another process can see flushes first: a
+  command result, a platform delivery, a process exit, the end of a turn. A reader
+  of the state file therefore sees either the previous snapshot or the next
+  complete one, never a partial write — and a `SIGKILL` can only lose the last
+  window's mutations, never the file. The snapshot is compact JSON: this file is
+  machine-read, and the indentation was 2 MB of encoding per write.
 - **A lease is identity, not a liveness pulse.** A worker's lease is `pid` plus
   the process start ticks read once at spawn; nothing refreshes it on a timer,
   and no elapsed time makes it expire. A job is alive only while that exact
