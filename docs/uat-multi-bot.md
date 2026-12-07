@@ -199,9 +199,10 @@ systemctl --user restart agent-relay@<platform>
 
 ### 6.3 池化用例
 
-配置：`src/shared/limits.mjs` 里 `POOL_ENABLED=true`、`POOL_MAX_SESSIONS=3`、`POOL_MAX_AGE_MS=60s`、
-`POOL_FIRST_FRAME_MS=120s`、`WORKER_IDLE_MS=120s`、`SYNTHETIC_SETTLE_MS=20s`。所有用例带 `UAT-<n>` marker。
-config.json 里不再有这些键，改键会让 daemon 拒绝启动。
+配置：先把 `src/shared/limits.mjs` 改成短超时——`POOL_ENABLED=true` 本来就是、
+`POOL_MAX_SESSIONS=3` 本来就是，其余四项改成 `POOL_MAX_AGE_MS=60s`、`POOL_FIRST_FRAME_MS=120s`、
+`WORKER_IDLE_MS=120s`、`SYNTHETIC_SETTLE_MS=20s`（文件的现值是 4h / 30m / 3h / 10m，不改就测不出池化）。
+所有用例带 `UAT-<n>` marker。config.json 里不再有这些键，改键会让 daemon 拒绝启动。
 
 - **UAT-13（AC-1）两个 thread 同 pid**：同 bot 两个新 thread 各问一句；`ps` 看一个 `agent-relay`
   worker pid，日志 `acp-session` 两行同 `poolId`。
