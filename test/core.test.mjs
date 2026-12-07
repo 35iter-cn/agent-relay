@@ -13,6 +13,7 @@ import { readJson, writeJsonAtomic } from "../src/shared/json.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
+import { openStateDb } from "../src/state/db.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -3018,4 +3019,19 @@ test("TC-ASK4 a harness that keeps asking through the note is stopped on the thi
   assert.equal(worker.prompts.length, 3, "two asks earn a note each; the third earns no further prompt");
   assert.equal(job.status, "cancelled");
   assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
+});
+
+test("TC-DB19 accepting a message writes its thread and conversation rows", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  const key = "slack-1796633842660939-pi";
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0" })), "accepted");
+  const thread = db.query("SELECT * FROM threads").get();
+  assert.equal(thread.thread_ts, "1796633842.660939");
+  assert.equal(thread.channel, "C0");
+  assert.equal(thread.root_text, "第一条");
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.equal(conv.thread_id, thread.id);
+  assert.equal(conv.bot_id, "pi");
+  assert.equal(db.query("SELECT count(*) c FROM conversations").get().c, 1);
 });

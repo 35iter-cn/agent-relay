@@ -41,6 +41,7 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
+import { rememberConversation } from "../state/write.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -131,6 +132,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const store = createStateStore({ file: config.stateFile(), log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
+  /** 过渡期：给了 db 就同时写行；没给就还是纯 JSON（旧路径）。 */
+  const db = deps.db ?? null;
   const save = store.save;
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
@@ -2530,6 +2533,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!entry.rootText) entry.rootText = job.inbound.rootText;
     if (notice) entry.noticeId = notice.id;
     state.convs[job.key] = entry;
+    if (db) rememberConversation(db, job);
     pruneSeen();
     save();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });
