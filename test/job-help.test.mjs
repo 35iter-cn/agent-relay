@@ -184,7 +184,7 @@ test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async (
   process.exitCode = 0;
   let code = null;
   try {
-    await handleScheduleCommand(["--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
+    await handleScheduleCommand(["--conversation", "42", "--name", "n1"], config, () => {}, { env: {} });
     code = process.exitCode;
   } finally {
     process.stdout.write = stdout;

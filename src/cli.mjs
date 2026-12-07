@@ -520,9 +520,12 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   }
   if (action !== "create") return refuse("unknown-verb");
   const key = typeof flags.key === "string" ? flags.key : "";
+  const conversationId = Number.isFinite(Number(flags.conversation)) ? Number(flags.conversation) : null;
+  const targetRoundId = Number.isFinite(Number(flags["loop-round"])) ? Number(flags["loop-round"]) : null;
   const name = jobCancelName(flags, []);
   if (!active) return refuse("bad-platform");
-  if (!key) return refuse("key-required");
+  if (!conversationId && !targetRoundId) return refuse("missing-target");
+  if (conversationId && targetRoundId) return refuse("two-targets");
   if (!name) return refuse("name-required");
   if (process.stdin.isTTY) {
     process.stderr.write("refused: stdin-is-tty\n");
@@ -533,9 +536,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time");
   const stdin = await readStdinText();
   const prompt = stdin.text.trim();
-  const refused =
-    (stdin.overflow ? "too-long" : null) ??
-    precheckSchedule(config.stateFile(), { key, name, prompt, taken: existsSync(promptPath(config, name)) });
+  // 预检交给 daemon：CLI 不再读 state 文件
+  const refused = stdin.overflow ? "too-long" : null;
   if (refused) {
     process.stderr.write(`refused: ${refused}\n`);
     process.exitCode = 3;
@@ -543,6 +545,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   }
   const sent = await dispatch(config, {
     op: "schedule",
+    conversationId,
+    targetRoundId,
     key,
     name,
     prompt,

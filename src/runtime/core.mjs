@@ -42,7 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { ensureLoop, rememberConversation, rememberRound, saveJob, touchLoop } from "../state/write.mjs";
-import { conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -2715,10 +2715,16 @@ export function createCore({ adapter, config, deps = {} }) {
     return "queued";
   }
 
-  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null } = {}) {
+  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null, conversationId = null } = {}) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     let key2 = key;
-    if (targetRoundId != null) {
+    if (conversationId != null) {
+      if (!db) return { rejected: "no-state-db" };
+      const conv = conversationById(db, conversationId);
+      const thread = conv ? state.convs ? db.query("SELECT t.thread_ts FROM threads t WHERE t.id = ?").get(conv.thread_id) : null : null;
+      if (!conv || !thread) return { rejected: "unknown-conversation" };
+      key2 = `slack-${String(thread.thread_ts).replaceAll(".", "")}-${conv.bot_id}`;
+    } else if (targetRoundId != null) {
       if (!db) return { rejected: "no-state-db" };
       const round = roundById(db, targetRoundId);
       if (!round) return { rejected: "unknown-round" };

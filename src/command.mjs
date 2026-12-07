@@ -34,7 +34,8 @@ export const FAMILIES = {
     actions: ["create", "list", "cancel"],
     defaultAction: "create",
     options: [
-      ["--key <k>", "the conversation key the round belongs to"],
+      ["--conversation <id>", "target a conversation by row id (mutually exclusive with --loop-round)"],
+      ["--loop-round <id>", "target a loop round by row id"],
       ["--name <n>", "the schedule's name, unique for good"],
       ["--in <dur>", "when it is due, counted from now"],
       ["--at <iso>", "when it is due, as a timestamp"],
