@@ -55,7 +55,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   }
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}");
+  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}");
   writeFileSync(join(promptsDir, "message.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>\n\n<message_ts>{{message_ts}}</message_ts>\n\n<message_content>\n{{text}}\n</message_content>\n\n<message_attachments>\n{{attachments}}\n</message_attachments>\n\nCONV platform={{platform}}");
   writeFileSync(join(promptsDir, "notice.md"), "NOTICE id={{notice_id}} user={{text}}");
   writeFileSync(join(promptsDir, "loop.md"), "LOOP {{loop_prompt}}");
@@ -3058,7 +3058,7 @@ test("TC-DB22 the accepted turn has a job row with its conversation", async () =
 test("TC-DB24 a finished turn ends its row, not just the in-memory job", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
-  const { core } = harness({ deps: { db } });
+  const { core, prompts } = harness({ deps: { db } });
   assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "跑完这一条", channel: "C0" })), "accepted");
   await tick();
   assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "内存里那一轮结束");

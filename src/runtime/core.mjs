@@ -898,7 +898,10 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
-    const base = { adapter, inbound };
+    const conversationId = db ? conversationIdForKey(db, job.key) : null;
+    const round = db && job.loop ? roundFor(db, job.loop.id, job.loop.round) : null;
+    const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
+    const base = { adapter, inbound, extra };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {

@@ -101,6 +101,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       prompts_dir: dir,
       key: inbound?.key ?? "",
+      // 有 id 才多一行；没有就整行不出现，旧提示词一字不变
+      schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（schedule 时用 --conversation <id>）` : "",
+      round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（schedule 时用 --loop-round <id>）` : "",
       thread_read: threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),
       ...(extra ?? {}),
@@ -130,8 +133,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   // The task block opens the prompt and the shared Slack block follows it; loop rounds
   // are only their own file (quiet-word + the loop's prompt).
-  function compose({ entry, adapter, inbound, notice = null, loop = null }) {
-    const v = values({ adapter, inbound, notice, loop });
+  function compose({ entry, adapter, inbound, notice = null, loop = null, extra = null }) {
+    const v = values({ adapter, inbound, notice, loop, extra });
     if (entry === "loop") return render(read(LOOP_FILE), v, "loop");
     const head = entry === "notice" ? [read(NOTICE_FILE), messageBlock(v)] : [messageBlock(v)];
     return render([...head, read(COMMON_FILE)].join("\n\n"), v, entry);

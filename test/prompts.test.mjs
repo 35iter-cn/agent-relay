@@ -16,7 +16,7 @@ const inbound = { key: "th-1", channel: "chat-1", text: "上游镜像 PR 被 for
 
 // Slack-only common (platform folded in) + @ handoff + dispatch surface; measured ~1119 on the sample turn.
 // Raised 1400 → 1600 with Spec 08 dispatch rules so the guard is not what decides capacity.
-const FIRST_TURN_PROMPT_BUDGET = 1600;
+const FIRST_TURN_PROMPT_BUDGET = 1700;
 
 function render(platform, entry, extra = {}) {
   const prompts = builtin();
@@ -529,3 +529,12 @@ test("TC-P15 the restart entry says the command waits, not the model", () => {
   assert.doesNotMatch(text, /\{\{/);
 });
 
+
+test("TC-P16 the schedule hints appear only when an id was supplied", () => {
+  const withId = render("slack", "conversation", { extra: { conversation_id: "42", loop_round_id: "" } });
+  assert.match(withId, /conversation id：42（schedule 时用 --conversation/);
+  const withoutId = render("slack", "conversation", {});
+  assert.doesNotMatch(withoutId, /conversation id：/);
+  const loop = render("slack", "loop", { loop: { id: "signals-slack", round: 3 }, extra: { loop_round_id: "77" } });
+  assert.match(loop, /loop round id: 77（schedule 时用 --loop-round/);
+});

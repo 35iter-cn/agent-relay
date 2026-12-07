@@ -4,7 +4,7 @@
 本轮所属：
 - workspace：{{workspace}}
 - channel：{{channel}}
-- thread：{{thread}}
+- thread：{{thread}}{{schedule_hint}}
 
 你在平台的身份（这是你自己，不是本条消息的发送者）：
 - username：{{self_username}}
