@@ -725,6 +725,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = "cancelled";
       job.updatedAt = isoNow();
       await clearProgress(job);
+      persistJob(job);
       save();
       await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
@@ -2398,6 +2399,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.answer = undefined;
     job.progress = null;
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   }

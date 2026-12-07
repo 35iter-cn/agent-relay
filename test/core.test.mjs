@@ -3066,3 +3066,20 @@ test("TC-DB24 a finished turn ends its row, not just the in-memory job", async (
   assert.equal(row.status, "done", "库里那一行也要结束");
   assert.equal(row.conversation_id, db.query("SELECT id FROM conversations").get().id);
 });
+
+test("TC-DB32 cancelling a queued turn ends its row too", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  // 让 worker 一直不结束，第二条就停在 queued
+  const spawned = [];
+  const { core } = harness({ deps: { db }, spawn: () => { const child = controlledChild(); spawned.push(child); return child; } });
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0", dedupeId: "m1" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  const queued = core.state.jobs[core.state.seen.m2];
+  assert.equal(queued.status, "queued");
+
+  const out = await core.cancelJob({ job: queued.id });
+  assert.equal(out.outcome, "cancelled");
+  const row = db.query("SELECT status, error_code FROM jobs WHERE id = ?").get(Number(queued.id.replace("job-", "")));
+  assert.equal(row.status, "cancelled", "库里那一行也要结束");
+});
