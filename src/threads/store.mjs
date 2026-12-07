@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { mergeMessages, newestTs } from "./model.mjs";
+import { mergeMessages } from "./model.mjs";
 
 const SAFE = /[^A-Za-z0-9._-]/g;
 
@@ -43,8 +43,4 @@ export function writeThreadStore(file, store) {
     chmodSync(file, 0o600);
   } catch {}
   return body;
-}
-
-export function storeFetchFrom(messages) {
-  return newestTs(messages);
 }

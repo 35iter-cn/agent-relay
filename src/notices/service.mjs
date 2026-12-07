@@ -89,9 +89,5 @@ export function createNoticeService({ state, save, adapter, now = () => Date.now
     return matchNotice(state.notices, adapter.name, replyIds);
   }
 
-  function list() {
-    return Object.values(state.notices).sort((a, b) => String(a.sentAt).localeCompare(String(b.sentAt)));
-  }
-
-  return { emit, get, match, list };
+  return { emit, get, match };
 }

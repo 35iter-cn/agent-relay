@@ -135,7 +135,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
   const reloaded = JSON.parse(readFileSync(file, "utf8"));
   const restarted = createNoticeService({ state: reloaded, save: () => {}, adapter, now });
   assert.equal(restarted.match(["m-42"]).text, "N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了");
-  assert.equal(restarted.list().length, 1);
+  assert.equal(Object.keys(reloaded.notices).length, 1);
 });
 
 test("emit without text is rejected and an over-long prompt is truncated and logged", async () => {

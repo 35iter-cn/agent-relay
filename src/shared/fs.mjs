@@ -7,10 +7,3 @@ export function ensurePrivateDir(dir) {
   } catch {}
   return dir;
 }
-
-export function chmodPrivate(file) {
-  try {
-    chmodSync(file, 0o600);
-  } catch {}
-  return file;
-}

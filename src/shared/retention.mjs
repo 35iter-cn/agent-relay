@@ -20,7 +20,3 @@ export function pruneOldFiles(dir, retentionMs, nowMs = Date.now()) {
   }
   return removed;
 }
-
-export function isRetained(nowMs, mtimeMs, retentionMs) {
-  return nowMs - mtimeMs <= retentionMs;
-}

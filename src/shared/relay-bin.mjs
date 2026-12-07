@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -33,8 +33,4 @@ export function ensureRelayShim({ configDir, cliPath = process.argv[1], execPath
 export function pathWith(dir, path = process.env.PATH ?? "") {
   if (!dir) return path;
   return path ? `${dir}:${path}` : dir;
-}
-
-export function relayShimExists({ configDir, binName = "agent-relay" } = {}) {
-  return Boolean(configDir) && existsSync(join(relayBinDir(configDir), binName));
 }

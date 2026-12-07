@@ -423,7 +423,7 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
   const bare = first.startsWith("-");
   const { flags, rest: positional } = parseFlags(bare ? rest : rest.slice(1));
   const verb = bare || !first ? "restart" : first;
-  if (verb === "help" || verb === "-h" || flags.help) {
+  if (verb === "help" || flags.help) {
     const text = restartHelp(verb === "help" ? String(positional[0] ?? "") : "");
     if (!text) {
       process.stderr.write("refused: unknown-verb\n");
@@ -584,7 +584,7 @@ export async function handleScheduleCommand(rest, config, log, deps = {}) {
   const verb = first && !first.startsWith("--") ? first : "create";
   const args = verb === "create" ? rest : rest.slice(1);
   const { flags, rest: positional } = parseFlags(args);
-  if (verb === "help" || verb === "--help" || verb === "-h") {
+  if (verb === "help") {
     process.stdout.write(scheduleHelp());
     process.exitCode = 0;
     return;

@@ -1,5 +1,4 @@
 import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { localDay } from "./time.mjs";
 
 export function createLog({ write = (line) => process.stderr.write(line), now = () => Date.now() } = {}) {
@@ -23,5 +22,3 @@ export function appendDailyJsonl(dir, record, { now = () => Date.now() } = {}) {
     appendFileSync(`${dir}/${localDay(now())}.jsonl`, `${JSON.stringify({ ts: new Date(now()).toISOString(), ...record })}\n`, { mode: 0o600 });
   } catch {}
 }
-
-export { dirname };

@@ -21,10 +21,10 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { createNoticeService } from "../notices/service.mjs";
-import { chatIdForThread, resolveNoticeTarget } from "../notices/target.mjs";
+import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateBotId, validateLoopChange, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
@@ -57,9 +57,6 @@ const QUIET_DECORATION = /[`*_~]/g;
 export const DELIVERY_BACKOFF_MS = [1_500, 5_000, 15_000];
 export const SYSTEM_GROUP = "system";
 export const LOOP_GROUP = "loop";
-
-/** A thread's channel as the relay knows it; see `src/notices/target.mjs`. */
-export { chatIdForThread };
 
 export function createCore({ adapter, config, deps = {} }) {
   const now = deps.now ?? (() => Date.now());
@@ -96,7 +93,7 @@ export function createCore({ adapter, config, deps = {} }) {
     loopNoticeMax: opts.loop.noticeMax,
     loopParkMs: opts.loop.parkMs,
   };
-  const timings = { ...timingDefaults, ...(deps.timings ?? {}) };
+  const timings = timingDefaults;
   const budgetGraceMs = opts.budget.graceMs;
   const stallCheckMs = opts.stall.checkMs;
   const restartOpts = { ...(DEFAULTS.relay.restart ?? {}), ...(opts.restart ?? {}) };
@@ -105,7 +102,7 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = deps.store ?? createStateStore({ file: config.stateFile(adapter.name), log });
+  const store = createStateStore({ file: config.stateFile(adapter.name), log });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
@@ -301,11 +298,6 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const match = String(job?.key ?? "").match(/^slack-\d+-([a-z][a-z0-9-]{0,15})$/);
     return match?.[1] ?? "pi";
-  }
-
-  function repliedSince(job) {
-    const active = state.convs?.[job.key]?.activeJob;
-    return Boolean(active) && active !== job.id;
   }
 
   async function checkLoopHealth(job) {
@@ -825,24 +817,6 @@ export function createCore({ adapter, config, deps = {} }) {
       runtimeInbounds.set(job.id, inbound);
     }
     return inbound;
-  }
-
-  function runningJobs() {
-    const at = now();
-    return [...children.keys()]
-      .map((key) => {
-        const activeId = state.convs[key]?.activeJob;
-        const job = activeId ? state.jobs[activeId] : null;
-        if (!job) return null;
-        const leaseStartedAt = job.lease?.startedAt;
-        const created = Date.parse(job.createdAt ?? "");
-        const started = Number.isFinite(leaseStartedAt) ? leaseStartedAt : created;
-        const from = Number.isFinite(started) ? started : at;
-        return { started: from, label: `${job.id}，已跑 ${Math.max(0, Math.round((at - from) / 60_000))} 分钟` };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.started - b.started)
-      .map((item) => ({ label: item.label }));
   }
 
   function isScheduled(job) {
@@ -1525,7 +1499,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function poolFactoryFor(kind) {
-    if (deps.poolFactory) return deps.poolFactory;
     return createPoolFactory({ kind });
   }
 
@@ -2526,12 +2499,6 @@ export function createCore({ adapter, config, deps = {} }) {
   function recentlyScheduled(key) {
     const since = now() - 3_600_000;
     return Object.values(state.jobs ?? {}).filter((job) => job.key === key && kindOf(job) !== "conversation" && Date.parse(job.createdAt ?? "") > since).length;
-  }
-
-  function findJobByDedupe(dedupe) {
-    const id = state.seen?.[dedupe];
-    if (id && state.jobs[id]) return state.jobs[id];
-    return Object.values(state.jobs ?? {}).find((job) => job.inbound?.dedupeId === dedupe) ?? null;
   }
 
   const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;

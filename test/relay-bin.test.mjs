@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureRelayShim, pathWith, relayBinDir, relayShimExists } from "../src/shared/relay-bin.mjs";
+import { ensureRelayShim, pathWith, relayBinDir } from "../src/shared/relay-bin.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "relay-bin-"));
 
@@ -14,7 +14,6 @@ test("TC-MB28 the shim points at this daemon's CLI, not at whatever PATH resolve
   const file = join(dir, "agent-relay");
   assert.equal(readFileSync(file, "utf8"), '#!/bin/sh\nexec /bun/bin/bun /work/src/cli.mjs "$@"\n');
   assert.ok(statSync(file).mode & 0o100, "the shim is executable");
-  assert.equal(relayShimExists({ configDir }), true);
 });
 
 test("TC-MB29 re-ensuring keeps one shim and rewrites it when the CLI moves", () => {
