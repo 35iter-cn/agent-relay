@@ -197,3 +197,21 @@ export function touchLoop(db, { loopId, round, runId = null, at = Date.now() } =
   db.query("UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?")
     .run(Number(round), runId == null ? null : String(runId), Number(at), String(loopId));
 }
+
+/** loop 定义整行 upsert：创建、改 cron/title/bot、暂停与恢复都走这里。 */
+export function saveLoop(db, loop, at = Date.now()) {
+  const id = String(loop?.id ?? "");
+  if (!id) throw new Error("saveLoop needs an id");
+  db.query(`INSERT INTO loops (id,title,cron,state,bot_id,prompt,prompt_file,prompt_inline,created_at,last_run_at,last_run_id,last_round,last_outcome,last_skip_at,fail_streak)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET title=excluded.title, cron=excluded.cron, state=excluded.state, bot_id=excluded.bot_id,
+              prompt=excluded.prompt, prompt_file=excluded.prompt_file, prompt_inline=excluded.prompt_inline,
+              last_run_at=excluded.last_run_at, last_run_id=excluded.last_run_id, last_round=excluded.last_round,
+              last_outcome=excluded.last_outcome, last_skip_at=excluded.last_skip_at, fail_streak=excluded.fail_streak`)
+    .run(id, loop.title ?? null, String(loop.cron ?? ""), String(loop.state ?? "armed"), loop.botId ?? null,
+      loop.prompt ?? null, loop.promptFile ?? null, loop.promptInline ? 1 : 0,
+      Date.parse(String(loop.createdAt ?? "")) || at,
+      Date.parse(String(loop.lastRunAt ?? "")) || null, loop.lastRunId ?? null, Number(loop.lastRound ?? 0),
+      loop.lastOutcome ?? null, Date.parse(String(loop.lastSkipAt ?? "")) || null, Number(loop.failStreak ?? 0));
+  return id;
+}

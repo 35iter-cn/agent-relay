@@ -41,7 +41,7 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { ensureLoop, rememberConversation, rememberRound, saveJob, touchLoop } from "../state/write.mjs";
+import { ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, touchLoop } from "../state/write.mjs";
 import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
@@ -161,7 +161,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const flush = () => {
     store.flush?.();
   };
-  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log });
+  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log, db });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
   const children = new Map();
   const stallTimers = new Map();
@@ -2985,6 +2985,7 @@ export function createCore({ adapter, config, deps = {} }) {
             .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
         }
       }
+      if (db) saveLoop(db, loop, now());
     }
     appendRound(loopHistoryDir, job.loop.id, {
       runId,
@@ -3095,7 +3096,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const botId = String(command.botId ?? "").trim();
       const botRefused = botProblem(botId);
       if (botRefused) return { op, refused: botRefused };
-      loops[id] = createLoop({
+      const created = createLoop({
         id,
         prompt: command.prompt,
         promptFile,
@@ -3106,6 +3107,8 @@ export function createCore({ adapter, config, deps = {} }) {
         createdBy: command.createdBy ?? null,
         nowIso: isoNow(),
       });
+      loops[id] = created;
+      if (db) saveLoop(db, created, now());
       save();
       return { op, id };
     }
@@ -3124,6 +3127,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!["armed", "paused", "deleted"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next;
       if (next === "armed") loop.failStreak = 0;
+      if (db) saveLoop(db, loop, now());
       save();
       return { op, id: loop.id, state: loop.state };
     }
@@ -3166,6 +3170,7 @@ export function createCore({ adapter, config, deps = {} }) {
           appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }
+      if (db) saveLoop(db, loop, now());
       save();
       return { op, id: loop.id };
     }
