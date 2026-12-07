@@ -5,11 +5,14 @@
     "": {
       "name": "agent-relay",
       "dependencies": {
+        "commander": "15.1.0",
         "croner": "11.0.1",
       },
     },
   },
   "packages": {
-    "croner": ["croner@11.0.1", "https://registry.npmjs.org/croner/-/croner-11.0.1.tgz", {}, "sha512-/fmHcoczPy5cMcmJ6ex7J7LAwb545V1dNmRrdDGP3hwStg/06IYP56YgBySCSdWGDz2PJYQyDukaR8b8R5o2HA=="],
+    "commander": ["commander@15.1.0", "https://registry.npmmirror.com/commander/-/commander-15.1.0.tgz", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
+
+    "croner": ["croner@11.0.1", "", {}, "sha512-/fmHcoczPy5cMcmJ6ex7J7LAwb545V1dNmRrdDGP3hwStg/06IYP56YgBySCSdWGDz2PJYQyDukaR8b8R5o2HA=="],
   }
 }

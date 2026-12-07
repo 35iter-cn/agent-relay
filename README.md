@@ -126,8 +126,9 @@ ordinary job: same lease, serialisation per key, stall watchdog, delivery.
 started, `job redeliver <key|job-id>` resends the reply of a turn whose delivery failed
 while the answer is still in the state. A turn that starts later than its `dueAt` records `lateMs` and the prompt says
 how late it is; one that is still waiting past `expiresAt` is cancelled instead of
-starting. `agent-relay job help` prints every subcommand, the timing flags and the
-limits; the model is pointed at it instead of carrying the flags in its prompt.
+starting. `agent-relay job --help` prints every action, the timing flags and the limits;
+`agent-relay --help` is the index of commands. The model is pointed at the page
+instead of carrying the flags in its prompt.
 
 Who is asking matters only for provenance, not for permission: `origin: "self"` means
 the call came from inside a relay turn (the child carries `AGENT_RELAY_SELF_CHAIN` and
@@ -149,7 +150,7 @@ agent-relay loop list              # merges every platform, marks overdue loops
 agent-relay loop run intake-slack  # start one round right now
 agent-relay loop log intake-slack  # runId / time / trigger / outcome
 agent-relay loop update intake-slack --bot opencode  # move it to another bot from the next round
-agent-relay loop help              # every subcommand, schedule and gate
+agent-relay loop --help             # every action, the schedule rules and the gates
 ```
 
 A loop runs on one bot: `--bot` is required on `create`, and the id has to be one the platform's `bots` table configured — the CLI checks `config.json`, the daemon checks `adapter.bots`, and both refuse `unknown-bot` at the entry point so a typo never reaches state. The worker pick itself still falls back to the platform's `pi` bin when a stored loop names a bot the config no longer has; `loop doctor` reports that case (`unknown-bot`) instead of pretending the round will run where it says. `loop update <id> --bot <id>` moves a loop that is already scheduled, without a restart and without touching the round counter or the history: the next round runs and posts as the new bot, a round already in flight keeps the bot it was accepted with (its failure lands on that bot's streak, not the replacement's), and a real switch clears the failed-round streak. Each round records the bot it ran on, so `loop show-run <runId>` still answers "who posted this" after a switch.
@@ -178,8 +179,9 @@ A loop is scheduled and delivered only by its own platform's daemon, which keeps
 
 ```
 src/
-├── cli.mjs                 entry: serve | notice | stall | job | loop
-├── help.mjs                subcommand help renderer shared by the command families
+├── cli.mjs                 entry: what each action does, one body per command
+├── command.mjs             the command tree: declared flags, two help pages, exit codes
+├── help.mjs                one-page renderer shared by the command families
 ├── config.mjs              paths, env files, state/command locations
 ├── shared/                 chunking, json, time, logging, retention, prompts, env, fs, boot
 ├── state/                  state schema + atomic store

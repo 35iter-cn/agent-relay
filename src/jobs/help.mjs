@@ -29,7 +29,6 @@ export const JOB_VERBS = [
     usage: "job redeliver --platform <p> <job-id|key>",
     detail: ["re-sends a reply whose delivery failed while its body is still in state", "a body already reclaimed is refused: nothing-to-redeliver"],
   },
-  { verb: "help", usage: "job help [<verb>]", detail: ["every verb, or the one you name"] },
 ];
 
 const SECTIONS = [
@@ -84,7 +83,6 @@ EOF`,
     detail: ["drops a round that has not started; one already running is a job, so job cancel <id>"],
     example: "schedule cancel vps-renew-20261201",
   },
-  { verb: "help", usage: "schedule help [<verb>]", detail: ["every verb, or the one you name"], example: "schedule help create" },
 ];
 
 const SCHEDULE_SECTIONS = [
@@ -97,10 +95,10 @@ const SCHEDULE_SUMMARY = [
   "the body is stdin, the name is unique and never reused, one task of a kind at a time",
 ];
 
-export function jobHelp(verb = "") {
-  return renderHelp({ title: "agent-relay job — running and just-finished rounds", summary: SUMMARY, verbs: JOB_VERBS, sections: SECTIONS, verb });
+export function jobHelp() {
+  return renderHelp({ title: "agent-relay job — running and just-finished rounds", summary: SUMMARY, verbs: JOB_VERBS, sections: SECTIONS });
 }
 
-export function scheduleHelp(verb = "") {
-  return renderHelp({ title: "agent-relay schedule — one round, queued for a later moment", summary: SCHEDULE_SUMMARY, verbs: SCHEDULE_VERBS, sections: SCHEDULE_SECTIONS, verb });
+export function scheduleHelp() {
+  return renderHelp({ title: "agent-relay schedule — one round, queued for a later moment", summary: SCHEDULE_SUMMARY, verbs: SCHEDULE_VERBS, sections: SCHEDULE_SECTIONS });
 }

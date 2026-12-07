@@ -4,7 +4,8 @@ import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobArgs, jobCancelName, listJobs, main, parseFlags, precheckSchedule, readNoticeText, sendCommand, unknownNoticeFlag } from "../src/cli.mjs";
+import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobCancelName, listJobs, main, precheckSchedule, readNoticeText, sendCommand, unknownNoticeFlag } from "../src/cli.mjs";
+import { parseFamily } from "../src/command.mjs";
 import { readEnvFile } from "../src/config.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -24,30 +25,34 @@ test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.equal(JOB_ACTIONS.has("start"), false);
 });
 
-test("parseFlags splits flags from positional words", () => {
-  assert.deepEqual(parseFlags(["job-stall", "--platform", "slack", "--text=hi there"]), {
-    rest: ["job-stall"],
-    flags: { platform: "slack", text: "hi there" },
+test("the declared surface splits flags from positional words", () => {
+  assert.deepEqual(parseFamily("job", ["list", "--platform", "slack", "--key=th-1"]), {
+    verb: "list",
+    positional: [],
+    flags: { platform: "slack", key: "th-1" },
   });
+  // A flag the command does not declare is an error, not a positional that swallows
+  // the word after it.
+  assert.equal(parseFamily("job", ["list", "--all", "intake"]), null);
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {
-  const { flags, positional } = jobArgs(["cancel", "--platform", "slack", "abc-123"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "abc-123"]);
   assert.equal(jobCancelName(flags, positional), "abc-123");
 });
 
 test("TC-J2 schedule cancel prefers --name when both forms are given", () => {
-  const { flags, positional } = jobArgs(["cancel", "--platform", "slack", "--name", "xyz", "abc"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "--name", "xyz", "abc"]);
   assert.equal(jobCancelName(flags, positional), "xyz");
 });
 
 test("TC-J3 schedule cancel has no target when the name is missing", () => {
-  const { flags, positional } = jobArgs(["cancel", "--platform", "slack"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack"]);
   assert.equal(jobCancelName(flags, positional), "");
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = jobArgs(["create", "--platform", "slack", "--key", "k1", "--name", "n1", "--in", "30m"]);
+  const { verb, flags, positional } = parseFamily("schedule", ["create", "--platform", "slack", "--key", "k1", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
   assert.equal(flags.key, "k1");
   assert.equal(flags.name, "n1");

@@ -14,15 +14,12 @@ import { localStamp } from "./shared/time.mjs";
 import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
-import { loopHelp } from "./loops/help.mjs";
-import { jobHelp, scheduleHelp } from "./jobs/help.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
 import { withHead } from "./notices/title.mjs";
 import { resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
-import { restartHelp } from "./restart/help.mjs";
 import { createSystemctl, executeRestart, spawnDetachedRestart } from "./restart/execute.mjs";
-import { handleThreadCommand } from "./threads/cli.mjs";
+import { threadCommand } from "./threads/cli.mjs";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
@@ -30,38 +27,13 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
 
-export function usage(stream = process.stderr) {
-  stream.write(
-    [
-      "usage:",
-      `  agent-relay serve <${PLATFORMS.join("|")}>`,
-      "  agent-relay notice emit --text <text>|-|@file [--title <text>] [--channel <group|channel-id>] [--thread <ts>]",
-      "  agent-relay notice get <id>",
-      "  agent-relay schedule --key <k> --name <n> [--in <dur> | --at <iso>] [--grace <dur>] [--join]  (prompt on stdin)",
-      "  agent-relay schedule list|cancel|help …",
-      "  agent-relay job help | agent-relay job list|cancel|restart|redeliver …",
-      "  agent-relay restart [--wait <dur>|0] [--reason <text>] | agent-relay restart status|cancel|help",
-      "  agent-relay loop help | agent-relay loop create|list|show|update|pause|resume|delete|run|log|show-run …",
-      "  agent-relay thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]  (defaults from AGENT_RELAY_CHANNEL/THREAD/BOT)",
-    ].join("\n") + "\n",
-  );
-  process.exit(2);
-}
-
 export async function loadPlatform(platform, config, log) {
   const module = await import(`./platforms/${platform}.mjs`);
   return definePlatform(module.createPlatform({ config, log }));
 }
 
-import { parseFlags } from "./shared/flags.mjs";
-
-export { parseFlags };
-
-export function jobArgs(rest) {
-  const [verb, ...args] = rest;
-  const { flags, rest: positional } = parseFlags(args);
-  return { verb, flags, positional };
-}
+import { parseFamily, runMain } from "./command.mjs";
+import { refuse } from "./shared/refuse.mjs";
 
 export function jobCancelName(flags, positional) {
   if (typeof flags.name === "string") return flags.name;
@@ -420,21 +392,13 @@ async function restartDirectOrSkip(config, platform, deps = {}, reason = "daemon
 }
 
 export async function handleRestartCommand(rest, config, log, deps = {}) {
-  const first = String(rest[0] ?? "");
-  const bare = first.startsWith("-");
-  const { flags, rest: positional } = parseFlags(bare ? rest : rest.slice(1));
-  const verb = bare || !first ? "restart" : first;
-  if (verb === "help" || flags.help) {
-    const text = restartHelp(verb === "help" ? String(positional[0] ?? "") : "");
-    if (!text) {
-      process.stderr.write("refused: unknown-verb\n");
-      process.exitCode = 3;
-      return;
-    }
-    process.stdout.write(text);
-    process.exitCode = 0;
-    return;
-  }
+  const parsed = parseFamily("restart", rest);
+  if (!parsed) return;
+  return restartCommand(parsed, config, log, deps);
+}
+
+async function restartCommand({ verb, flags }, config, log, deps = {}) {
+  const action = verb || "restart";
   if (flags.execute) {
     const platform = typeof flags.platform === "string" ? flags.platform : "";
     const unit = typeof flags.unit === "string" && flags.unit ? flags.unit : "";
@@ -464,7 +428,7 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
     process.exitCode = 1;
     return;
   }
-  if (verb === "status") {
+  if (action === "status") {
     const paths = deps.PLATFORMS ?? PLATFORMS;
     const lines = [];
     for (const platform of paths) {
@@ -483,7 +447,7 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
     process.stdout.write(`${lines.join("\n")}\n`);
     return;
   }
-  if (verb === "cancel") {
+  if (action === "cancel") {
     const dispatch = deps.sendCommand ?? sendCommand;
     const paths = deps.PLATFORMS ?? PLATFORMS;
     const lines = [];
@@ -514,35 +478,25 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
     process.exitCode = code;
     return;
   }
-  if (verb !== "restart") {
-    process.stderr.write("refused: unknown-verb\n");
-    process.exitCode = 3;
+  if (action !== "restart") {
+    refuse("unknown-verb");
     return;
   }
   await requestRestartAll(config, flags, deps);
 }
 
 export async function handleJobCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("job", rest);
+  if (!parsed) return;
+  return jobCommand(parsed, config, log, deps);
+}
+
+async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
-  const { verb, flags, positional } = jobArgs(rest);
-  if (!verb || verb === "help" || verb === "--help" || verb === "-h") {
-    const text = jobHelp(verb ? String(positional[0] ?? "") : "");
-    if (!text) {
-      process.stderr.write("refused: unknown-verb\n");
-      process.exitCode = 3;
-      return;
-    }
-    process.stdout.write(text);
-    process.exitCode = verb ? 0 : 2;
-    return;
-  }
-  if (!JOB_ACTIONS.has(verb)) {
-    process.stderr.write("refused: unknown-verb\n");
-    process.exitCode = 3;
-    return;
-  }
+  if (!verb) return refuse("action-required");
+  if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
   const platform = flags.platform;
-  if (!isPlatform(platform)) usage();
+  if (!isPlatform(platform)) return refuse("bad-platform");
   if (verb === "list") {
     const lines = listJobs(config.stateFile(platform), typeof flags.key === "string" ? flags.key : null);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
@@ -550,7 +504,7 @@ export async function handleJobCommand(rest, config, log, deps = {}) {
   }
   if (verb === "redeliver") {
     const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
-    if (!target) usage();
+    if (!target) return refuse("target-required");
     const job = findRedeliverable(config.stateFile(platform), target);
     if (!job) {
       process.stderr.write("refused: nothing-to-redeliver\n");
@@ -562,7 +516,7 @@ export async function handleJobCommand(rest, config, log, deps = {}) {
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
-  if (!id) usage();
+  if (!id) return refuse("missing-id");
   if (verb === "cancel") {
     const sent = await dispatch(config, platform, { op: "cancel-job", job: id });
     reportSent(sent, "cancelled");
@@ -574,57 +528,48 @@ export async function handleJobCommand(rest, config, log, deps = {}) {
 }
 
 export async function handleScheduleCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("schedule", rest);
+  if (!parsed) return;
+  return scheduleCommand(parsed, config, log, deps);
+}
+
+async function scheduleCommand({ verb, positional, flags }, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
-  const first = rest[0];
-  if (first === "--help" || first === "-h") {
-    process.stdout.write(scheduleHelp());
-    process.exitCode = 0;
-    return;
-  }
-  const verb = first && !first.startsWith("--") ? first : "create";
-  const args = verb === "create" ? rest : rest.slice(1);
-  const { flags, rest: positional } = parseFlags(args);
-  if (verb === "help") {
-    process.stdout.write(scheduleHelp());
-    process.exitCode = 0;
-    return;
-  }
+  const action = verb || "create";
   if (flags.platform !== undefined) {
-    process.stderr.write("refused: unknown-flag --platform\n");
+    refuse("unknown-flag --platform");
     process.stderr.write("平台由 daemon 的 AGENT_RELAY_PLATFORM 决定，schedule 不再接受 --platform\n");
-    process.exitCode = 3;
     return;
   }
   const platform = isPlatform(env.AGENT_RELAY_PLATFORM) ? env.AGENT_RELAY_PLATFORM : "";
-  if (verb === "list") {
-    if (!isPlatform(platform)) usage();
+  if (action === "list") {
+    if (!isPlatform(platform)) return refuse("bad-platform");
     const lines = listJobs(config.stateFile(platform), null).filter((line) => line.startsWith("scheduled\t"));
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
-  if (verb === "cancel") {
+  if (action === "cancel") {
     const name = jobCancelName(flags, positional);
-    if (!isPlatform(platform) || !name) usage();
+    if (!isPlatform(platform)) return refuse("bad-platform");
+    if (!name) return refuse("name-required");
     const sent = await dispatch(config, platform, { op: "cancel-schedule", name });
     reportSent(sent, "cancelled");
     return;
   }
-  if (verb !== "create") {
-    process.stderr.write("refused: unknown-verb\n");
-    process.exitCode = 3;
-    return;
-  }
+  if (action !== "create") return refuse("unknown-verb");
   const key = typeof flags.key === "string" ? flags.key : "";
   const name = jobCancelName(flags, []);
-  if (!isPlatform(platform) || !key || !name) usage();
+  if (!isPlatform(platform)) return refuse("bad-platform");
+  if (!key) return refuse("key-required");
+  if (!name) return refuse("name-required");
   if (process.stdin.isTTY) {
     process.stderr.write("refused: stdin-is-tty\n");
     process.exitCode = 3;
     return;
   }
   const dueAt = dueFrom(flags);
-  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) usage();
+  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time");
   const stdin = await readStdinText();
   const prompt = stdin.text.trim();
   const refused =
@@ -706,29 +651,15 @@ async function serve(platform, config, log) {
 }
 
 export async function handleLoopCommand(rest, config, log, deps = {}) {
-  const [verb, ...args] = rest;
-  if (!verb || verb === "help" || verb === "--help" || verb === "-h") {
-    const text = loopHelp(verb ? String(args[0] ?? "") : "");
-    if (!text) {
-      process.stderr.write("refused: unknown-verb\n");
-      process.exitCode = 3;
-      return;
-    }
-    process.stdout.write(text);
-    process.exitCode = verb ? 0 : 2;
-    return;
-  }
-  if (!LOOP_ACTIONS.has(verb)) {
-    process.stderr.write("refused: unknown-verb\n");
-    process.exitCode = 3;
-    return;
-  }
-  const { flags, rest: positional } = parseFlags(args);
+  const parsed = parseFamily("loop", rest);
+  if (!parsed) return;
+  return loopCommand(parsed, config, log, deps);
+}
+
+async function loopCommand({ verb, positional, flags }, config, log, deps = {}) {
   const id = positional[0] ?? "";
-  const refuse = (reason) => {
-    process.stderr.write(`refused: ${reason}\n`);
-    process.exitCode = 3;
-  };
+  if (!verb) return refuse("action-required");
+  if (!LOOP_ACTIONS.has(verb)) return refuse("unknown-verb");
   const dispatch = deps.sendCommand ?? sendCommand;
   const send = async (command, platform) => {
     const sent = await dispatch(config, platform, command);
@@ -925,90 +856,68 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
     await send(command, owner);
     return;
   }
-  usage();
+  refuse("unknown-verb");
+}
+
+async function noticeCommand({ verb, positional, flags }, config, log) {
+  if (verb === "get") {
+    const unknown = unknownNoticeFlag(flags, new Set());
+    const id = positional[0] ?? "";
+    if (unknown) return refuse(`unknown-flag --${unknown}`);
+    if (!id) return refuse("notice-id-required");
+    const notice = readNotice(config.stateFile("slack"), id);
+    if (!notice) return refuse("no-payload");
+    const body = String(notice.text ?? "").trim();
+    const prompt = String(notice.prompt ?? "").trim();
+    process.stdout.write([body, prompt].filter(Boolean).join("\n\n---\n\n") + "\n");
+    return;
+  }
+  if (verb !== "emit") return refuse("unknown-verb");
+  const unknown = unknownNoticeFlag(flags);
+  if (unknown) return refuse(`unknown-flag --${unknown}`);
+  const title = typeof flags.title === "string" ? flags.title.trim() : "";
+  const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
+  const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
+  const { text, error } = await readNoticeText(flags.text);
+  if (error || !text) return refuse(error ?? "text-required");
+  const target = resolveNoticeTarget(config, { channel, threadTs, state: readJson(config.stateFile("slack"), null) });
+  if (target.refused) return refuse(target.refused);
+  const result = await emitNotice(config, "slack", text, {
+    title,
+    group: target.group ?? "",
+    chatId: target.chatId ?? null,
+    threadTs: threadTs || null,
+    log,
+  });
+  process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
+}
+
+// The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
+// wrong command should point at the right one.
+function stallCommand() {
+  process.stderr.write("refused: unknown-command\n");
+  process.stderr.write("用 `agent-relay job cancel <id>` 终止、`agent-relay job restart <id>` 重启\n");
+  process.exitCode = 3;
 }
 
 export async function main(argv = process.argv.slice(2)) {
   const log = createLog();
   const config = createConfig();
-  const [mode, ...rest] = argv;
-  if (mode === "serve") {
-    const [platform] = rest;
-    if (!isPlatform(platform)) usage();
-    await serve(platform, config, log);
-    return;
-  }
-  if (mode === "notice") {
-    const refuse = (reason) => {
-      process.stderr.write(`refused: ${reason}\n`);
-      process.exitCode = 3;
-    };
-    const [verb, ...args] = rest;
-    if (verb === "get") {
-      const { flags, rest: positional } = parseFlags(args);
-      const unknown = unknownNoticeFlag(flags, new Set());
-      const id = positional[0] ?? "";
-      if (unknown) return refuse(`unknown-flag --${unknown}`);
-      if (!id) return refuse("notice-id-required");
-      const notice = readNotice(config.stateFile("slack"), id);
-      if (!notice) return refuse("no-payload");
-      const body = String(notice.text ?? "").trim();
-      const prompt = String(notice.prompt ?? "").trim();
-      process.stdout.write([body, prompt].filter(Boolean).join("\n\n---\n\n") + "\n");
-      return;
-    }
-    if (verb !== "emit") usage();
-    const { flags } = parseFlags(args);
-    const unknown = unknownNoticeFlag(flags);
-    if (unknown) return refuse(`unknown-flag --${unknown}`);
-    const title = typeof flags.title === "string" ? flags.title.trim() : "";
-    const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
-    const threadTs = typeof flags.thread === "string" ? flags.thread.trim() : "";
-    const { text, error } = await readNoticeText(flags.text);
-    if (error || !text) return refuse(error ?? "text-required");
-    const target = resolveNoticeTarget(config, { channel, threadTs, state: readJson(config.stateFile("slack"), null) });
-    if (target.refused) return refuse(target.refused);
-    const result = await emitNotice(config, "slack", text, {
-      title,
-      group: target.group ?? "",
-      chatId: target.chatId ?? null,
-      threadTs: threadTs || null,
-      log,
-    });
-    process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
-    return;
-  }
-  if (mode === "schedule") {
-    await handleScheduleCommand(rest, config, log);
-    return;
-  }
-  if (mode === "stall") {
-    process.stderr.write("refused: unknown-command\n");
-    process.stderr.write("用 `agent-relay job cancel <id>` 终止、`agent-relay job restart <id>` 重启\n");
-    process.exitCode = 3;
-    return;
-  }
-  if (mode === "job") {
-    await handleJobCommand(rest, config, log);
-    return;
-  }
-  if (mode === "restart") {
-    await handleRestartCommand(rest, config, log);
-    return;
-  }
-  if (mode === "loop") {
-    await handleLoopCommand(rest, config, log);
-    return;
-  }
-  if (mode === "thread") {
-    await handleThreadCommand(rest, config, log);
-    return;
-  }
-  if (mode === "platforms") {
-    process.stdout.write(`${PLATFORMS.join("\n")}\n`);
-    return;
-  }
-  usage();
+  await runMain(argv, {
+    serve: async ({ positional }) => {
+      const [platform] = positional;
+      if (!isPlatform(platform)) return refuse("bad-platform");
+      await serve(platform, config, log);
+    },
+    platforms: () => process.stdout.write(`${PLATFORMS.join("\n")}\n`),
+    stall: stallCommand,
+    job: (parsed) => jobCommand(parsed, config, log),
+    schedule: (parsed) => scheduleCommand(parsed, config, log),
+    loop: (parsed) => loopCommand(parsed, config, log),
+    restart: (parsed) => restartCommand(parsed, config, log),
+    thread: (parsed) => threadCommand(parsed, config, log),
+    notice: (parsed) => noticeCommand(parsed, config, log),
+  });
 }
 
 if (import.meta.main) {

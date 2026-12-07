@@ -66,7 +66,6 @@ export const LOOP_VERBS = [
     ],
     example: "agent-relay loop doctor --platform slack",
   },
-  { verb: "help", usage: "loop help [<verb>]", detail: ["every verb, or the one you name"], example: "agent-relay loop help create" },
 ];
 
 const SECTIONS = [
@@ -120,6 +119,6 @@ const SUMMARY = [
   "start at flow:, read prompt: before you write the prompt file",
 ];
 
-export function loopHelp(verb = "") {
-  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections: SECTIONS, verb });
+export function loopHelp() {
+  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections: SECTIONS });
 }

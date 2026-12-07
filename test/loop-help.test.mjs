@@ -40,52 +40,57 @@ async function run(argv, config, sent = []) {
   return { code, out: out.join("") };
 }
 
-test("TC-LH1 the overview lists every verb plus flow, schedule, prompt, limits and exit", async () => {
+test("TC-LH1 the page lists every action plus flow, schedule, prompt, limits and exit", async () => {
   const config = makeConfig();
-  const { code, out } = await run(["help"], config);
-  assert.equal(code, 0);
-  assert.equal(out.split("\n").filter((line) => line.startsWith("usage:")).length, 1, "one usage label");
-  for (const { usage } of LOOP_VERBS) {
-    const first = `  ${usage.split("\n")[0]}`;
-    assert.ok(out.includes(first), `missing usage: ${first}`);
+  for (const argv of [[], ["--help"], ["-h"]]) {
+    const { code, out } = await run(argv, config);
+    assert.equal(code, 0, `${argv.join(" ") || "(bare)"} is a success`);
+    assert.equal(out.split("\n").filter((line) => line.startsWith("usage:")).length, 1, "one usage label");
+    for (const { usage } of LOOP_VERBS) {
+      const first = `  ${usage.split("\n")[0]}`;
+      assert.ok(out.includes(first), `missing usage: ${first}`);
+    }
+    for (const heading of ["flow:", "schedule:", "prompt:", "limits:", "exit:"]) assert.ok(out.includes(heading), heading);
+    assert.match(out, /min hour dom mon dow/);
+    assert.match(out, /skipped points are not caught up/);
+    assert.match(out, /20 loops per platform/);
+    assert.match(out, /refused:<reason>/);
+    assert.match(out, /example:/);
+    assert.doesNotMatch(out, /--every/);
+    assert.doesNotMatch(out, /--at </);
+    assert.doesNotMatch(out, /job start/);
+    assert.doesNotMatch(out, /--to </);
+    assert.doesNotMatch(out, /refused:stdin-is-tty|refused:name-taken|refused:too-many-loops|refused:prompt-file-not-canonical/);
   }
-  const blocks = await Promise.all(LOOP_VERBS.map(({ verb }) => run(["help", verb], config)));
-  for (const [index, block] of blocks.entries()) assert.match(block.out, /^usage: /m, LOOP_VERBS[index].verb);
-  for (const heading of ["flow:", "schedule:", "prompt:", "limits:", "exit:"]) assert.ok(out.includes(heading), heading);
-  assert.match(out, /min hour dom mon dow/);
-  assert.match(out, /skipped points are not caught up/);
-  assert.match(out, /20 loops per platform/);
-  assert.match(out, /refused:<reason>/);
-  assert.doesNotMatch(out, /--every/);
-  assert.doesNotMatch(out, /--at </);
-  assert.doesNotMatch(out, /job start/);
-  assert.doesNotMatch(out, /--to </);
-  assert.doesNotMatch(out, /refused:stdin-is-tty|refused:name-taken|refused:too-many-loops|refused:prompt-file-not-canonical/);
 });
 
-test("TC-LH2 a single verb prints only its own block, with an example", async () => {
+test("TC-LH2 asking for help from any action answers with the command's page", async () => {
   const config = makeConfig();
-  const { code, out } = await run(["help", "create"], config);
+  const sent = [];
+  const { code, out } = await run(["create", "--help"], config, sent);
   assert.equal(code, 0);
   assert.match(out, /loop create --platform/);
   assert.match(out, /--prompt-file/);
   assert.match(out, /prompts\/loops\/<id>\/prompt\.md/);
-  assert.match(out, /example:/);
-  assert.doesNotMatch(out, /flow:/);
-  assert.doesNotMatch(out, /20 loops per platform/);
+  assert.match(out, /flow:/, "the page is the whole manual, not one block");
+  assert.match(out, /20 loops per platform/);
   assert.doesNotMatch(out, /loop help \[<verb>\]/);
-  const helpOnly = await run(["help", "help"], config);
-  assert.equal(helpOnly.code, 0);
-  assert.match(helpOnly.out, /loop help \[<verb>\]/);
-  assert.doesNotMatch(helpOnly.out, /--cron/);
+  assert.equal(sent.length, 0, "asking for help dispatches nothing");
+  const removed = await run(["help", "help"], config, sent);
+  assert.equal(removed.code, 3);
+  assert.match(removed.out, /refused: unknown-verb/);
+  assert.equal(sent.length, 0);
 });
 
-test("TC-LH3 the overview is a usage hint when no verb is given, and success when asked for", async () => {
+test("TC-LH3 a bare command answers with its page, and so do -h and --help", async () => {
   const config = makeConfig();
-  assert.equal((await run([], config)).code, 2);
-  assert.equal((await run(["help"], config)).code, 0);
+  assert.equal((await run([], config)).code, 0);
   assert.equal((await run(["--help"], config)).code, 0);
   assert.equal((await run(["-h"], config)).code, 0);
+  const removed = await run(["help"], config);
+  assert.equal(removed.code, 3, "the help verb is gone");
+  assert.match(removed.out, /refused: unknown-verb/);
+  assert.match(removed.out, /hint: agent-relay --help/);
 });
 
 test("TC-LH4 help never touches the daemon, the state file or an unknown verb", async () => {
@@ -100,21 +105,13 @@ test("TC-LH4 help never touches the daemon, the state file or an unknown verb", 
   assert.equal(sent.length, 0);
 });
 
-test("TC-LH5 the help table and the dispatch table hold the same verbs, each with an example", () => {
-  const helpVerbs = LOOP_VERBS.map((entry) => entry.verb).filter((verb) => verb !== "help");
+test("TC-LH5 the page and the dispatch table hold the same verbs, each with an example", () => {
+  const helpVerbs = LOOP_VERBS.map((entry) => entry.verb);
   assert.deepEqual([...LOOP_ACTIONS].sort(), helpVerbs.sort());
-  for (const verb of ["help", ...helpVerbs]) {
-    const block = loopHelp(verb);
-    assert.ok(block, `${verb} renders`);
-    assert.match(block, /^usage: /m);
-    assert.match(block, /example:/, `${verb} carries an example`);
-    for (const line of block.split("\n")) assert.ok(line.length <= 100, `${verb} ${line.length} cols: ${line}`);
-  }
-  assert.equal(loopHelp("nope"), null);
-  assert.match(loopHelp(), /agent-relay loop/);
-  assert.match(loopHelp(), /one prompt, one schedule/);
-  assert.match(loopHelp(), /round whose whole text is NOOP/);
-  assert.doesNotMatch(loopHelp(), /relay>>>|marker|QUIET_WORD/);
-  assert.doesNotMatch(loopHelp("create"), /start at flow:/);
-  for (const line of loopHelp().split("\n")) assert.ok(line.length <= 100, `${line.length} cols: ${line}`);
+  assert.equal(helpVerbs.includes("help"), false, "help is a flag, not a verb");
+  const page = loopHelp();
+  assert.match(page, /^usage:$/m);
+  for (const verb of helpVerbs) assert.ok(page.includes(`loop ${verb}`), `${verb} is on the page`);
+  assert.equal(page.split("example:").length - 1, helpVerbs.length, "one example per action");
 });
+

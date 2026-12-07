@@ -17,6 +17,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "commander": "15.1.0",
     "croner": "11.0.1"
   }
 }

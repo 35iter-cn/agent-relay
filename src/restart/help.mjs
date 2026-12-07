@@ -16,7 +16,6 @@ export const RESTART_VERBS = [
   },
   { verb: "status", usage: "restart status", detail: ["one line per platform: request, running, queued, waited, deadline"] },
   { verb: "cancel", usage: "restart cancel", detail: ["drops a pending request on every platform; one already stopping is refused"] },
-  { verb: "help", usage: "restart help [<verb>]", detail: ["every verb, or the one you name"] },
 ];
 
 const SECTIONS = [
@@ -37,6 +36,6 @@ const SUMMARY = [
   "no platform flag, no second entry point",
 ];
 
-export function restartHelp(verb = "") {
-  return renderHelp({ title: "agent-relay restart — a restart that waits for the rounds", summary: SUMMARY, verbs: RESTART_VERBS, sections: SECTIONS, verb });
+export function restartHelp() {
+  return renderHelp({ title: "agent-relay restart — a restart that waits for the rounds", summary: SUMMARY, verbs: RESTART_VERBS, sections: SECTIONS });
 }

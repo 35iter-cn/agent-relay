@@ -1,0 +1,256 @@
+import { Command, CommanderError } from "commander";
+import { jobHelp, scheduleHelp } from "./jobs/help.mjs";
+import { loopHelp } from "./loops/help.mjs";
+import { restartHelp } from "./restart/help.mjs";
+import { noticeHelp } from "./notices/help.mjs";
+import { threadHelp } from "./threads/help.mjs";
+import { HELP_HINT, refuse } from "./shared/refuse.mjs";
+
+// Two pages and no third: the index below, and one page per command. An action is a
+// positional argument of its command, never a subcommand — the tree has exactly two
+// levels, so the library cannot grow a third one by accident.
+export const COMMANDS = [
+  { name: "serve", usage: "serve <slack>", summary: "run one platform's daemon, started by the supervisor" },
+  { name: "platforms", usage: "platforms", summary: "the platform names this build knows" },
+  { name: "job", usage: "job <action> …", summary: "cancel, list, redeliver or restart a running round" },
+  { name: "schedule", usage: "schedule [create|list|cancel] …", summary: "queue one round for a later moment" },
+  { name: "loop", usage: "loop <action> …", summary: "a prompt on a clock, a fresh session every round" },
+  { name: "restart", usage: "restart [status|cancel] …", summary: "restart every daemon once its rounds are done" },
+  { name: "thread", usage: "thread read …", summary: "read the thread this round belongs to" },
+  { name: "notice", usage: "notice <emit|get> …", summary: "post a notice, or read one back by id" },
+  { name: "stall", usage: "stall …", summary: "gone; use `job cancel` / `job restart`" },
+];
+
+// The option surface is declared once, here, and both the dispatcher and the argv
+// entry points parse with it: one `--flag <value>` cannot be a string in one path and
+// a boolean in the other.
+export const FAMILIES = {
+  job: {
+    page: jobHelp,
+    actions: ["cancel", "list", "redeliver", "restart"],
+    options: [["--platform <p>", "the platform whose daemon answers"], ["--key <k>", "the conversation key"], ["--job <id>", "the job id"]],
+  },
+  schedule: {
+    page: scheduleHelp,
+    actions: ["create", "list", "cancel"],
+    defaultAction: "create",
+    options: [
+      ["--key <k>", "the conversation key the round belongs to"],
+      ["--name <n>", "the schedule's name, unique for good"],
+      ["--in <dur>", "when it is due, counted from now"],
+      ["--at <iso>", "when it is due, as a timestamp"],
+      ["--grace <dur>", "how long a due round may wait for the thread"],
+      ["--join", "steer into a round already running at that moment"],
+      ["--platform <p>", "removed: the daemon's env decides the platform"],
+    ],
+  },
+  loop: {
+    page: loopHelp,
+    actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"],
+    options: [
+      ["--platform <p>", "the platform the loop belongs to"],
+      ["--slug <name>", "the id becomes <name>-<platform>"],
+      ["--bot <id>", "the bot that runs and posts this loop"],
+      ["--cron <expr>", "five fields: min hour dom mon dow"],
+      ["--prompt-file <path>", "the canonical prompt path, read fresh every round"],
+      ["--prompt <text>", "inline text instead of a file, with --allow-inline"],
+      ["--allow-inline", "accept --prompt instead of --prompt-file"],
+      ["--title <text>", "the name in each message header"],
+      ["--all", "keep the deleted loops in the list too"],
+      ["--limit <n>", "how many rounds to print"],
+      ["--every <dur>", "removed: a loop needs a cron expression"],
+      ["--at <iso>", "removed: a loop needs a cron expression"],
+      ["--thread <ts>", "removed: a loop posts into its own thread"],
+      ["--no-thread", "removed: a loop posts into its own thread"],
+    ],
+  },
+  restart: {
+    page: restartHelp,
+    actions: ["status", "cancel"],
+    defaultAction: "restart",
+    options: [
+      ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
+      ["--reason <text>", "the reason, carried into the notice"],
+      ["--execute", "internal: the executor path"],
+      ["--platform <p>", "internal: which platform the executor serves"],
+      ["--unit <unit>", "internal: the unit to restart"],
+      ["--request <n>", "internal: the request being executed"],
+    ],
+  },
+  thread: {
+    page: threadHelp,
+    actions: ["read"],
+    options: [
+      ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
+      ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
+      ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
+      ["--through <ts>", "read up to and including this message"],
+    ],
+  },
+  notice: {
+    page: noticeHelp,
+    actions: ["emit", "get"],
+    options: [
+      ["--text <text>", "the body: inline, `-` for stdin, `@path` for a file"],
+      ["--title <text>", "the line above the body"],
+      ["--channel <group|channel-id>", "where it lands"],
+      ["--thread <ts>", "the thread to answer, when there is one"],
+      ["--platform <p>", "removed: the daemon's env decides the platform"],
+    ],
+  },
+};
+
+// commander reports these; the CLI's own table stays 0/1/2/3.
+export const EXIT_CODES = {
+  // `-h` arrives as helpDisplayed; asking for the page from the body as help.
+  "commander.help": 0,
+  "commander.helpDisplayed": 0,
+  "commander.version": 0,
+  "commander.unknownOption": 3,
+  "commander.unknownCommand": 3,
+  "commander.missingArgument": 3,
+  "commander.excessArguments": 3,
+  "commander.invalidArgument": 3,
+};
+
+export function indexHelp() {
+  const lines = [
+    "agent-relay — the relay daemon that routes Slack to agent sessions",
+    "",
+    "usage:",
+    ...COMMANDS.map(({ usage }) => `  agent-relay ${usage}`),
+    "",
+    "commands:",
+    ...COMMANDS.map(({ name, summary }) => `  ${name.padEnd(10)} ${summary}`),
+    "",
+    "detail:",
+    "  agent-relay <命令> --help    that command's actions, flags and one example",
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+// The three commands with no actions of their own still answer -h themselves.
+const SIMPLE_PAGES = {
+  serve: [
+    "agent-relay serve — one platform's daemon, in the foreground",
+    "",
+    "usage:",
+    "  agent-relay serve <slack>",
+    "",
+    "  a supervisor starts it and restarts it; the CLI never does",
+    "  AGENT_RELAY_PLATFORM is the same platform, spelled where a daemon reads it",
+    "",
+  ].join("\n"),
+  platforms: ["agent-relay platforms — the platform names this build knows", "", "usage:", "  agent-relay platforms", ""].join("\n"),
+  stall: [
+    "agent-relay stall — gone",
+    "",
+    "usage:",
+    "  agent-relay stall …    refused: unknown-command",
+    "",
+    "  handle a stall notice with `job cancel <id>` or `job restart <id>`",
+    "",
+  ].join("\n"),
+};
+
+export function flagsFromOpts(opts = {}) {
+  const flags = {};
+  for (const [key, value] of Object.entries(opts)) {
+    if (value === undefined) continue;
+    // `--no-thread` arrives as thread=false; the bodies still speak dashed flag names.
+    if (key === "thread" && value === false) {
+      flags["no-thread"] = true;
+      continue;
+    }
+    flags[key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)] = value;
+  }
+  return flags;
+}
+
+function addFamily(program, name, { run, capture } = {}) {
+  const spec = FAMILIES[name];
+  const command = program.command(name);
+  command.argument("[action]", spec.actions.join("|"));
+  // Anything after the action belongs to that action, including nothing at all; the
+  // action itself is checked by the body against its own whitelist.
+  command.allowExcessArguments(true);
+  for (const [flags, description] of spec.options) command.option(flags, description ?? "");
+  command.configureHelp({ formatHelp: () => spec.page() });
+  command.action(function (action) {
+    const verb = typeof action === "string" ? action : "";
+    // No action and no default: the command was asked a question, so answer it and
+    // exit 0 instead of refusing. `schedule` and `restart` do have a default.
+    if (!verb && !spec.defaultAction) return this.help({ error: false });
+    const positional = Array.isArray(this.args) ? this.args.slice(1) : [];
+    const parsed = { verb, positional, flags: flagsFromOpts(this.opts()) };
+    if (capture) {
+      capture(parsed);
+      return;
+    }
+    return run?.(parsed);
+  });
+  return command;
+}
+
+export function createProgram({ run = {}, capture = null, stdout = process.stdout, stderr = process.stderr } = {}) {
+  const program = new Command("agent-relay")
+    .helpCommand(false)
+    .showHelpAfterError(HELP_HINT)
+    .configureOutput({ writeOut: (text) => stdout.write(text), writeErr: (text) => stderr.write(text) })
+    .configureHelp({ formatHelp: () => indexHelp() });
+  program.exitOverride();
+  // A bare `agent-relay` asks a question, it does not fail: the index page, exit 0.
+  // A word that is not a command reads as an unknown verb, which is what it is.
+  program.allowExcessArguments(true);
+  program.action(function () {
+    // `this.args` holds the operands the root took; anything there is a command it
+    // does not know.
+    const operands = Array.isArray(this.args) ? this.args.filter((word) => typeof word === "string" && word) : [];
+    if (operands.length) return refuse("unknown-verb");
+    return this.help({ error: false });
+  });
+  for (const name of Object.keys(FAMILIES)) addFamily(program, name, { run: run[name], capture: capture === name ? (parsed) => captureResult(program, parsed) : null });
+  if (!capture) {
+    program
+      .command("serve")
+      .argument("<platform>", "slack")
+      .configureHelp({ formatHelp: () => SIMPLE_PAGES.serve })
+      .action((platform) => run.serve?.({ verb: "serve", positional: [platform], flags: {} }));
+    program.command("platforms").configureHelp({ formatHelp: () => SIMPLE_PAGES.platforms }).action(() => run.platforms?.());
+    program
+      .command("stall")
+      .allowExcessArguments(true)
+      .argument("[args...]")
+      .configureHelp({ formatHelp: () => SIMPLE_PAGES.stall })
+      .action(() => run.stall?.());
+  }
+  return program;
+}
+
+function captureResult(program, parsed) {
+  program.captured = parsed;
+}
+
+// The argv entry points (`handleJobCommand(["list", …])`) parse through the same tree,
+// so a flag that the dispatcher declares is the only flag they accept.
+export function parseFamily(name, rest = []) {
+  const program = createProgram({ capture: name });
+  try {
+    program.parse([name, ...rest], { from: "user" });
+  } catch (error) {
+    if (!(error instanceof CommanderError)) throw error;
+    process.exitCode = EXIT_CODES[error.code] ?? 3;
+    return null;
+  }
+  return program.captured ?? { verb: "", positional: [], flags: {} };
+}
+
+export async function runMain(argv, run, io = {}) {
+  const program = createProgram({ run, ...io });
+  try {
+    await program.parseAsync(argv, { from: "user" });
+  } catch (error) {
+    if (!(error instanceof CommanderError)) throw error;
+    process.exitCode = EXIT_CODES[error.code] ?? 3;
+  }
+}
