@@ -88,7 +88,7 @@ writeFileSync(promptFile, "看 CI\n");
 
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
-  await handleLoopCommand(["create", "--bot", "pi", "--platform", "slack", "--slug", "probe", "--cron", "* * * * *", "--prompt-file", promptFile], config, () => {}, {
+  await handleLoopCommand(["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *", "--prompt-file", promptFile], config, () => {}, {
     env: { AGENT_RELAY_PLATFORM: "slack" },
   });
 } finally {

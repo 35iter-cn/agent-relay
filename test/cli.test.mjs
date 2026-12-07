@@ -26,10 +26,10 @@ test("the job verbs are list, cancel, restart and redeliver", () => {
 });
 
 test("the declared surface splits flags from positional words", () => {
-  assert.deepEqual(parseFamily("job", ["list", "--platform", "slack", "--key=th-1"]), {
+  assert.deepEqual(parseFamily("job", ["list", "--key=th-1"]), {
     verb: "list",
     positional: [],
-    flags: { platform: "slack", key: "th-1" },
+    flags: { key: "th-1" },
   });
   // A flag the command does not declare is an error, not a positional that swallows
   // the word after it.
@@ -37,22 +37,22 @@ test("the declared surface splits flags from positional words", () => {
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "abc-123"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "abc-123"]);
   assert.equal(jobCancelName(flags, positional), "abc-123");
 });
 
 test("TC-J2 schedule cancel prefers --name when both forms are given", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack", "--name", "xyz", "abc"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel", "--name", "xyz", "abc"]);
   assert.equal(jobCancelName(flags, positional), "xyz");
 });
 
 test("TC-J3 schedule cancel has no target when the name is missing", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--platform", "slack"]);
+  const { flags, positional } = parseFamily("schedule", ["cancel"]);
   assert.equal(jobCancelName(flags, positional), "");
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = parseFamily("schedule", ["create", "--platform", "slack", "--key", "k1", "--name", "n1", "--in", "30m"]);
+  const { verb, flags, positional } = parseFamily("schedule", ["create", "--key", "k1", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
   assert.equal(flags.key, "k1");
   assert.equal(flags.name, "n1");
@@ -296,7 +296,7 @@ test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, 
     process.exitCode = 0;
     await main(["notice", "emit", "--text", "old", "--platform", "slack"]);
     assert.equal(process.exitCode, 3);
-    assert.match(err.join(""), /refused: unknown-flag --platform/);
+    assert.match(err.join(""), /unknown option '--platform'/);
     assert.equal(written.length, 4);
 
     process.exitCode = 0;

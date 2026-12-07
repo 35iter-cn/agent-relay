@@ -27,7 +27,7 @@ export const FAMILIES = {
   job: {
     page: jobHelp,
     actions: ["cancel", "list", "redeliver", "restart"],
-    options: [["--platform <p>", "the platform whose daemon answers"], ["--key <k>", "the conversation key"], ["--job <id>", "the job id"]],
+    options: [["--key <k>", "the conversation key"], ["--job <id>", "the job id"]],
   },
   schedule: {
     page: scheduleHelp,
@@ -40,15 +40,13 @@ export const FAMILIES = {
       ["--at <iso>", "when it is due, as a timestamp"],
       ["--grace <dur>", "how long a due round may wait for the thread"],
       ["--join", "steer into a round already running at that moment"],
-      ["--platform <p>", "removed: the daemon's env decides the platform"],
     ],
   },
   loop: {
     page: loopHelp,
     actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"],
     options: [
-      ["--platform <p>", "the platform the loop belongs to"],
-      ["--slug <name>", "the id becomes <name>-<platform>"],
+      ["--slug <name>", "the id becomes <name>-slack"],
       ["--bot <id>", "the bot that runs and posts this loop"],
       ["--cron <expr>", "five fields: min hour dom mon dow"],
       ["--prompt-file <path>", "the canonical prompt path, read fresh every round"],
@@ -71,7 +69,6 @@ export const FAMILIES = {
       ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
       ["--reason <text>", "the reason, carried into the notice"],
       ["--execute", "internal: the executor path"],
-      ["--platform <p>", "internal: which platform the executor serves"],
       ["--unit <unit>", "internal: the unit to restart"],
       ["--request <n>", "internal: the request being executed"],
     ],
@@ -94,7 +91,6 @@ export const FAMILIES = {
       ["--title <text>", "the line above the body"],
       ["--channel <group|channel-id>", "where it lands"],
       ["--thread <ts>", "the thread to answer, when there is one"],
-      ["--platform <p>", "removed: the daemon's env decides the platform"],
     ],
   },
 };

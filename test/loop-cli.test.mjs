@@ -78,7 +78,7 @@ test("TC-LC1 create validates before dispatch and routes to the requested platfo
   seed(config, {});
   const sent = [];
   const file = promptFileFor(config, "watch-slack");
-  const ok = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", file], config, sent);
+  const ok = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", file], config, sent);
   assert.equal(ok.code, 0);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].command.op, "loop-create");
@@ -88,19 +88,19 @@ test("TC-LC1 create validates before dispatch and routes to the requested platfo
   assert.equal(sent[0].command.cron, "*/30 * * * *");
   assert.equal(sent[0].command.botId, "pi");
 
-  const noBot = await run(["create", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "nobot", "--prompt-file", file], config, sent);
+  const noBot = await run(["create", "--cron", "*/30 * * * *", "--slug", "nobot", "--prompt-file", file], config, sent);
   assert.equal(noBot.code, 3);
   assert.match(noBot.out, /refused: bot-required/);
 
-  const small = await run(["create", "--bot", "pi", "--platform", "slack", "--every", "5m", "--slug", "watch", "--prompt-file", file], config, sent);
+  const small = await run(["create", "--bot", "pi", "--every", "5m", "--slug", "watch", "--prompt-file", file], config, sent);
   assert.equal(small.code, 3);
   assert.match(small.out, /refused: cron-required/);
 
-  const long = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt", "x".repeat(4097), "--allow-inline"], config, sent);
+  const long = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt", "x".repeat(4097), "--allow-inline"], config, sent);
   assert.equal(long.code, 3);
   assert.match(long.out, /refused: prompt-too-long/);
 
-  const droppedFlag = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 9 * * *", "--slug", "probe", "--prompt-file", promptFileFor(config, "probe-slack", "p\n"), "--no-thread"], config, sent);
+  const droppedFlag = await run(["create", "--bot", "pi", "--cron", "0 9 * * *", "--slug", "probe", "--prompt-file", promptFileFor(config, "probe-slack", "p\n"), "--no-thread"], config, sent);
   assert.notEqual(droppedFlag.code, 0, "the thread flag is gone, so the loop CLI refuses it");
   assert.equal(sent.length, 1);
 });
@@ -138,7 +138,7 @@ test("TC-LC4 the loop ceiling is enforced before dispatch", async () => {
   for (let i = 1; i <= 20; i += 1) loops[`loop-slack-${i}`] = loopOf({ id: `loop-slack-${i}` });
   seed(config, loops);
   const sent = [];
-  const refused = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "over", "--prompt", "p", "--allow-inline"], config, sent);
+  const refused = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "over", "--prompt", "p", "--allow-inline"], config, sent);
   assert.equal(refused.code, 3);
   assert.match(refused.out, /refused: too-many-loops/);
   assert.equal(sent.length, 0);
@@ -203,19 +203,19 @@ test("TC-LC8 a cron schedule validates, dispatches and shows up in list and show
   const config = makeConfig();
   seed(config, {});
   const sent = [];
-  const created = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 13 * * *", "--slug", "digest", "--prompt", "看 CI", "--allow-inline"], config, sent);
+  const created = await run(["create", "--bot", "pi", "--cron", "0 13 * * *", "--slug", "digest", "--prompt", "看 CI", "--allow-inline"], config, sent);
   assert.equal(created.code, 0);
   assert.equal(sent.at(-1).command.cron, "0 13 * * *");
   assert.equal(sent.at(-1).command.every, undefined);
   assert.equal(sent.at(-1).command.loopAt, undefined);
 
-  const bad = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 13 * *", "--prompt", "p"], config, sent);
+  const bad = await run(["create", "--bot", "pi", "--cron", "0 13 * *", "--prompt", "p"], config, sent);
   assert.equal(bad.code, 3);
   assert.match(bad.out, /refused: bad-cron/);
-  const never = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 0 30 2 *", "--prompt", "p"], config, sent);
+  const never = await run(["create", "--bot", "pi", "--cron", "0 0 30 2 *", "--prompt", "p"], config, sent);
   assert.equal(never.code, 3);
   assert.match(never.out, /refused: never-fires/);
-  const both = await run(["create", "--bot", "pi", "--platform", "slack", "--every", "30m", "--cron", "0 13 * * *", "--prompt", "p"], config, sent);
+  const both = await run(["create", "--bot", "pi", "--every", "30m", "--cron", "0 13 * * *", "--prompt", "p"], config, sent);
   assert.equal(both.code, 3);
   assert.match(both.out, /refused: cron-required/);
 
@@ -237,17 +237,17 @@ test("TC-LC9 --slug names the loop and --prompt-file stores the canonical path, 
   seed(config, { "intake-slack": loopOf({ id: "intake-slack" }) });
   const file = promptFileFor(config, "intake-slack");
   const sent = [];
-  const created = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "intake", "--prompt-file", file], config, sent);
+  const created = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "intake", "--prompt-file", file], config, sent);
   assert.equal(created.code, 0);
   assert.equal(sent.at(-1).command.id, "intake-slack");
   assert.equal(sent.at(-1).command.promptFile, file);
   assert.equal(sent.at(-1).command.prompt, "", "a file-backed loop stores no copy of the text");
 
-  const ambiguous = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "intake", "--prompt", "x", "--prompt-file", file], config, sent);
+  const ambiguous = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "intake", "--prompt", "x", "--prompt-file", file], config, sent);
   assert.equal(ambiguous.code, 3);
   assert.match(ambiguous.out, /refused: prompt-source-ambiguous/);
 
-  const badSlug = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "In take", "--prompt", "p", "--allow-inline"], config, sent);
+  const badSlug = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "In take", "--prompt", "p", "--allow-inline"], config, sent);
   assert.equal(badSlug.code, 3);
   assert.match(badSlug.out, /refused: bad-slug/);
 
@@ -266,23 +266,23 @@ test("TC-LC11 the shape is refused, not merely documented: slug, canonical path 
   const sent = [];
   const file = promptFileFor(config, "watch-slack");
 
-  const noSlug = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--prompt-file", file], config, sent);
+  const noSlug = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--prompt-file", file], config, sent);
   assert.equal(noSlug.code, 3);
   assert.match(noSlug.out, /refused: slug-required/);
 
-  const stray = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", join(mkdtempSync(join(tmpdir(), "relay-loopcli-stray-")), "prompt.md")], config, sent);
+  const stray = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", join(mkdtempSync(join(tmpdir(), "relay-loopcli-stray-")), "prompt.md")], config, sent);
   assert.equal(stray.code, 3);
   assert.match(stray.out, /refused: prompt-file-not-canonical/);
 
-  const wrongName = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", promptFileFor(config, "other-slack")], config, sent);
+  const wrongName = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt-file", promptFileFor(config, "other-slack")], config, sent);
   assert.equal(wrongName.code, 3);
   assert.match(wrongName.out, /refused: prompt-file-not-canonical/);
 
-  const inline = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt", "看 CI"], config, sent);
+  const inline = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", "--prompt", "看 CI"], config, sent);
   assert.equal(inline.code, 3);
   assert.match(inline.out, /refused: inline-prompt-refused/);
 
-  const allowed = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "*/30 * * * *", "--slug", "probe", "--prompt", "一次性调试", "--allow-inline"], config, sent);
+  const allowed = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "probe", "--prompt", "一次性调试", "--allow-inline"], config, sent);
   assert.equal(allowed.code, 0);
   assert.equal(sent.at(-1).command.id, "probe-slack");
   assert.equal(sent.at(-1).command.promptInline, true);
@@ -301,7 +301,7 @@ test("TC-LC12 doctor reports shape drift without writing anything", async () => 
     "moved-slack": loopOf({ id: "moved-slack", prompt: "", promptFile: join(config.configDir, "elsewhere", "prompt.md") }),
   });
   const sent = [];
-  const report = await run(["doctor", "--platform", "slack"], config, sent);
+  const report = await run(["doctor"], config, sent);
   assert.equal(sent.length, 0, "doctor never dispatches");
   assert.equal(report.code, 3, "a failing loop sets exit code 3");
   const lines = report.out.trim().split("\n");
@@ -335,7 +335,7 @@ test("TC-LC13 --title rides along on create and update, and an oversized one is 
   const file = promptFileFor(config, "digest-slack");
   const sent = [];
 
-  const created = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 8 * * *", "--slug", "digest", "--prompt-file", file, "--title", "每日简报"], config, sent);
+  const created = await run(["create", "--bot", "pi", "--cron", "0 8 * * *", "--slug", "digest", "--prompt-file", file, "--title", "每日简报"], config, sent);
   assert.equal(created.code, 0);
   assert.equal(sent.at(-1).command.title, "每日简报");
 
@@ -370,7 +370,7 @@ test("TC-LC15 --bot moves a scheduled loop in place, and a bot the platform did 
   assert.match(malformed.out, /refused: bad-bot/);
   assert.equal(sent.at(-1).command.botId, "opencode", "a refused switch dispatches nothing");
 
-  const created = await run(["create", "--bot", "ghost", "--platform", "slack", "--cron", "0 13 * * *", "--slug", "digest", "--prompt", "看 CI", "--allow-inline"], config, sent);
+  const created = await run(["create", "--bot", "ghost", "--cron", "0 13 * * *", "--slug", "digest", "--prompt", "看 CI", "--allow-inline"], config, sent);
   assert.equal(created.code, 3);
   assert.match(created.out, /refused: unknown-bot/, "create refuses the same typo instead of parking the loop on the fallback worker");
 
@@ -385,12 +385,12 @@ test("TC-LC14 L in the day field is accepted, and the dialects around it stay re
   seed(config, {});
   const sent = [];
 
-  const created = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", "0 21 L * *", "--slug", "monthly", "--prompt", "月度", "--allow-inline"], config, sent);
+  const created = await run(["create", "--bot", "pi", "--cron", "0 21 L * *", "--slug", "monthly", "--prompt", "月度", "--allow-inline"], config, sent);
   assert.equal(created.code, 0);
   assert.equal(sent.at(-1).command.cron, "0 21 L * *");
 
   for (const expr of ["1,L * * * *", "L-3 * * * *", "LW * * * *", "0 9 * * 5L", "0 9 * * 1#2", "0 21 * * * *"]) {
-    const bad = await run(["create", "--bot", "pi", "--platform", "slack", "--cron", expr, "--prompt", "p"], config, sent);
+    const bad = await run(["create", "--bot", "pi", "--cron", expr, "--prompt", "p"], config, sent);
     assert.equal(bad.code, 3, expr);
     assert.match(bad.out, /refused: bad-cron/, expr);
   }

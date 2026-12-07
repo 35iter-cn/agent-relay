@@ -461,7 +461,6 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   if (!verb) return refuse("action-required");
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
-  if (flags.platform !== undefined && flags.platform !== PLATFORM) return refuse("bad-platform");
   if (verb === "list") {
     const lines = listJobs(config.stateFile(), typeof flags.key === "string" ? flags.key : null);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
@@ -502,10 +501,6 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
   const action = verb || "create";
-  if (flags.platform !== undefined) {
-    refuse("unknown-flag --platform");
-    return;
-  }
   const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   if (action === "list") {
     if (!active) return refuse("bad-platform");

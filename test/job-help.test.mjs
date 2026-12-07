@@ -93,7 +93,7 @@ test("TC-JH3 bare job is its page, and an unknown verb is refused with the hint"
   const removed = await run(["help", "list"], config, sent);
   assert.equal(removed.code, 3);
   assert.match(removed.out, /refused: unknown-verb/);
-  const unknown = await run(["frobnicate", "--platform", "slack"], config, sent);
+  const unknown = await run(["frobnicate"], config, sent);
   assert.equal(unknown.code, 3);
   assert.match(unknown.out, /refused: unknown-verb/);
   assert.match(unknown.out, /hint: agent-relay --help/);
@@ -146,7 +146,7 @@ test("TC-RD3 redeliver sends the failed job id to the daemon and reports it", as
     "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "--platform", "slack", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
   assert.equal(code, 0);
   assert.match(out, /redelivered/);
   assert.deepEqual(sent, [{ command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
@@ -157,7 +157,7 @@ test("TC-RD3b a job id may be given instead of the conversation key", async () =
     "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code } = await run(["redeliver", "--platform", "slack", "job-9"], config, sent);
+  const { code } = await run(["redeliver", "job-9"], config, sent);
   assert.equal(code, 0);
   assert.equal(sent[0].command.job, "job-9");
 });
@@ -167,13 +167,13 @@ test("TC-RD4 nothing to resend is refused before the daemon is touched", async (
     "job-9": { id: "job-9", key: "th-abc", status: "done", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "--platform", "slack", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
   assert.equal(code, 3);
   assert.match(out, /refused: nothing-to-redeliver/);
   assert.equal(sent.length, 0);
 });
 
-test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", async () => {
+test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
   const config = makeConfig();
   const out = [];
   const write = (chunk) => (out.push(String(chunk)), true);
@@ -184,13 +184,14 @@ test("TC-SJ19 schedule takes its platform from the daemon, never from a flag", a
   process.exitCode = 0;
   let code = null;
   try {
-    await handleScheduleCommand(["--platform", "slack", "--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
+    await handleScheduleCommand(["--key", "k1", "--name", "n1"], config, () => {}, { env: {} });
     code = process.exitCode;
   } finally {
     process.stdout.write = stdout;
     process.stderr.write = stderr;
     process.exitCode = 0;
   }
-  assert.equal(code, 3, "a platform flag is refused");
-  assert.match(out.join(""), /refused: unknown-flag/);
+  assert.equal(code, 3, "a schedule outside a daemon turn is refused");
+  assert.match(out.join(""), /refused: bad-platform/);
+  assert.doesNotMatch(scheduleHelp(), /--platform/, "no flag can carry a platform");
 });
