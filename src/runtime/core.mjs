@@ -41,8 +41,8 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { ensureLoop, rememberConversation, rememberRound, saveJob } from "../state/write.mjs";
-import { conversationIdForKey } from "../state/queries.mjs";
+import { ensureLoop, rememberConversation, rememberRound, saveJob, touchLoop } from "../state/write.mjs";
+import { conversationIdForKey, parseRoundKey, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -140,9 +140,13 @@ export function createCore({ adapter, config, deps = {} }) {
   const persistJob = (job) => {
     if (!db) return;
     const conversationId = conversationIdForKey(db, job.key);
-    // 解析不出会话的非 loop 轮（合成轮常见）在库里没有位置，宁可不写也不炸 CHECK
-    if (!conversationId && String(job.kind) !== "loop") return;
-    saveJob(db, job, { conversationId });
+    if (conversationId) return saveJob(db, job, { conversationId });
+    if (String(job.kind) === "loop") return saveJob(db, job);
+    // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
+    const parsed = parseRoundKey(job.key);
+    const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+    if (!round) return; // 合成轮这类既没会话也没轮次的行，库里没有位置
+    saveJob(db, job, { targetRoundId: round.id });
   };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
@@ -2815,6 +2819,7 @@ export function createCore({ adapter, config, deps = {} }) {
       persistJob(job);
       rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
     }
+    if (db) touchLoop(db, { loopId: loop.id, round, runId, at });
     loop.lastRound = round;
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
@@ -2882,6 +2887,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.status = "done";
         job.answer = undefined;
         job.updatedAt = isoNow();
+        persistJob(job);
         save();
         return job.status;
       } catch (error) {
@@ -2894,6 +2900,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.status = "failed";
     job.error = job.error ?? "reply-failed";
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     return job.status;
   }

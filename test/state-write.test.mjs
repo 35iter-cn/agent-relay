@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchLoop, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -168,4 +168,22 @@ test("TC-DB27 ensureLoop provides the parent row a round needs, without overwrit
   assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake", "已有的行不覆盖");
   const round = rememberRound(db, { loopId: "intake-slack", round: 1, jobId: null, startedAt: now });
   assert.ok(round, "父行补上之后 round 才插得进去");
+});
+
+test("TC-DB28 a follow-up without a conversation lands on its target round, and the loop counter advances", () => {
+  const db = fresh();
+  ensureLoop(db, { id: "intake-slack", cron: "0 9 * * *", state: "armed" }, now);
+  const loopJob = { id: "job-31", kind: "loop", status: "running", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "r", rootText: "r", dedupeId: "r1" } };
+  saveJob(db, loopJob);
+  const round = rememberRound(db, { loopId: "intake-slack", round: 2, jobId: "job-31", startedAt: now });
+  const followUp = { id: "job-32", kind: "scheduled", status: "queued", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "后续", rootText: "r", dedupeId: "f1", name: "follow-1" } };
+  saveJob(db, followUp, { targetRoundId: round });
+  const row = db.query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = 32").get();
+  assert.equal(row.conversation_id, null);
+  assert.equal(row.target_loop_round_id, round);
+
+  touchLoop(db, { loopId: "intake-slack", round: 2, runId: "intake-slack-r2", at: now });
+  const loopRow = db.query("SELECT last_round, last_run_id FROM loops WHERE id = 'intake-slack'").get();
+  assert.equal(loopRow.last_round, 2, "ensureLoop 之后每轮都要推进计数");
+  assert.equal(loopRow.last_run_id, "intake-slack-r2");
 });

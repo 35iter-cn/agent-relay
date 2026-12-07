@@ -191,3 +191,9 @@ export function ensureLoop(db, loop, at = Date.now()) {
       loop.prompt ?? null, loop.promptFile ?? null, loop.promptInline ? 1 : 0, at, Number(loop.lastRound ?? 0), Number(loop.failStreak ?? 0));
   return id;
 }
+
+/** loop 行上的轮次计数：ensureLoop 只在首次插入时写，之后每轮都要推进。 */
+export function touchLoop(db, { loopId, round, runId = null, at = Date.now() } = {}) {
+  db.query("UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?")
+    .run(Number(round), runId == null ? null : String(runId), Number(at), String(loopId));
+}
