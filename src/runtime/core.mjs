@@ -41,7 +41,7 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { rememberConversation } from "../state/write.mjs";
+import { rememberConversation, saveJob } from "../state/write.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -2533,7 +2533,10 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!entry.rootText) entry.rootText = job.inbound.rootText;
     if (notice) entry.noticeId = notice.id;
     state.convs[job.key] = entry;
-    if (db) rememberConversation(db, job, { origin: notice ? "notice" : "user" });
+    if (db) {
+      const held = rememberConversation(db, job, { origin: notice ? "notice" : "user" });
+      if (held) saveJob(db, job, { conversationId: held.conversationId });
+    }
     pruneSeen();
     save();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });

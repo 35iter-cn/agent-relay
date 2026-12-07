@@ -3040,3 +3040,17 @@ test("TC-DB19 accepting a message writes its thread and conversation rows", asyn
   await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
   assert.ok(db.query("SELECT last_msg_at FROM threads").get().last_msg_at > 0, "accept must touch the thread clock");
 });
+
+test("TC-DB22 the accepted turn has a job row with its conversation", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  const key = "slack-1796633842660939-pi";
+  await core.handle(inbound({ key, session: "fs-" + key, text: "入库这一条", channel: "C0" }));
+  const job = db.query("SELECT * FROM jobs").get();
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.equal(job.conversation_id, conv.id);
+  assert.equal(job.kind, "conversation");
+  assert.equal(job.dedupe_id, "m1");
+  assert.equal(job.text, "入库这一条");
+  assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1);
+});

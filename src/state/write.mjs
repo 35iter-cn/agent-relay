@@ -66,3 +66,79 @@ export function rememberConversation(db, job, { origin = "user" } = {}) {
   const conversationId = ensureConversation(db, { threadId, botId: match[2], at });
   return { threadId, conversationId };
 }
+
+const JOB_COLUMNS = [
+  "id", "conversation_id", "kind", "status", "chain", "created_at", "updated_at", "due_at", "expires_at",
+  "late_ms", "elapsed_ms", "channel", "thread", "reply_to", "message_id", "author_id", "author_username",
+  "author_type", "author_bot_id", "mentioned", "dedupe_id", "name", "bot_id", "text", "root_text", "answer",
+  "loop_output", "loop_round_status", "noop", "ephemeral", "auto", "notice_id", "notice_sent", "attempts",
+  "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "error_code", "error_text",
+  "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
+];
+
+const ms = (value) => {
+  const at = Date.parse(String(value ?? ""));
+  return Number.isFinite(at) ? at : null;
+};
+const opt = (value) => (value == null ? null : String(value));
+
+/** 内存里的 job 对象 → 一行。幂等：同一 id 反复存只更新可变列。 */
+export function saveJob(db, job, { conversationId = null, targetRoundId = null } = {}) {
+  const id = Number(String(job.id ?? "").replace(/^job-/, ""));
+  if (!Number.isFinite(id)) throw new Error(`saveJob: bad id ${job?.id}`);
+  const inbound = job.inbound ?? {};
+  const row = {
+    id,
+    conversation_id: conversationId,
+    kind: job.kind ?? "conversation",
+    status: job.status ?? "queued",
+    chain: Number(job.chain ?? 0),
+    created_at: ms(job.createdAt) ?? Date.now(),
+    updated_at: ms(job.updatedAt) ?? Date.now(),
+    due_at: ms(job.dueAt),
+    expires_at: ms(job.expiresAt),
+    late_ms: job.lateMs ?? null,
+    elapsed_ms: job.elapsedMs ?? null,
+    channel: opt(inbound.channel),
+    thread: opt(inbound.thread),
+    reply_to: opt(inbound.replyTo),
+    message_id: opt(inbound.messageId),
+    author_id: opt(inbound.authorId),
+    author_username: opt(inbound.authorUsername),
+    author_type: opt(inbound.authorType),
+    author_bot_id: opt(inbound.authorBotId),
+    mentioned: Array.isArray(inbound.mentioned) && inbound.mentioned.length ? JSON.stringify(inbound.mentioned) : null,
+    dedupe_id: String(inbound.dedupeId ?? job.id),
+    name: opt(inbound.name),
+    bot_id: opt(inbound.botId ?? job.botId),
+    text: String(inbound.text ?? job.text ?? ""),
+    root_text: String(inbound.rootText ?? job.rootText ?? inbound.text ?? ""),
+    answer: opt(job.answer),
+    loop_output: opt(job.loopOutput),
+    loop_round_status: opt(job.loopRoundStatus),
+    noop: job.noop ? 1 : 0,
+    ephemeral: job.ephemeral ? 1 : 0,
+    auto: opt(job.auto),
+    notice_id: Number.isFinite(Number(job.noticeId)) ? Number(job.noticeId) : null,
+    notice_sent: job.noticeSent ? 1 : 0,
+    attempts: Number(job.attempts ?? 1),
+    delivery_attempts: Number(job.deliveryAttempts ?? 0),
+    empty_retry_at: ms(job.emptyRetryAt),
+    delivery_failed_at: ms(job.deliveryFailedAt),
+    retry_at: ms(job.retryAt),
+    error_code: opt(job.code),
+    error_text: opt(job.error),
+    ask_declines: Number(job.askDeclines ?? 0),
+    ask_declined_at: ms(job.askDeclinedAt),
+    wait_for: opt(job.waitFor),
+    wait_logged_at: ms(job.waitLoggedAt),
+    target_loop_round_id: targetRoundId,
+  };
+  const columns = JOB_COLUMNS.concat(row.target_loop_round_id == null ? [] : ["target_loop_round_id"]);
+  const updates = columns.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`).join(", ");
+  db.query(
+    `INSERT INTO jobs (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})
+     ON CONFLICT(id) DO UPDATE SET ${updates}`,
+  ).run(...columns.map((name) => row[name]));
+  return id;
+}

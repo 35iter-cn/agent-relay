@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureThread, rememberConversation, setAgentSession, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureThread, rememberConversation, saveJob, setAgentSession, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -61,4 +61,33 @@ test("TC-DB20 a notice reply records the thread origin as notice", () => {
   // 第二次以 user 身份命中同一 thread 也不改写来源
   rememberConversation(db, job, { origin: "user" });
   assert.equal(db.query("SELECT origin FROM threads").get().origin, "notice");
+});
+
+test("TC-DB21 saveJob writes the row and updates it in place", () => {
+  const db = fresh();
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "hi", at: now });
+  const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
+  const job = {
+    id: "job-7",
+    kind: "conversation",
+    status: "queued",
+    createdAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    inbound: { text: "hi", rootText: "hi", dedupeId: "pi:1", channel: "C0", thread: "1796633842.660939", botId: "pi", mentioned: ["grok"] },
+  };
+  assert.equal(saveJob(db, job, { conversationId: cid }), 7);
+  let row = db.query("SELECT * FROM jobs WHERE id = 7").get();
+  assert.equal(row.conversation_id, cid);
+  assert.equal(row.status, "queued");
+  assert.equal(row.dedupe_id, "pi:1");
+  assert.equal(row.mentioned, '["grok"]');
+
+  job.status = "done";
+  job.answer = "回答";
+  job.updatedAt = new Date(now + 5000).toISOString();
+  saveJob(db, job, { conversationId: cid });
+  row = db.query("SELECT * FROM jobs WHERE id = 7").get();
+  assert.equal(row.status, "done");
+  assert.equal(row.answer, "回答");
+  assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1, "upsert, not a second row");
 });
