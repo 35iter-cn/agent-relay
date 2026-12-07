@@ -115,6 +115,8 @@ CREATE TABLE jobs (
   delivery_attempts     INTEGER NOT NULL DEFAULT 0,  -- 投递重试次数
   empty_retry_at        INTEGER,           -- 空回答重试的时刻
   retry_at              INTEGER,           -- 轮次级延后重试的时刻；排队中也存在，所以不在 job_runtime
+  wait_for              TEXT,              -- settled：worker 正忙，排队期间就要记，drainInbox 靠它跳过
+  wait_logged_at        INTEGER,           -- 等待开始时刻，保证日志只打一次；scheduled 阶段就写
   delivery_failed_at    INTEGER,           -- 第一次投递失败的时刻
   error_code            TEXT,              -- E2002 / E3001 这类码
   error_text            TEXT,              -- 失败原因或 harness 的最后一段输出
@@ -174,8 +176,6 @@ CREATE TABLE job_runtime (
   loop_notice_count   INTEGER NOT NULL DEFAULT 0,  -- 提醒发了第几次，上限 3
   delivery_error      TEXT,              -- 最近一次投递失败的原因
   delivery_retry_at   INTEGER,           -- 下一次重试的时刻
-  wait_for            TEXT,              -- settled：等 harness 结算再继续
-  wait_logged_at      INTEGER,           -- 开始等待的时刻，避免重复记日志
   ask_restart         INTEGER NOT NULL DEFAULT 0,  -- 提问被拒后要重开这一轮
   loop_parked_at      INTEGER            -- loop 轮停机（park）的时刻
 ) STRICT;

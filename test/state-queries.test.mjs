@@ -76,3 +76,13 @@ test("TC-DB14 jobById and roundFor answer single rows", () => {
   assert.equal(roundFor(db, "intake-slack", 3).job_id, id);
   assert.equal(roundFor(db, "intake-slack", 4), null);
 });
+
+test("TC-DB15 a queued turn can hold its settled wait before any runtime row exists", () => {
+  const db = fresh();
+  const id = job(db, { status: "queued", conversation_id: 1, dedupe_id: "w", wait_for: "settled" });
+  const row = jobById(db, id);
+  assert.equal(row.wait_for, "settled", "drainInbox must see the wait while the turn is still queued");
+  assert.equal(db.query("SELECT count(*) c FROM job_runtime WHERE job_id = ?").get(id).c, 0, "no runtime row yet");
+  db.query("UPDATE jobs SET wait_logged_at = ? WHERE id = ?").run(now, id);
+  assert.equal(jobById(db, id).wait_logged_at, now, "the wait-log stamp lives on the queued row too");
+});
