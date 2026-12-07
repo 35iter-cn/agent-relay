@@ -8,6 +8,7 @@ import { createCore } from "./runtime/core.mjs";
 import { acquireInstanceLock } from "./runtime/instance-lock.mjs";
 import { definePlatform, isPlatform, PLATFORMS } from "./platforms/contract.mjs";
 import { durationMs } from "./shared/duration.mjs";
+import { DEFAULT_RESTART_UNIT, RESTART_HEALTH_MS, RESTART_SPAWN_MS, RESTART_WAIT_MS } from "./shared/limits.mjs";
 import { readJson } from "./shared/json.mjs";
 import { localStamp } from "./shared/time.mjs";
 import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, platformOfLoopId, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
@@ -338,7 +339,7 @@ export function doctorLoopRows(config, platforms) {
 }
 
 export function restartUnitFor(config, platform) {
-  const unit = config.options?.relay?.restart?.unit ?? "agent-relay@%p";
+  const unit = config.options?.relay?.restart?.unit ?? DEFAULT_RESTART_UNIT;
   return String(unit).replace("%p", platform);
 }
 
@@ -352,7 +353,7 @@ export function readRestartSlot(config, platform) {
 export async function requestRestartAll(config, flags, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   const paths = deps.PLATFORMS ?? PLATFORMS;
-  const fallbackWait = config.options?.relay?.restart?.waitMs ?? 0;
+  const fallbackWait = deps.waitMs ?? RESTART_WAIT_MS;
   let ask = fallbackWait;
   if (flags.wait === "0") ask = 0;
   else if (flags.wait !== undefined) {
@@ -413,7 +414,7 @@ async function restartDirectOrSkip(config, platform, deps = {}, reason = "daemon
     request: 0,
     spawn: deps.spawn,
     log: deps.log ?? (() => {}),
-    exitMs: config.options?.relay?.restart?.spawnMs,
+    exitMs: deps.spawnMs ?? RESTART_SPAWN_MS,
   });
   return spawned ? `${reason}; restarted directly (detached)` : `${reason}; could not start the restart unit`;
 }
@@ -448,7 +449,7 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
       unit,
       request,
       systemctl,
-      healthMs: config.options?.relay?.restart?.healthMs ?? 60_000,
+      healthMs: deps.healthMs ?? RESTART_HEALTH_MS,
       sleep: deps.sleep,
     });
     if (result.code === 0) {

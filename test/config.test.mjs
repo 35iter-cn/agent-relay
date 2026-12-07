@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { DEFAULTS, createConfig, normalizeSlackSection, resolveOptions, sessionsDirFor, slackBot } from "../src/config.mjs";
 import { timeZone } from "../src/shared/time.mjs";
+import { migrateRelayConfig } from "../scripts/migrate-config.mjs";
 
 function configDirWith(body) {
   const dir = join(mkdtempSync(join(tmpdir(), "relay-config-")), "agent-relay");
@@ -32,14 +34,18 @@ test("config paths default under ~/.config/agent-relay and stay overridable", ()
   assert.equal(custom.stateFile("slack"), "/srv/relay/relay-slack.json");
 });
 
-test("TC-CFG9 the worker binary comes from config.json and the env override is gone", () => {
-  assert.equal(config.workerBin, "pi");
-  const dir = configDirWith({ relay: { worker: { bin: "/opt/pi/bin/pi" } } });
+test("TC-CFG9 the worker binary is per bot; relay.worker.bin is retired", () => {
+  const dir = configDirWith({
+    slack: { bots: { pi: { appToken: "xapp", botToken: "xoxb", botUser: "U", worker: { bin: "/opt/pi/bin/pi" } } } },
+  });
   const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
-  assert.equal(custom.workerBin, "/opt/pi/bin/pi");
   assert.equal(custom.configProblem, null);
+  assert.equal(slackBot(custom.platform("slack"), "pi").worker.bin, "/opt/pi/bin/pi");
   const ignored = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir, AGENT_RELAY_WORKER_BIN: "/usr/bin/other" } });
-  assert.equal(ignored.workerBin, "/opt/pi/bin/pi");
+  assert.equal(ignored.configProblem, null);
+  const retired = resolveOptions({ worker: { bin: "pi" } });
+  assert.equal(retired.problems.length, 1);
+  assert.match(retired.problems[0], /^relay\.worker\.bin: 已移除/);
 });
 
 test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
@@ -48,37 +54,32 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
   assert.deepEqual(options, DEFAULTS);
   assert.deepEqual(DEFAULTS.relay, {
     timeZone: "",
-    worker: { bin: "pi", idleMs: 10_800_000, syntheticSettleMs: 600_000 },
-    turn: { roundMaxMs: 5_400_000 },
-    queue: { maxWorkers: 5 },
-    stall: { silenceMs: 600_000, toolMs: 600_000, checkMs: 60_000 },
-    budget: { graceMs: 600_000 },
-    maxRelayHops: 60,
-    loop: { noticeMs: 2_700_000, renoticeMs: 7_200_000, noticeMax: 3, parkMs: 21_600_000 },
-    restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
-    pool: { enabled: false, maxSessions: 3, maxAgeMs: 14_400_000, firstFrameMs: 1_800_000 },
+    restart: { unit: "agent-relay@%p" },
   });
 });
 
 test("TC-CFG11 a configured key overrides only itself", () => {
-  const { options, problems } = resolveOptions({ stall: { silenceMs: 1_000 }, queue: { maxWorkers: 2 } });
+  const { options, problems } = resolveOptions({ restart: { unit: "relay@%p" } });
   assert.deepEqual(problems, []);
-  assert.equal(options.relay.stall.silenceMs, 1_000);
-  assert.equal(options.relay.stall.toolMs, DEFAULTS.relay.stall.toolMs);
-  assert.equal(options.relay.queue.maxWorkers, 2);
+  assert.equal(options.relay.restart.unit, "relay@%p");
+  assert.equal(options.relay.timeZone, DEFAULTS.relay.timeZone);
 });
 
 test("TC-CFG12 bad values, unknown keys and removed keys are refused with their key", () => {
   const cases = [
-    [{ stall: { silenceMs: "10m" } }, "relay.stall.silenceMs"],
-    [{ stall: { silenceMs: -1 } }, "relay.stall.silenceMs"],
+    [{ timeZone: 9 }, "relay.timeZone"],
+    [{ timeZone: "Not/AZone" }, "relay.timeZone"],
+    [{ restart: { unit: "" } }, "relay.restart.unit"],
+    [{ restart: { unit: 5 } }, "relay.restart.unit"],
     [{ turn: { roundMax: 1 } }, "relay.turn.roundMax"],
     [{ worker: { mode: "print" } }, "relay.worker.mode"],
     [{ worker: { steer: true } }, "relay.worker.steer"],
     [{ turn: { timeoutMs: 1 } }, "relay.turn.timeoutMs"],
     [{ stall: { actionMs: 1 } }, "relay.stall.actionMs"],
+    [{ stall: { silenceMs: 1_000 } }, "relay.stall.silenceMs"],
     [{ queue: { depth: 1 } }, "relay.queue.depth"],
     [{ budget: { keyWindowMaxMs: 1 } }, "relay.budget.keyWindowMaxMs"],
+    [{ constructor: 1 }, "relay.constructor"],
   ];
   for (const [section, key] of cases) {
     const { problems } = resolveOptions(section);
@@ -101,7 +102,7 @@ test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () 
   assert.equal(empty.config, null);
   const broken = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith("{oops") } });
   assert.match(broken.configProblem, /bad-config/);
-  assert.equal(broken.options.relay.queue.maxWorkers, 5);
+  assert.equal(broken.options.relay.restart.unit, "agent-relay@%p");
 });
 
 test("TC-CFG14 platform sections are read whole, credentials included", () => {
@@ -185,4 +186,32 @@ test("TC-MB2 slack.bots entries validate tokens and worker.bin", () => {
   const missing = normalizeSlackSection({ bots: { pi: { appToken: "x" } } });
   assert.ok(missing.problems.some((p) => /botToken/.test(p)));
   assert.ok(missing.problems.some((p) => /botUser/.test(p)));
+});
+
+function liveLeaves(value, prefix = "", out = {}) {
+  for (const [key, child] of Object.entries(value ?? {})) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (child && typeof child === "object" && !Array.isArray(child)) liveLeaves(child, path, out);
+    else out[path] = child;
+  }
+  return out;
+}
+
+test("TC-CFG17 a live-shaped config fails with the command, then starts clean after migration", () => {
+  const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "live-config.json");
+  const live = JSON.parse(readFileSync(fixture, "utf8"));
+  assert.equal(Object.keys(liveLeaves(live)).length, 30, "the fixture keeps today's 30 leaf keys");
+
+  const dir = configDirWith(live);
+  const before = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
+  assert.match(before.configProblem, /^bad-config: relay\.pool\.enabled: 已移除/);
+  assert.match(before.configProblem, /bun scripts\/migrate-config\.mjs/);
+  assert.doesNotMatch(before.configProblem, /未定义的键/);
+
+  const migrated = migrateRelayConfig(join(dir, "config.json"));
+  assert.deepEqual(migrated.removed.sort(), ["relay.pool.enabled", "relay.restart.waitMs"]);
+
+  const after = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
+  assert.equal(after.configProblem, null);
+  assert.deepEqual(after.options.relay, DEFAULTS.relay);
 });

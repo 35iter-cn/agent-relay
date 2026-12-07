@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../src/runtime/core.mjs";
-import { DEFAULTS } from "../src/config.mjs";
 import { handleRestartCommand } from "../src/cli.mjs";
 import { executeRestart, spawnDetachedRestart } from "../src/restart/execute.mjs";
 import { restartHelp } from "../src/restart/help.mjs";
@@ -32,7 +31,6 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     envFile: (name) => join(configDir, name),
     stateFile: (platform) => join(configDir, `relay-${platform}.json`),
     commandDir: (platform) => join(configDir, `relay-${platform}.cmd`),
-    options: { relay: { ...DEFAULTS.relay, restart: { ...DEFAULTS.relay.restart, ...restart } } },
   };
   const clock = { now: Date.parse("2026-11-20T02:00:00.000Z") };
   const notices = [];
@@ -61,6 +59,7 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
         spawned.push({ bin, args });
         return fakeChild();
       },
+      ...(Object.keys(restart).length ? { restart } : {}),
       ...deps,
     },
   });
@@ -304,7 +303,7 @@ test("TC-RS12 a refused wait value never reaches a daemon", async () => {
 });
 
 test("TC-RS13 a daemon that predates the verb is restarted detached, and a refusal stays a refusal", async () => {
-  const { config } = harness({ restart: { healthMs: 50 } });
+  const { config } = harness();
   const systemctl = async (...args) => (args[0] === "is-active" && args[1] === "agent-relay@slack" ? "active" : "inactive");
   const spawned = [];
   const dispatch = async (cfg, platform) => {
@@ -424,12 +423,13 @@ test("TC-RS17 a detached restart settles on systemd-run's exit, not on the spawn
 });
 
 test("TC-RS18 a direct restart nobody registered is reported, not printed as done", async () => {
-  const { config } = harness({ restart: { spawnMs: 500 } });
+  const { config } = harness();
   const spawned = [];
   const result = await runCli([], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "unknown-command" } }),
     systemctl: async () => "active",
     PLATFORMS: ["slack"],
+    spawnMs: 500,
     spawn: (bin, args) => (spawned.push({ bin, args }), fakeChild({ code: 1 })),
   });
   assert.equal(result.code, 1);

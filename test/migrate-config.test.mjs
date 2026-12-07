@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { emptyState } from "../src/state/schema.mjs";
 import { createJob } from "../src/jobs/model.mjs";
-import { dropInflight } from "../scripts/migrate-config.mjs";
+import { dropInflight, migrateRelayConfig, stripRetiredRelayKeys } from "../scripts/migrate-config.mjs";
 
 function stateWith() {
   const state = emptyState();
@@ -40,4 +43,35 @@ test("dropInflight keeps terminal statuses untouched", () => {
   dropInflight(state);
   const statuses = Object.values(state.jobs).map((job) => job.status).sort();
   assert.deepEqual(statuses, ["done", "interrupted"]);
+});
+
+test("TC-MC5 retired relay keys are stripped and the surviving identity stays", () => {
+  const config = {
+    slack: { allowedUser: "U-1" },
+    relay: {
+      timeZone: "Asia/Shanghai",
+      pool: { enabled: true, maxSessions: 3 },
+      restart: { waitMs: 0, unit: "relay@%p" },
+    },
+  };
+  const removed = stripRetiredRelayKeys(config);
+  assert.deepEqual(removed.sort(), ["relay.pool.enabled", "relay.pool.maxSessions", "relay.restart.waitMs"]);
+  assert.deepEqual(config.relay, { timeZone: "Asia/Shanghai", restart: { unit: "relay@%p" } }, "timeZone and restart.unit survive");
+});
+
+test("TC-MC6 migrateRelayConfig writes once and a dry run changes nothing", () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "relay-migrate-")), "agent-relay");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, "config.json");
+  writeFileSync(file, JSON.stringify({ relay: { pool: { enabled: true }, restart: { waitMs: 0 } } }), { mode: 0o600 });
+
+  const dry = migrateRelayConfig(file, { dryRun: true });
+  assert.deepEqual(dry.removed.sort(), ["relay.pool.enabled", "relay.restart.waitMs"]);
+  assert.equal(dry.write, true);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).relay.pool, { enabled: true }, "a dry run writes nothing");
+
+  const real = migrateRelayConfig(file);
+  assert.deepEqual(real.removed.sort(), ["relay.pool.enabled", "relay.restart.waitMs"]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).relay, {}, "the retired keys are gone");
+  assert.equal(migrateRelayConfig(file).write, false, "a second run changes nothing");
 });

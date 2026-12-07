@@ -8,7 +8,6 @@ import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeS
 import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/workers/index.mjs";
 import { createCore } from "../src/runtime/core.mjs";
 import { emptyState } from "../src/state/schema.mjs";
-import { DEFAULTS } from "../src/config.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
@@ -502,8 +501,7 @@ test("TC-OS11 a prompt-driven turn is delivered once by its job, not by the even
 test("TC-OS17 core routes opencode through one shared server and reuses the session id", async () => {
   const server = fakeOpencodeServer();
   const spawner = fakeSpawner(server);
-  const relay = { ...DEFAULTS.relay };
-  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, relay, deps: { spawn: spawner.spawn } });
+  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, deps: { spawn: spawner.spawn } });
   try {
     assert.equal(await core.handle(inbound()), "accepted");
     assert.ok(await until(() => server.state.prompts.length === 1), "the prompt reached the server");
@@ -535,8 +533,7 @@ test("TC-OS17 core routes opencode through one shared server and reuses the sess
 test("TC-OS19 a 401 while acquiring the server ends the turn as E2001 with the auth reason", async () => {
   const server = fakeOpencodeServer({ infoStatus: 401 });
   const spawner = fakeSpawner(server);
-  const relay = { ...DEFAULTS.relay };
-  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, relay, deps: { spawn: spawner.spawn } });
+  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, deps: { spawn: spawner.spawn } });
   try {
     await core.handle(inbound());
     assert.ok(await until(() => replies.length > 0), `expected a failure reply, got ${JSON.stringify(replies)}`);

@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 
 
 const { createCore } = await import("../../src/runtime/core.mjs");
-const { DEFAULTS } = await import("../../src/config.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { localDay, localStamp, isoAt } = await import("../../src/shared/time.mjs");
 
@@ -86,7 +85,6 @@ const config = {
   cli: "agent-relay",
   configFile: join(configDir, "config.json"),
   configProblem: null,
-  options: { relay: { ...DEFAULTS.relay, stall: { silenceMs: 2_000, toolMs: 2_000, checkMs: 500 } } },
   platform: () => null,
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
@@ -110,6 +108,7 @@ const core = createCore({
       if (level === "error" || level === "warn") process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
     },
     stallGraceMs: 1_000,
+    timings: { stallMs: 2_000, toolStallMs: 2_000, checkMs: 500 },
     spawn: (bin, args, options) => {
       const child = spawn(bin, args, options);
       workerPid = child.pid ?? null;

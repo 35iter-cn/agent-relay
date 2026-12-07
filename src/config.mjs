@@ -2,49 +2,58 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "./shared/log.mjs";
+import { DEFAULT_WORKER_BIN } from "./shared/limits.mjs";
 import { configureTimeZone } from "./shared/time.mjs";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_FILE = "config.json";
+export const MIGRATE_CONFIG_COMMAND = "bun scripts/migrate-config.mjs";
 
-// The only overridable values. Everything else a platform needs (tokens, chats,
-// groups) is required in config.json; everything else the runtime needs is a
-// constant in the module that owns it.
+// Deployment identity only. How the relay behaves is a constant in
+// src/shared/limits.mjs; the per-platform sections carry credentials, channels
+// and bot identity.
 export const DEFAULTS = {
   relay: {
     timeZone: "",
-    worker: { bin: "pi", idleMs: 3 * 3_600_000, syntheticSettleMs: 10 * 60_000 },
-    turn: { roundMaxMs: 90 * 60_000 },
-    queue: { maxWorkers: 5 },
-    stall: { silenceMs: 10 * 60_000, toolMs: 10 * 60_000, checkMs: 60_000 },
-    budget: { graceMs: 10 * 60_000 },
-    /** Bot→bot handoffs allowed in one thread before a person speaks again. */
-    maxRelayHops: 60,
-    loop: { noticeMs: 45 * 60_000, renoticeMs: 2 * 3_600_000, noticeMax: 3, parkMs: 6 * 3_600_000 },
-    // waitMs 0 = no deadline; the slot ends when the platform is idle, a newer
-    // request replaces it, or someone cancels. A positive wait still expires.
-    restart: { waitMs: 0, settleMs: 15_000, healthMs: 60_000, spawnMs: 15_000, unit: "agent-relay@%p" },
-    // ACP session pool (grok). Worker idle/synthetic settle defaults live under relay.worker.
-    pool: {
-      enabled: false,
-      maxSessions: 3,
-      maxAgeMs: 4 * 3_600_000,
-      firstFrameMs: 30 * 60_000,
-    },
+    restart: { unit: "agent-relay@%p" },
   },
 };
 
-// Keys removed because the behaviour behind them is now the only behaviour.
-export const REMOVED_KEYS = {
-  "relay.worker.mode": "RPC 是唯一模式",
-  "relay.worker.steer": "steer 一律开启",
-  "relay.turn.timeoutMs": "单轮没有墙钟熔断，边界是预算与 park",
-  "relay.stall.actionMs": "卡住通知不会自动终止任务",
-  "relay.budget.keyWindowMs": "会话不再有滚动窗口用量，预算只按单轮算",
-  "relay.budget.keyWindowMaxMs": "会话不再有滚动窗口用量，预算只按单轮算",
-  "relay.queue.depth": "消息一律排队，积压由内核熔断（BACKLOG_LIMIT），不再有可配的队列深度",
-  "relay.opencode.transport": "opencode acp 回退已移除，只剩 HTTP/SSE",
+// Keys the config file no longer has. Each one is refused at startup with its
+// reason so an old file fails loudly, and `scripts/migrate-config.mjs` drops it.
+// The behaviour behind every entry is now the only behaviour.
+export const RETIRED_KEYS = {
+  "worker.bin": "worker 可执行文件按 bot 配置（bots.<id>.worker.bin），默认固定为 pi",
+  "worker.idleMs": "空闲 worker 的关闭是固定策略（3h）",
+  "worker.syntheticSettleMs": "无终端的合成结算等待是固定策略（10m）",
+  "worker.mode": "RPC 是唯一模式",
+  "worker.steer": "steer 一律开启",
+  "turn.roundMaxMs": "对话轮次的墙钟预算固定为 90m",
+  "turn.timeoutMs": "单轮没有墙钟熔断，边界是预算与 park",
+  "queue.maxWorkers": "并行 worker 数固定为 5",
+  "queue.depth": "消息一律排队，积压由内核熔断（BACKLOG_LIMIT），不再有可配的队列深度",
+  "stall.silenceMs": "停滞阈值是固定策略（静默 10m）",
+  "stall.toolMs": "停滞阈值是固定策略（工具 10m）",
+  "stall.checkMs": "看门狗节拍固定为 1m",
+  "stall.actionMs": "卡住通知不会自动终止任务",
+  "budget.graceMs": "工具中途的预算宽限固定为 10m",
+  "budget.keyWindowMs": "会话不再有滚动窗口用量，预算只按单轮算",
+  "budget.keyWindowMaxMs": "会话不再有滚动窗口用量，预算只按单轮算",
+  maxRelayHops: "bot 间转交上限固定为 60",
+  "loop.noticeMs": "loop 运行通知固定为 45m",
+  "loop.renoticeMs": "loop 提醒间隔固定为 2h",
+  "loop.noticeMax": "loop 提醒次数固定为 3",
+  "loop.parkMs": "loop 停机上限固定为 6h",
+  "restart.waitMs": "重启默认无期限（0）",
+  "restart.settleMs": "重启的静默窗口固定为 15s",
+  "restart.healthMs": "重启的健康检查固定为 60s",
+  "restart.spawnMs": "重启单元的注册超时固定为 15s",
+  "pool.enabled": "ACP 池是 grok 的唯一行为（常开）",
+  "pool.maxSessions": "池会话上限固定为 3",
+  "pool.maxAgeMs": "池回收年龄固定为 4h",
+  "pool.firstFrameMs": "首帧停滞预算固定为 30m",
+  "opencode.transport": "opencode acp 回退已移除，只剩 HTTP/SSE",
 };
 
 // "" means the machine's zone; anything else has to be one Intl accepts, so a typo
@@ -73,65 +82,44 @@ function flatten(value, prefix = "", out = {}) {
   return out;
 }
 
-function unflatten(flat) {
-  const out = {};
-  for (const [path, value] of Object.entries(flat)) {
-    const parts = path.split(".");
-    let cursor = out;
-    for (const part of parts.slice(0, -1)) cursor = cursor[part] = cursor[part] ?? {};
-    cursor[parts.at(-1)] = value;
-  }
-  return out;
-}
-
 export function resolveOptions(section = {}) {
-  const problems = [];
   if (section !== undefined && !isPlainObject(section)) {
     return { options: DEFAULTS, problems: ["relay: expected an object"] };
   }
-  const defaults = flatten(DEFAULTS.relay);
-  const given = flatten(section ?? {});
-  for (const [path, value] of Object.entries(given)) {
-    if (REMOVED_KEYS[`relay.${path}`]) {
-      problems.push(`relay.${path}: 已移除（${REMOVED_KEYS[`relay.${path}`]}），不能再配置`);
-      continue;
-    }
-    if (!(path in defaults)) {
-      problems.push(`relay.${path}: 未定义的键`);
-      continue;
-    }
-    const expected = defaults[path];
-    if (typeof expected === "number") {
-      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-        problems.push(`relay.${path}: expected a non-negative number, got ${JSON.stringify(value)}`);
-      }
-      continue;
-    }
-    if (typeof expected === "boolean") {
-      if (typeof value !== "boolean") {
-        problems.push(`relay.${path}: expected a boolean, got ${JSON.stringify(value)}`);
-      }
+  const problems = [];
+  const options = { relay: { timeZone: DEFAULTS.relay.timeZone, restart: { ...DEFAULTS.relay.restart } } };
+  for (const [path, value] of Object.entries(flatten(section ?? {}))) {
+    if (Object.hasOwn(RETIRED_KEYS, path)) {
+      problems.push(`relay.${path}: 已移除（${RETIRED_KEYS[path]}）；运行 ${MIGRATE_CONFIG_COMMAND} 清理 config.json`);
       continue;
     }
     if (path === "timeZone") {
       if (!isTimeZone(value)) {
         problems.push(`relay.timeZone: expected "" or an IANA zone name, got ${JSON.stringify(value)}`);
+      } else {
+        options.relay.timeZone = value;
       }
       continue;
     }
-    if (typeof value !== typeof expected || String(value).trim() === "") {
-      problems.push(`relay.${path}: expected a non-empty string, got ${JSON.stringify(value)}`);
+    if (path === "restart.unit") {
+      if (typeof value !== "string" || !value.trim()) {
+        problems.push(`relay.restart.unit: expected a non-empty string, got ${JSON.stringify(value)}`);
+      } else {
+        options.relay.restart.unit = value;
+      }
+      continue;
     }
+    problems.push(`relay.${path}: 未定义的键`);
   }
   if (problems.length) return { options: DEFAULTS, problems };
-  return { options: { relay: unflatten({ ...defaults, ...given }) }, problems: [] };
+  return { options, problems: [] };
 }
 
 export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 export const BOT_ID_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 
 /** Runtime view of `slack.bots`: flat appToken/botToken/botUser becomes a single `pi` bot. */
-export function normalizeSlackSection(section, { defaultWorkerBin = "pi" } = {}) {
+export function normalizeSlackSection(section, { defaultWorkerBin = DEFAULT_WORKER_BIN } = {}) {
   const problems = [];
   const warnings = [];
   if (section === undefined || section === null) {
@@ -272,7 +260,6 @@ export function createConfig({ env = process.env } = {}) {
     config: loaded.config ?? null,
     configProblem: problem,
     options: resolved.options,
-    workerBin: resolved.options.relay.worker.bin,
     logDir: join(configDir, "logs"),
     sessionsDir: env.AGENT_RELAY_SESSIONS_DIR ?? sessionsDirFor(cwd, home),
     promptsDir: join(SRC_DIR, "prompts"),

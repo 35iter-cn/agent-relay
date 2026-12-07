@@ -351,7 +351,7 @@ Configuration lives in `~/.config/agent-relay/` (override the directory with
 `AGENT_RELAY_CONFIG_DIR`):
 
 ```
-config.json                         # credentials, groups and any tuning override (0600)
+config.json                         # credentials, groups and deployment identity (0600)
 relay-<platform>.json               # state: conversations, jobs, notices
 relay-<platform>.cmd/               # CLI → daemon command queue
 prompts/                            # per-job and per-loop prompt overrides
@@ -364,7 +364,7 @@ whole file; no other key is read.
 | top level | required | what it is |
 | --- | --- | --- |
 | `slack` | for the slack daemon | the Slack section below |
-| `relay` | no | tuning overrides, table below |
+| `relay` | no | deployment identity (display zone, systemd unit), table below |
 
 `slack`:
 
@@ -374,7 +374,7 @@ whole file; no other key is read.
 | `bots.<id>.appToken` | at startup | `xapp-…`, that app's Socket Mode connection |
 | `bots.<id>.botToken` | at startup | `xoxb-…`, posting / editing / reactions as that bot |
 | `bots.<id>.botUser` | at startup | that bot's user id (thread reads keep its own messages and mark them `self`) |
-| `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` / `grok` / `omp` / `opencode`); defaults to `relay.worker.bin` |
+| `bots.<id>.worker.bin` | no | harness binary for that bot (`pi` / `grok` / `omp` / `opencode`); defaults to `pi` |
 | `bots.<id>.emoji` | no, `thinking_face` | reaction on that bot's turns: a custom emoji name (`pi`) or a standard one; an unknown name falls back to `thinking_face` |
 
 New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-bot/manifest.template.json) (includes `channels:join` so the bot can enter public channels itself). Steps: [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md).
@@ -387,7 +387,7 @@ A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon m
 
 A message that arrives while a turn is running: a harness with a native steer (pi, omp) takes it mid-turn; opencode takes it the same way (`delivery: "steer"` over HTTP); any other ACP harness refuses a second prompt, so the relay stops the running turn and starts the message as its own round. A stopped turn's unfinished text is never posted.
 
-An `opencode` bot runs one private `opencode serve` per bot and one HTTP session per conversation. Every assistant turn in a session the relay owns is delivered to its thread exactly once, whether the relay prompted it or the server started it (a subagent waking its parent); child sessions and sessions the relay never created are ignored. Delivery is deduped by `assistantMessageID`, so an SSE reconnect cannot post the same answer twice. The server stops after `worker.idleMs` with nothing running, and the next message restarts it and resumes the session by id; a crash does the same. Because the server process is shared, per-turn `AGENT_RELAY_KEY` is not in the agent's environment — automated rounds carry their conversation key on the command line (`--key`), which is what the prompt already does.
+An `opencode` bot runs one private `opencode serve` per bot and one HTTP session per conversation. Every assistant turn in a session the relay owns is delivered to its thread exactly once, whether the relay prompted it or the server started it (a subagent waking its parent); child sessions and sessions the relay never created are ignored. Delivery is deduped by `assistantMessageID`, so an SSE reconnect cannot post the same answer twice. The server stops after the worker idle limit (3h) with nothing running, and the next message restarts it and resumes the session by id; a crash does the same. Because the server process is shared, per-turn `AGENT_RELAY_KEY` is not in the agent's environment — automated rounds carry their conversation key on the command line (`--key`), which is what the prompt already does.
 
 Conversation turns: the first turn of a `(thread, bot)` session gets the composed prompt once; later turns send only the user message block. The prompt tells the agent its own identity (`<bot>:<user id>`); the shared common block carries the stable thread read command with `--channel … --thread …` (no `--bot`: it defaults to `AGENT_RELAY_BOT`), and every turn's message block carries `<message_ts>` for that round's trigger. The command uses that value as `--through`, so a long-lived session reads up to the current round instead of staying pinned to its first message — the relay does not fetch history or inject a transcript. Single-session workers still receive `AGENT_RELAY_CHANNEL` / `AGENT_RELAY_THREAD` / `AGENT_RELAY_BOT` for compatibility; pooled opencode sessions must take `--channel` / `--thread` from the prompt because those env vars are not per slot. `schedule` likewise carries `--key {{key}}`. The CLI answers in JSON with the messages after that bot's own cursor — its own messages included and marked `self: true|false` — plus `latest`, the message it is answering. Authors and mentions are labelled `name:id` (`Hao:U…`, `pi:U…`) from the bot table and a `<configDir>/users.json` cache, so an agent can tell its own id from another bot's without guessing. Chat history is cached under `<configDir>/threads/`, so a failed fetch still answers from cache (`stale: true`) and an unreadable thread answers `{ok: false, error, hint}` instead of throwing. Grok ACP sessions resume with `session/load` using `convs[key].harnessSessionId` so they do not re-open a blank session every job.
 
@@ -412,36 +412,30 @@ group nor a channel id, so a typo cannot silently land in the default group. A
 conversation needs no group: a reply goes back to the thread the message came from, so
 no entry in the table is "the channel I talk in".
 
-Tuning values live in `src/config.mjs` as `DEFAULTS`; `config.json` carries only the keys
-you want to change, under `relay`:
+`relay` carries deployment identity, not tuning:
 
-| key | default | what it does |
+| key | default | what it is |
 | --- | --- | --- |
 | `timeZone` | `""` | the zone cron, log days and upload folders are read in. `""` is this machine's zone; otherwise an IANA name such as `Asia/Shanghai` |
-| `worker.bin` | `pi` | worker executable |
-| `worker.idleMs` | 3h | a worker/session with no active job is closed after this (ACP `session/close`, RPC process exit; an opencode server with nothing running is stopped and the next message restarts it) |
-| `worker.syntheticSettleMs` | 10m | host auto-wake delivery: after this much silence with no ACP terminal, flush the buffered closing message; an open tool pauses the silence timer, capped by `turn.roundMaxMs` |
-| `turn.roundMaxMs` | 90m | wall-clock budget of a conversation turn |
-| `queue.maxWorkers` | 5 | parallel workers. Messages always queue, and scheduling a due turn never pushes a user message out; a 200-message backlog is a circuit breaker that posts one `N4001` |
-| `stall.silenceMs` / `stall.toolMs` / `stall.checkMs` | 10m / 10m / 1m | stall thresholds and watchdog cadence |
-| `budget.graceMs` | 10m | how long a round that is mid-tool may overrun its budget |
-| `maxRelayHops` | 60 | bot→bot handoffs allowed in one thread before a person speaks again; the first refused handoff posts one visible notice in the thread |
-| `loop.noticeMs` / `renoticeMs` / `noticeMax` / `parkMs` | 45m / 2h / 3 / 6h | a loop round's running notice, reminder, count and park |
-| `restart.waitMs` / `settleMs` / `healthMs` | 0 / 15s / 60s | default wait for an idle platform (0 = no deadline), quiet window, and how long the executor waits for a new `MainPID` |
-| `restart.spawnMs` | 15s | how long `systemd-run` gets to register the one-shot restart unit before the spawn counts as failed |
 | `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
-| `pool.enabled` | `false` | when true, grok shares ACP processes (`src/workers/acp-pool.mjs`); opencode is HTTP-only, pi/omp stay 1:1 |
-| `pool.maxSessions` | 3 | max ACP sessions per pooled process |
-| `pool.maxAgeMs` | 4h | pool recycle age. A pool is recycled only when no slot is prompting, no `open()` is in flight and no fresh claim is pending; the claim expires after 60s |
-| `pool.firstFrameMs` | 30m | stall budget while waiting for the first content frame (`turn_waiting`) |
 
-Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. Grok ends those turns with `_x.ai/session_notification` `{ sessionUpdate: "turn_completed", stop_reason }` (not `session/prompt_complete`); the worker settles on that frame when no client prompt is in flight and flushes the buffered closing `agent_message_chunk` text. `worker.syntheticSettleMs` remains the silence fallback when no terminal arrives. Orphan-path journal lines `acp-wire` record vendor/terminal frames only (not every chunk).
+How the relay behaves is not a config key. Worker idle and synthetic settle, the
+conversation budget, parallel workers, the stall thresholds and watchdog cadence,
+budget grace, the bot→bot handoff budget, the loop notice/reminder/park limits, the
+restart wait/settle/health/spawn timeouts, and the ACP pool are named constants in
+`src/shared/limits.mjs`. Changing one is a code change with a test, not a config edit.
+Messages always queue, and scheduling a due turn never pushes a user message out; a
+200-message backlog trips a circuit breaker that posts one `N4001`. Grok shares ACP
+processes (`src/workers/acp-pool.mjs`); opencode is HTTP-only, pi/omp stay 1:1.
 
-A removed key (`worker.mode`, `worker.steer`, `turn.timeoutMs`, `stall.actionMs`,
-`budget.keyWindowMs`, `budget.keyWindowMaxMs`, `queue.depth`) is refused at startup
-with its name and why it went away — an old config fails loudly instead of quietly
-keeping a limit that no longer exists. A wrong type, a negative number, an unknown
-key or a zone name `Intl` does not know is refused the same way.
+Session-level delivery stays attributed to the original thread until the session is idle-closed, so host auto-wake answers (background monitors, no `session/prompt` from the relay) can still reach Slack. Grok ends those turns with `_x.ai/session_notification` `{ sessionUpdate: "turn_completed", stop_reason }` (not `session/prompt_complete`); the worker settles on that frame when no client prompt is in flight and flushes the buffered closing `agent_message_chunk` text. The built-in synthetic settle (10m) remains the silence fallback when no terminal arrives. Orphan-path journal lines `acp-wire` record vendor/terminal frames only (not every chunk).
+
+A retired key (`worker.idleMs`, `stall.silenceMs`, `pool.enabled`, …) is refused at
+startup with its name and why it went away, plus the exact command that drops it:
+`bun scripts/migrate-config.mjs --dry-run` reports what would change, and
+`bun scripts/migrate-config.mjs` strips every retired key from `config.json` and
+leaves the rest of the file alone. A wrong type, an unknown key or a zone name `Intl`
+does not know is refused the same way.
 
 Only process identity stays in the environment: `HOME`, `AGENT_RELAY_CONFIG_DIR`
 (the config file cannot say where it lives), `AGENT_RELAY_WORKDIR`,
@@ -470,13 +464,12 @@ agent-relay restart
 
 `agent-relay restart` takes no platform: it sends one request to every configured
 platform, and each daemon restarts itself once it has nothing `queued` or `running`
-and nothing whose `updatedAt` is inside the settle window (15s by default). The
+and nothing whose `updatedAt` is inside the 15s settle window. The
 settle window exists because `applyWorkerResult()` saves the new status *before*
 awaiting the delivery: a job that finished mid-check is still a reply on its way
 out.
 
-The wait defaults to `relay.restart.waitMs` (`0` = no deadline); `--wait 0` is the
-same, `--wait 30m` sets a positive deadline. A request with a deadline that never
+The wait defaults to no deadline (`--wait 0`); `--wait 30m` sets a positive deadline. A request with a deadline that never
 finds an idle platform expires and restarts nothing; with no deadline it stays
 pending until the platform is idle, a newer request replaces it, or someone cancels.
 A second request replaces the first — one slot per platform, `seq` grows, and a
@@ -485,13 +478,13 @@ request that arrives while a restart is already in flight becomes the next one.
 The daemon that takes the request does not perform the restart itself: it spawns a
 one-shot `relay-restart-<platform>` unit that runs `agent-relay restart --execute`,
 which restarts `agent-relay@<platform>` and requires both `is-active` and a changed
-`MainPID` within `relay.restart.healthMs` (60s). On success the new instance posts
+`MainPID` within 60s. On success the new instance posts
 `N1002` to the system group (request / waited / finished); `N1001` still only fires
 when the boot id changes (whole-machine reboot). A failed or expired restart posts
 `E6001` to the system group.
 
 Spawning that unit is confirmed, not assumed. `systemd-run` runs with `--no-block`
-and its own exit is awaited, bounded by `relay.restart.spawnMs` (15s): exit 0 means
+and its own exit is awaited, bounded by 15s: exit 0 means
 systemd owns the job, anything else is reported as `could not start the restart
 unit` rather than printed as a restart that did not happen. The distinction is not
 academic — the caller can be a transient unit that exits immediately, and its cgroup
@@ -539,8 +532,10 @@ bun scripts/migrate-config.mjs --dry-run
 bun scripts/migrate-config.mjs
 ```
 
-It copies env files and upgrades `relay-<platform>.json` to the current state
-schema (adding the `notices` table). The legacy files are left untouched.
+It copies env files, upgrades `relay-<platform>.json` to the current state
+schema (adding the `notices` table), and strips every retired key from an
+existing `config.json`, reporting what it dropped — the one command that turns a
+pre-limits config into a startable one. The legacy files are left untouched.
 
 ## Tests
 
