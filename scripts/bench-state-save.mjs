@@ -12,6 +12,9 @@
  * `saves` is how many times the runtime asked for a write, `flushes` how many snapshots
  * actually reached the disk, `blockedMs` the main-thread time those snapshots took.
  *
+ * `--delay <ms>` makes the fixture worker take that long before it answers, so the turn
+ * spans several flush windows.
+ *
  * Seed: `--seed <file>` or `$AGENT_RELAY_STATE_SEED` copies an existing state file;
  * without one the script generates the baseline shape (2107 jobs / 2183 convs /
  * 816 notices / 897 seen, ~4.2 MB compact). Nothing outside a temp dir is touched.
@@ -209,7 +212,7 @@ core = createCore({
   config,
   deps: {
     store,
-    workerFactory: e2eWorker({ answer: ANSWER }),
+    workerFactory: e2eWorker({ answer: ANSWER, delayMs: Number(arg("delay") ?? 0) }),
     spawn,
     log: (level, ...parts) => {
       if (level === "error" || level === "warn") process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
