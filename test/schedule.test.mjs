@@ -530,7 +530,14 @@ test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation"
 
   const sent = await core.scheduleJob({ key: "", name: "round-check-1", prompt: "七天后复查", dueAt: new Date(Date.now() + 86_400_000).toISOString(), targetRoundId: round });
   assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
+  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
   const row = db.query("SELECT * FROM jobs WHERE name = 'round-check-1'").get();
   assert.equal(row.conversation_id, null);
   assert.equal(row.target_loop_round_id, round);
+});
+
+test("TC-DB31 a round id without a database is refused, not thrown", async () => {
+  const { core } = harness();
+  const sent = await core.scheduleJob({ key: "", name: "no-db-round", prompt: "看一眼", dueAt: null, targetRoundId: 7 });
+  assert.equal(sent.rejected, "no-state-db", "没有库就别解析轮次");
 });

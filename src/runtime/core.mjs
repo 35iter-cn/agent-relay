@@ -2697,6 +2697,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     let key2 = key;
     if (targetRoundId != null) {
+      if (!db) return { rejected: "no-state-db" };
       const round = roundById(db, targetRoundId);
       if (!round) return { rejected: "unknown-round" };
       key2 = `${round.loop_id}-r${round.round}`;
