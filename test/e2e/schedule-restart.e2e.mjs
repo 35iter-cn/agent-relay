@@ -8,11 +8,8 @@ const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
-const { writeJsonAtomic } = await import("../../src/shared/json.mjs");
-const { emptyState } = await import("../../src/state/schema.mjs");
-
-const KEY = "th-e2e";
-const SESSION = "fs-th-e2e";
+const KEY = "slack-1796633842660942-pi";
+const SESSION = KEY;
 
 const dir = mkdtempSync(join(tmpdir(), "relay-schedule-e2e-"));
 const configDir = join(dir, ".config/agent-relay");
@@ -41,7 +38,7 @@ const adapter = {
   queueDepth: 1,
   worker: "pi",
   piBin: "bash",
-  sessionFor: () => SESSION,
+  sessionFor: (key) => key ?? SESSION,
   reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
   postNotice: async (text) => {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
@@ -62,11 +59,10 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
+  stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
-const statePath = config.stateFile(adapter.name);
 const commandDir = config.commandDir(adapter.name);
-writeJsonAtomic(statePath, emptyState());
 mkdirSync(commandDir, { recursive: true });
 
 let skew = 0;
@@ -82,13 +78,13 @@ const makeCore = () =>
       spawn: (bin, args, options) => spawn(bin, args, options),
     },
   });
+const jobNamed = (core, name) => Object.values(core.state.jobs).find((job) => job.inbound?.name === name);
 
 const failures = [];
 const check = (name, ok, detail = "") => {
   if (!ok) failures.push(`${name}${detail ? ` — ${detail}` : ""}`);
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
-const readState = () => JSON.parse(readFileSync(statePath, "utf8"));
 const readReplies = () =>
   existsSync(repliesPath)
     ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
@@ -100,14 +96,13 @@ const readEvents = () =>
     .map((line) => JSON.parse(line));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const core1 = makeCore();
-core1.state.convs[KEY] = {
-  session: SESSION,
-  rootText: "",
-  lastMsgTs: null,
-  activeJob: null,
-  harnessSessionFile: join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`),
+const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
+const seedSession = (core) => {
+  const held = core.state.convs[KEY] ?? { session: SESSION, rootText: "", lastMsgTs: null, activeJob: null };
+  core.state.convs[KEY] = { ...held, session: SESSION, harnessSessionFile: sessionFile, harnessSessionId: SESSION };
 };
+const core1 = makeCore();
+seedSession(core1);
 core1.save();
 
 const command = (payload) => {
@@ -121,18 +116,19 @@ const drain = async (core) => {
 
 command({ op: "schedule", key: KEY, name: "d-late", prompt: "读进度", dueAt: new Date(Date.now() + 30_000).toISOString(), graceMs: 6 * 3_600_000 });
 await drain(core1);
-const scheduled = Object.values(readState().jobs).find((job) => job.inbound?.name === "d-late");
+const scheduled = jobNamed(core1, "d-late");
 check("schedule lands as scheduled without spawning", scheduled?.status === "scheduled" && dispatched.length === 0, scheduled?.status);
 
 skew = 31_000;
 const core2 = makeCore();
+seedSession(core2);
 await core2.recover();
-const afterRecover = Object.values(readState().jobs).find((job) => job.inbound?.name === "d-late");
+const afterRecover = jobNamed(core2, "d-late");
 check("recover leaves a scheduled job alone instead of interrupting it", afterRecover?.status === "scheduled", afterRecover?.status);
 
 core2.startDueJobs();
 await wait(400);
-const delivered = Object.values(readState().jobs).find((job) => job.inbound?.name === "d-late");
+const delivered = jobNamed(core2, "d-late");
 check("a missed due time still starts the turn once", dispatched.length === 1, `dispatched=${dispatched.length}`);
 check("the late delay is recorded", (delivered?.lateMs ?? 0) >= 1000 && (delivered?.lateMs ?? 0) < 60_000, `${delivered?.lateMs}`);
 check("the wake prompt carries the relay head and the brief", /\[relay\] kind=scheduled name=d-late/.test(dispatched[0] ?? "") && /读进度/.test(dispatched[0] ?? ""));
@@ -146,14 +142,15 @@ check("a second sweep starts nothing new", dispatched.length === 1, `dispatched=
 command({ op: "schedule", key: KEY, name: "d-slow", prompt: "SLOW 这一轮会跑很久", dueAt: null });
 await drain(core2);
 await wait(400);
-const running = Object.values(readState().jobs).find((job) => job.inbound?.name === "d-slow");
+const running = jobNamed(core2, "d-slow");
 check("an immediate schedule starts a turn", running?.status === "running", running?.status);
 
 const noticesBefore = readReplies().filter((item) => item.key === "notice").length;
 const core3 = makeCore();
+seedSession(core3);
 await core3.recover();
 await wait(600);
-const interrupted = Object.values(readState().jobs).find((job) => job.inbound?.name === "d-slow");
+const interrupted = jobNamed(core3, "d-slow");
 check("a restart drops the scheduled turn instead of interrupting it visibly", interrupted?.status === "cancelled", interrupted?.status);
 check("no interrupt notice is posted for a scheduled turn", readReplies().filter((item) => item.key === "notice").length === noticesBefore);
 

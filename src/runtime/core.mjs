@@ -2353,6 +2353,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
       delete job.waitFor;
       job.updatedAt = isoNow();
+      persistJob(job);
       touched = true;
     }
     if (!touched) return false;
@@ -3412,7 +3413,10 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const live = workers.get(inbound.key);
     const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
-    if (probed.kind === "busy") job.waitFor = "settled";
+    if (probed.kind === "busy") {
+      job.waitFor = "settled";
+      persistJob(job);
+    }
     startProgress(job);
     drainInbox();
     return "accepted";

@@ -67,7 +67,7 @@ export function rememberConversation(db, job, { origin = "user" } = {}) {
   return { threadId, conversationId };
 }
 
-/** jobs.status 的 CHECK 允许的集合；retrying / answered 只是内存态，落库会炸，直接不写。 */
+/** jobs.status 的 CHECK 允许的集合；不在里面的状态直接不写，免得炸约束。 */
 const DB_STATUSES = new Set(["scheduled", "queued", "running", "retrying", "answered", "done", "failed", "cancelled", "interrupted"]);
 
 const JOB_COLUMNS = [

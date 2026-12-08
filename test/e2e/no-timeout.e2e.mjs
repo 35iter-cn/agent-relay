@@ -9,8 +9,8 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 
-const KEY = "e2e-nt-1";
-const SESSION = "e2e-nt-1";
+const KEY = "slack-1796633842660941-pi";
+const SESSION = KEY;
 const WORKER_MS = 3_000;
 const WAIT_MS = 20_000;
 
@@ -43,7 +43,7 @@ const adapter = {
   worker: "pi",
   piBin: "bash",
   replyRules: "RULES",
-  sessionFor: () => SESSION,
+  sessionFor: (key) => key ?? SESSION,
   reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
   postNotice: async (text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`), { messageId: `notice-${Date.now()}` }),
 };
@@ -60,10 +60,10 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
+  stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
-const statePath = config.stateFile(adapter.name);
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
 const core = createCore({
@@ -117,7 +117,7 @@ while (Date.now() - startedAt < WAIT_MS) {
 
 const elapsed = Date.now() - startedAt;
 const replies = readReplies();
-const job = Object.values(JSON.parse(readFileSync(statePath, "utf8")).jobs ?? {})[0] ?? {};
+const job = Object.values(core.state.jobs ?? {})[0] ?? {};
 const events = readEvents();
 const answer = replies.map((reply) => reply.text).join("\n");
 
