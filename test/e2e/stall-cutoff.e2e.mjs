@@ -3,8 +3,6 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openStateDb } from "../../src/state/db.mjs";
-import { loadState } from "../../src/state/load.mjs";
 
 
 const { createCore } = await import("../../src/runtime/core.mjs");
@@ -12,7 +10,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { localDay, localStamp, isoAt } = await import("../../src/shared/time.mjs");
 
-const KEY = "slack-1796600000000004-pi";
+const KEY = "e2e-th-1";
 const SESSION = "e2e-th-1";
 const JOB_START_SKEW_MS = 180_000;
 const STALL_WAIT_MS = 10_000;
@@ -91,7 +89,6 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
-  stateDb: () => join(configDir, "relay-fake.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
@@ -130,7 +127,7 @@ const check = (name, ok, detail = "") => {
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
 
-const readState = () => loadState(openStateDb(config.stateDb()));
+const readState = () => JSON.parse(readFileSync(statePath, "utf8"));
 const readEvents = () =>
   readdirSync(join(logDir, adapter.name))
     .map((name) => join(logDir, adapter.name, name))

@@ -3,15 +3,13 @@ import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openStateDb } from "../../src/state/db.mjs";
-import { loadState } from "../../src/state/load.mjs";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 
-const KEY = "slack-1796600000000002-pi";
+const KEY = "e2e-nt-1";
 const SESSION = "e2e-nt-1";
 const WORKER_MS = 3_000;
 const WAIT_MS = 20_000;
@@ -62,7 +60,6 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
-  stateDb: () => join(configDir, "relay-fake.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
@@ -120,7 +117,7 @@ while (Date.now() - startedAt < WAIT_MS) {
 
 const elapsed = Date.now() - startedAt;
 const replies = readReplies();
-const job = Object.values(loadState(openStateDb(config.stateDb())).jobs ?? {})[0] ?? {};
+const job = Object.values(JSON.parse(readFileSync(statePath, "utf8")).jobs ?? {})[0] ?? {};
 const events = readEvents();
 const answer = replies.map((reply) => reply.text).join("\n");
 

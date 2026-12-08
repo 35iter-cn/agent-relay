@@ -3,8 +3,6 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { openStateDb } from "../../src/state/db.mjs";
-import { loadState } from "../../src/state/load.mjs";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
@@ -13,7 +11,7 @@ const { isoAt } = await import("../../src/shared/time.mjs");
 const { writeJsonAtomic } = await import("../../src/shared/json.mjs");
 const { emptyState } = await import("../../src/state/schema.mjs");
 
-const KEY = "slack-1796600000000003-pi";
+const KEY = "th-e2e";
 const SESSION = "fs-th-e2e";
 
 const dir = mkdtempSync(join(tmpdir(), "relay-schedule-e2e-"));
@@ -64,7 +62,6 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
-  stateDb: () => join(configDir, "relay-fake.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 const statePath = config.stateFile(adapter.name);
@@ -91,7 +88,7 @@ const check = (name, ok, detail = "") => {
   if (!ok) failures.push(`${name}${detail ? ` — ${detail}` : ""}`);
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
-const readState = () => loadState(openStateDb(config.stateDb()));
+const readState = () => JSON.parse(readFileSync(statePath, "utf8"));
 const readReplies = () =>
   existsSync(repliesPath)
     ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))

@@ -4,7 +4,7 @@
  * 现在内核还在用这个对象读，所以切换期它必须能从行里长出来；等读侧全部改成查询后，
  * 这层会缩成「只用来给日志与 CLI 拼展示」。
  */
-const iso = (ms) => (Number.isFinite(Number(ms)) ? new Date(Number(ms)).toISOString() : null);
+const iso = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null);
 const keyOfThread = (threadTs, botId) => `slack-${String(threadTs).replaceAll(".", "")}-${botId}`;
 
 export function loadState(db) {
@@ -59,6 +59,8 @@ export function loadState(db) {
       lateMs: row.late_ms,
       elapsedMs: row.elapsed_ms,
       answer: row.answer ?? undefined,
+      deliveryError: row.delivery_error ?? undefined,
+      deliveryRetryAt: row.delivery_retry_at ? iso(row.delivery_retry_at) : undefined,
       noop: Boolean(row.noop),
       ephemeral: Boolean(row.ephemeral),
       noticeId: row.notice_id ? `ntc-${row.notice_id}` : null,

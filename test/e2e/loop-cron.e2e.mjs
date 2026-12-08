@@ -3,8 +3,6 @@ import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { openStateDb } from "../../src/state/db.mjs";
-import { loadState } from "../../src/state/load.mjs";
 
 const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
@@ -46,7 +44,6 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
-  stateDb: () => join(configDir, "relay-fake.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 

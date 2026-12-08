@@ -802,6 +802,8 @@ export function createCore({ adapter, config, deps = {} }) {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "loop-list") {
+          result = { ok: true, loops: state.loops ?? {} };
         } else if (command.op === "list-jobs") {
           const scheduledOnly = command.scheduledOnly === true;
           const rows = Object.values(state.jobs ?? {})

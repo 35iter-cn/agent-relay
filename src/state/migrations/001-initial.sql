@@ -115,6 +115,8 @@ CREATE TABLE jobs (
   delivery_attempts     INTEGER NOT NULL DEFAULT 0,  -- 投递重试次数
   empty_retry_at        INTEGER,           -- 空回答重试的时刻
   retry_at              INTEGER,           -- 轮次级延后重试的时刻；排队中也存在，所以不在 job_runtime
+  delivery_error        TEXT,              -- 最近一次投递失败的原因；retrying 期间也要能读回
+  delivery_retry_at     INTEGER,           -- 下一次投递重试的时刻；同样属于这一行
   wait_for              TEXT,              -- settled：worker 正忙，排队期间就要记，drainInbox 靠它跳过
   wait_logged_at        INTEGER,           -- 等待开始时刻，保证日志只打一次；scheduled 阶段就写
   delivery_failed_at    INTEGER,           -- 第一次投递失败的时刻
@@ -174,8 +176,6 @@ CREATE TABLE job_runtime (
   budget_ended_at     INTEGER,           -- 预算真的到期的时刻
   loop_notice_at      INTEGER,           -- 45 分钟 N3002 的发出时刻
   loop_notice_count   INTEGER NOT NULL DEFAULT 0,  -- 提醒发了第几次，上限 3
-  delivery_error      TEXT,              -- 最近一次投递失败的原因
-  delivery_retry_at   INTEGER,           -- 下一次重试的时刻
   ask_restart         INTEGER NOT NULL DEFAULT 0,  -- 提问被拒后要重开这一轮
   loop_parked_at      INTEGER            -- loop 轮停机（park）的时刻
 ) STRICT;

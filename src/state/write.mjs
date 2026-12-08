@@ -75,7 +75,7 @@ const JOB_COLUMNS = [
   "late_ms", "elapsed_ms", "channel", "thread", "reply_to", "message_id", "author_id", "author_username",
   "author_type", "author_bot_id", "mentioned", "dedupe_id", "name", "bot_id", "text", "root_text", "answer",
   "loop_output", "loop_round_status", "noop", "ephemeral", "auto", "notice_id", "notice_sent", "attempts",
-  "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "error_code", "error_text",
+  "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "delivery_error", "delivery_retry_at", "error_code", "error_text",
   "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
 ];
 
@@ -138,6 +138,8 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     empty_retry_at: ms(job.emptyRetryAt),
     delivery_failed_at: ms(job.deliveryFailedAt),
     retry_at: ms(job.retryAt),
+    delivery_error: opt(job.deliveryError),
+    delivery_retry_at: ms(job.deliveryRetryAt),
     error_code: opt(job.code),
     error_text: opt(job.error),
     ask_declines: Number(job.askDeclines ?? 0),
@@ -159,6 +161,11 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     `INSERT INTO jobs (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})
      ON CONFLICT(id) DO UPDATE SET ${updates.join(", ")}`,
   ).run(...columns.map((name) => row[name]));
+  if (Array.isArray(job.parts)) {
+    db.query("DELETE FROM job_parts WHERE job_id = ?").run(id);
+    const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
+    for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
+  }
   return id;
 }
 
