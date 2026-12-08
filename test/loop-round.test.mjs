@@ -12,6 +12,7 @@ import { listRounds } from "../src/loops/history.mjs";
 import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/loops/schedule.mjs";
 import { cronNext, parseCron } from "../src/loops/cron.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
+import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 function fakeChild({ stdout = "轮次输出", code = 0 } = {}) {
   const child = new EventEmitter();
@@ -33,10 +34,12 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
   if (sections) {
-    writeFileSync(join(promptsDir, "common.md"), "COMMON");
-    writeFileSync(join(promptsDir, "message.md"), "CONV MSG={{text}}");
-    writeFileSync(join(promptsDir, "notice.md"), "NOTICE {{notice_id}}");
-    writeFileSync(join(promptsDir, "loop.md"), "PROMPT-BEGIN\n{{loop_prompt}}\nPROMPT-END");
+    seedPromptTree(promptsDir, {
+      message: "CONV MSG={{text}}",
+      identity: "COMMON",
+      notice: "NOTICE {{notice_id}}",
+      loopPromptBody: "PROMPT-BEGIN\n{{loop_prompt}}\nPROMPT-END",
+    });
   }
   const configDir = join(dir, ".config/agent-relay");
   const config = {

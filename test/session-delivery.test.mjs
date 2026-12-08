@@ -9,6 +9,7 @@ import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
+import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 configureTimeZone("Asia/Shanghai");
 
@@ -66,9 +67,8 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
   writeFileSync(join(sessionsDir, "2026-01-01T00-00-00_fs-th-abc.jsonl"), "{}\n");
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  writeFileSync(join(promptsDir, "common.md"), "COMMON {{text}}");
+  seedPromptTree(promptsDir, { message: "CONV {{text}}", identity: "COMMON {{text}}" });
   writeFileSync(join(promptsDir, "unused-platform.md"), "REPLY");
-  writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   for (const [name, body] of [
     ["stall-notice.md", "stall"],

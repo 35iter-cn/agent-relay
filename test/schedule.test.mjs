@@ -16,6 +16,7 @@ import { DEFAULTS } from "../src/config.mjs";
 import { createPlatform as createSlack } from "../src/platforms/slack.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
+import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
   const child = new EventEmitter();
@@ -46,9 +47,11 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     state.convs = state.convs ?? {};
     state.convs[key] = { ...(state.convs[key] ?? {}), session: name, harnessSessionFile: file };
   }
-  writeFileSync(join(promptsDir, "common.md"), "COMMON");
-  writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
-  writeFileSync(join(promptsDir, "scheduled.md"), "<scheduled_round>\n{{head}}\n\n{{brief}}\n</scheduled_round>");
+  seedPromptTree(promptsDir, {
+    message: "CONV {{text}}",
+    identity: "COMMON",
+    scheduled: "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
+  });
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   writeFileSync(join(promptsDir, "messages", "restart.md"), "RESTART");
   writeFileSync(join(promptsDir, "messages", "stall-notice.md"), "STALL {{job}}");
@@ -274,13 +277,13 @@ test("TC-SJ10 a scheduled turn sends the origin line and the brief, no template"
   core.scheduleJob({ ...brief({ name: "render", prompt: "读 /tmp/x 的行数" }), dueAt: null });
   await tick();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /^<scheduled_round>\n\[relay\] kind=scheduled name=render at=/);
+  assert.match(prompts[0], /^<relay_task kind="schedule">\n\[relay\] kind=scheduled name=render at=/);
   assert.match(prompts[0], /读 \/tmp\/x 的行数/);
   assert.doesNotMatch(prompts[0], /\{\{/);
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
 });
 
-test("TC-SJ11 a cold session gets its task first and the rules after it", () => {
+test("TC-SJ11 scheduled prompts stay relay_task-only; full no longer splices developer rules", () => {
   const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
@@ -289,8 +292,9 @@ test("TC-SJ11 a cold session gets its task first and the rules after it", () => 
     brief: "外部推来的一轮",
     full: true,
   });
-  assert.match(text, /<developer>/);
-  assert.ok(text.indexOf("外部推来的一轮") < text.indexOf("铁律："), "the round's own words lead");
+  assert.match(text, /^<relay_task kind="schedule">/);
+  assert.match(text, /外部推来的一轮/);
+  assert.doesNotMatch(text, /<developer|铁律：/);
   assert.doesNotMatch(text, /\{\{/);
 });
 

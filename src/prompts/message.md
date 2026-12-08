@@ -1,15 +1,14 @@
-<message_sender>
+<message>
+  <sender>
 username: {{username}}
 user_id: {{user_id}}
 user_type: {{user_type}}
-</message_sender>
-
-<message_ts>{{message_ts}}</message_ts>
-
-<message_content>
+  </sender>
+  <ts>{{message_ts}}</ts>
+  <content>
 {{text}}
-</message_content>
-
-<message_attachments>
+  </content>
+  <attachments>
 {{attachments}}
-</message_attachments>
+  </attachments>
+</message>

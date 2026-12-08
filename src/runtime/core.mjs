@@ -2560,6 +2560,8 @@ export function createCore({ adapter, config, deps = {} }) {
     let touched = 0;
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set();
+    /** Jobs cut down by this boot: resume with `<relay_note kind="restart">`, no interrupt notice. */
+    const resumeAfter = [];
     for (const job of Object.values(state.jobs)) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
@@ -2591,18 +2593,22 @@ export function createCore({ adapter, config, deps = {} }) {
         if (action.type === "interrupt-pooled") {
           // Do not kill shared pid per job; collect once for orphan SIGTERM.
           if (action.pid) orphanPoolPids.add(action.pid);
-          await interrupt(job);
+          await interrupt(job, { notice: false });
+          // Conversation / loop keep going after boot; scheduled/wake still drop silently.
+          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "reap-then-interrupt") {
           await reapWorker(action.pid);
-          await interrupt(job);
+          await interrupt(job, { notice: false });
+          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "interrupt") {
-          await interrupt(job);
+          await interrupt(job, { notice: false });
+          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
           touched += 1;
           continue;
         }
@@ -2632,6 +2638,22 @@ export function createCore({ adapter, config, deps = {} }) {
         try {
           kill(pid, "SIGTERM");
         } catch {}
+      }
+    }
+    // One successor per key: a crash window can leave several rows, but only the latest
+    // session continues — older interrupted rounds stay interrupted.
+    const resumedKeys = new Set();
+    for (const job of resumeAfter.slice().reverse()) {
+      const key = String(job.key ?? "");
+      if (!key || resumedKeys.has(key)) continue;
+      resumedKeys.add(key);
+      try {
+        const next = spawnSuccessor(job, key, "");
+        next.auto = "boot-resume";
+        appendLog({ event: "boot-resume", job: next.id, from: job.id, key });
+        touched += 1;
+      } catch (error) {
+        log("error", "boot-resume", job.id, String(error?.message ?? error));
       }
     }
     pauseLegacySchedules();

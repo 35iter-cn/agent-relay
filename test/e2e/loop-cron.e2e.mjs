@@ -10,6 +10,7 @@ const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { handleLoopCommand } = await import("../../src/cli.mjs");
 const { loopDueAt } = await import("../../src/loops/schedule.mjs");
 const { listRounds } = await import("../../src/loops/history.mjs");
+const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");
 
 const dir = mkdtempSync(join(tmpdir(), "relay-loop-cron-e2e-"));
 const configDir = join(dir, ".config/agent-relay");
@@ -19,12 +20,10 @@ const promptsDir = join(dir, "prompts");
 for (const path of [configDir, logDir, sessionsDir, promptsDir, join(configDir, "loops"), join(configDir, "uploads")]) {
   mkdirSync(path, { recursive: true });
 }
-for (const [name, body] of [
-  ["common.md", "COMMON {{surface}}"],
-  ["loop.md", "{{loop_prompt}}"],
-]) {
-  writeFileSync(join(promptsDir, name), `${body}\n`);
-}
+seedPromptTree(promptsDir, {
+  identity: "COMMON {{surface}}",
+  loopPromptBody: "{{loop_prompt}}",
+});
 
 const repliesPath = join(dir, "replies.jsonl");
 const dispatched = [];

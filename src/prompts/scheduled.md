@@ -1,5 +1,5 @@
-<scheduled_round>
+<relay_task kind="schedule">
 {{head}}
 
 {{brief}}
-</scheduled_round>
+</relay_task>

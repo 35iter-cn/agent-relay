@@ -394,7 +394,7 @@ test("TC-RS15 a requested restart posts N1002 then N1001 on a new boot, both sys
 
   const templates = readdirSync(join(PROMPTS, "messages")).filter((name) => name.startsWith("restart-"));
   assert.deepEqual(templates, [], "restart expiry and failure are codes now, not templates");
-  assert.match(readFileSync(join(PROMPTS, "messages", "restart.md"), "utf8"), /上一轮被中断/, "the resume prompt is the only message template left");
+  assert.match(readFileSync(join(PROMPTS, "messages", "restart.md"), "utf8"), /刚才被重启打断了/, "the resume prompt is the only message template left");
 });
 
 test("TC-RS16 the help says the command returns before the restart happens", () => {

@@ -11,6 +11,7 @@ import { createCore } from "../src/runtime/core.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
+import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 configureTimeZone("Asia/Shanghai");
 
@@ -418,8 +419,7 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
   writeFileSync(join(sessionsDir, "2026-01-01T00-00-00_fs-th-abc.jsonl"), "{}\n");
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  writeFileSync(join(promptsDir, "common.md"), "COMMON {{text}}");
-  writeFileSync(join(promptsDir, "message.md"), "CONV {{text}}");
+  seedPromptTree(promptsDir, { message: "CONV {{text}}", identity: "COMMON {{text}}" });
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   for (const [name, body] of [
     ["stall-notice.md", "stall"],

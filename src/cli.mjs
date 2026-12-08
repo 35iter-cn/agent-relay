@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { Database } from "bun:sqlite";
 import { createConfig, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
@@ -143,16 +144,45 @@ export function findRedeliverable(stateFile, query) {
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 }
 
-export function readNotice(stateFile, id) {
+/** Parse notice primary key; `ntc-N` is an alias for integer N. */
+export function parseNoticeId(id) {
+  const raw = String(id ?? "").trim();
+  if (!raw) return null;
+  const stripped = raw.replace(/^ntc-/i, "");
+  const n = Number(stripped);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Prefer SQLite; fall back to legacy JSON snapshot only when the db is missing. */
+export function readNotice(stateFile, id, stateDbFile = null) {
+  const seq = parseNoticeId(id);
+  if (seq == null) return null;
+  if (stateDbFile && existsSync(stateDbFile)) {
+    try {
+      const db = new Database(stateDbFile, { readonly: true });
+      try {
+        const row = db.query("SELECT id, text, prompt FROM notices WHERE id = ?").get(seq);
+        if (!row) return null;
+        const text = row.text ?? "";
+        const prompt = row.prompt ?? "";
+        if (!String(text).trim() && !String(prompt).trim()) return null;
+        return { id: String(row.id), text, prompt };
+      } finally {
+        db.close();
+      }
+    } catch {
+      return null;
+    }
+  }
   let state = null;
   try {
     state = JSON.parse(readFileSync(stateFile, "utf8"));
   } catch {
     return null;
   }
-  const notice = state?.notices?.[String(id ?? "")];
+  const notice = state?.notices?.[`ntc-${seq}`] ?? state?.notices?.[String(seq)] ?? state?.notices?.[String(id ?? "")];
   if (!notice) return null;
-  return notice.text || notice.prompt ? notice : null;
+  return notice.text || notice.prompt ? { ...notice, id: String(seq) } : null;
 }
 
 export function listJobs(stateFile, key) {
@@ -837,7 +867,7 @@ async function noticeCommand({ verb, positional, flags }, config, log) {
     const id = positional[0] ?? "";
     if (unknown) return refuse(`unknown-flag --${unknown}`);
     if (!id) return refuse("notice-id-required");
-    const notice = readNotice(config.stateFile(), id);
+    const notice = readNotice(config.stateFile(), id, typeof config.stateDb === "function" ? config.stateDb() : config.stateDb);
     if (!notice) return refuse("no-payload");
     const body = String(notice.text ?? "").trim();
     const prompt = String(notice.prompt ?? "").trim();
