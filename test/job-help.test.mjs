@@ -78,7 +78,10 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(overview, /unique for good/);
   assert.match(overview, /steer this body into a round already running/);
   assert.match(overview, /default 6h/);
+  assert.match(overview, /--conversation <id>/);
+  assert.match(overview, /--loop-round <id>/);
   assert.match(overview, /example:/);
+  assert.doesNotMatch(overview, /--key /, "schedule targets a row id, not a conversation key");
   assert.doesNotMatch(overview, /--platform/, "the platform comes from the daemon, never from a flag");
   assert.doesNotMatch(overview, /do not exist/);
 });

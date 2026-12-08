@@ -60,9 +60,12 @@ const SUMMARY = [
 const SCHEDULE_VERBS = [
   {
     verb: "create",
-    usage: "schedule --key <k> --name <n> [--in <dur> | --at <iso>]\n[--grace <dur>] [--join]",
+    usage: "schedule (--conversation <id> | --loop-round <id>) --name <n>\n[--in <dur> | --at <iso>] [--grace <dur>] [--join]",
     detail: [
       "the body comes from stdin to EOF, at least 1 byte and at most 8 KiB",
+      "--conversation <id>  conversations 表的行 id（第一轮 prompt 会写 conversation id）",
+      "--loop-round <id>    loop_rounds 表的行 id（loop 轮次 prompt 会写 loop round id）",
+      "exactly one of --conversation / --loop-round; both or neither is refused",
       "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d. 0m means now",
       "<at> is an ISO timestamp with an offset",
       "name: [a-z0-9][a-z0-9._-]{0,63}, unique for good",
@@ -71,7 +74,7 @@ const SCHEDULE_VERBS = [
       "--join          steer this body into a round already running at that moment",
       "                instead of waiting behind it",
     ],
-    example: `agent-relay schedule --key 1794634082.877169 --name vps-renew-20261201 \\
+    example: `agent-relay schedule --conversation 42 --name vps-renew-20261201 \\
     --at 2026-11-29T10:00:00+08:00 <<'EOF'
 why this round exists, what to check, what done looks like, where the evidence goes
 EOF`,
@@ -91,7 +94,7 @@ const SCHEDULE_SECTIONS = [
 ];
 
 const SCHEDULE_SUMMARY = [
-  "queue one round; at the due time this same conversation runs it, with its context",
+  "queue one round; at the due time the target conversation or loop round runs it, with its context",
   "the body is stdin, the name is unique and never reused, one task of a kind at a time",
 ];
 
