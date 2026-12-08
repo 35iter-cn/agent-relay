@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
 
-function fakePoolChild({ sessions = {}, close = true, hold = false } = {}) {
+function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason = "end_turn", chunks = true } = {}) {
   const child = new EventEmitter();
   child.pid = 515151;
   child.stdout = new EventEmitter();
@@ -45,20 +45,22 @@ function fakePoolChild({ sessions = {}, close = true, hold = false } = {}) {
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`);
         } else if (msg.method === "session/prompt") {
           const sid = msg.params?.sessionId;
-          child.stdout.emit(
-            "data",
-            `${JSON.stringify({
-              jsonrpc: "2.0",
-              method: "session/update",
-              params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } } },
-            })}\n`,
-          );
+          if (chunks) {
+            child.stdout.emit(
+              "data",
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                method: "session/update",
+                params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } } },
+              })}\n`,
+            );
+          }
           if (hold) {
             // A turn that only ends when the client cancels it.
             child.heldPromptId = msg.id;
             return;
           }
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason } })}\n`);
         } else if (msg.method === "session/close") {
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
         } else if (msg.method === "session/cancel") {
@@ -264,6 +266,28 @@ test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer
   const settled = events.filter((record) => record.type === "agent_settled").at(-1);
   assert.equal(settled?.stopReason, "aborted");
   assert.equal(settled?.aborted, true, "a cancelled turn says so, so core never asks it again");
+});
+
+test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", async () => {
+  // The shape grok really sends when the account is out of quota: an empty turn whose
+  // prompt result says `rate_limit`. The pool is the only thing between that frame and
+  // the relay, so it has to pass the reason on instead of settling a silent turn.
+  const child = fakePoolChild({ chunks: false, stopReason: "rate_limit" });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-quota" });
+  const events = [];
+  pool.onEvent(sessionId, (record) => events.push(record));
+  await pool.prompt({ sessionId, text: "还有额度吗" });
+
+  const settled = events.filter((record) => record.type === "agent_settled").at(-1);
+  assert.equal(settled?.stopReason, "rate_limit");
+  assert.equal(settled?.chars, 0, "nothing was put on the wire");
+  assert.equal(settled?.aborted, false, "not a cancel: the user did not stop this");
+  assert.equal(events.some((record) => record.type === "message_end"), false);
 });
 
 test("TC-AP20 the pool answers a grok ask, because grok runs pooled in production", async () => {

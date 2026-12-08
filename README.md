@@ -49,6 +49,7 @@ The complete code table:
 | `E2002` | conversation | 中途断开了 | — | the worker process exits before the turn ends |
 | `E3001` | conversation | 这次没有回答 | — | empty answer, prompt error, turn aborted with nothing to deliver |
 | `E3002` | conversation | 这一轮的提问没法在这里应答 | — | a round asked for input three times in a row |
+| `E3003` | conversation | 这个 Agent 的额度用尽了 | — | the harness stopped with `rate_limit`: its account or plan is out of quota |
 | `E4001` | conversation | 有内容没有送达 | — | the body or its attachments did not land, in whole or in part |
 | `E5001` | conversation | 这次被中止了 | — | `job cancel`, stall, budget, `job restart`, relay restart |
 | `E5002` | system | 这轮 loop 被中止了 | `job-… · <loop id> 第 <n> 轮` | a loop round was terminated |

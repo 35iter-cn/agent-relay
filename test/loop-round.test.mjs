@@ -367,6 +367,19 @@ test("TC-LR11 the command envelope timestamp never becomes the loop's own schedu
   assert.equal(core.state.loops["loop-slack-3"], undefined, "a loop without cron is refused");
 });
 
+test("TC-EQ3 a loop round that stops on rate_limit is a failed round, not a quiet one", async () => {
+  const child = Object.assign(fakeChild({ stdout: "" }), { settleStopReason: "rate_limit" });
+  const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() } }, spawn: () => child });
+  await core.startDueLoops();
+  await settle();
+  const loop = core.state.loops["loop-slack-1"];
+  assert.equal(loop.lastOutcome, "failed");
+  assert.equal(loop.failStreak, 1, "a spent quota counts against the loop, so three pause it");
+  assert.equal(replies.length, 1, "one notice, in the system group");
+  assert.match(replies[0].text, /^E3003:.* 这个 Agent 的额度用尽了/);
+  assert.equal(replies[0].key, "notice");
+});
+
 test("TC-LR12 a NOOP round posts nothing and still counts as a healthy round", async () => {
   const { core, replies, config } = harness({
     state: { loops: { "loop-slack-1": seededLoop() } },

@@ -1871,7 +1871,7 @@ export function createCore({ adapter, config, deps = {} }) {
             segments: run.segments.length,
             emptyRetry: Boolean(job.emptyRetryAt),
           });
-          settle({ aborted: Boolean(record.aborted) || job.status === "interrupted" });
+          settle({ aborted: Boolean(record.aborted) || job.status === "interrupted", stopReason: record.stopReason ?? null });
           return;
         }
         if (record.type === "turn_waiting") {
@@ -1992,7 +1992,9 @@ export function createCore({ adapter, config, deps = {} }) {
       // round without putting a single character on the wire. That is not a model choosing
       // silence (that is NOOP, and NOOP is text); it is a lost answer. Ask once more before
       // billing the round as an empty one — the harness keeps its session, so "again" is cheap.
-      if (isEmptyTurn(run, outcome, worker) && mayRetryEmpty(job)) {
+      // A spent quota is the exception: the reason is on the settled record, and asking
+      // again only buys the same refusal.
+      if (isEmptyTurn(run, outcome, worker) && mayRetryEmpty(job) && (run.stopReason ?? outcome.stopReason) !== NO_QUOTA_STOP) {
         const skip = (reason, extra = {}) =>
           appendLog({ event: "empty-retry-skipped", job: job.id, key, reason, ...extra });
         let retry = false;
@@ -2035,6 +2037,9 @@ export function createCore({ adapter, config, deps = {} }) {
       const note = notes.get(key);
       notes.delete(key);
       await drainUnconsumedSteers(job, worker);
+      // Why the harness stopped lives on the settled record, not always on a frame: a
+      // turn that died before its first frame never wrote a stopReason into the run.
+      const stopReason = run.stopReason ?? outcome.stopReason ?? null;
       if (note) return applyWorkerResult(job, entry, inbound, { code: note, status: "cancelled", started, mode: "rpc" });
       if (outcome.handled) return applyWorkerResult(job, entry, inbound, { status: "answered", started, mode: "rpc", handled: true });
       if (outcome.exit) {
@@ -2044,7 +2049,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
       const quietSegments = deliveredSegments && run.segments.every((segment) => segment.quiet);
-      if (outcome.aborted || run.stopReason === "error") {
+      if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
           return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
         }
@@ -2054,8 +2059,8 @@ export function createCore({ adapter, config, deps = {} }) {
           return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true, quietBody: quietSegments });
         }
         return applyWorkerResult(job, entry, inbound, {
-          code: "E3001",
-          raw: run.text || `stop=${run.stopReason ?? "aborted"}`,
+          code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
+          raw: run.text || `stop=${stopReason ?? "aborted"}`,
           status: "failed",
           started,
           mode: "rpc",
@@ -2064,11 +2069,13 @@ export function createCore({ adapter, config, deps = {} }) {
       if (pendingAnswer) return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "answered", started, mode: "rpc" });
       if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true, quietBody: quietSegments });
       if (!run.text) {
-        // A loop round with nothing to say is a quiet round, not a failure.
-        if (kindOf(job) === "loop") return applyWorkerResult(job, entry, inbound, { text: "", status: "answered", started, mode: "rpc" });
+        // A loop round with nothing to say is a quiet round, not a failure. A harness that
+        // spent its quota is not quiet though: it is a failed round, and three of them pause
+        // the loop instead of burning schedule slots in silence.
+        if (kindOf(job) === "loop" && stopReason !== NO_QUOTA_STOP) return applyWorkerResult(job, entry, inbound, { text: "", status: "answered", started, mode: "rpc" });
         return applyWorkerResult(job, entry, inbound, {
-          code: "E3001",
-          raw: `stop=${run.stopReason ?? "stop"}`,
+          code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
+          raw: `stop=${stopReason ?? "stop"}`,
           status: "failed",
           started,
           mode: "rpc",
@@ -2081,6 +2088,11 @@ export function createCore({ adapter, config, deps = {} }) {
   function isBusyError(error) {
     return /already processing|rpc-timeout prompt/i.test(String(error?.message ?? error));
   }
+
+  // The one stop reason that is not "this answer got lost": the harness's account has
+  // run out of quota, so no retry and no rephrase can produce a round. It gets its own
+  // code and its own sentence, because the person has to go fix a bill, not resend.
+  const NO_QUOTA_STOP = "rate_limit";
 
   /**
    * A round that ended with nothing on the wire: no segments, no text, and no stop of its own.

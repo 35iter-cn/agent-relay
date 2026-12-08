@@ -22,6 +22,7 @@ test("TC-REPLY1 the table holds the codes the runtime can say", () => {
     "E2002",
     "E3001",
     "E3002",
+    "E3003",
     "E4001",
     "E4002",
     "E4003",
@@ -37,7 +38,7 @@ test("TC-REPLY1 the table holds the codes the runtime can say", () => {
     "N4001",
     "N9000",
   ]);
-  assert.equal(new Set(Object.keys(MESSAGES)).size, 21);
+  assert.equal(new Set(Object.keys(MESSAGES)).size, 22);
 });
 
 test("TC-REPLY2 every head is code, local time with an offset, and one short sentence", () => {

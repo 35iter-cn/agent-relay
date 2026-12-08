@@ -70,7 +70,10 @@ export function workerFromChild(child, { session = null } = {}) {
     if (text) emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason } });
     // A killed worker exits without settling: the runtime treats that as an
     // interrupted run, exactly like a real child dying under SIGTERM.
-    if (!signalled && (text || closedCode === 0)) emit({ type: "agent_settled", aborted: false });
+    // `child.settleStopReason` lets a case say why the turn ended (the harness reports
+    // `rate_limit` on the wire); without it the settle looks like every other one.
+    const settleStop = child?.settleStopReason;
+    if (!signalled && (text || closedCode === 0)) emit({ type: "agent_settled", aborted: false, ...(settleStop ? { stopReason: settleStop } : {}) });
     for (const listener of [...exitListeners]) listener({ code: closedCode, signal: signalled ? "SIGTERM" : null });
   }
   child?.on?.("close", (code) => {
