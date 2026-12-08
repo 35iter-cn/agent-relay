@@ -132,7 +132,7 @@ export function createCore({ adapter, config, deps = {} }) {
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
   // 生产：库在 configDir 下，内存由库重建；测试不给 deps.db 也不给 config.stateDb 时仍走 JSON
-  const stateDbFile = deps.db ? null : (config.stateDb ?? null);
+  const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
   const db = deps.db ?? (stateDbFile ? openStateDb(stateDbFile) : null);
   const store = createStateStore({ file: config.stateFile(), db, log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
@@ -2374,16 +2374,20 @@ export function createCore({ adapter, config, deps = {} }) {
     while (running.size < adapter.maxWorkers) {
       // 有库时队列就是 status='queued' 的行：顺序按最近一次入队，跳过忙的 key 与还没到点的重试
       if (db) {
-        const candidate = queuedJobs(db, now()).find((row) => {
-          const job = state.jobs[`job-${row.id}`];
+        // 库里的排队行在前；没有行的轮次（合成轮、任意 key）仍只在内存队列里，不能丢
+        const ids = queuedJobs(db, now()).map((row) => `job-${row.id}`);
+        for (const id of state.inbox) if (!ids.includes(id)) ids.push(id);
+        const pick = ids.find((id) => {
+          const job = state.jobs[id];
           if (!job || job.status !== "queued") return false;
-          if (String(row.wait_for ?? "") === "settled") return false;
+          if (job.waitFor === "settled") return false;
+          const retryAt = Date.parse(job.retryAt ?? "");
+          if (Number.isFinite(retryAt) && retryAt > now()) return false;
           return !keyIsBusy(job.key);
         });
-        if (!candidate) return;
-        const id = `job-${candidate.id}`;
-        state.inbox = state.inbox.filter((entry) => entry !== id);
-        startJob(state.jobs[id]);
+        if (!pick) return;
+        state.inbox = state.inbox.filter((entry) => entry !== pick);
+        startJob(state.jobs[pick]);
         continue;
       }
       const index = state.inbox.findIndex((id) => {
@@ -2694,6 +2698,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.answer = null;
         job.mergedInto = steered.job;
         job.updatedAt = isoNow();
+        persistJob(job);
         appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
       }
@@ -3026,6 +3031,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[keyed.dedupeId];
       save();
       return "backlog";
@@ -3242,6 +3248,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[keyed.dedupeId];
       save();
       return "backlog";
