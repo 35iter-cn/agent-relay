@@ -80,7 +80,7 @@ CREATE TABLE jobs (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,  -- 对外 job-N
   conversation_id       INTEGER REFERENCES conversations(id),  -- 这一轮跑在哪个会话；loop 轮为空
   kind                  TEXT    NOT NULL CHECK (kind IN ('conversation','scheduled','loop','wake')),
-  status                TEXT    NOT NULL CHECK (status IN ('scheduled','queued','running','done','failed','cancelled','interrupted')),
+  status                TEXT    NOT NULL CHECK (status IN ('scheduled','queued','running','retrying','answered','done','failed','cancelled','interrupted')),
   target_loop_round_id  INTEGER REFERENCES loop_rounds(id),  -- 排程目标是一轮 loop；不做级联，没跑的排程不能被连坐
   chain                 INTEGER NOT NULL DEFAULT 0,  -- bot 间转交的跳数，上限 60 防乒乓
   created_at            INTEGER NOT NULL,
@@ -129,7 +129,7 @@ CREATE TABLE jobs (
 ) STRICT;
 
 -- 一个会话同时只能有一轮在跑，这条不变式由索引保证（loop 轮由 loop_rounds 的唯一键保证）
-CREATE UNIQUE INDEX idx_jobs_one_running ON jobs(conversation_id) WHERE status = 'running';
+CREATE UNIQUE INDEX idx_jobs_one_running ON jobs(conversation_id) WHERE status IN ('running','retrying','answered');
 -- 只兜住「同一轮的两个跟进排程」；轮次本身还在跑由 keyIsBusy 查 loop_rounds.job_id 的 status
 CREATE UNIQUE INDEX idx_jobs_one_target ON jobs(target_loop_round_id) WHERE status = 'running' AND target_loop_round_id IS NOT NULL;
 

@@ -5,6 +5,11 @@
 
 const FINISHED = `('done','failed','cancelled','interrupted')`;
 
+/** 一个会话同时只能有一轮在跑；重试与已作答也算占着它。 */
+export function conversationBusy(db, conversationId) {
+  return Boolean(db.query("SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') LIMIT 1").get(Number(conversationId)));
+}
+
 export function conversationFor(db, threadTs, botId) {
   return db
     .query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?")

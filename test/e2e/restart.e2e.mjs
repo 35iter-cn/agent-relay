@@ -6,6 +6,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { openStateDb } from "../../src/state/db.mjs";
+import { loadState } from "../../src/state/load.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "..", "..", "src", "cli.mjs");

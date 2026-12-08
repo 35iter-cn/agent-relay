@@ -67,6 +67,9 @@ export function loadState(db) {
       deliveryAttempts: row.delivery_attempts,
       error: row.error_text ?? null,
       code: row.error_code ?? null,
+      parts: db.query("SELECT * FROM job_parts WHERE job_id = ? ORDER BY seq").all(row.id).map((part) => ({ i: part.seq, messageId: part.message_id, hash: part.hash, sentAt: iso(part.sent_at) })),
+      receipts: db.query("SELECT * FROM job_receipts WHERE job_id = ? ORDER BY seq").all(row.id).map((item) => ({ channel: item.channel, messageId: item.message_id, at: iso(item.at) })),
+      steers: db.query("SELECT * FROM job_steers WHERE job_id = ? ORDER BY seq").all(row.id).map((item) => ({ ts: item.ts, messageId: item.message_id, at: iso(item.at), text: item.text, chars: item.chars, disposition: item.disposition, consumed: Boolean(item.consumed), kind: item.kind })),
       inbound: {
         key,
         session: key,
@@ -84,9 +87,21 @@ export function loadState(db) {
         dedupeId: row.dedupe_id,
         name: row.name,
         botId: row.bot_id,
-        attachments: [],
+        attachments: db.query("SELECT * FROM job_attachments WHERE job_id = ? ORDER BY seq").all(row.id).map((item) => ({ kind: item.kind, path: item.path, name: item.name })),
       },
     };
+  }
+  // 运行态：只有还在跑的轮次有行
+  for (const runtime of db.query("SELECT * FROM job_runtime").all()) {
+    const job = jobs[`job-${runtime.job_id}`];
+    if (!job) continue;
+    job.lease = { pid: runtime.pid, startTicks: runtime.pid_start_ticks, startedAt: runtime.started_at, poolId: runtime.pool_id, sessionId: runtime.pool_session_id, instanceId: runtime.instance_id };
+    job.activity = { at: runtime.started_at ?? Date.now(), open: runtime.activity_open ? JSON.parse(runtime.activity_open) : null };
+    job.waitingFirstFrame = Boolean(runtime.waiting_first_frame);
+    job.turnWaitingAt = runtime.turn_waiting_at;
+    job.stallNotifiedAt = iso(runtime.stall_at);
+    job.stallReason = runtime.stall_reason;
+    job.progress = runtime.progress_message_id ? { mode: runtime.progress_mode, messageId: runtime.progress_message_id, name: runtime.progress_name } : null;
   }
   state.jobs = jobs;
 

@@ -121,7 +121,7 @@ test("TC-DB23 saveJob keeps an existing conversation when the update omits it, a
   assert.equal(row.status, "done");
 });
 
-test("TC-DB25 a turn that is not finished yet leaves its row alone", () => {
+test("TC-DB25 the in-flight statuses are rows too", () => {
   const db = fresh();
   const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", at: now });
   const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
@@ -136,9 +136,9 @@ test("TC-DB25 a turn that is not finished yet leaves its row alone", () => {
   saveJob(db, job, { conversationId: cid });
   for (const status of ["retrying", "answered"]) {
     job.status = status;
-    assert.doesNotThrow(() => saveJob(db, job), `${status} 不该抛 CHECK`);
+    saveJob(db, job);
+    assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, status, `${status} 是内核真实状态，也要落库`);
   }
-  assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, "running", "行停在最后一次合法状态");
   job.status = "failed";
   saveJob(db, job);
   assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, "failed");
