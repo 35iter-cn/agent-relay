@@ -10,6 +10,33 @@ export function conversationBusy(db, conversationId) {
   return Boolean(db.query("SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') LIMIT 1").get(Number(conversationId)));
 }
 
+/**
+ * 一轮 loop 同时只能有一个未终态 job：round.job_id 指向的那条，
+ * 或任何 `target_loop_round_id` 指着这轮的 follow-up。
+ */
+export function roundBusy(db, loopRoundId) {
+  const id = Number(loopRoundId);
+  if (!Number.isFinite(id)) return false;
+  const viaRound = db
+    .query(`SELECT 1 FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
+             WHERE r.id = ? AND j.status IN ('running','retrying','answered') LIMIT 1`)
+    .get(id);
+  if (viaRound) return true;
+  return Boolean(
+    db
+      .query("SELECT 1 FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') LIMIT 1")
+      .get(id),
+  );
+}
+
+/** 有行地址就按行判忙；否则 false（调用方再回退展示 key）。 */
+export function addressBusy(db, address) {
+  if (!db || !address) return false;
+  if (address.loopRoundId != null) return roundBusy(db, address.loopRoundId);
+  if (address.conversationId != null) return conversationBusy(db, address.conversationId);
+  return false;
+}
+
 export function conversationFor(db, threadTs, botId) {
   return db
     .query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?")

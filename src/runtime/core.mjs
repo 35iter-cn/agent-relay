@@ -43,7 +43,8 @@ import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
 import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
-import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import { addressKey, addressOfJob } from "../state/address.mjs";
+import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -138,23 +139,33 @@ export function createCore({ adapter, config, deps = {} }) {
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
-  /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
+  /** 给了 db 就在每次落库前把这一轮的终态写成行；并回写行 id 到内存 job（地址）。 */
   const persistJob = (job) => {
     if (!db) return;
-    // 排程用 --loop-round 直接给行 id：显式整数优先，且这一轮没有会话
-    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
-    let conversationId = conversationIdForKey(db, job.key);
+    // 排程用 loop-round 行 id：显式整数优先，且这一轮没有会话
+    if (job.targetRoundId != null) {
+      job.conversationId = null;
+      job.targetRoundId = Number(job.targetRoundId);
+      return saveJob(db, job, { targetRoundId: job.targetRoundId });
+    }
+    let conversationId = job.conversationId ?? conversationIdForKey(db, job.key);
     if (!conversationId && String(job.kind) !== "loop") {
       // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
       conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
     }
-    if (conversationId) return saveJob(db, job, { conversationId });
+    if (conversationId) {
+      job.conversationId = Number(conversationId);
+      job.targetRoundId = null;
+      return saveJob(db, job, { conversationId: job.conversationId });
+    }
     if (String(job.kind) === "loop") return saveJob(db, job);
     // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
     const parsed = parseRoundKey(job.key);
     const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
     if (!round) return; // 合成轮这类既没会话也没轮次的行，库里没有位置
-    saveJob(db, job, { targetRoundId: round.id });
+    job.targetRoundId = Number(round.id);
+    job.conversationId = null;
+    saveJob(db, job, { targetRoundId: job.targetRoundId });
   };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
@@ -170,22 +181,67 @@ export function createCore({ adapter, config, deps = {} }) {
   const workers = new Map();
   /** poolId → ACP pool (grok; pooling is the only grok mode). */
   const pools = new Map();
-  /** conversation key → { poolId, sessionId } — cross-pool unique. */
+  /** row address (`c:N`/`r:N`) or transitional display key → { poolId, sessionId }. */
   const poolByKey = new Map();
   const idleTimers = new Map();
   const notes = new Map();
   const runtimeInbounds = new Map();
   const running = new Set();
-  /** Per-key job event handler while a user (or synthetic) job owns the session fanout. */
+  /** Per-slot job event handler while a user (or synthetic) job owns the session fanout. */
   const sessionJobHandlers = new Map();
   /** jobId → in-flight progress reaction promise (not persisted on the job). */
   const progressPromises = new Map();
-  /** key → { worker, off } for the durable per-session delivery listener. */
+  /** slot → { worker, off } for the durable per-session delivery listener. */
   const sessionDelivery = new Map();
-  /** key → { text, timer, openTool } for in-flight orphan synthetic buffering. */
+  /** slot → { text, timer, openTool } for in-flight orphan synthetic buffering. */
   const syntheticBuffers = new Map();
-  /** key → last delivered body, in-process only; feeds the synthetic-duplicate log, never the send decision. */
+  /** slot → last delivered body, in-process only; feeds the synthetic-duplicate log, never the send decision. */
   const lastDeliveredText = new Map();
+
+  /**
+   * Runtime Map 键：有库时优先 `c:N`/`r:N`；没有行之前回退展示 key。
+   * get 同时认两种键，避免 stamp 行 id 前后找不到 worker。
+   */
+  function slotFor(key, job = null) {
+    if (!db) return key;
+    let address = addressOfJob(job);
+    if (!address && key) {
+      const conversationId = conversationIdForKey(db, key);
+      if (conversationId != null) address = { conversationId: Number(conversationId) };
+      else {
+        const parsed = parseRoundKey(key);
+        const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+        if (round?.id != null) address = { loopRoundId: Number(round.id) };
+      }
+    }
+    return addressKey(address) ?? key;
+  }
+
+  function mapGet(map, key, job = null) {
+    const slot = slotFor(key, job);
+    if (map.has(slot)) return map.get(slot);
+    if (slot !== key && map.has(key)) return map.get(key);
+    return undefined;
+  }
+
+  function mapHas(map, key, job = null) {
+    const slot = slotFor(key, job);
+    return map.has(slot) || (slot !== key && map.has(key));
+  }
+
+  function mapSet(map, key, value, job = null) {
+    const slot = slotFor(key, job);
+    map.set(slot, value);
+    if (slot !== key) map.delete(key);
+    return slot;
+  }
+
+  function mapDelete(map, key, job = null) {
+    const slot = slotFor(key, job);
+    map.delete(slot);
+    if (slot !== key) map.delete(key);
+  }
+
   const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
@@ -489,7 +545,7 @@ export function createCore({ adapter, config, deps = {} }) {
   async function finishStalled({ key, action, text }) {
     const activeId = state.convs[key]?.activeJob;
     const active = activeId ? state.jobs[activeId] : null;
-    const runningNow = Boolean(active) && children.has(key);
+    const runningNow = Boolean(active) && mapHas(children, key);
     if (!runningNow) {
       const dropped = dropQueued(key);
       if (!dropped.length) {
@@ -966,7 +1022,7 @@ export function createCore({ adapter, config, deps = {} }) {
    * Three asks in one round (`ASK_DECLINE_LIMIT`): stop the round and bill it to E3002.
    */
   async function noteInteractionRequest(job, key, record) {
-    const worker = children.get(key);
+    const worker = mapGet(children, key);
     const n = Number(job.askDeclines ?? 0) + 1;
     job.askDeclines = n;
     job.askDeclinedAt = isoNow();
@@ -1146,7 +1202,7 @@ export function createCore({ adapter, config, deps = {} }) {
     { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false, handled = false },
   ) {
     disarmStallTimer(inbound.key);
-    children.delete(inbound.key);
+    mapDelete(children, inbound.key);
     // A turn that was stopped on purpose still settles: its unfinished text must not be
     // posted as an answer, and the interrupted status must not be overwritten. Keep the
     // text for the record only.
@@ -1246,10 +1302,10 @@ export function createCore({ adapter, config, deps = {} }) {
     runtimeInbounds.delete(job.id);
   }
 
-  function clearIdleTimer(key) {
-    const timer = idleTimers.get(key);
+  function clearIdleTimer(key, job = null) {
+    const timer = mapGet(idleTimers, key, job);
     if (timer) clearTimeout(timer);
-    idleTimers.delete(key);
+    mapDelete(idleTimers, key, job);
   }
 
   function clearSyntheticBuffer(key) {
@@ -1350,7 +1406,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.status = "running";
     persistJob(job);
     job.instanceId = instanceId;
-    const worker = workers.get(key);
+    const worker = mapGet(workers, key);
     job.lease = {
       pid: worker?.pid ?? null,
       startTicks: null,
@@ -1368,7 +1424,7 @@ export function createCore({ adapter, config, deps = {} }) {
     running.add(job.id);
     const buf = syntheticBuffers.get(key);
     if (buf) buf.deadline = buf.deadline ?? now() + timings.roundMaxMs;
-    workers.get(key)?.setWakeBusy?.(true);
+    mapGet(workers, key)?.setWakeBusy?.(true);
     save();
     appendLog({ event: "synthetic-open", job: job.id, key });
     return job;
@@ -1411,7 +1467,7 @@ export function createCore({ adapter, config, deps = {} }) {
       appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
     } finally {
       running.delete(job.id);
-      workers.get(key)?.setWakeBusy?.(false);
+      mapGet(workers, key)?.setWakeBusy?.(false);
       if (entry?.activeJob === job.id) entry.activeJob = null;
       job.updatedAt = isoNow();
       job.elapsedMs = now() - (job.startedAt ?? now());
@@ -1533,15 +1589,15 @@ export function createCore({ adapter, config, deps = {} }) {
   function scheduleIdleClose(key) {
     clearIdleTimer(key);
     const timer = setTimeout(async () => {
-      idleTimers.delete(key);
+      mapDelete(idleTimers, key);
       const probed = await probe(key).catch(() => ({ kind: "stale" }));
       if (probed.kind === "busy") return scheduleIdleClose(key);
       if (keyIsBusy(key)) return scheduleIdleClose(key);
-      const worker = workers.get(key);
+      const worker = mapGet(workers, key);
       if (!worker) return;
-      workers.delete(key);
-      children.delete(key);
-      const binding = poolByKey.get(key);
+      mapDelete(workers, key);
+      mapDelete(children, key);
+      const binding = mapGet(poolByKey, key);
       if (binding) {
         const pool = pools.get(binding.poolId);
         const closed = await pool?.closeSession(binding.sessionId);
@@ -1553,7 +1609,7 @@ export function createCore({ adapter, config, deps = {} }) {
           closed: Boolean(closed?.closed),
           supported: Boolean(closed?.supported),
         });
-        poolByKey.delete(key);
+        mapDelete(poolByKey, key);
         sweepPoolAge();
       } else {
         worker.close().catch((error) => log("warn", "idle-close", String(error?.message ?? error)));
@@ -1564,7 +1620,7 @@ export function createCore({ adapter, config, deps = {} }) {
       clearSyntheticBuffer(key);
     }, workerIdleMs);
     timer.unref?.();
-    idleTimers.set(key, timer);
+    mapSet(idleTimers, key, timer);
   }
 
   function workerFactoryFor(kind) {
@@ -1660,17 +1716,17 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job = null) {
-    const existing = poolByKey.get(key);
+    const existing = mapGet(poolByKey, key, job);
     if (existing) {
       const pool = pools.get(existing.poolId);
       if (pool && !pool.exited() && pool.slots.has(existing.sessionId)) {
         const worker = pool.sessionWorker(existing.sessionId, key);
-        workers.set(key, worker);
-        children.set(key, worker);
+        mapSet(workers, key, worker, job);
+        mapSet(children, key, worker, job);
         attachSessionDelivery(key, worker);
         return worker;
       }
-      poolByKey.delete(key);
+      mapDelete(poolByKey, key, job);
     }
     // Sweep before choosing: a pool this round is about to open must not be recycled
     // out from under the new session.
@@ -1690,8 +1746,11 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const opened = await pool.open({ resumeSessionId, key });
     const worker = pool.sessionWorker(opened.sessionId, key);
-    workers.set(key, worker);
-    children.set(key, worker);
+    mapSet(workers, key, worker, job);
+    mapSet(children, key, worker, job);
+    // pool.open still indexes by display key; mirror under the row slot when known
+    const binding = mapGet(poolByKey, key) ?? mapGet(poolByKey, key, job);
+    if (binding) mapSet(poolByKey, key, binding, job);
     attachSessionDelivery(key, worker);
     if (recordHarnessSession(key, opened.sessionId)) {
       appendLog({
@@ -1707,10 +1766,11 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function acquireWorker(key, session, chain, inbound = null, job = null) {
-    clearIdleTimer(key);
-    let worker = workers.get(key);
+    if (job) persistJob(job);
+    clearIdleTimer(key, job);
+    let worker = mapGet(workers, key, job);
     if (worker && !worker.exited()) return worker;
-    if (worker) workers.delete(key);
+    if (worker) mapDelete(workers, key, job);
     const botId = inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi";
     const bot = adapter.bots?.[botId];
     const bin = bot?.worker?.bin ?? adapter.piBin;
@@ -1733,8 +1793,8 @@ export function createCore({ adapter, config, deps = {} }) {
       idleMs: workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
-    workers.set(key, worker);
-    children.set(key, worker);
+    mapSet(workers, key, worker, job);
+    mapSet(children, key, worker, job);
     attachSessionDelivery(key, worker);
     const snapshot = await worker.state();
     // 每种 harness 都在这里留下自己的句柄，之后只由 state 回答「这个会话有没有 harness 会话」：
@@ -1869,7 +1929,7 @@ export function createCore({ adapter, config, deps = {} }) {
       };
       sessionJobHandlers.set(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle({ exit: true, code, signal }));
-      children.set(key, worker);
+      mapSet(children, key, worker);
       job.lease = {
         pid: worker.pid ?? null,
         startTicks: worker.pid ? readStartTicks(worker.pid) : null,
@@ -2373,7 +2433,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function probe(key) {
-    const worker = workers.get(key);
+    const worker = mapGet(workers, key);
     if (!worker || worker.exited()) return { kind: "absent" };
     let snapshot = null;
     try {
@@ -2405,7 +2465,21 @@ export function createCore({ adapter, config, deps = {} }) {
     return kind === "conversation" || kind === "wake";
   }
 
-  function keyIsBusy(key) {
+  /**
+   * 有库且 job/行有地址时按行判忙；否则回退到展示 key 上的 activeJob（无 db 单测路径）。
+   */
+  function keyIsBusy(key, job = null) {
+    if (db) {
+      const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
+        conversationId: conversationIdForKey(db, job?.key ?? key),
+        targetRoundId: (() => {
+          const parsed = parseRoundKey(job?.key ?? key);
+          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          return round?.id ?? null;
+        })(),
+      }) : null);
+      if (address) return addressBusy(db, address);
+    }
     const activeId = state.convs[key]?.activeJob;
     if (!activeId) return false;
     const holder = state.jobs[activeId];
@@ -2425,7 +2499,7 @@ export function createCore({ adapter, config, deps = {} }) {
           if (job.waitFor === "settled") return false;
           const retryAt = Date.parse(job.retryAt ?? "");
           if (Number.isFinite(retryAt) && retryAt > now()) return false;
-          return !keyIsBusy(job.key);
+          return !keyIsBusy(job.key, job);
         });
         if (!pick) return;
         state.inbox = state.inbox.filter((entry) => entry !== pick);
@@ -2438,7 +2512,7 @@ export function createCore({ adapter, config, deps = {} }) {
         if (job.waitFor === "settled") return false;
         const retryAt = Date.parse(job.retryAt ?? "");
         if (Number.isFinite(retryAt) && retryAt > now()) return false;
-        return !keyIsBusy(job.key);
+        return !keyIsBusy(job.key, job);
       });
       if (index < 0) return;
       const [jobId] = state.inbox.splice(index, 1);
@@ -2758,7 +2832,7 @@ export function createCore({ adapter, config, deps = {} }) {
         replyTo: target.thread,
       };
     }
-    if (keyIsBusy(job.key)) {
+    if (keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
         job.waitLoggedAt = isoNow();
         appendLog({ event: "job-waiting-key", job: job.id, key: job.key, lateMs: now() - Date.parse(job.dueAt ?? "") });
@@ -2829,6 +2903,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = createJob(state, inbound, isoNow);
     job.kind = join ? "wake" : "scheduled";
     job.targetRoundId = targetRoundId ?? null;
+    job.conversationId = conversationId != null ? Number(conversationId) : null;
     job.chain = caller.depth;
     job.dueAt = isoAt(at);
     job.expiresAt = isoAt(at + graceMs);
@@ -3235,7 +3310,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (job.status !== "retrying") continue;
       const due = Date.parse(job.deliveryRetryAt ?? "");
       if (Number.isFinite(due) && due > now()) continue;
-      if (keyIsBusy(job.key)) continue;
+      if (keyIsBusy(job.key, job)) continue;
       job.status = "answered";
       job.updatedAt = isoNow();
       save();
@@ -3302,7 +3377,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function steerTarget(inbound) {
     if (!allowsJoin(inbound)) return null;
-    const worker = workers.get(inbound.key);
+    const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited()) return null;
     const activeId = state.convs[inbound.key]?.activeJob;
     const active = activeId ? state.jobs[activeId] : null;
@@ -3367,7 +3442,7 @@ export function createCore({ adapter, config, deps = {} }) {
    * message become its own job. A harness with a native steer keeps steering.
    */
   async function replaceRunningTurn(inbound) {
-    const worker = workers.get(inbound.key);
+    const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = state.convs[inbound.key]?.activeJob;
     const active = activeId ? state.jobs[activeId] : null;
@@ -3450,7 +3525,7 @@ export function createCore({ adapter, config, deps = {} }) {
       save();
       return "backlog";
     }
-    const live = workers.get(inbound.key);
+    const live = mapGet(workers, inbound.key);
     const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       job.waitFor = "settled";
@@ -3478,7 +3553,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function terminate(key, code, { graceMs = stallGraceMs } = {}) {
-    const child = children.get(key);
+    const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
     notes.set(key, code);
     // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
@@ -3516,10 +3591,10 @@ export function createCore({ adapter, config, deps = {} }) {
         resolve(result);
       };
       const watch = setInterval(() => {
-        if (!children.has(key)) finish("soft");
+        if (!mapHas(children, key)) finish("soft");
       }, 250);
       const timer = setTimeout(() => {
-        if (!children.has(key)) return finish("soft");
+        if (!mapHas(children, key)) return finish("soft");
         try {
           kill(-child.pid, "SIGKILL");
         } catch {
@@ -3542,7 +3617,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function cancel(key) {
-    if (!children.has(key)) return false;
+    if (!mapHas(children, key)) return false;
     const activeId = state.convs?.[key]?.activeJob;
     const job = activeId ? state.jobs[activeId] : latestJobFor(key);
     terminate(key, terminationCode(job)).catch((error) => log("warn", "cancel-stop", String(error?.message ?? error)));
