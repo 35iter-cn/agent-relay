@@ -1601,19 +1601,39 @@ export function createCore({ adapter, config, deps = {} }) {
     return null;
   }
 
-  function workerEnv(key, chain, botId, inbound) {
-    return {
+  /** 当前轮在库里的行身份：给子进程 schedule 用，不再注入 AGENT_RELAY_KEY。 */
+  function rowIdentityFor(job, key) {
+    if (!db) return {};
+    if (job?.targetRoundId != null) return { loopRoundId: Number(job.targetRoundId) };
+    if (job?.loop) {
+      const round = roundFor(db, job.loop.id, job.loop.round);
+      if (round?.id != null) return { loopRoundId: Number(round.id) };
+    }
+    let conversationId = conversationIdForKey(db, key ?? job?.key);
+    if (!conversationId && job) {
+      conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
+    }
+    return conversationId != null ? { conversationId: Number(conversationId) } : {};
+  }
+
+  function workerEnv(key, chain, botId, inbound, identity = {}) {
+    const env = {
       ...process.env,
       PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
-      AGENT_RELAY_KEY: key,
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
       ...(inbound?.channel ? { AGENT_RELAY_CHANNEL: String(inbound.channel) } : {}),
       ...(inbound?.replyTo ? { AGENT_RELAY_THREAD: String(inbound.replyTo) } : {}),
     };
+    delete env.AGENT_RELAY_KEY;
+    delete env.AGENT_RELAY_CONVERSATION_ID;
+    delete env.AGENT_RELAY_LOOP_ROUND_ID;
+    if (identity.loopRoundId != null) env.AGENT_RELAY_LOOP_ROUND_ID = String(identity.loopRoundId);
+    else if (identity.conversationId != null) env.AGENT_RELAY_CONVERSATION_ID = String(identity.conversationId);
+    return env;
   }
 
-  async function acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId) {
+  async function acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job = null) {
     const existing = poolByKey.get(key);
     if (existing) {
       const pool = pools.get(existing.poolId);
@@ -1634,7 +1654,7 @@ export function createCore({ adapter, config, deps = {} }) {
       pool = poolFactoryFor(kind)({
         bin,
         cwd: config.cwd,
-        env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound),
+        env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound, rowIdentityFor(job, key)),
         log,
         byKey: poolByKey,
         deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
@@ -1663,7 +1683,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return worker;
   }
 
-  async function acquireWorker(key, session, chain, inbound = null) {
+  async function acquireWorker(key, session, chain, inbound = null, job = null) {
     clearIdleTimer(key);
     let worker = workers.get(key);
     if (worker && !worker.exited()) return worker;
@@ -1679,14 +1699,14 @@ export function createCore({ adapter, config, deps = {} }) {
     const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
 
     if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
-      return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId);
+      return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
     }
 
     worker = workerFactoryFor(kind)({
       bin,
       session,
       cwd: config.cwd,
-      env: workerEnv(key, chain, botId, inbound),
+      env: workerEnv(key, chain, botId, inbound, rowIdentityFor(job, key)),
       log,
       deps: { spawn, ...(deps.fetch ? { fetch: deps.fetch } : {}) },
       idleMs: workerIdleMs,
@@ -1737,7 +1757,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return (async () => {
       let worker;
       try {
-        worker = await acquireWorker(key, entry.session, job.chain, inbound);
+        worker = await acquireWorker(key, entry.session, job.chain, inbound, job);
       } catch (error) {
         log("error", "rpc-handshake", String(error?.message ?? error));
         scheduleIdleClose(key);

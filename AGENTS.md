@@ -15,7 +15,8 @@ is not repeated here.
   default under `relay` in `src/config.mjs` when it needs a default — and never an
   environment variable. The only environment variables are process identity: `HOME`,
   `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_WORKDIR`, `AGENT_RELAY_SESSIONS_DIR`,
-  `AGENT_RELAY_PLATFORM`, and the per-turn `AGENT_RELAY_KEY` / `AGENT_RELAY_SELF_CHAIN`,
+  `AGENT_RELAY_PLATFORM`, and the per-turn `AGENT_RELAY_SELF_CHAIN` plus exactly one of
+  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID` (row id for this turn),
   because the config file cannot say where it lives. The README's config tables are the
   inventory; a new key lands there in the same commit.
 - **`bun test` green before a push.** `bun run e2e` green when the change touches

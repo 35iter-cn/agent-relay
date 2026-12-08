@@ -2618,23 +2618,28 @@ test("TC-ST33 six hours in, a stuck loop round is parked as E5002 in the system 
   assert.match(next.inbound.text, /先只看 Slack/);
 });
 
-test("TC-WK2 an rpc worker learns its conversation key from AGENT_RELAY_KEY", async () => {
+test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY", async () => {
   const seen = [];
   const previous = process.env.AGENT_RELAY_PLATFORM;
   process.env.AGENT_RELAY_PLATFORM = "fake";
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
   try {
     const { core } = harness({
       spawn: (bin, args, options) => (seen.push(options?.env ?? {}), fakeRpcChild({ answer: "好" })),
       adapterOverrides: { worker: "pi", workerMode: "rpc" },
+      deps: { db },
     });
-    await core.handle(inbound());
+    await core.handle(inbound({ key, session: key, replyTo: "1796633842.660939", messageId: "1796633842.660939" }));
     await tick();
   } finally {
     if (previous === undefined) delete process.env.AGENT_RELAY_PLATFORM;
     else process.env.AGENT_RELAY_PLATFORM = previous;
   }
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].AGENT_RELAY_KEY, "th-abc");
+  assert.equal(seen[0].AGENT_RELAY_KEY, undefined);
+  assert.ok(seen[0].AGENT_RELAY_CONVERSATION_ID, "conversation row id is injected");
+  assert.equal(seen[0].AGENT_RELAY_LOOP_ROUND_ID, undefined);
   assert.equal(seen[0].AGENT_RELAY_PLATFORM, "fake");
 });
 
