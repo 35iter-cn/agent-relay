@@ -2190,6 +2190,60 @@ test("TC-EQ2 the same zero-frame turn without a reason is still an empty answer"
   assert.equal(job.code, "E3001");
 });
 
+// The grok shape, smallest possible: a real ACP handshake whose prompt result is the
+// vendor's stopReason and whose turn carries no content at all.
+function fakeGrokAcpChild(stopReason = "rate_limit") {
+  const child = new EventEmitter();
+  child.pid = 777001;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.written = [];
+  child.stdin = {
+    writable: true,
+    write: (chunk) => {
+      const msg = JSON.parse(String(chunk).trim());
+      child.written.push(msg);
+      const reply = (result) => child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n`);
+      queueMicrotask(() => {
+        if (msg.method === "initialize") return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } } });
+        if (msg.method === "authenticate") return reply({});
+        if (msg.method === "session/new") return reply({ sessionId: "sess-quota" });
+        if (msg.method === "session/load") return reply({ sessionId: msg.params?.sessionId ?? "sess-quota" });
+        if (msg.method === "session/prompt") return reply({ stopReason });
+        if (msg.method === "session/close") return reply({});
+      });
+    },
+  };
+  child.kill = () => child.emit("exit", 0, null);
+  return child;
+}
+
+test("TC-EQ5 grok's own ACP path ends the round as E3003", async () => {
+  const child = fakeGrokAcpChild("rate_limit");
+  const { core, replies } = harness({
+    adapterOverrides: { worker: "pi", workerMode: "rpc", piBin: "grok" },
+    deps: { spawn: () => child },
+  });
+  await core.handle(inbound({ text: "还有额度吗" }));
+  await tick();
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* 这个 Agent 的额度用尽了$/m, "grok's rate_limit is billed as E3003 through the pool, not as an empty answer");
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(job.code, "E3003");
+});
+
+test("TC-EQ4 a harness that fails for any other reason still ends E3001", async () => {
+  // opencode reports every failure as `error`; that must not borrow the quota code.
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false, settleStopReason: "error" });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(child.prompted, 2, "a plain failure is still worth one retry");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(job.code, "E3001");
+  assert.equal(job.status, "failed");
+});
+
 test("TC-ST20 NOOP is text, so a quiet answer is never retried", async () => {
   const child = fakeRpcChild({ answer: "NOOP" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
