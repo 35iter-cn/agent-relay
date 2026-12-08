@@ -59,6 +59,9 @@ export function loadState(db) {
       lateMs: row.late_ms,
       elapsedMs: row.elapsed_ms,
       answer: row.answer ?? undefined,
+      waitFor: row.wait_for ?? undefined,
+      retryAt: row.retry_at ? iso(row.retry_at) : undefined,
+      waitLoggedAt: row.wait_logged_at ? iso(row.wait_logged_at) : undefined,
       deliveryError: row.delivery_error ?? undefined,
       deliveryRetryAt: row.delivery_retry_at ? iso(row.delivery_retry_at) : undefined,
       noop: Boolean(row.noop),
@@ -111,7 +114,7 @@ export function loadState(db) {
   for (const [id, job] of Object.entries(jobs)) {
     if (job.inbound?.dedupeId) state.seen[job.inbound.dedupeId] = id;
     if (job.inbound?.name) state.seen[job.inbound.name] = id;
-    if (job.status === "running" && job.key && state.convs[job.key]) state.convs[job.key].activeJob = id;
+    if (["running", "retrying", "answered"].includes(job.status) && job.key && state.convs[job.key]) state.convs[job.key].activeJob = id;
   }
 
   const notices = {};

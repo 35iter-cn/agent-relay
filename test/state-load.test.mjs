@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
 import { loadState } from "../src/state/load.mjs";
+import { ensureConversation, ensureThread, saveJob } from "../src/state/write.mjs";
+
+const freshDb = () => openStateDb(":memory:");
 import { openStateDb } from "../src/state/db.mjs";
 
 const SCRIPT = new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url).pathname;
@@ -46,4 +49,20 @@ test("TC-DB33 the in-memory state can be rebuilt from the rows", () => {
   assert.equal(state.jobs["job-2"].key, "intake-slack-r7");
   assert.equal(state.loops["intake-slack"].cron, "0 9 * * *");
   assert.equal(state.loops["intake-slack"].state, "armed");
+});
+
+test("TC-DB34 a turn in retry still holds its conversation after a reload", () => {
+  const db = freshDb();
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", at: Date.now() });
+  const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: Date.now() });
+  const job = { id: "job-41", kind: "conversation", status: "running", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), inbound: { text: "t", rootText: "t", dedupeId: "d41", channel: "C0" } };
+  saveJob(db, job, { conversationId: cid });
+  job.status = "retrying";
+  job.deliveryRetryAt = new Date(Date.now() + 60_000).toISOString();
+  job.waitFor = "settled";
+  saveJob(db, job);
+  const state = loadState(db);
+  assert.equal(state.convs["slack-1796633842660939-pi"].activeJob, "job-41", "retrying 也占着会话");
+  assert.equal(state.jobs["job-41"].deliveryRetryAt, job.deliveryRetryAt);
+  assert.equal(state.jobs["job-41"].waitFor, "settled");
 });
