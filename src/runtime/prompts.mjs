@@ -101,9 +101,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      // 有 id 才多一行；没有就整行不出现，旧提示词一字不变
-      schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（schedule 时用 --conversation <id>）` : "",
-      round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（schedule 时用 --loop-round <id>）` : "",
+      // 有 id 才多一行；schedule 从环境取目标，这里只展示身份，不教 flag
+      schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
+      round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（已在环境里，schedule 无需再传目标）` : "",
       thread_read: threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),
       ...(extra ?? {}),

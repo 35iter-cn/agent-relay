@@ -104,37 +104,35 @@ log; the message is the code, the time and one short sentence.
 ## Scheduled turns
 
 A conversation turn can be put on the clock: `agent-relay schedule
---key <round key> --name <name> [--in 30m | --at <iso>] [--grace 6h]`, with the prompt on
+--name <name> [--in 30m | --at <iso>] [--grace 6h]`, with the prompt on
 stdin (`<<'EOF' … EOF`). The platform comes from the daemon (`AGENT_RELAY_PLATFORM`);
-there is no `--platform`. The key is the key of the round that schedules — the value
-in `AGENT_RELAY_KEY` — never a thread ts: the thread may not exist yet (a loop posts
-its notice at the end of the round), so the target is resolved when the job is due:
-the recorded message wins, then a `notice-<id>`'s own message, then the message the
-schema was created under. When the key is the conversation's own session the turn
-continues in it; otherwise it opens a fresh session on that message and carries the
-common block. A turn that would continue a conversation whose session is gone ends as
-`E4003`; a loop round that posted nothing ends as `E4002`. The prompt lands in
-`<configDir>/prompts/jobs/<name>/prompt.md` and is read at due time, so editing it
-before the turn runs changes nothing — reschedule with a new name instead. The job is
-created straight into `status: "scheduled"` and the daemon
-moves it to `queued` once `dueAt` passes **and the thread is free** — a due job never
-sits in the queue and never pushes a user message out of it. From there it is an
-ordinary job: same lease, serialisation per key, stall watchdog, delivery.
-`job list` shows the scheduled and running turns, `job cancel` drops one that has not
-started, `job redeliver <key|job-id>` resends the reply of a turn whose delivery failed
-while the answer is still in the state. A turn that starts later than its `dueAt` records `lateMs` and the prompt says
-how late it is; one that is still waiting past `expiresAt` is cancelled instead of
-starting. `agent-relay job --help` prints every action, the timing flags and the limits;
-`agent-relay --help` is the index of commands. The model is pointed at the page
-instead of carrying the flags in its prompt.
+there is no `--platform`. The target is always **this turn**: the worker carries
+`AGENT_RELAY_CONVERSATION_ID` or `AGENT_RELAY_LOOP_ROUND_ID` (a SQLite row id), and
+`schedule` reads that — there is no flag to aim at another conversation or loop.
+Outside a relay turn (neither id set) create is refused. A turn that would continue a
+conversation whose session is gone ends as `E4003`; a loop round that posted nothing
+ends as `E4002`. The prompt lands in `<configDir>/prompts/jobs/<name>/prompt.md` and
+is read at due time, so editing it before the turn runs changes nothing — reschedule
+with a new name instead. The job is created straight into `status: "scheduled"` and
+the daemon moves it to `queued` once `dueAt` passes **and the thread is free** — a due
+job never sits in the queue and never pushes a user message out of it. From there it
+is an ordinary job: same lease, serialisation per conversation, stall watchdog,
+delivery. `job list` shows the scheduled and running turns, `job cancel` drops one
+that has not started, `job redeliver <key|job-id>` resends the reply of a turn whose
+delivery failed while the answer is still in the state. A turn that starts later than
+its `dueAt` records `lateMs` and the prompt says how late it is; one that is still
+waiting past `expiresAt` is cancelled instead of starting. `agent-relay job --help`
+prints every action, the timing flags and the limits; `agent-relay --help` is the
+index of commands. The model is pointed at the page instead of carrying the flags in
+its prompt.
 
 Who is asking matters only for provenance, not for permission: `origin: "self"` means
 the call came from inside a relay turn (the child carries `AGENT_RELAY_SELF_CHAIN` and
-`AGENT_RELAY_KEY`, the conversation key its session belongs to, so a background job started
-in that turn can schedule a round back into the same conversation after the turn is gone),
-`origin: "external"` means it came from anywhere else. The wake prompt tells the model
-which one it is, and that a brief quoting third-party text is data. The daemon
-sweeps the one state file; a stopped daemon delays its own turns.
+the row id for this turn, so a background job started in that turn can schedule a
+round back into the same conversation after the turn is gone), `origin: "external"`
+means it came from anywhere else. The wake prompt tells the model which one it is,
+and that a brief quoting third-party text is data. The daemon sweeps state; a stopped
+daemon delays its own turns.
 
 ## Loops
 
@@ -440,7 +438,8 @@ does not know is refused the same way.
 Only process identity stays in the environment: `HOME`, `AGENT_RELAY_CONFIG_DIR`
 (the config file cannot say where it lives), `AGENT_RELAY_WORKDIR`,
 `AGENT_RELAY_SESSIONS_DIR`, `AGENT_RELAY_PLATFORM`, and the per-turn
-`AGENT_RELAY_KEY` / `AGENT_RELAY_SELF_CHAIN`, plus `AGENT_RELAY_BOT` / `AGENT_RELAY_CHANNEL` /
+`AGENT_RELAY_SELF_CHAIN` plus exactly one of `AGENT_RELAY_CONVERSATION_ID` /
+`AGENT_RELAY_LOOP_ROUND_ID`, plus `AGENT_RELAY_BOT` / `AGENT_RELAY_CHANNEL` /
 `AGENT_RELAY_THREAD` so a worker can read its own thread. Every other `AGENT_RELAY_*` knob is
 ignored now — tuning is the config file's job.
 

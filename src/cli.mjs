@@ -320,7 +320,7 @@ export async function requestRestartAll(config, flags, deps = {}) {
       return { refused: "wait-invalid" };
     }
   }
-  const by = process.env.AGENT_RELAY_KEY ?? "";
+  const by = process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "";
   const lines = [];
   let code = 0;
   let sent = null;
@@ -424,7 +424,7 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
     let line = "";
     let sent = null;
     try {
-      sent = await dispatch(config, { op: "restart-cancel", by: process.env.AGENT_RELAY_KEY ?? "" });
+      sent = await dispatch(config, { op: "restart-cancel", by: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "" });
     } catch (error) {
       sent = { delivered: false };
     }
@@ -521,9 +521,9 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
     return;
   }
   if (action !== "create") return refuse("unknown-verb");
-  const key = typeof flags.key === "string" ? flags.key : "";
-  const conversationId = Number.isFinite(Number(flags.conversation)) ? Number(flags.conversation) : null;
-  const targetRoundId = Number.isFinite(Number(flags["loop-round"])) ? Number(flags["loop-round"]) : null;
+  // 目标只从本轮 spawn 注入的 env 取：schedule 只给当前会话/轮回排，不接受 CLI 传别的 id
+  const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID)) ? Number(env.AGENT_RELAY_CONVERSATION_ID) : null;
+  const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID)) ? Number(env.AGENT_RELAY_LOOP_ROUND_ID) : null;
   const name = jobCancelName(flags, []);
   if (!active) return refuse("bad-platform");
   if (!conversationId && !targetRoundId) return refuse("missing-target");
@@ -549,7 +549,6 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
     op: "schedule",
     conversationId,
     targetRoundId,
-    key,
     name,
     prompt,
     dueAt,
@@ -729,7 +728,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
         cron,
         title,
         botId,
-        createdBy: process.env.AGENT_RELAY_KEY ?? null,
+        createdBy: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || null,
       },
     );
     return;

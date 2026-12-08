@@ -532,9 +532,9 @@ test("TC-P15 the restart entry says the command waits, not the model", () => {
 
 test("TC-P16 the schedule hints appear only when an id was supplied", () => {
   const withId = render("slack", "conversation", { extra: { conversation_id: "42", loop_round_id: "" } });
-  assert.match(withId, /conversation id：42（schedule 时用 --conversation/);
+  assert.match(withId, /conversation id：42（已在环境里，schedule 无需再传目标）/);
   const withoutId = render("slack", "conversation", {});
   assert.doesNotMatch(withoutId, /conversation id：/);
   const loop = render("slack", "loop", { loop: { id: "signals-slack", round: 3 }, extra: { loop_round_id: "77" } });
-  assert.match(loop, /loop round id: 77（schedule 时用 --loop-round/);
+  assert.match(loop, /loop round id: 77（已在环境里，schedule 无需再传目标）/);
 });

@@ -78,10 +78,11 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(overview, /unique for good/);
   assert.match(overview, /steer this body into a round already running/);
   assert.match(overview, /default 6h/);
-  assert.match(overview, /--conversation <id>/);
-  assert.match(overview, /--loop-round <id>/);
+  assert.match(overview, /AGENT_RELAY_CONVERSATION_ID or AGENT_RELAY_LOOP_ROUND_ID/);
   assert.match(overview, /example:/);
-  assert.doesNotMatch(overview, /--key /, "schedule targets a row id, not a conversation key");
+  assert.doesNotMatch(overview, /--key /, "schedule has no conversation key flag");
+  assert.doesNotMatch(overview, /--conversation/, "target comes from the environment, not a flag");
+  assert.doesNotMatch(overview, /--loop-round/, "target comes from the environment, not a flag");
   assert.doesNotMatch(overview, /--platform/, "the platform comes from the daemon, never from a flag");
   assert.doesNotMatch(overview, /do not exist/);
 });
@@ -187,7 +188,7 @@ test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async (
   process.exitCode = 0;
   let code = null;
   try {
-    await handleScheduleCommand(["--conversation", "42", "--name", "n1"], config, () => {}, { env: {} });
+    await handleScheduleCommand(["--name", "n1"], config, () => {}, { env: {} });
     code = process.exitCode;
   } finally {
     process.stdout.write = stdout;
@@ -197,4 +198,29 @@ test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async (
   assert.equal(code, 3, "a schedule outside a daemon turn is refused");
   assert.match(out.join(""), /refused: bad-platform/);
   assert.doesNotMatch(scheduleHelp(), /--platform/, "no flag can carry a platform");
+});
+
+test("TC-SJ21 schedule without a row id in the env is refused as missing-target", async () => {
+  const config = makeConfig();
+  const sent = [];
+  const dispatch = async (_cfg, command) => (sent.push(command), { delivered: true, result: { ok: true } });
+  const out = [];
+  const write = (chunk) => (out.push(String(chunk)), true);
+  const stdout = process.stdout.write;
+  const stderr = process.stderr.write;
+  process.stdout.write = write;
+  process.stderr.write = write;
+  process.exitCode = 0;
+  try {
+    await handleScheduleCommand(["--name", "n1"], config, () => {}, {
+      sendCommand: dispatch,
+      env: { AGENT_RELAY_PLATFORM: "slack" },
+    });
+  } finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+    process.exitCode = 0;
+  }
+  assert.match(out.join(""), /refused: missing-target/);
+  assert.equal(sent.length, 0);
 });

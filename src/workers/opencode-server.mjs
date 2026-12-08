@@ -81,7 +81,7 @@ export function createOpencodeServerManager({
   const id = `opencode-server-${randomUUID().slice(0, 8)}`;
   /** Turn env is per-key; the server process is per-bot, so per-turn identity must not leak in. */
   const serverEnv = { ...process.env, ...env };
-  for (const name of ["AGENT_RELAY_KEY", "AGENT_RELAY_SELF_CHAIN", "AGENT_RELAY_CHANNEL", "AGENT_RELAY_THREAD"]) delete serverEnv[name];
+  for (const name of ["AGENT_RELAY_KEY", "AGENT_RELAY_CONVERSATION_ID", "AGENT_RELAY_LOOP_ROUND_ID", "AGENT_RELAY_SELF_CHAIN", "AGENT_RELAY_CHANNEL", "AGENT_RELAY_THREAD"]) delete serverEnv[name];
 
   /** Sessions relay created or resumed. Child and TUI sessions are never in here. */
   const ownedSessions = new Set();
