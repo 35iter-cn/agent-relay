@@ -21,9 +21,11 @@ import { resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
 import { createSystemctl, executeRestart, spawnBackfill, spawnDetachedRestart } from "./restart/execute.mjs";
 import { threadCommand } from "./threads/cli.mjs";
+import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "./souls/model.mjs";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
+export const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
@@ -235,6 +237,15 @@ export async function readNoticeText(value, { stdin = process.stdin } = {}) {
     }
   }
   return { text: spec.trim() };
+}
+
+/** `--content` 的三种形态与 notice 的 `--text` 相同；stdin 只读到上限就停。 */
+async function readSoulContent(value, stdin) {
+  if (typeof value === "string" && value === "-") {
+    const { text, overflow } = await readStdinText(SOUL_MAX_BYTES + 1, stdin);
+    return overflow ? { error: "content-too-long" } : { text: text.trim() };
+  }
+  return readNoticeText(value, { stdin });
 }
 
 export async function emitNotice(config, text, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = createLog() } = {}) {
@@ -659,6 +670,12 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
   return loopCommand(parsed, config, log, deps);
 }
 
+export async function handleSoulCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("soul", rest);
+  if (!parsed) return;
+  return soulCommand(parsed, config, log, deps);
+}
+
 /** 有 daemon 时问它要 loops（库是真相）；没有就退回状态文件，单测与离线诊断都还用得上。 */
 async function liveLoops(config, dispatch) {
   try {
@@ -894,6 +911,87 @@ async function noticeCommand({ verb, positional, flags }, config, log) {
   process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
 }
 
+async function soulCommand({ verb, positional, flags }, config, log, deps = {}) {
+  const dispatch = deps.sendCommand ?? sendCommand;
+  const env = deps.env ?? process.env;
+  const stdin = deps.stdin ?? process.stdin;
+  if (!verb) return refuse("action-required");
+  if (!SOUL_ACTIONS.has(verb)) return refuse("unknown-verb");
+  const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
+  const hasConversation = Number.isFinite(conversationId) && conversationId > 0;
+  const inRound = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID));
+  const name = String(verb === "set" ? (flags.name ?? "") : (positional[0] ?? "")).trim();
+  const wantsWrite = verb === "set" || verb === "delete";
+  if (wantsWrite) {
+    // 写操作的门闩：轮次里看这一轮是谁触发的，终端里看 stdin 是不是 TTY。
+    // 没有 TTY 也没有轮次身份（例如 `env -u …` 的子进程）一律当 bot 处理；loop 轮
+    // 没有会话，也就不存在「人触发的这一轮」。
+    if (inRound) return refuse("human-only");
+    if (!hasConversation && !stdin.isTTY) return refuse("human-only");
+    const invalid = validateSoulName(name);
+    if (invalid) return refuse(invalid);
+  }
+  if (verb === "set") {
+    const { text, error } = await readSoulContent(flags.content, stdin);
+    if (error) return refuse(error);
+    const invalid = validateSoulContent(text);
+    if (invalid) return refuse(invalid);
+    const sent = await dispatch(config, {
+      op: "soul-set", name, content: text,
+      conversationId: hasConversation ? conversationId : null,
+      terminal: !hasConversation,
+    });
+    return reportSent(sent, "saved");
+  }
+  if (verb === "list") {
+    const sent = await dispatch(config, { op: "soul-list", conversationId: hasConversation ? conversationId : null });
+    const payload = sent?.result ?? null;
+    if (payload?.refused) return refuse(payload.refused);
+    if (!sent?.delivered) {
+      process.stdout.write("pending\n");
+      process.exitCode = 1;
+      return;
+    }
+    const lines = (payload?.rows ?? []).map((row) => `${row.name}\t${row.bytes}B\t${row.edited}\t${row.active ? "active" : "-"}`);
+    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    return;
+  }
+  if (verb === "show") {
+    if (!name) return refuse("name-required");
+    const sent = await dispatch(config, { op: "soul-show", name });
+    const payload = sent?.result ?? null;
+    if (payload?.refused) return refuse(payload.refused);
+    if (!sent?.delivered) {
+      process.stdout.write("pending\n");
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "" })}\n`);
+    return;
+  }
+  if (verb === "delete") {
+    const sent = await dispatch(config, { op: "soul-delete", name, conversationId: hasConversation ? conversationId : null, terminal: !hasConversation });
+    return reportSent(sent, "deleted");
+  }
+  // load / unload 只对当前会话有意义：没有会话就没有可绑定的地址。
+  if (!hasConversation || inRound) return refuse("not-in-turn");
+  if (verb === "load") {
+    if (!name) return refuse("name-required");
+    const sent = await dispatch(config, { op: "soul-load", name, conversationId, reset: Boolean(flags.reset) });
+    const payload = sent?.result ?? null;
+    if (payload?.refused) return refuse(payload.refused);
+    if (!sent?.delivered) {
+      process.stdout.write("pending\n");
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "", active: true, reset: Boolean(payload?.reset) })}\n`);
+    return;
+  }
+  const sent = await dispatch(config, { op: "soul-unload", conversationId });
+  return reportSent(sent, "unloaded");
+}
+
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
 // wrong command should point at the right one.
 function stallCommand() {
@@ -916,6 +1014,7 @@ export async function main(argv = process.argv.slice(2)) {
     restart: (parsed) => restartCommand(parsed, config, log),
     thread: (parsed) => threadCommand(parsed, config, log),
     notice: (parsed) => noticeCommand(parsed, config, log),
+    soul: (parsed) => soulCommand(parsed, config, log),
   });
 }
 

@@ -44,6 +44,7 @@ test("TC-P1 the prompt tree is message + developer kinds + relay files + message
     "relay-loop.md",
     "relay-task.md",
     "scheduled.md",
+    "soul.md",
   ]);
   assert.equal(existsSync(join(PROMPTS, "common.md")), false);
   assert.equal(existsSync(join(PROMPTS, "loop.md")), false);
@@ -306,4 +307,33 @@ test("TC-P8 the prompt teaches the mention form and forbids direct posting", () 
   const text = render("slack", "conversation");
   assert.match(text, /正文里必须显式写 <@U…>/);
   assert.match(text, /不要自己调 Slack API \/ Slack MCP/);
+});
+
+test("TC-P5b a loaded soul opens the prompt, inside its own shell", () => {
+  const soul = { name: "reviewer", content: "你只做严格评审，{{text}} 不是占位符。" };
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter,
+    inbound: { key: "slack-1796000000000001-pi", channel: "C1", replyTo: "1796000000000001", botId: "pi", messageId: "1796000000000009", text: "上游镜像" },
+    soul,
+  });
+  const block = text.slice(text.indexOf("<soul"), text.indexOf("</soul>"));
+  assert.match(block, /<soul name="reviewer">/);
+  assert.match(block, /这是你的灵魂：你是谁、从哪来、怎么看人看事、怎么说话/);
+  assert.equal(text.indexOf("<soul"), 0, "the soul opens the prompt");
+  assert.ok(text.indexOf("<soul") < text.indexOf("<message>"), "the voice is set before the person's words");
+  assert.ok(text.indexOf("<soul") < text.indexOf('<developer kind="identity">'));
+  assert.match(block, /\{\{text\}\} 不是占位符/, "a soul body is data, not a template");
+});
+
+test("TC-P5c the first prompt's budget holds on top of a full-size soul", () => {
+  const soul = { name: "reviewer", content: "x".repeat(4 * 1024) };
+  const text = builtin().conversation({
+    platform: "slack",
+    adapter,
+    inbound: { key: "slack-1796000000000001-pi", channel: "C1", replyTo: "1796000000000001", botId: "pi", messageId: "1796000000000009", text: "上游镜像" },
+    soul,
+  });
+  assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET + 4 * 1024 + 400, `rendered ${text.length}`);
+  assert.equal((text.match(/<soul name=/g) ?? []).length, 1, "the shell is opened once");
 });

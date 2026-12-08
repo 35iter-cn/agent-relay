@@ -45,6 +45,21 @@ import { openStateDb } from "../state/db.mjs";
 import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
 import { addressKey, addressOfJob } from "../state/address.mjs";
 import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import {
+  clearSoulReset,
+  conversationNeedsSoulReset,
+  conversationSoulId,
+  conversationsUsingSoul,
+  deleteSoul,
+  listSouls,
+  markSoulReload,
+  setConversationSoul,
+  soulById,
+  soulByName,
+  soulForConversation,
+  upsertSoul,
+} from "../state/souls.mjs";
+import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../souls/model.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -890,6 +905,9 @@ export function createCore({ adapter, config, deps = {} }) {
           const outcome = await redeliver(command);
           appendLog({ event: "command-redeliver", ...outcome });
           result = { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("soul-")) {
+          const outcome = applySoulCommand(command);
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("loop-")) {
           const outcome = await applyLoopCommand(command);
           appendLog({ event: command.op, ...outcome });
@@ -969,7 +987,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
     const round = db && job.loop ? roundFor(db, job.loop.id, job.loop.round) : null;
     const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
-    const base = { adapter, inbound, extra };
+    // 身份只在会话的首轮进 prompt：绑定时已经强制换过 session，后续轮它还在上下文里。
+    const soul = full && db && conversationId != null ? soulForConversation(db, conversationId) : null;
+    const base = { adapter, inbound, extra, soul };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
@@ -979,7 +999,55 @@ export function createCore({ adapter, config, deps = {} }) {
     return prompts.conversation(base);
   }
 
+  /**
+   * 换身份要在下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把
+   * 还活着的 worker 关掉——否则 acquireWorker 会直接复用它，旧身份继续在上下文里。
+   * 关闭放在轮次开始时，不打断正在回答的那一轮。
+   */
+  async function resetConversationSession(job, entry) {
+    const conversationId = db ? conversationIdForKey(db, job.key) : null;
+    if (conversationId == null) return false;
+    const worker = mapGet(workers, job.key, job);
+    if (worker && !worker.exited()) {
+      try {
+        await worker.close();
+      } catch (error) {
+        log("warn", "soul-reset-close", String(error?.message ?? error));
+      }
+    }
+    mapDelete(workers, job.key, job);
+    mapDelete(children, job.key, job);
+    // A pooled harness indexes the live session by key too; a stale entry would hand the
+    // old session straight back to acquirePooledSession.
+    mapDelete(poolByKey, job.key, job);
+    if (entry) {
+      entry.harnessSessionId = null;
+      entry.harnessSessionFile = null;
+    }
+    setAgentSession(db, conversationId, null);
+    clearSoulReset(db, conversationId);
+    appendLog({ event: "soul-reset", key: job.key, conversation: conversationId });
+    return true;
+  }
+
+  /** 到点时先把该换的会话换掉，再进入这一轮；没到点就直接跑。 */
+  function prepareTurn(job, entry) {
+    if (!db) return null;
+    // schedule / wake 是「续上一个会话」的轮次：它们不承载换身份，也不该因为换身份
+    // 变成冷启动（#135 之后 scheduled 没有冷 prompt）。切换落到下一条普通消息上。
+    if (isScheduledLike(job) || kindOf(job) === "loop") return null;
+    const conversationId = conversationIdForKey(db, job.key);
+    if (conversationId == null || !conversationNeedsSoulReset(db, conversationId)) return null;
+    return resetConversationSession(job, entry);
+  }
+
   function execute(job, entry) {
+    const ready = prepareTurn(job, entry);
+    if (ready && typeof ready.then === "function") return ready.then(() => runTurn(job, entry));
+    return runTurn(job, entry);
+  }
+
+  function runTurn(job, entry) {
     const inbound = runtimeInbound(job);
     const full = !sessionBound(entry);
     if (isScheduledLike(job) || kindOf(job) === "loop") {
@@ -3234,8 +3302,93 @@ export function createCore({ adapter, config, deps = {} }) {
     return started;
   }
 
-  async function applyLoopCommand(command) {
+  /**
+   * 谁在调用：轮次里看这一轮 job 的 author_type，终端里只认 command.terminal（CLI 已经
+   * 验过 stdin 是 TTY）。没有库、会话不存在、或会话里没有正在跑的轮次，都不是一次
+   * 合法的写入。
+   */
+  function soulCaller(command) {
+    const conversationId = Number(command.conversationId);
+    if (Number.isFinite(conversationId) && conversationId > 0) {
+      const row = conversationById(db, conversationId);
+      if (!row) return { refused: "not-in-turn" };
+      const job = db
+        .query(`SELECT author_type, bot_id FROM jobs
+                 WHERE conversation_id = ? AND status IN ('running','retrying','answered')
+                 ORDER BY id DESC LIMIT 1`)
+        .get(conversationId);
+      if (!job) return { refused: "not-in-turn" };
+      return { conversationId, human: String(job.author_type ?? "") === "human", botId: job.bot_id ?? row.bot_id };
+    }
+    if (command.terminal === true) return { conversationId: null, human: true, botId: "terminal" };
+    return { refused: "human-only" };
+  }
+
+  /**
+   * soul 的六个动作。写操作在 daemon 侧再验一次人：CLI 的门闩只证明「它是终端」或
+   * 「它带着某一轮的 id」，不证明那一轮是人触发的。
+   */
+  function applySoulCommand(command) {
     const op = String(command.op ?? "");
+    if (!db) return { op, refused: "no-state" };
+    const caller = soulCaller(command);
+    if (caller.refused) return { op, refused: caller.refused };
+    if (op === "soul-set") {
+      if (!caller.human) return { op, refused: "human-only" };
+      const name = String(command.name ?? "");
+      const refused = validateSoulName(name) ?? validateSoulContent(command.content);
+      if (refused) return { op, refused };
+      const soul = upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
+      const reload = soul.created || !soul.changed ? [] : markSoulReload(db, soul.id);
+      appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
+      return { op, name, created: soul.created, reload };
+    }
+    if (op === "soul-list") {
+      const activeId = caller.conversationId == null ? null : conversationSoulId(db, caller.conversationId);
+      const rows = listSouls(db).map((row) => ({
+        name: row.name,
+        bytes: Buffer.byteLength(row.content),
+        edited: isoAt(row.updated_at),
+        active: activeId != null && row.id === activeId,
+      }));
+      return { op, rows };
+    }
+    if (op === "soul-show") {
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      return { op, name: row.name, content: row.content };
+    }
+    if (op === "soul-delete") {
+      if (!caller.human) return { op, refused: "human-only" };
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      const inUse = conversationsUsingSoul(db, row.id);
+      if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
+      deleteSoul(db, row.id);
+      appendLog({ event: "soul-delete", name: row.name });
+      return { op, name: row.name };
+    }
+    if (op === "soul-load") {
+      if (caller.conversationId == null) return { op, refused: "not-in-turn" };
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      const current = conversationSoulId(db, caller.conversationId);
+      if (current === row.id && command.reset !== true) return { op, name: row.name, content: row.content, reset: false };
+      setConversationSoul(db, caller.conversationId, row.id);
+      appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
+      return { op, name: row.name, content: row.content, reset: true };
+    }
+    if (op === "soul-unload") {
+      if (caller.conversationId == null) return { op, refused: "not-in-turn" };
+      if (conversationSoulId(db, caller.conversationId) == null) return { op, refused: "no-soul" };
+      setConversationSoul(db, caller.conversationId, null);
+      appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
+      return { op, reset: true };
+    }
+    return { op, refused: "unknown-command" };
+  }
+
+  async function applyLoopCommand(command) {    const op = String(command.op ?? "");
     const loops = state.loops;
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {

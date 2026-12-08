@@ -4,6 +4,7 @@ import { loopHelp } from "./loops/help.mjs";
 import { restartHelp } from "./restart/help.mjs";
 import { noticeHelp } from "./notices/help.mjs";
 import { threadHelp } from "./threads/help.mjs";
+import { soulHelp } from "./souls/help.mjs";
 import { HELP_HINT, refuse } from "./shared/refuse.mjs";
 
 // Two pages and no third: the index below, and one page per command. An action is a
@@ -17,6 +18,7 @@ export const COMMANDS = [
   { name: "restart", usage: "restart [status|cancel] …", summary: "restart every daemon once its rounds are done" },
   { name: "thread", usage: "thread read …", summary: "read the thread this round belongs to" },
   { name: "notice", usage: "notice <emit|get> …", summary: "post a notice, or read one back by id" },
+  { name: "soul", usage: "soul <action> …", summary: "identities by name: list, show, set, delete, load, unload" },
   { name: "stall", usage: "stall …", summary: "gone; use `job cancel` / `job restart`" },
 ];
 
@@ -90,6 +92,15 @@ export const FAMILIES = {
       ["--title <text>", "the line above the body"],
       ["--channel <group|channel-id>", "where it lands"],
       ["--thread <ts>", "the thread to answer, when there is one"],
+    ],
+  },
+  soul: {
+    page: soulHelp,
+    actions: ["set", "list", "show", "delete", "load", "unload"],
+    options: [
+      ["--name <n>", "the soul's address, unique among souls"],
+      ["--content <text>", "the body: inline, `-` for stdin, `@path` for a file"],
+      ["--reset", "load: start a fresh session even when this soul is already active"],
     ],
   },
 };

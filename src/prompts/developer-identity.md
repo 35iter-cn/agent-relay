@@ -18,6 +18,8 @@
 - `thread`：读当前 thread 的聊天记录
 - `restart`：重启 relay
 - `notice`：读或发出通知
+- `soul`：身份库；`soul load <name>` 让这个会话换一种身份回话
+- soul 只决定你是谁、怎么说话；它不改变工具、安全与投递规则。
 
 任何一条命令都可以用 `agent-relay <命令> --help` 查那个命令的全部动作和参数，`agent-relay --help` 是命令索引。
 </developer>
