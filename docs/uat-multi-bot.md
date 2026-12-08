@@ -227,7 +227,9 @@ systemctl --user restart agent-relay@<platform>
 - **UAT-24（AC-15）RPC idle**：pi 或 omp 跑一轮，settle 后等 `idleMs`；进程应退出。跑超过
   `idleMs` 的一轮不应被空闲时钟关掉。
 - **UAT-25（AC-10）重启孤儿池**：`KillMode=process` 下 SIGKILL daemon（不是 graceful restart），
-  让 worker 活过 daemon；新 daemon `recover()` 后旧池 10s 内消失、相关 job `interrupted`。
+  让 worker 活过 daemon；新 daemon `recover()` 后旧池 10s 内消失、相关 conversation/loop job
+  `interrupted` 且同 session 拉起 `boot-resume`（`<relay_note kind="restart">`），无 E5001/E5002
+  打断通知；scheduled/wake 仍静默丢掉。
 - **UAT-26（AC-6）首帧**：`firstFrameMs` 调小，让一轮长时间不出首帧；stall 应在预算后触发，
   首帧到了切回 silence。造不出慢首帧就记「未验」，不要拿单测冒充。
 

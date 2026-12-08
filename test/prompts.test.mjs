@@ -218,7 +218,7 @@ test("TC-P10 every message the relay says is a code, not a prompt template", () 
 });
 
 test("TC-P11 the restart template still carries its own text", () => {
-  assert.match(builtin("/srv/relay-config").restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
+  assert.match(builtin("/srv/relay-config").restartPrompt(), /^<relay_note kind="restart">\n刚才被重启打断了/);
 });
 
 test("TC-P12 a user prompt directory overrides the built-in file", () => {
@@ -242,7 +242,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
-  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n上一轮被中断/);
+  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\n刚才被重启打断了/);
 });
 
 test("TC-P15 restart is listed like every other verb", () => {

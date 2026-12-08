@@ -945,7 +945,7 @@ function jobState({ status = "running", lease = null, parts = [], answer = null 
   return state;
 }
 
-test("TC-21 a restart reports an interrupted run instead of rerunning it", async () => {
+test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
   let spawned = 0;
   const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
   const { core, replies } = harness({
@@ -956,17 +956,19 @@ test("TC-21 a restart reports an interrupted run instead of rerunning it", async
     },
     deps: { readStartTicks: () => null, probeAlive: () => false },
   });
-  assert.equal(await core.recover(), 1);
-  assert.equal(spawned, 0, "an interrupted run is never rerun automatically");
-  assert.equal(replies.length, 1);
-  assert.match(replies[0].text, /^E5001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次被中止了$/);
+  assert.equal(await core.recover(), 2, "interrupt + one boot-resume successor");
+  assert.equal(spawned, 1, "the successor is drained onto a worker");
+  assert.equal(replies.length, 0, "no interrupt notice — the resume is the signal");
   const job = core.state.jobs["job-1"];
   assert.equal(job.status, "interrupted");
-  assert.equal(job.code, "E5001");
-  assert.equal(job.noticeSent, true);
+  assert.equal(job.noticeSent, false);
+  const resumed = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
+  assert.ok(resumed, "a boot-resume successor is queued");
+  assert.match(resumed.inbound.text, /The previous round was terminated/);
+  assert.equal(resumed.session, "fs-th-abc");
 
   assert.equal(await core.recover(), 0, "the second restart stays quiet");
-  assert.equal(replies.length, 1);
+  assert.equal(replies.length, 0);
 });
 
 test("TC-21g a job that finished in a crash window still loses its progress mark and receipts", async () => {
@@ -1010,9 +1012,10 @@ test("TC-21c recover still interrupts a job left by an earlier process", async (
     state,
     deps: { instanceId: "inst-1", readStartTicks: () => null, probeAlive: () => false },
   });
-  assert.equal(await core.recover(), 1);
+  assert.equal(await core.recover(), 2, "interrupt + boot-resume");
   assert.equal(core.state.jobs["job-1"].status, "interrupted");
-  assert.equal(replies.length, 1);
+  assert.equal(replies.length, 0, "no interrupt notice on boot");
+  assert.ok(Object.values(core.state.jobs).some((row) => row.auto === "boot-resume"));
 });
 
 test("TC-21d a dispatched job records the dispatching instance", async () => {
@@ -1065,13 +1068,14 @@ test("TC-21f one job that fails to settle does not leave the rest of recover unr
       stallGraceMs: 200,
     },
   });
-  assert.equal(await core.recover(), 1);
+  assert.equal(await core.recover(), 2, "job-2 interrupt + boot-resume; job-1 left alone");
   assert.equal(core.state.jobs["job-1"].status, "running", "the job that failed is left for the next restart");
   assert.equal(core.state.jobs["job-2"].status, "interrupted");
-  assert.equal(replies.length, 1);
+  assert.equal(replies.length, 0);
+  assert.ok(Object.values(core.state.jobs).some((row) => row.auto === "boot-resume" && row.key === "th-xyz"));
 });
 
-test("TC-22 a live orphan worker is stopped before the run is reported", async () => {
+test("TC-22 a live orphan worker is stopped before the run is resumed", async () => {
   const killed = [];
   let alive = true;
   const state = jobState({ lease: { pid: 4242, startTicks: "777", startedAt: 0 } });
@@ -1089,9 +1093,10 @@ test("TC-22 a live orphan worker is stopped before the run is reported", async (
   });
   await core.recover();
   assert.deepEqual(killed, [[-4242, "SIGTERM"]]);
-  assert.equal(replies.length, 1);
+  assert.equal(replies.length, 0, "no interrupt notice — resume carries the story");
   assert.equal(core.state.jobs["job-1"].status, "interrupted");
   assert.equal(core.state.jobs["job-1"].lease, null);
+  assert.ok(Object.values(core.state.jobs).some((row) => row.auto === "boot-resume"));
 });
 
 test("TC-22b an orphan that ignores SIGTERM is killed once the grace runs out", async () => {
