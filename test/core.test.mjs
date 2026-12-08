@@ -1827,7 +1827,7 @@ test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the 
   assert.notEqual(core.state.seen.b, "legacy");
 });
 
-function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false, turns = null } = {}) {
+function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, settleStopReason = null, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false, turns = null } = {}) {
   const child = new EventEmitter();
   child.pid = 888001;
   child.written = [];
@@ -1864,7 +1864,7 @@ function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "�
             child.stdout.emit("data", `${JSON.stringify({ type: "message_end", message: { role: "assistant", content, stopReason: frame.stopReason ?? "stop" } })}\n`);
           }
           streaming = false;
-          child.stdout.emit("data", `${JSON.stringify({ type: "agent_settled", aborted })}\n`);
+          child.stdout.emit("data", `${JSON.stringify({ type: "agent_settled", aborted, ...(settleStopReason ? { stopReason: settleStopReason } : {}) })}\n`);
         };
         if (hold) child.settle = settle;
         else setImmediate(settle);
@@ -2164,6 +2164,30 @@ test("TC-ST19 a retry that also ends empty still ends E3001, and only once", asy
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E3001");
   assert.ok(job.emptyRetryAt);
+});
+
+test("TC-EQ1 a harness that stops on rate_limit ends E3003, with no retry", async () => {
+  const child = fakeRpcChild({ turns: [{ text: null }], isStreaming: false, settleStopReason: "rate_limit" });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(child.prompted, 1, "a spent quota is not asked again");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* 这个 Agent 的额度用尽了$/m);
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E3003");
+  assert.equal(job.emptyRetryAt, null);
+});
+
+test("TC-EQ2 the same zero-frame turn without a reason is still an empty answer", async () => {
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "做点事" }));
+  await tick();
+  assert.equal(child.prompted, 2, "E3001 still retries once");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  const job = Object.values(core.state.jobs).at(-1);
+  assert.equal(job.code, "E3001");
 });
 
 test("TC-ST20 NOOP is text, so a quiet answer is never retried", async () => {
