@@ -236,8 +236,8 @@ systemctl --user restart agent-relay@<platform>
   不排第二轮、不重复回答。
 - **UAT-29（AC-16）pi 活跃 job 不被 idle 关**：settle 后立刻起一个 `sleep 150` 的 turn；过了 `idleMs`
   进程仍在，turn 正常结束。
-- **UAT-30（AC-16）pi 的 env 兜底**：pi 轮里 `thread read`（不带 flags）与 `schedule --key $AGENT_RELAY_KEY`
-  仍落到本 thread；这是单会话进程的兼容路径。
+- **UAT-30（AC-16）pi 的 env 兜底**：pi 轮里 `thread read`（不带 flags）仍落到本 thread；
+  `schedule` 用 prompt 里的 `--conversation <id>`（或 loop 的 `--loop-round <id>`），不再用 `--key`。
 - **UAT-31（AC-16）取消 pi job**：取消一个运行中的 pi job；停止通知出现，receipt/progress 摘干净。
 - **UAT-32（AC-16）omp 单轮 + idle**：omp 回一个 marker；settle 后等 `idleMs`，进程退出。
 
