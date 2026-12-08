@@ -68,8 +68,9 @@ function fakeOpencodeServer({ password = "pw-test-123", infoStatus = 200 } = {})
         if (payload.id && !String(payload.id).startsWith("ses")) {
           return Response.json({ _tag: "InvalidRequestError", message: "bad id" }, { status: 400 });
         }
-        const existing = state.sessions.get(payload.id);
-        const session = existing ?? { id: payload.id, parentID: payload.parentID ?? null, title: payload.title ?? null };
+        const id = payload.id ?? `ses_auto_${state.sessions.size + 1}`;
+        const existing = state.sessions.get(id);
+        const session = existing ?? { id, parentID: payload.parentID ?? null, title: payload.title ?? null };
         state.sessions.set(session.id, session);
         return Response.json({ data: session });
       }
@@ -151,7 +152,7 @@ test("TC-OS1 server startup parses URL/password, proves auth, creates the sessio
   }
 });
 
-test("TC-OS5 the worker factory defaults to HTTP, resumes by session id, and retires the opencode pool", async () => {
+test("TC-OS5 the worker factory resumes by session id when one is recorded, and retires the opencode pool", async () => {
   const server = fakeOpencodeServer();
   const spawner = fakeSpawner(server);
   try {
@@ -173,6 +174,30 @@ test("TC-OS5 the worker factory defaults to HTTP, resumes by session id, and ret
     assert.equal(isPoolableKind("grok"), true);
     assert.throws(() => createPoolFactory({ kind: "opencode" }), /pool kind not registered: opencode/);
     assert.equal(typeof createWorkerFactory({ kind: "opencode" }), "function");
+  } finally {
+    await resetOpencodeServerManagers();
+    server.stop();
+  }
+});
+
+test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async () => {
+  const server = fakeOpencodeServer();
+  const spawner = fakeSpawner(server);
+  try {
+    const facade = createOpencodeServerWorker({
+      bin: "opencode",
+      session: "th-abc",
+      cwd: "/tmp/opencode-server-os5b",
+      env: { AGENT_RELAY_BOT: "opencode" },
+      deps: { spawn: spawner.spawn },
+    });
+    const state = await facade.state();
+    assert.match(state.sessionId, /^ses_/);
+    const create = server.state.requests.find((row) => row.path === "/api/session");
+    const body = JSON.parse(create.body);
+    assert.equal(Object.hasOwn(body, "id"), false, "relay must not invent an id when the DB has none");
+    assert.equal(body.title, "th-abc");
+    assert.equal(server.state.sessions.get(state.sessionId).id, state.sessionId);
   } finally {
     await resetOpencodeServerManagers();
     server.stop();

@@ -42,7 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
-import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, touchLoop } from "../state/write.mjs";
+import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
 import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
@@ -1616,6 +1616,32 @@ export function createCore({ adapter, config, deps = {} }) {
     return conversationId != null ? { conversationId: Number(conversationId) } : {};
   }
 
+  /**
+   * harness 报回的会话句柄：内存投影 + 表行必须一起改。
+   * 有 db 时落到 conversations.agent_session_id 或 loop_rounds.agent_session_id；
+   * 只改内存会在重启后被 loadState 冲掉。
+   * @returns {boolean} 内存里的句柄是否刚被改写（用来决定要不要打 acp-session / pi-session 日志）
+   */
+  function recordHarnessSession(key, sessionId) {
+    if (!sessionId) return false;
+    if (!state.convs[key]) state.convs[key] = { session: key };
+    const changed = state.convs[key].harnessSessionId !== sessionId;
+    if (changed) {
+      state.convs[key].harnessSessionId = sessionId;
+      save();
+    }
+    if (!db) return changed;
+    const conversationId = conversationIdForKey(db, key);
+    if (conversationId) {
+      setAgentSession(db, conversationId, sessionId);
+      return changed;
+    }
+    const parsed = parseRoundKey(key);
+    const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+    if (round) setRoundAgentSession(db, round.id, sessionId);
+    return changed;
+  }
+
   function workerEnv(key, chain, botId, inbound, identity = {}) {
     const env = {
       ...process.env,
@@ -1667,10 +1693,7 @@ export function createCore({ adapter, config, deps = {} }) {
     workers.set(key, worker);
     children.set(key, worker);
     attachSessionDelivery(key, worker);
-    if (!state.convs[key]) state.convs[key] = { session: key };
-    if (state.convs[key].harnessSessionId !== opened.sessionId) {
-      state.convs[key].harnessSessionId = opened.sessionId;
-      save();
+    if (recordHarnessSession(key, opened.sessionId)) {
       appendLog({
         event: "acp-session",
         key,
@@ -1692,11 +1715,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const bot = adapter.bots?.[botId];
     const bin = bot?.worker?.bin ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
-    const resumeSessionId =
-      kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null
-      : kind === "pi" ? state.convs?.[key]?.harnessSessionId ?? session // pi resolves the id itself; the key is the fallback
-      : null;
-    const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
+    // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
+    // let the agent create one, then recordHarnessSession writes it back.
+    const resumeSessionId = state.convs?.[key]?.harnessSessionId ?? null;
 
     if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
       return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
@@ -1711,7 +1732,6 @@ export function createCore({ adapter, config, deps = {} }) {
       deps: { spawn, ...(deps.fetch ? { fetch: deps.fetch } : {}) },
       idleMs: workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),
-      ...(resumeSessionFile ? { resumeSessionFile } : {}),
     });
     workers.set(key, worker);
     children.set(key, worker);
@@ -1720,11 +1740,9 @@ export function createCore({ adapter, config, deps = {} }) {
     // 每种 harness 都在这里留下自己的句柄，之后只由 state 回答「这个会话有没有 harness 会话」：
     // pi 的 id 由 relay 指定（`--session-id <id ?? session>`），pi 报回来的不同就采纳它——
     // 不再按路径 `switch_session`，路径只给看门狗读 jsonl 用。
+    // 有 db 时句柄必须落到 conversations / loop_rounds；只改内存会在重启后丢失。
     const reportedId = snapshot?.sessionId ?? null;
-    if (reportedId && state.convs[key]?.harnessSessionId !== reportedId) {
-      if (!state.convs[key]) state.convs[key] = { session: key };
-      state.convs[key].harnessSessionId = reportedId;
-      save();
+    if (reportedId && recordHarnessSession(key, reportedId)) {
       if (kind === "pi") {
         appendLog({
           event: reportedId === resumeSessionId ? "pi-session" : "pi-session-adopted",
@@ -1736,6 +1754,7 @@ export function createCore({ adapter, config, deps = {} }) {
         appendLog({ event: "acp-session", key, sessionId: reportedId, resumed: Boolean(resumeSessionId), kind });
       }
     }
+    // sessionFile is observational (omp still reports it); resume no longer depends on it.
     if (snapshot?.sessionFile && state.convs[key]?.harnessSessionFile !== snapshot.sessionFile) {
       if (!state.convs[key]) state.convs[key] = { session: key };
       state.convs[key].harnessSessionFile = snapshot.sessionFile;
@@ -1744,7 +1763,7 @@ export function createCore({ adapter, config, deps = {} }) {
         event: kind === "omp" ? "omp-session" : "session-file",
         key,
         sessionFile: snapshot.sessionFile,
-        resumed: Boolean(resumeSessionFile),
+        resumed: Boolean(resumeSessionId),
         kind,
       });
     }

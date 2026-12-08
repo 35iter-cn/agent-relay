@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, touchLoop, touchThread } from "../src/state/write.mjs";
+import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/state/write.mjs";
 
 const now = Date.now();
 
@@ -157,6 +157,17 @@ test("TC-DB26 a round row is keyed by (loop, round) and points back at its job o
   const other = rememberRound(db, { loopId: "intake-slack", round: 6, jobId: "job-22", startedAt: now });
   assert.notEqual(other, first);
   assert.equal(db.query("SELECT count(*) c FROM loop_rounds").get().c, 2);
+});
+
+test("TC-DB34 setRoundAgentSession updates only that round's harness handle", () => {
+  const db = fresh();
+  ensureLoop(db, { id: "intake-slack", cron: "0 9 * * *", state: "armed" }, now);
+  const a = rememberRound(db, { loopId: "intake-slack", round: 1, startedAt: now });
+  const b = rememberRound(db, { loopId: "intake-slack", round: 2, startedAt: now });
+  assert.equal(setRoundAgentSession(db, a, "ses-round-1"), true);
+  assert.equal(db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(a).agent_session_id, "ses-round-1");
+  assert.equal(db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(b).agent_session_id, null, "另一轮不受影响");
+  assert.equal(setRoundAgentSession(db, a, null), true, "清空句柄也是允许的");
 });
 
 test("TC-DB27 ensureLoop provides the parent row a round needs, without overwriting", () => {

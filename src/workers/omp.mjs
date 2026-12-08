@@ -3,8 +3,9 @@ import { createRpcWorker, HANDSHAKE_MS } from "../runtime/worker-rpc.mjs";
 export { HANDSHAKE_MS };
 
 /**
- * OMP RPC worker: Pi-shaped RPC without `--session-id`.
- * Continuity is `switch_session({ sessionPath })` against `harnessSessionFile`.
+ * OMP RPC worker: Pi-shaped RPC.
+ * Continuity is `--session-id` when the DB already has one; otherwise omp creates
+ * a session and reports `sessionId` via get_state for the kernel to persist.
  */
 export function createOmpWorker({
   bin = "omp",
@@ -15,9 +16,12 @@ export function createOmpWorker({
   deps = {},
   handshakeMs = HANDSHAKE_MS,
   args = null,
-  /** Absolute path to a prior OMP session jsonl; omit to keep the process-created session. */
-  resumeSessionFile = null,
+  /** Prior omp session id from state; omit so omp creates a fresh one. */
+  resumeSessionId = null,
 } = {}) {
+  const launchArgs =
+    args ??
+    ["--mode", "rpc", "--auto-approve", ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : [])];
   const worker = createRpcWorker({
     bin,
     session,
@@ -26,17 +30,14 @@ export function createOmpWorker({
     log,
     deps,
     handshakeMs,
-    args: args ?? ["--mode", "rpc", "--auto-approve"],
+    resumeSessionId,
+    args: launchArgs,
   });
 
-  let sessionFile = resumeSessionFile ?? null;
+  let sessionFile = null;
   const ready = (async () => {
-    let state = await worker.state();
-    if (resumeSessionFile) {
-      await worker.command("switch_session", { sessionPath: resumeSessionFile });
-      state = await worker.state();
-    }
-    sessionFile = state?.sessionFile ?? resumeSessionFile ?? null;
+    const state = await worker.state();
+    sessionFile = state?.sessionFile ?? null;
     return state;
   })();
 

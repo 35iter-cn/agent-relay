@@ -3088,3 +3088,41 @@ test("TC-DB32 cancelling a queued turn ends its row too", async () => {
   const row = db.query("SELECT status, error_code FROM jobs WHERE id = ?").get(Number(queued.id.replace("job-", "")));
   assert.equal(row.status, "cancelled", "库里那一行也要结束");
 });
+
+test("TC-DB33 a finished turn writes the harness session id onto its conversation row", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  const { core } = harness({
+    spawn: () => fakeRpcChild({ sessionId: "ses-from-harness", answer: "好" }),
+    adapterOverrides: { worker: "pi", workerMode: "rpc" },
+    deps: { db },
+  });
+  assert.equal(await core.handle(inbound({ key, session: key, text: "写句柄", channel: "C0", replyTo: "1796633842.660939", messageId: "1796633842.660939" })), "accepted");
+  await tick();
+  assert.equal(core.state.convs[key].harnessSessionId, "ses-from-harness");
+  const row = db.query("SELECT agent_session_id FROM conversations").get();
+  assert.equal(row.agent_session_id, "ses-from-harness", "库行必须留下 harness 报回的 id，不能只改内存");
+});
+
+test("TC-DB35 a loop round writes its harness session id onto the round row", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  core.state.loops["loop-slack-1"] = {
+    id: "loop-slack-1",
+    prompt: "扫一轮",
+    cron: "*/10 * * * *",
+    state: "armed",
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+    lastRound: 0,
+    failStreak: 0,
+  };
+  assert.equal(await core.startDueLoops(), 1);
+  await tick();
+  await tick();
+  const key = "loop-slack-1-r1";
+  const remembered = core.state.convs[key]?.harnessSessionId;
+  assert.ok(remembered, "内存里要有句柄");
+  const round = db.query("SELECT agent_session_id FROM loop_rounds WHERE loop_id = 'loop-slack-1' AND round = 1").get();
+  assert.ok(round, "round 行要落库");
+  assert.equal(round.agent_session_id, remembered, "loop_rounds.agent_session_id 与内存句柄一致");
+});
