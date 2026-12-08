@@ -40,6 +40,14 @@ export function setAgentSession(db, conversationId, sessionId) {
   return result.changes === 1;
 }
 
+/** loop 轮自己的 harness 句柄；排程落回这轮时靠它续。 */
+export function setRoundAgentSession(db, roundId, sessionId) {
+  const id = Number(roundId);
+  const value = sessionId == null ? null : String(sessionId);
+  const result = db.query("UPDATE loop_rounds SET agent_session_id = ? WHERE id = ?").run(value, id);
+  return result.changes === 1;
+}
+
 /** 会话的 30 天时钟：只前进，不后退。 */
 export function touchThread(db, threadId, at = Date.now()) {
   db.query("UPDATE threads SET last_msg_at = max(IFNULL(last_msg_at,0), ?) WHERE id = ?").run(Number(at), Number(threadId));
