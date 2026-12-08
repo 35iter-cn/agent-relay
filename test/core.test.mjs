@@ -13,6 +13,7 @@ import { readJson, writeJsonAtomic } from "../src/shared/json.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
+import { openStateDb } from "../src/state/db.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -54,7 +55,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   }
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}");
+  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}");
   writeFileSync(join(promptsDir, "message.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>\n\n<message_ts>{{message_ts}}</message_ts>\n\n<message_content>\n{{text}}\n</message_content>\n\n<message_attachments>\n{{attachments}}\n</message_attachments>\n\nCONV platform={{platform}}");
   writeFileSync(join(promptsDir, "notice.md"), "NOTICE id={{notice_id}} user={{text}}");
   writeFileSync(join(promptsDir, "loop.md"), "LOOP {{loop_prompt}}");
@@ -3018,4 +3019,67 @@ test("TC-ASK4 a harness that keeps asking through the note is stopped on the thi
   assert.equal(worker.prompts.length, 3, "two asks earn a note each; the third earns no further prompt");
   assert.equal(job.status, "cancelled");
   assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
+});
+
+test("TC-DB19 accepting a message writes its thread and conversation rows", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  const key = "slack-1796633842660939-pi";
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0" })), "accepted");
+  const thread = db.query("SELECT * FROM threads").get();
+  assert.equal(thread.thread_ts, "1796633842.660939");
+  assert.equal(thread.channel, "C0");
+  assert.equal(thread.root_text, "第一条");
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.equal(conv.thread_id, thread.id);
+  assert.equal(conv.bot_id, "pi");
+  assert.equal(db.query("SELECT count(*) c FROM conversations").get().c, 1);
+
+  // 每条消息都推进会话的时钟，否则 30 天清理会按第一句算
+  db.query("UPDATE threads SET last_msg_at = 0").run();
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  assert.ok(db.query("SELECT last_msg_at FROM threads").get().last_msg_at > 0, "accept must touch the thread clock");
+});
+
+test("TC-DB22 the accepted turn has a job row with its conversation", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  const key = "slack-1796633842660939-pi";
+  await core.handle(inbound({ key, session: "fs-" + key, text: "入库这一条", channel: "C0" }));
+  const job = db.query("SELECT * FROM jobs").get();
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.equal(job.conversation_id, conv.id);
+  assert.equal(job.kind, "conversation");
+  assert.equal(job.dedupe_id, "m1");
+  assert.equal(job.text, "入库这一条");
+  assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1);
+});
+
+test("TC-DB24 a finished turn ends its row, not just the in-memory job", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  const { core, prompts } = harness({ deps: { db } });
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "跑完这一条", channel: "C0" })), "accepted");
+  await tick();
+  assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "内存里那一轮结束");
+  const row = db.query("SELECT status, answer, conversation_id FROM jobs").get();
+  assert.equal(row.status, "done", "库里那一行也要结束");
+  assert.equal(row.conversation_id, db.query("SELECT id FROM conversations").get().id);
+});
+
+test("TC-DB32 cancelling a queued turn ends its row too", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  // 让 worker 一直不结束，第二条就停在 queued
+  const spawned = [];
+  const { core } = harness({ deps: { db }, spawn: () => { const child = controlledChild(); spawned.push(child); return child; } });
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0", dedupeId: "m1" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  const queued = core.state.jobs[core.state.seen.m2];
+  assert.equal(queued.status, "queued");
+
+  const out = await core.cancelJob({ job: queued.id });
+  assert.equal(out.outcome, "cancelled");
+  const row = db.query("SELECT status, error_code FROM jobs WHERE id = ?").get(Number(queued.id.replace("job-", "")));
+  assert.equal(row.status, "cancelled", "库里那一行也要结束");
 });

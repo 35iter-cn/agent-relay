@@ -38,7 +38,7 @@ export function matchNotice(notices, replyIds = []) {
   return best;
 }
 
-export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {} }) {
+export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {}, db = null }) {
   state.notices = state.notices ?? {};
   state.meta = state.meta ?? {};
 
@@ -77,6 +77,12 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
       notice.prompt = kept.prompt;
     }
     state.notices[notice.id] = notice;
+    if (db) {
+      const seq = Number(String(notice.id).replace(/^ntc-/, ""));
+      const boundConv = notice.reply?.key ? conversationIdForKey(db, notice.reply.key) : null;
+      db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt,bound_conversation_id) VALUES (?,?,?,?,?,?,?,?)")
+        .run(seq, String(notice.messageId ?? ""), Date.parse(String(notice.sentAt ?? "")) || now(), owner, code || null, notice.text ?? null, notice.prompt ?? null, boundConv);
+    }
     save();
     // The message is already in the channel. If this record were still only in memory
     // when the process died, the notice would come back with a reused id and a match

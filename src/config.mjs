@@ -265,6 +265,7 @@ export function createConfig({ env = process.env } = {}) {
     loopHistoryDir: join(configDir, "loops"),
     cli: "agent-relay",
     stateFile: () => join(configDir, `relay-${PLATFORM}.json`),
+    stateDb: () => join(configDir, `relay-${PLATFORM}.db`),
     commandDir: () => join(configDir, `relay-${PLATFORM}.cmd`),
     slack: isPlainObject(loaded.config?.slack) ? loaded.config.slack : null,
     log: defaultLog,

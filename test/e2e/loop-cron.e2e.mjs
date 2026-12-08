@@ -7,8 +7,6 @@ import { tmpdir } from "node:os";
 const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
-const { emptyState } = await import("../../src/state/schema.mjs");
-const { writeJsonAtomic } = await import("../../src/shared/json.mjs");
 const { handleLoopCommand } = await import("../../src/cli.mjs");
 const { loopDueAt } = await import("../../src/loops/schedule.mjs");
 const { listRounds } = await import("../../src/loops/history.mjs");
@@ -44,6 +42,7 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
+  stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
@@ -65,7 +64,6 @@ const adapter = {
   },
 };
 
-writeJsonAtomic(config.stateFile(adapter.name), emptyState());
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
 const core = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "这一轮做完了", dispatched }) } });
@@ -112,16 +110,28 @@ check("the round is recorded as ok", afterRound.lastOutcome === "ok", afterRound
 check("the history holds one round", listRounds(config.loopHistoryDir, "probe-slack").length === 1);
 
 const nextDue = loopDueAt(afterRound);
-check("the next round is the next cron minute", Number.isFinite(nextDue) && nextDue > Date.now() && nextDue % 60_000 === 0, `${nextDue}`);
+const lastRunMs = Date.parse(afterRound.lastRunAt ?? "");
+// 相对 lastRunAt 断言下一分钟，不跟墙钟比——整套 e2e 跑到分钟边界时 nextDue > Date.now() 会误杀
+check(
+  "the next round is the next cron minute",
+  Number.isFinite(nextDue) && Number.isFinite(lastRunMs) && nextDue > lastRunMs && nextDue % 60_000 === 0,
+  `${nextDue} last=${afterRound.lastRunAt}`,
+);
+// 安静 tick 单独钉住 lastRunAt，避开 cron 分钟边界的竞态
+afterRound.lastRunAt = new Date().toISOString();
+core.save();
 const secondTick = await core.startDueLoops();
 check("a tick before the next match starts nothing", secondTick === 0, `started=${secondTick}`);
 
 const listCli = [];
 const stdout = process.stdout.write;
 process.stdout.write = (chunk) => (listCli.push(String(chunk)), true);
+const showDrainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
+  // show 走 liveLoops → loop-list；没有 drain 就退回空 JSON，DB 模式下必 not-found
   await handleLoopCommand(["show", "probe-slack"], config, () => {});
 } finally {
+  clearInterval(showDrainer);
   process.stdout.write = stdout;
 }
 check("loop show prints the cron schedule", /schedule: cron \* \* \* \* \*/.test(listCli.join("")), listCli.join(""));

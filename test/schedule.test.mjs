@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.mjs";
+import { openStateDb } from "../src/state/db.mjs";
+import { ensureConversation, ensureThread } from "../src/state/write.mjs";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +32,7 @@ function fakeChild({ stdout = "", code = 0 } = {}) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc = false } = {}) {
+function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc = false, deps = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-schedule-"));
   const sessionsDir = join(dir, "sessions");
   const promptsDir = join(dir, "prompts");
@@ -103,6 +105,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     config,
     deps: {
       ...workerDeps,
+      ...deps,
       log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
       now: clock ? () => clock.value : undefined,
     },
@@ -493,4 +496,49 @@ test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E4003");
   assert.ok(replies.some((item) => /^E4003:/.test(item.text)), "the failure is announced");
+});
+
+test("TC-DB29 a scheduled turn writes its row with the name and the due time", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796633842660939-pi";
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "hi", at: Date.now() });
+  ensureConversation(db, { threadId: tid, botId: "pi", at: Date.now() });
+  const { core } = harness({ deps: { db } });
+  const sent = await core.scheduleJob({
+    op: "schedule",
+    key,
+    name: "db-check-1",
+    prompt: "到点看一眼",
+    dueAt: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  assert.equal(sent.rejected, undefined);
+  const row = db.query("SELECT * FROM jobs WHERE name = 'db-check-1'").get();
+  assert.ok(row, "排程在开跑之前就要有行");
+  assert.equal(row.status, "scheduled");
+  assert.equal(row.text, "到点看一眼");
+});
+
+test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation", async () => {
+  const db = openStateDb(":memory:");
+  const { core } = harness({ deps: { db } });
+  // 父行与轮次由跑过的一轮 loop 提供
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake-slack", "0 9 * * *", "armed", Date.now());
+  db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)")
+    .run(Date.now(), Date.now(), "r2", "r", "r");
+  const loopJobId = db.query("SELECT id FROM jobs").get().id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "intake-slack", 2, Date.now());
+  const round = db.query("SELECT id FROM loop_rounds").get().id;
+
+  const sent = await core.scheduleJob({ key: "", name: "round-check-1", prompt: "七天后复查", dueAt: new Date(Date.now() + 86_400_000).toISOString(), targetRoundId: round });
+  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
+  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
+  const row = db.query("SELECT * FROM jobs WHERE name = 'round-check-1'").get();
+  assert.equal(row.conversation_id, null);
+  assert.equal(row.target_loop_round_id, round);
+});
+
+test("TC-DB31 a round id without a database is refused, not thrown", async () => {
+  const { core } = harness();
+  const sent = await core.scheduleJob({ key: "", name: "no-db-round", prompt: "看一眼", dueAt: null, targetRoundId: 7 });
+  assert.equal(sent.rejected, "no-state-db", "没有库就别解析轮次");
 });

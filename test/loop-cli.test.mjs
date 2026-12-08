@@ -61,7 +61,11 @@ async function run(argv, config, sent = [], env = {}) {
   process.stdout.write = write;
   process.stderr.write = write;
   process.exitCode = 0;
-  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
+  const dispatch = async (cfg, command) => {
+  // 读路径会先问一次 loop-list；它不是被测试的动作，不记账
+  if (command?.op !== "loop-list") sent.push({ command });
+  return { delivered: true };
+};
   try {
     await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env });
   } finally {

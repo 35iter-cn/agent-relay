@@ -1,0 +1,169 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { applyMigrations, openStateDb, schemaVersion, migrationNumber } from "../src/state/db.mjs";
+
+const DAY = 86_400_000;
+
+/** A fresh in-memory database with 001 applied; nothing else. */
+function fresh() {
+  const db = openStateDb(":memory:");
+  const loop = db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)");
+  loop.run("intake-slack", "0 9 * * *", "armed", Date.now());
+  return db;
+}
+
+function thread(db, ts = "1796633842.660939") {
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
+    .run(ts, "C0", "user", "hi", Date.now(), Date.now());
+  return db.query("SELECT id FROM threads WHERE thread_ts = ?").get(ts).id;
+}
+
+function conversation(db, threadId, bot = "pi") {
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(threadId, bot, Date.now());
+  return db.query("SELECT id FROM conversations WHERE thread_id = ? AND bot_id = ?").get(threadId, bot).id;
+}
+
+function job(db, fields) {
+  const row = {
+    conversation_id: null,
+    kind: "conversation",
+    status: "done",
+    created_at: Date.now(),
+    updated_at: Date.now(),
+    dedupe_id: `d-${Math.random()}`,
+    text: "t",
+    root_text: "r",
+    ...fields,
+  };
+  const keys = Object.keys(row);
+  db.query(`INSERT INTO jobs (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...keys.map((k) => row[k]));
+  return db.query("SELECT last_insert_rowid() AS id").get().id;
+}
+
+test("TC-DB1 001 applies once and is idempotent", () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-db-"));
+  const file = join(dir, "relay-slack.db");
+  const first = openStateDb(file);
+  assert.equal(schemaVersion(first), 1);
+  const tables = first.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
+  for (const table of [
+    "meta", "restart", "alert_mutes", "notices", "loops", "threads", "conversations", "jobs",
+    "loop_rounds", "job_runtime", "job_attachments", "job_parts", "job_receipts", "job_steers",
+    "thread_speakers", "loop_round_stamps", "thread_relay_hops",
+  ]) {
+    assert.ok(tables.includes(table), `missing table ${table}`);
+  }
+  first.close();
+  const second = openStateDb(file);
+  assert.equal(schemaVersion(second), 1, "reopening must not re-run 001");
+  assert.equal(second.query("SELECT count(*) c FROM loops").get().c, 0);
+});
+
+test("TC-DB2 a conversation has at most one running turn; a round has at most one follow-up", () => {
+  const db = fresh();
+  const cid = conversation(db, thread(db));
+  job(db, { conversation_id: cid, status: "running" });
+  assert.throws(
+    () => job(db, { conversation_id: cid, status: "running" }),
+    /UNIQUE constraint failed/,
+    "second running turn in the same conversation must be refused",
+  );
+  job(db, { conversation_id: cid, status: "queued" });
+
+  const loopJob = job(db, { kind: "loop", status: "running" });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJob, "intake-slack", 7, Date.now());
+  const round = db.query("SELECT id FROM loop_rounds WHERE loop_id = 'intake-slack' AND round = 7").get().id;
+  const other = conversation(db, thread(db, "1796633842.660940"), "opencode");
+  job(db, { kind: "scheduled", conversation_id: other, status: "running", target_loop_round_id: round });
+  const third = conversation(db, thread(db, "1796633842.660941"), "grok");
+  assert.throws(
+    () => job(db, { kind: "scheduled", conversation_id: third, status: "running", target_loop_round_id: round }),
+    /UNIQUE constraint failed: jobs.target_loop_round_id/,
+    "two follow-ups for the same round must not run at once",
+  );
+});
+
+test("TC-DB3 a thread carries one conversation per bot", () => {
+  const db = fresh();
+  const tid = thread(db);
+  conversation(db, tid, "pi");
+  conversation(db, tid, "opencode");
+  assert.throws(() => conversation(db, tid, "pi"), /UNIQUE constraint failed/);
+  assert.equal(db.query("SELECT count(*) c FROM conversations").get().c, 2);
+});
+
+test("TC-DB4 loop rounds survive their job and only go when nothing points at them", () => {
+  const db = fresh();
+  const now = Date.now();
+  const loopJob = job(db, { kind: "loop", status: "done", created_at: now - 40 * DAY, updated_at: now - 40 * DAY });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)")
+    .run(loopJob, "intake-slack", 3, "ses-x", now - 40 * DAY);
+  const round = db.query("SELECT id FROM loop_rounds WHERE round = 3").get().id;
+  job(db, { kind: "scheduled", status: "done", conversation_id: conversation(db, thread(db)), target_loop_round_id: round, created_at: now - 2 * DAY, updated_at: now - 2 * DAY });
+
+  const prune = [
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND updated_at < ?",
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND id NOT IN (SELECT id FROM jobs ORDER BY updated_at DESC LIMIT 2000)",
+    "DELETE FROM loop_rounds WHERE job_id IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE target_loop_round_id = loop_rounds.id)",
+  ];
+  for (const sql of prune) db.query(sql).run(now - 30 * DAY);
+
+  const kept = db.query("SELECT job_id, agent_session_id FROM loop_rounds WHERE id = ?").get(round);
+  assert.equal(kept.job_id, null, "the round outlives its job");
+  assert.equal(kept.agent_session_id, "ses-x", "its session handle is kept for the pending follow-up");
+  assert.equal(db.query("SELECT count(*) c FROM jobs WHERE target_loop_round_id = ?").get(round).c, 1, "the finished-but-recent follow-up survives");
+});
+
+test("TC-DB5 a finished follow-up releases the round, prune then removes both", () => {
+  const db = fresh();
+  const now = Date.now();
+  const loopJob = job(db, { kind: "loop", status: "done", updated_at: now - 40 * DAY });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJob, "intake-slack", 4, now - 40 * DAY);
+  const round = db.query("SELECT id FROM loop_rounds WHERE round = 4").get().id;
+  job(db, { kind: "scheduled", status: "done", target_loop_round_id: round, updated_at: now - 40 * DAY });
+  const prune = [
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND updated_at < ?",
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND id NOT IN (SELECT id FROM jobs ORDER BY updated_at DESC LIMIT 2000)",
+    "DELETE FROM loop_rounds WHERE job_id IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE target_loop_round_id = loop_rounds.id)",
+  ];
+  for (const sql of prune) db.query(sql).run(now - 30 * DAY);
+  assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 0);
+  assert.equal(db.query("SELECT count(*) c FROM loop_rounds").get().c, 0);
+});
+
+test("TC-DB6 migration numbering ignores anything but numbered sql", () => {
+  assert.equal(migrationNumber("001-initial.sql"), 1);
+  assert.equal(migrationNumber("012-add-prompt.sql"), 12);
+  assert.equal(migrationNumber("README.md"), null);
+  assert.equal(migrationNumber("001-initial.SQL"), null);
+});
+
+test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evicts the loop job", () => {
+  const db = fresh();
+  const now = Date.now();
+  // 2500 条更年轻的终态 job，把 loop job 挤出 2000 条的窗口
+  db.exec("BEGIN");
+  for (let i = 0; i < 2500; i += 1) {
+    job(db, { kind: "conversation", status: "done", conversation_id: conversation(db, thread(db, `17966338${String(i).padStart(8, "0")}`)), updated_at: now - DAY, created_at: now - DAY });
+  }
+  db.exec("COMMIT");
+  const loopJob = job(db, { kind: "loop", status: "done", updated_at: now - 2 * DAY });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)")
+    .run(loopJob, "intake-slack", 9, "ses-9", now - 2 * DAY);
+  const round = db.query("SELECT id FROM loop_rounds WHERE round = 9").get().id;
+  // 跟进还没跑：scheduled，指向这一轮
+  const followUp = job(db, { kind: "scheduled", status: "scheduled", target_loop_round_id: round, due_at: now + 10 * DAY });
+  const prune = [
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND updated_at < ?",
+    "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND id NOT IN (SELECT id FROM jobs ORDER BY updated_at DESC LIMIT 2000)",
+    "DELETE FROM loop_rounds WHERE job_id IS NULL AND NOT EXISTS (SELECT 1 FROM jobs WHERE target_loop_round_id = loop_rounds.id)",
+  ];
+  for (const sql of prune) db.query(sql).run(now - 30 * DAY);
+  assert.equal(db.query("SELECT count(*) c FROM jobs WHERE id = ?").get(followUp).c, 1, "the scheduled follow-up is not evicted by the cap");
+  const kept = db.query("SELECT job_id FROM loop_rounds WHERE id = ?").get(round);
+  assert.equal(kept?.job_id ?? null, null, "the loop job itself was evicted");
+  assert.equal(db.query("SELECT count(*) c FROM loop_rounds WHERE id = ?").get(round).c, 1, "the round stays for the follow-up");
+});

@@ -31,7 +31,7 @@ import { isoAt, localStamp } from "../shared/time.mjs";
 import { pruneOldFiles } from "../shared/retention.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
-import { pruneState } from "../state/prune.mjs";
+import { pruneState, pruneStateDb } from "../state/prune.mjs";
 import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { spawnDetachedRestart } from "../restart/execute.mjs";
 import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
@@ -41,6 +41,9 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
+import { openStateDb } from "../state/db.mjs";
+import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, touchLoop } from "../state/write.mjs";
+import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -128,10 +131,31 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = createStateStore({ file: config.stateFile(), log, onWrite: deps.onStateWrite ?? null });
+  // 生产：库在 configDir 下，内存由库重建；测试不给 deps.db 也不给 config.stateDb 时仍走 JSON
+  const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
+  const db = deps.db ?? (stateDbFile ? openStateDb(stateDbFile) : null);
+  const store = createStateStore({ file: config.stateFile(), db, log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
+  /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
+  const persistJob = (job) => {
+    if (!db) return;
+    // 排程用 --loop-round 直接给行 id：显式整数优先，且这一轮没有会话
+    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
+    let conversationId = conversationIdForKey(db, job.key);
+    if (!conversationId && String(job.kind) !== "loop") {
+      // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
+      conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
+    }
+    if (conversationId) return saveJob(db, job, { conversationId });
+    if (String(job.kind) === "loop") return saveJob(db, job);
+    // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
+    const parsed = parseRoundKey(job.key);
+    const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+    if (!round) return; // 合成轮这类既没会话也没轮次的行，库里没有位置
+    saveJob(db, job, { targetRoundId: round.id });
+  };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
    * process can see — a command result, a platform delivery, process exit — flushes first.
@@ -139,7 +163,7 @@ export function createCore({ adapter, config, deps = {} }) {
   const flush = () => {
     store.flush?.();
   };
-  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log });
+  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log, db });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
   const children = new Map();
   const stallTimers = new Map();
@@ -450,6 +474,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "cancelled";
       job.error = "stopped";
       job.updatedAt = isoNow();
+      persistJob(job);
       dropped.push(id);
     }
     if (dropped.length) state.inbox = state.inbox.filter((id) => !dropped.includes(id));
@@ -703,6 +728,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = "cancelled";
       job.updatedAt = isoNow();
       await clearProgress(job);
+      persistJob(job);
       save();
       await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
@@ -776,6 +802,16 @@ export function createCore({ adapter, config, deps = {} }) {
           const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "loop-list") {
+          result = { ok: true, loops: state.loops ?? {} };
+        } else if (command.op === "list-jobs") {
+          const scheduledOnly = command.scheduledOnly === true;
+          const rows = Object.values(state.jobs ?? {})
+            .filter((job) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+            .filter((job) => !command.key || job.key === command.key)
+            .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+            .map((job) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+          result = { ok: true, rows };
         } else if (command.op === "cancel-schedule") {
           const outcome = cancelScheduled(command);
           appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
@@ -874,7 +910,10 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
-    const base = { adapter, inbound };
+    const conversationId = db ? conversationIdForKey(db, job.key) : null;
+    const round = db && job.loop ? roundFor(db, job.loop.id, job.loop.round) : null;
+    const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
+    const base = { adapter, inbound, extra };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
@@ -896,6 +935,7 @@ export function createCore({ adapter, config, deps = {} }) {
           job.error = "empty-prompt";
           job.loopRoundStatus = "failed";
           job.updatedAt = isoNow();
+          persistJob(job);
           save();
           return finishRound(job);
         }
@@ -1138,6 +1178,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "done";
       job.lease = null;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
       runtimeInbounds.delete(job.id);
@@ -1151,6 +1192,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.lease = null;
       if (quiet) job.noop = true;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet });
       runtimeInbounds.delete(job.id);
@@ -1168,6 +1210,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.loopOutput = null;
       job.loopRoundStatus = status;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       try {
         const at = now();
@@ -1305,6 +1348,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = createJob(state, inbound, isoNow);
     job.ephemeral = true;
     job.status = "running";
+    persistJob(job);
     job.instanceId = instanceId;
     const worker = workers.get(key);
     job.lease = {
@@ -1371,6 +1415,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (entry?.activeJob === job.id) entry.activeJob = null;
       job.updatedAt = isoNow();
       job.elapsedMs = now() - (job.startedAt ?? now());
+      persistJob(job);
       save();
       appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       scheduleIdleClose(key);
@@ -1968,6 +2013,7 @@ export function createCore({ adapter, config, deps = {} }) {
     delete job.waitFor;
     job.attempts = Number(job.attempts ?? 0) + 1;
     job.retryAt = isoAt(now() + DEFER_RETRY_MS);
+    persistJob(job);
     job.lease = null;
     job.updatedAt = isoNow();
     if (state.convs[job.key]?.activeJob === job.id) state.convs[job.key].activeJob = null;
@@ -2163,6 +2209,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.answer = undefined;
     }
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     return job.status;
   }
@@ -2257,6 +2304,7 @@ export function createCore({ adapter, config, deps = {} }) {
     entry.activeJob = job.id;
     state.convs[job.key] = entry;
     job.status = "running";
+    persistJob(job);
     job.instanceId = instanceId;
     delete job.retryAt;
     job.lease = { pid: null, startTicks: null, startedAt: now() };
@@ -2268,6 +2316,7 @@ export function createCore({ adapter, config, deps = {} }) {
         log("error", "execute", String(error?.message ?? error));
         job.status = "failed";
         job.error = String(error?.message ?? error);
+        persistJob(job);
       })
       .finally(async () => {
         running.delete(job.id);
@@ -2304,6 +2353,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
       delete job.waitFor;
       job.updatedAt = isoNow();
+      persistJob(job);
       touched = true;
     }
     if (!touched) return false;
@@ -2325,6 +2375,24 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function drainInbox() {
     while (running.size < adapter.maxWorkers) {
+      // 有库时队列就是 status='queued' 的行：顺序按最近一次入队，跳过忙的 key 与还没到点的重试
+      if (db) {
+        // 库里的排队行在前；没有行的轮次（合成轮、任意 key）仍只在内存队列里，不能丢
+        const ids = queuedJobs(db, now()).map((row) => `job-${row.id}`);
+        for (const id of state.inbox) if (!ids.includes(id)) ids.push(id);
+        const pick = ids.find((id) => {
+          const job = state.jobs[id];
+          if (!job || job.status !== "queued") return false;
+          if (job.waitFor === "settled") return false;
+          const retryAt = Date.parse(job.retryAt ?? "");
+          if (Number.isFinite(retryAt) && retryAt > now()) return false;
+          return !keyIsBusy(job.key);
+        });
+        if (!pick) return;
+        state.inbox = state.inbox.filter((entry) => entry !== pick);
+        startJob(state.jobs[pick]);
+        continue;
+      }
       const index = state.inbox.findIndex((id) => {
         const job = state.jobs[id];
         if (!job || job.status !== "queued") return false;
@@ -2369,6 +2437,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.answer = undefined;
     job.progress = null;
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   }
@@ -2530,6 +2599,10 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!entry.rootText) entry.rootText = job.inbound.rootText;
     if (notice) entry.noticeId = notice.id;
     state.convs[job.key] = entry;
+    if (db) {
+      const held = rememberConversation(db, job, { origin: notice ? "notice" : "user" });
+      if (held) saveJob(db, job, { conversationId: held.conversationId });
+    }
     pruneSeen();
     save();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });
@@ -2598,6 +2671,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.code = code;
     job.error = code;
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
     try {
@@ -2627,6 +2701,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.answer = null;
         job.mergedInto = steered.job;
         job.updatedAt = isoNow();
+        persistJob(job);
         appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
       }
@@ -2655,14 +2730,28 @@ export function createCore({ adapter, config, deps = {} }) {
     job.lateMs = now() - Date.parse(job.dueAt ?? "");
     job.waitLoggedAt = undefined;
     job.updatedAt = isoNow();
+    persistJob(job);
     if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
     appendLog({ event: "job-due", job: job.id, key: job.key, lateMs: job.lateMs, chain: job.chain });
     return "queued";
   }
 
-  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS } = {}) {
+  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null, conversationId = null } = {}) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
-    if (!state.convs[key]) return { rejected: "unknown-key" };
+    let key2 = key;
+    if (conversationId != null) {
+      if (!db) return { rejected: "no-state-db" };
+      const conv = conversationById(db, conversationId);
+      const thread = conv ? state.convs ? db.query("SELECT t.thread_ts FROM threads t WHERE t.id = ?").get(conv.thread_id) : null : null;
+      if (!conv || !thread) return { rejected: "unknown-conversation" };
+      key2 = `slack-${String(thread.thread_ts).replaceAll(".", "")}-${conv.bot_id}`;
+    } else if (targetRoundId != null) {
+      if (!db) return { rejected: "no-state-db" };
+      const round = roundById(db, targetRoundId);
+      if (!round) return { rejected: "unknown-round" };
+      key2 = `${round.loop_id}-r${round.round}`;
+    } else if (!state.convs[key]) return { rejected: "unknown-key" };
+    key = key2;
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
@@ -2700,6 +2789,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const job = createJob(state, inbound, isoNow);
     job.kind = join ? "wake" : "scheduled";
+    job.targetRoundId = targetRoundId ?? null;
     job.chain = caller.depth;
     job.dueAt = isoAt(at);
     job.expiresAt = isoAt(at + graceMs);
@@ -2712,6 +2802,7 @@ export function createCore({ adapter, config, deps = {} }) {
     pruneSeen();
     save();
     appendLog({ event: "job-scheduled", job: job.id, key, due: job.dueAt, chain: job.chain });
+    persistJob(job);
     if (at <= now()) {
       await fireDueJob(job);
       save();
@@ -2733,6 +2824,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.status = "cancelled";
     job.error = "cancelled";
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
     return { job: job.id };
@@ -2787,6 +2879,12 @@ export function createCore({ adapter, config, deps = {} }) {
       lateMs,
       botId: ownerBot,
     };
+    if (db) {
+      ensureLoop(db, loop, at);
+      persistJob(job);
+      rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
+    }
+    if (db) touchLoop(db, { loopId: loop.id, round, runId, at });
     loop.lastRound = round;
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
@@ -2799,6 +2897,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.error = source.error;
       job.loopRoundStatus = "failed";
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "prompt-source", loop: loop.id, runId, error: source.error, path: loop.promptFile ?? null });
       await finishRound(job);
@@ -2830,6 +2929,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.noop = true;
       job.answer = undefined;
       job.updatedAt = isoNow();
+      persistJob(job);
       save();
       appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
       return job.status;
@@ -2849,9 +2949,13 @@ export function createCore({ adapter, config, deps = {} }) {
           if (notice.messageId) entry.messageId = String(notice.messageId);
           if (notice.channel) entry.channel = String(notice.channel);
         }
+        if (db && notice.messageId && job.loop) {
+          attachRoundThread(db, { loopId: job.loop.id, round: job.loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
+        }
         job.status = "done";
         job.answer = undefined;
         job.updatedAt = isoNow();
+        persistJob(job);
         save();
         return job.status;
       } catch (error) {
@@ -2864,6 +2968,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.status = "failed";
     job.error = job.error ?? "reply-failed";
     job.updatedAt = isoNow();
+    persistJob(job);
     save();
     return job.status;
   }
@@ -2893,6 +2998,7 @@ export function createCore({ adapter, config, deps = {} }) {
             .catch((error) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
         }
       }
+      if (db) saveLoop(db, loop, now());
     }
     appendRound(loopHistoryDir, job.loop.id, {
       runId,
@@ -2928,6 +3034,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[keyed.dedupeId];
       save();
       return "backlog";
@@ -3003,7 +3110,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const botId = String(command.botId ?? "").trim();
       const botRefused = botProblem(botId);
       if (botRefused) return { op, refused: botRefused };
-      loops[id] = createLoop({
+      const created = createLoop({
         id,
         prompt: command.prompt,
         promptFile,
@@ -3014,6 +3121,8 @@ export function createCore({ adapter, config, deps = {} }) {
         createdBy: command.createdBy ?? null,
         nowIso: isoNow(),
       });
+      loops[id] = created;
+      if (db) saveLoop(db, created, now());
       save();
       return { op, id };
     }
@@ -3032,6 +3141,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!["armed", "paused", "deleted"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next;
       if (next === "armed") loop.failStreak = 0;
+      if (db) saveLoop(db, loop, now());
       save();
       return { op, id: loop.id, state: loop.state };
     }
@@ -3074,6 +3184,7 @@ export function createCore({ adapter, config, deps = {} }) {
           appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }
+      if (db) saveLoop(db, loop, now());
       save();
       return { op, id: loop.id };
     }
@@ -3105,6 +3216,7 @@ export function createCore({ adapter, config, deps = {} }) {
         job.status = "cancelled";
         job.error = "expired";
         job.updatedAt = isoNow();
+        persistJob(job);
         appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
         touched += 1;
         continue;
@@ -3139,6 +3251,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[keyed.dedupeId];
       save();
       return "backlog";
@@ -3293,13 +3406,17 @@ export function createCore({ adapter, config, deps = {} }) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      persistJob(job);
       delete state.seen[inbound.dedupeId];
       save();
       return "backlog";
     }
     const live = workers.get(inbound.key);
     const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
-    if (probed.kind === "busy") job.waitFor = "settled";
+    if (probed.kind === "busy") {
+      job.waitFor = "settled";
+      persistJob(job);
+    }
     startProgress(job);
     drainInbox();
     return "accepted";
@@ -3422,7 +3539,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const logs = pruneOldFiles(logDir, RETENTION_MS, now());
       pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
       const roundsHistory = pruneHistory(loopHistoryDir, now());
-      const jobs = pruneState(state, now());
+      const jobs = db ? pruneStateDb(db, now()) : pruneState(state, now());
       if (jobs) save();
       try {
         const pruned = adapter.prune();

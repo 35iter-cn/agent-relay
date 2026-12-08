@@ -10,8 +10,8 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { localDay, localStamp, isoAt } = await import("../../src/shared/time.mjs");
 
-const KEY = "e2e-th-1";
-const SESSION = "e2e-th-1";
+const KEY = "slack-1796633842660940-pi";
+const SESSION = KEY;
 const JOB_START_SKEW_MS = 180_000;
 const STALL_WAIT_MS = 10_000;
 
@@ -59,7 +59,7 @@ const adapter = {
   worker: "pi",
   piBin: "bash",
   replyRules: "RULES",
-  sessionFor: () => SESSION,
+  sessionFor: (key) => key ?? SESSION,
   reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
   postNotice: async (text) => {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
@@ -89,12 +89,11 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
+  stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
-const statePath = config.stateFile(adapter.name);
 const commandDir = config.commandDir(adapter.name);
-const jobId = () => Object.values(readState().jobs).filter((job) => job.key === KEY).at(-1)?.id;
 mkdirSync(commandDir, { recursive: true });
 
 let skew = 0;
@@ -116,6 +115,7 @@ const core = createCore({
     },
   },
 });
+const jobId = () => Object.values(core.state.jobs).filter((job) => job.key === KEY).at(-1)?.id;
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 const message = (payload) => `${JSON.stringify({ type: "message", ...payload })}\n`;
@@ -127,7 +127,6 @@ const check = (name, ok, detail = "") => {
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
 
-const readState = () => JSON.parse(readFileSync(statePath, "utf8"));
 const readEvents = () =>
   readdirSync(join(logDir, adapter.name))
     .map((name) => join(logDir, adapter.name, name))
@@ -168,7 +167,7 @@ writeFileSync(
 const notified = async () => {
   const deadline = Date.now() + STALL_WAIT_MS;
   while (Date.now() < deadline) {
-    const job = Object.values(readState().jobs ?? {}).find((item) => item.key === KEY);
+    const job = Object.values(core.state.jobs ?? {}).find((item) => item.key === KEY);
     if (job?.stallNotifiedAt) return job;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -186,8 +185,7 @@ writeFileSync(join(commandDir, `1-cancel.json`), `${JSON.stringify({ op: "cancel
 await core.drainCommands();
 await new Promise((resolve) => setTimeout(resolve, 500));
 
-const state = readState();
-const job = Object.values(state.jobs ?? {}).find((item) => item.key === KEY);
+const job = Object.values(core.state.jobs ?? {}).find((item) => item.key === KEY);
 const replies = readReplies();
 const replyText = replies.filter((item) => item.key === KEY).map((item) => item.text).join("\n");
 const events = readEvents();

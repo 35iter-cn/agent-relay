@@ -1,6 +1,6 @@
 <round_context>
 loop: {{loop_label}}
-round: {{loop_round}}
+round: {{loop_round}}{{round_hint}}
 last: {{loop_last}}
 bot: {{loop_bot}}
 </round_context>

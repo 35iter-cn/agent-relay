@@ -9,8 +9,8 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
 
-const KEY = "e2e-th-delivery";
-const SESSION = "e2e-th-delivery";
+const KEY = "slack-1796633842660939-pi";
+const SESSION = KEY;
 
 const dir = mkdtempSync(join(tmpdir(), "relay-e2e-delivery-"));
 const configDir = join(dir, ".config/agent-relay");
@@ -52,7 +52,7 @@ const adapter = {
   worker: "pi",
   piBin: "bash",
   replyRules: "RULES",
-  sessionFor: () => SESSION,
+  sessionFor: (key) => key ?? SESSION,
   reply: async (inbound, text) => {
     if (mode === "permanent") throw Object.assign(new Error("invalid_thread_ts"), { retryable: false, code: "invalid_thread_ts" });
     if (mode === "located") return null;
@@ -83,12 +83,11 @@ const config = {
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
+  stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };
 
-const statePath = config.stateFile(adapter.name);
 const commandDir = config.commandDir(adapter.name);
-const jobId = () => Object.values(readState().jobs).filter((job) => job.key === KEY).at(-1)?.id;
 mkdirSync(commandDir, { recursive: true });
 
 const core = createCore({
@@ -115,7 +114,6 @@ const check = (name, ok, detail = "") => {
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
 
-const readState = () => JSON.parse(readFileSync(statePath, "utf8"));
 const readEvents = () =>
   readdirSync(join(logDir, adapter.name))
     .map((name) => join(logDir, adapter.name, name))
@@ -127,7 +125,7 @@ const readReplies = () =>
     : [];
 const tick = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 const jobFor = (key) =>
-  Object.values(readState().jobs ?? {})
+  Object.values(core.state.jobs ?? {})
     .filter((item) => item.key === key)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 

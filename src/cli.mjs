@@ -240,9 +240,9 @@ export function unknownBotProblem(config, botId) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config, { all = false, nowMs = Date.now() } = {}) {
+export function listLoopRows(config, { all = false, nowMs = Date.now(), loops: given = null } = {}) {
   const rows = [];
-  for (const loop of Object.values(readLoops(config.stateFile()))) {
+  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
     if (!all && loop.state === "deleted") continue;
     const due = loopDueAt(loop);
     rows.push({
@@ -266,10 +266,10 @@ export function formatLoopRows(rows) {
   });
 }
 
-export function doctorLoopRows(config) {
+export function doctorLoopRows(config, { loops: given = null } = {}) {
   const allowedWarnings = new Set(["legacy-id", "inline-prompt-allowed", "skip-recent"]);
   const rows = [];
-  for (const loop of Object.values(readLoops(config.stateFile()))) {
+  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
     if (loop.state === "deleted") continue;
     const id = String(loop.id ?? "");
     const problems = [];
@@ -464,7 +464,8 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   if (!verb) return refuse("action-required");
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
   if (verb === "list") {
-    const lines = listJobs(config.stateFile(), typeof flags.key === "string" ? flags.key : null);
+    const sent = await dispatch(config, { op: "list-jobs", key: typeof flags.key === "string" ? flags.key : null });
+    const lines = sent?.rows ?? [];
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
@@ -506,7 +507,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   if (action === "list") {
     if (!active) return refuse("bad-platform");
-    const lines = listJobs(config.stateFile(), null).filter((line) => line.startsWith("scheduled\t"));
+    const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
+    const lines = sent?.rows ?? [];
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
@@ -520,9 +522,12 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   }
   if (action !== "create") return refuse("unknown-verb");
   const key = typeof flags.key === "string" ? flags.key : "";
+  const conversationId = Number.isFinite(Number(flags.conversation)) ? Number(flags.conversation) : null;
+  const targetRoundId = Number.isFinite(Number(flags["loop-round"])) ? Number(flags["loop-round"]) : null;
   const name = jobCancelName(flags, []);
   if (!active) return refuse("bad-platform");
-  if (!key) return refuse("key-required");
+  if (!conversationId && !targetRoundId) return refuse("missing-target");
+  if (conversationId && targetRoundId) return refuse("two-targets");
   if (!name) return refuse("name-required");
   if (process.stdin.isTTY) {
     process.stderr.write("refused: stdin-is-tty\n");
@@ -533,9 +538,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time");
   const stdin = await readStdinText();
   const prompt = stdin.text.trim();
-  const refused =
-    (stdin.overflow ? "too-long" : null) ??
-    precheckSchedule(config.stateFile(), { key, name, prompt, taken: existsSync(promptPath(config, name)) });
+  // 预检交给 daemon：CLI 不再读 state 文件
+  const refused = stdin.overflow ? "too-long" : null;
   if (refused) {
     process.stderr.write(`refused: ${refused}\n`);
     process.exitCode = 3;
@@ -543,6 +547,8 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   }
   const sent = await dispatch(config, {
     op: "schedule",
+    conversationId,
+    targetRoundId,
     key,
     name,
     prompt,
@@ -556,6 +562,13 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
 async function serve(config, log) {
   ensurePrivateDir(config.configDir);
   ensurePrivateDir(config.logDir);
+  // 库是真相：第一次启动前必须先把 JSON 导入，否则会从空库重新开始
+  if (config.stateDb && !existsSync(config.stateDb())) {
+    if (existsSync(config.stateFile())) {
+      process.stderr.write(`state database missing: ${config.stateDb()}\nrun: bun scripts/migrate-state-sqlite.mjs\n`);
+      process.exit(1);
+    }
+  }
   const lock = acquireInstanceLock({ dir: config.configDir });
   if (!lock) {
     log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);
@@ -617,6 +630,16 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
   return loopCommand(parsed, config, log, deps);
 }
 
+/** 有 daemon 时问它要 loops（库是真相）；没有就退回状态文件，单测与离线诊断都还用得上。 */
+async function liveLoops(config, dispatch) {
+  try {
+    const sent = await dispatch(config, { op: "loop-list" });
+    const loops = sent?.loops ?? sent?.result?.loops ?? null;
+    if (loops && typeof loops === "object") return loops;
+  } catch {}
+  return readLoops(config.stateFile());
+}
+
 async function loopCommand({ verb, positional, flags }, config, log, deps = {}) {
   const id = positional[0] ?? "";
   if (!verb) return refuse("action-required");
@@ -627,7 +650,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     reportSent(sent, "delivered");
   };
   if (verb === "list") {
-    const rows = listLoopRows(config, { all: Boolean(flags.all) });
+    const rows = listLoopRows(config, { all: Boolean(flags.all), loops: await liveLoops(config, dispatch) });
     const lines = formatLoopRows(rows);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
@@ -651,7 +674,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     return;
   }
   if (verb === "doctor") {
-    const rows = doctorLoopRows(config);
+    const rows = doctorLoopRows(config, { loops: await liveLoops(config, dispatch) });
     const lines = rows.map((row) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     process.exitCode = rows.some((row) => row.level === "fail") ? 3 : 0;
@@ -664,7 +687,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     }
   }
   if (verb === "create") {
-    const loops = readLoops(config.stateFile());
+    const loops = await liveLoops(config, dispatch);
     const source = loopPromptFlags(flags);
     if (source.error) {
       refuse(source.error);
@@ -719,7 +742,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     refuse("bad-loop-id");
     return;
   }
-  const target = readLoops(config.stateFile())[id];
+  const target = (await liveLoops(config, dispatch))[id];
   if (!target || target.state === "deleted") {
     refuse("not-found");
     return;

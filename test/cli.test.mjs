@@ -52,9 +52,9 @@ test("TC-J3 schedule cancel has no target when the name is missing", () => {
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = parseFamily("schedule", ["create", "--key", "k1", "--name", "n1", "--in", "30m"]);
+  const { verb, flags, positional } = parseFamily("schedule", ["create", "--conversation", "42", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
-  assert.equal(flags.key, "k1");
+  assert.equal(flags.conversation, "42");
   assert.equal(flags.name, "n1");
   assert.deepEqual(positional, []);
 });
