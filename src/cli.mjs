@@ -562,6 +562,13 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
 async function serve(config, log) {
   ensurePrivateDir(config.configDir);
   ensurePrivateDir(config.logDir);
+  // 库是真相：第一次启动前必须先把 JSON 导入，否则会从空库重新开始
+  if (config.stateDb && !existsSync(config.stateDb())) {
+    if (existsSync(config.stateFile())) {
+      process.stderr.write(`state database missing: ${config.stateDb()}\nrun: bun scripts/migrate-state-sqlite.mjs\n`);
+      process.exit(1);
+    }
+  }
   const lock = acquireInstanceLock({ dir: config.configDir });
   if (!lock) {
     log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);
