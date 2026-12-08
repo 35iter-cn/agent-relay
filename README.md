@@ -171,6 +171,55 @@ Three gates keep automated rounds from running away: at most 20 loops per platfo
 
 A loop is scheduled and delivered only by the daemon: a stopped daemon delays its loops. `state.loops` is written only from that daemon, through the same command-file path as `job start`.
 
+## Souls
+
+A **soul** is a named identity the agent can put on. It is a row in `souls`
+(`name` unique, `content`, author, timestamps) and lives in the state database —
+there is no file mirror, because two truths would make `list` / `delete` / rename a
+reconciliation problem. The library is global across bots; **the binding is per
+conversation**.
+
+```bash
+agent-relay soul set --name reviewer --content @/tmp/reviewer.md
+agent-relay soul list            # marks the soul the current conversation is using
+agent-relay soul show reviewer   # JSON: name + the whole body
+agent-relay soul load reviewer   # bind it here and print the body for this turn
+agent-relay soul unload
+agent-relay soul delete reviewer # refused soul-in-use while a conversation holds it
+```
+
+A conversation is `(thread, bot)`, so two bots in one thread can wear different
+souls and the same bot can wear different souls in two threads. `load` / `unload`
+need a turn's conversation id; the rest also work from a terminal.
+
+**A soul is a role, not a rulebook.** The kernel opens the prompt with a fixed
+`<soul>` shell ("这是你的灵魂：你是谁、从哪来、怎么看人看事、怎么说话") and the
+developer identity block keeps the boundary: a soul decides who you are and how you
+speak, never tools, safety or delivery. The body is capped at 4 KiB and may not
+contain a `<soul` / `</soul>` tag, refused at `set` rather than truncated at
+injection.
+
+**Switching is a new session, because context cannot be retracted.** Binding a soul
+(or unbinding one) marks the conversation for a reset: at the start of the next
+turn the relay closes the live worker, clears `conversations.agent_session_id` and
+sends the full first prompt, so the new soul (or no soul) is the only identity in
+context. The turn in flight is never killed; it finishes in the old voice, and the
+`load` result already carries the body if it wants to use it immediately. The cost
+is the session's memory — the thread itself is still readable with
+`thread read`. Loading the soul already active is a no-op; `soul load <name> --reset`
+forces a fresh session. Editing a soul in use marks every conversation holding it
+for the same reset.
+
+Only a human-triggered turn may `set` or `delete` (the daemon reads
+`jobs.author_type`); from a terminal the CLI also requires stdin to be a TTY.
+A bot-triggered turn is refused `human-only`, so third-party text in a thread cannot
+plant a persistent identity. `load` / `unload` are refused `not-in-turn` outside a
+conversation, and `unload` with nothing active is refused `no-soul` — neither
+changes the next turn.
+
+A `schedule` / wake round resumes the session it was queued against, so it does not
+carry a switch: the reset lands on the next ordinary turn in that conversation.
+
 ## Structure
 
 ```
@@ -185,6 +234,7 @@ src/
 ├── loops/                  loop model, cron schedule, rounds, history, help
 ├── runtime/                core loop, prompts, stall notice, instance lock
 ├── notices/                notice service (emit / match / prune)
+├── souls/                  identity library: name/content shape + help
 ├── prompts/                one file per prompt + messages/
 └── platforms/              slack adapter + shared helpers
 ```

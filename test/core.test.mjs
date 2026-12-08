@@ -15,6 +15,7 @@ import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 import { openStateDb } from "../src/state/db.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
+import { clearSoulReset, conversationSoulId, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -2729,8 +2730,128 @@ test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY",
   assert.equal(seen[0].AGENT_RELAY_PLATFORM, "fake");
 });
 
-test("TC-AD1 a message that arrives while pi is streaming with no job behind it is parked, not prompted", async () => {
-  const child = fakeRpcChild({ answer: "第一轮" });
+const SOUL_KEY = "slack-1796633842660939-pi";
+
+test("TC-SL7 load replaces the harness session and the soul rides the first prompt once", async () => {
+  const db = openStateDb(":memory:");
+  const { core, prompts } = harness({ deps: { db } });
+  const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
+  await core.handle(message("m1", "第一问"));
+  await tick();
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.ok(conv?.agent_session_id, "the first turn recorded a harness session");
+  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  setConversationSoul(db, conv.id, soul.id);
+
+  await core.handle(message("m2", "第二问"));
+  await tick();
+  const second = prompts()[1];
+  assert.match(second, /<soul name="reviewer">/);
+  assert.match(second, /你只做严格评审。/);
+  assert.match(second, /COMMON/, "the new session gets the full first-turn prompt");
+  const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
+  assert.equal(after.soul_reset_pending, 0, "the pending reset is spent once the turn starts");
+
+  await core.handle(message("m3", "第三问"));
+  await tick();
+  const third = prompts()[2];
+  assert.doesNotMatch(third, /<soul/, "later turns carry only the message block");
+  assert.match(third, /第三问/);
+});
+
+test("TC-SL8 unload is the same reset: the next prompt has no soul and a new session", async () => {
+  const db = openStateDb(":memory:");
+  const { core, prompts } = harness({ deps: { db } });
+  const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
+  await core.handle(message("m1", "第一问"));
+  await tick();
+  const conv = db.query("SELECT * FROM conversations").get();
+  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  setConversationSoul(db, conv.id, soul.id);
+  await core.handle(message("m2", "第二问"));
+  await tick();
+  assert.match(prompts()[1], /<soul name="reviewer">/);
+
+  setConversationSoul(db, conv.id, null);
+  await core.handle(message("m3", "第三问"));
+  await tick();
+  const third = prompts()[2];
+  assert.doesNotMatch(third, /<soul/);
+  assert.match(third, /COMMON/, "unloading also starts a fresh session");
+  assert.match(third, /第三问/);
+  assert.equal(conversationSoulId(db, conv.id), null);
+  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
+});
+
+test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn writes, loads, and cannot delete it in use", async () => {
+  const db = openStateDb(":memory:");
+  const { core, config } = harness({ deps: { db } });
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
+    .run("1796633842.660939", "c1", "user", "hi", Date.now(), Date.now());
+  const threadId = db.query("SELECT id FROM threads WHERE thread_ts = ?").get("1796633842.660939").id;
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(threadId, "pi", Date.now());
+  const conversationId = db.query("SELECT id FROM conversations WHERE thread_id = ? AND bot_id = ?").get(threadId, "pi").id;
+  db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(conversationId, "conversation", "running", Date.now(), Date.now(), "m-soul", "hi", "hi", "bot", "pi");
+  const cmdDir = config.commandDir();
+  mkdirSync(cmdDir, { recursive: true });
+  let n = 0;
+  const drain = async (body) => {
+    n += 1;
+    const file = join(cmdDir, `${n}-soul.json`);
+    writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...body }));
+    await core.drainCommands();
+    return JSON.parse(readFileSync(`${file}.result`, "utf8"));
+  };
+
+  const botWrite = await drain({ op: "soul-set", name: "reviewer", content: "严格", conversationId });
+  assert.deepEqual(botWrite, { ok: false, refused: "human-only" });
+  assert.equal(db.query("SELECT count(*) c FROM souls").get().c, 0, "a refused write stores nothing");
+
+  db.query("UPDATE jobs SET author_type = 'human' WHERE conversation_id = ?").run(conversationId);
+  const humanWrite = await drain({ op: "soul-set", name: "reviewer", content: "严格", conversationId });
+  assert.equal(humanWrite.ok, true);
+  assert.equal(humanWrite.created, true);
+
+  const load = await drain({ op: "soul-load", name: "reviewer", conversationId });
+  assert.equal(load.reset, true);
+  assert.equal(load.content, "严格");
+  assert.equal(conversationSoulId(db, conversationId) != null, true);
+  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+
+  const inUse = await drain({ op: "soul-delete", name: "reviewer", conversationId });
+  assert.deepEqual(inUse, { ok: false, refused: "soul-in-use" });
+
+  const again = await drain({ op: "soul-unload", conversationId });
+  assert.deepEqual(again, { ok: true, op: "soul-unload", reset: true });
+  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  const empty = await drain({ op: "soul-unload", conversationId });
+  assert.deepEqual(empty, { ok: false, refused: "no-soul" }, "nothing to unload is refused, not a silent no-op");
+
+  // 被 set 改过的 soul 会让正在用它的会话重开；这里已经 unload，所以只验证能删。
+  const removed = await drain({ op: "soul-delete", name: "reviewer", conversationId });
+  assert.equal(removed.ok, true);
+  assert.equal(db.query("SELECT count(*) c FROM souls").get().c, 0);
+});
+
+test("TC-SL10 a terminal write is accepted only when the CLI marked it a TTY", async () => {
+  const db = openStateDb(":memory:");
+  const { core, config } = harness({ deps: { db } });
+  const cmdDir = config.commandDir();
+  mkdirSync(cmdDir, { recursive: true });
+  const write = (name, body) => writeFileSync(join(cmdDir, name), JSON.stringify({ at: new Date().toISOString(), ...body }));
+  write("1-set.json", { op: "soul-set", name: "reviewer", content: "严格" });
+  await core.drainCommands();
+  assert.deepEqual(JSON.parse(readFileSync(join(cmdDir, "1-set.json.result"), "utf8")), { ok: false, refused: "human-only" });
+  write("2-set.json", { op: "soul-set", name: "reviewer", content: "严格", terminal: true });
+  await core.drainCommands();
+  const saved = JSON.parse(readFileSync(join(cmdDir, "2-set.json.result"), "utf8"));
+  assert.equal(saved.ok, true);
+  assert.equal(saved.created, true);
+});
+
+test("TC-AD1 a message that arrives while pi is streaming with no job behind it is parked, not prompted", async () => {  const child = fakeRpcChild({ answer: "第一轮" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ dedupeId: "m1", text: "第一问" }));
   await tick();

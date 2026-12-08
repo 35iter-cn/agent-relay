@@ -13,6 +13,7 @@ export function seedPromptTree(promptsDir, {
   relayTask = "<relay_task kind=\"{{task_kind}}\">\n{{task_body}}\n</relay_task>",
   scheduled = "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
   loopPromptBody = null,
+  soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
 } = {}) {
   mkdirSync(promptsDir, { recursive: true });
   writeFileSync(join(promptsDir, "message.md"), message);
@@ -27,4 +28,5 @@ export function seedPromptTree(promptsDir, {
     ? `<relay_task kind="{{task_kind}}">\n${loopPromptBody}\n</relay_task>`
     : relayTask);
   writeFileSync(join(promptsDir, "scheduled.md"), scheduled);
+  writeFileSync(join(promptsDir, "soul.md"), soul);
 }

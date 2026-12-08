@@ -13,6 +13,7 @@ export const DEVELOPER_LOOP_DELIVERY = "developer-loop-delivery.md";
 export const RELAY_LOOP = "relay-loop.md";
 export const RELAY_TASK = "relay-task.md";
 export const SCHEDULED_FILE = "scheduled.md";
+export const SOUL_FILE = "soul.md";
 
 /** Notice ids in prompts/CLI are the integer primary key; `ntc-N` is a parse alias only. */
 export function noticeIdForPrompt(id) {
@@ -71,7 +72,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
-  function values({ adapter, inbound, notice = null, loop = null, extra = null }) {
+  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null }) {
     const authorBotId = inbound?.authorBotId ?? null;
     const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
     const userId = String(inbound?.authorId ?? "");
@@ -104,6 +105,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_round: loopRoundLine(loop),
       loop_last: String(loop?.last ?? "").trim() || "-",
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
+      soul_name: String(soul?.name ?? "").trim(),
+      soul_content: String(soul?.content ?? ""),
       prompts_dir: dir,
       key: inbound?.key ?? "",
       schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
@@ -123,6 +126,15 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   // Drop optional inner tags from the message tree before rendering.
   function dropInner(template, tag) {
     return template.replace(new RegExp(`\\s*<${tag}>[\\s\\S]*?</${tag}>`, "g"), "");
+  }
+
+  // The soul block wraps user-authored text. It is rendered on its own and then joined,
+  // never re-read as a template: a soul body may legitimately contain `{{…}}` and must
+  // not have the prompt's values substituted into it. renderPrompt, not render(), so
+  // those braces do not read as an unresolved placeholder in the log.
+  function soulBlock(v) {
+    if (!String(v.soul_content ?? "").trim()) return "";
+    return renderPrompt(read(SOUL_FILE), v).trim();
   }
 
   function messageBlock(v) {
@@ -149,8 +161,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     ]);
   }
 
-  function compose({ entry, adapter, inbound, notice = null, loop = null, extra = null }) {
-    const v = values({ adapter, inbound, notice, loop, extra });
+  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null }) {
+    const v = values({ adapter, inbound, notice, loop, soul, extra });
     if (entry === "loop") {
       const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
       return joinBlocks([
@@ -163,7 +175,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const head = entry === "notice"
       ? [messageBlock(v), block(DEVELOPER_NOTICE, v, "developer-notice")]
       : [messageBlock(v)];
-    return joinBlocks([...head, conversationBlocks(v)]);
+    // The soul opens the prompt: the voice frames the message and everything after it,
+    // while identity/delivery/conversation still close it and keep precedence.
+    return joinBlocks([soulBlock(v), ...head, conversationBlocks(v)]);
   }
 
   function turnMessage({ adapter, inbound }) {
