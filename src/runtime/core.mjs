@@ -41,7 +41,8 @@ import { extractMedia } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
-import { ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, touchLoop } from "../state/write.mjs";
+import { openStateDb } from "../state/db.mjs";
+import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, touchLoop } from "../state/write.mjs";
 import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
@@ -130,11 +131,12 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const store = createStateStore({ file: config.stateFile(), log, onWrite: deps.onStateWrite ?? null });
+  // 生产：库在 configDir 下，内存由库重建；测试不给 deps.db 也不给 config.stateDb 时仍走 JSON
+  const stateDbFile = deps.db ? null : (config.stateDb ?? null);
+  const db = deps.db ?? (stateDbFile ? openStateDb(stateDbFile) : null);
+  const store = createStateStore({ file: config.stateFile(), db, log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
-  /** 过渡期：给了 db 就同时写行；没给就还是纯 JSON（旧路径）。 */
-  const db = deps.db ?? null;
   const save = store.save;
   /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
   const persistJob = (job) => {
@@ -2938,6 +2940,9 @@ export function createCore({ adapter, config, deps = {} }) {
         if (entry) {
           if (notice.messageId) entry.messageId = String(notice.messageId);
           if (notice.channel) entry.channel = String(notice.channel);
+        }
+        if (db && notice.messageId && job.loop) {
+          attachRoundThread(db, { loopId: job.loop.id, round: job.loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
         }
         job.status = "done";
         job.answer = undefined;

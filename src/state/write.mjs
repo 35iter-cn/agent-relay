@@ -215,3 +215,13 @@ export function saveLoop(db, loop, at = Date.now()) {
       loop.lastOutcome ?? null, Date.parse(String(loop.lastSkipAt ?? "")) || null, Number(loop.failStreak ?? 0));
   return id;
 }
+
+
+
+/** 一轮 loop 把结果发出去之后，那条消息就是这一轮开的 thread；排程落点靠它。 */
+export function attachRoundThread(db, { loopId, round, messageTs, channel = null, at = Date.now() } = {}) {
+  if (!messageTs) return null;
+  const threadId = ensureThread(db, { threadTs: String(messageTs), channel, origin: "loop_result", at });
+  db.query("UPDATE loop_rounds SET thread_id = ? WHERE loop_id = ? AND round = ?").run(threadId, String(loopId), Number(round));
+  return threadId;
+}

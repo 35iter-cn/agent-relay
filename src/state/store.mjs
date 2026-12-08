@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { readJson, writeJsonAtomic } from "../shared/json.mjs";
 import { emptyState, SCHEMA_VERSION, upgradeState } from "./schema.mjs";
+import { loadState } from "./load.mjs";
 
 /**
  * A turn mutates state a dozen times but every one of them used to rewrite the whole
@@ -15,10 +16,35 @@ export const STATE_FLUSH_MS = 200;
 /** Ceiling for the retry a failed flush arms; a broken disk costs one attempt per interval. */
 export const STATE_RETRY_MAX_MS = 30_000;
 
-export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_MS, onWrite = null }) {
-  const loaded = readJson(file, null);
-  const needsUpgrade = !loaded?.meta?.schemaVersion;
-  const state = upgradeState(loaded ?? emptyState());
+export function createStateStore({ file, db = null, log = () => {}, flushMs = STATE_FLUSH_MS, onWrite = null }) {
+  // 有库时内存是库的投影，而不是文件；重启就是再投影一次。
+  const needsUpgrade = !db && !readJson(file, null)?.meta?.schemaVersion;
+  const state = db ? upgradeState(loadState(db)) : upgradeState(readJson(file, null) ?? emptyState());
+
+  /** 小表在 flush 时整体同步：threadSpeak / alerts / restart / meta 都只有个位到百位数。 */
+  function syncSmallTables() {
+    db.query("DELETE FROM thread_speakers").run();
+    const speak = db.prepare("INSERT OR REPLACE INTO thread_speakers (thread_ts,bot_id) VALUES (?,?)");
+    for (const [threadTs, bots] of Object.entries(state.threadSpeak ?? {})) for (const bot of bots ?? []) speak.run(String(threadTs), String(bot));
+    db.query("DELETE FROM alert_mutes").run();
+    const mute = db.prepare("INSERT OR REPLACE INTO alert_mutes (kind,at) VALUES (?,?)");
+    for (const [kind, at] of Object.entries(state.alerts ?? {})) {
+      const ms = Date.parse(String(at));
+      if (Number.isFinite(ms)) mute.run(String(kind), ms);
+    }
+    const meta = db.prepare("INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)");
+    const boot = state.meta?.bootNotice;
+    if (boot?.bootId) meta.run("boot_id", String(boot.bootId));
+    if (boot?.at) meta.run("boot_at", String(boot.at));
+    if (boot?.noticeId) meta.run("boot_notice_id", String(boot.noticeId));
+    db.query("DELETE FROM restart").run();
+    if (state.restart) {
+      db.query("INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)")
+        .run(Number(state.restart.seq ?? 0), String(state.restart.status ?? "pending"), Date.parse(String(state.restart.requestedAt ?? "")) || null,
+          state.restart.reason ?? "", Date.parse(String(state.restart.deadlineAt ?? "")) || null,
+          Number(state.restart.waitedMs ?? 0), Number(state.restart.finishedJobs ?? 0), state.restart.error ?? null);
+    }
+  }
   /** `{ saves, flushes, ms, bytes }` — read by scripts/bench-state-save.mjs, not by the relay. */
   const stats = { saves: 0, flushes: 0, ms: 0, bytes: 0 };
   let dirty = false;
@@ -34,6 +60,14 @@ export function createStateStore({ file, log = () => {}, flushMs = STATE_FLUSH_M
     if (!dirty) return false;
     const at = performance.now();
     try {
+      if (db) {
+        syncSmallTables();
+        dirty = false;
+        retryMs = 0;
+        stats.flushes += 1;
+        onWrite?.({ kind: "flush", at, ms: performance.now() - at, bytes: 0 });
+        return true;
+      }
       writeJsonAtomic(file, state, { pretty: false });
       // The file size, not the string length: the document is mostly UTF-8 (Chinese
       // text is three bytes per character), and this is the number that reaches the disk.

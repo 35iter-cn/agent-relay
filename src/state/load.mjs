@@ -90,6 +90,13 @@ export function loadState(db) {
   }
   state.jobs = jobs;
 
+  // 去重与名字的唯一性只存在 job 行上：重建时一并回填，重启后不会重复接同一条消息
+  for (const [id, job] of Object.entries(jobs)) {
+    if (job.inbound?.dedupeId) state.seen[job.inbound.dedupeId] = id;
+    if (job.inbound?.name) state.seen[job.inbound.name] = id;
+    if (job.status === "running" && job.key && state.convs[job.key]) state.convs[job.key].activeJob = id;
+  }
+
   const notices = {};
   for (const row of db.query("SELECT * FROM notices").all()) {
     notices[`ntc-${row.id}`] = {

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { openStateDb } from "../src/state/db.mjs";
+import { ensureConversation, ensureThread } from "../src/state/write.mjs";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -500,9 +501,9 @@ test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a
 test("TC-DB29 a scheduled turn writes its row with the name and the due time", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
-  const state = emptyState();
-  state.convs[key] = { session: key, rootText: "hi", lastMsgTs: null, messageId: null, activeJob: null };
-  const { core } = harness({ state, deps: { db } });
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "hi", at: Date.now() });
+  ensureConversation(db, { threadId: tid, botId: "pi", at: Date.now() });
+  const { core } = harness({ deps: { db } });
   const sent = await core.scheduleJob({
     op: "schedule",
     key,
