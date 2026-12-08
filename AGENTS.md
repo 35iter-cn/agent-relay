@@ -22,6 +22,10 @@ is not repeated here.
 - **`bun test` green before a push.** `bun run e2e` green when the change touches
   stall handling or termination.
 
+- **Kernel address is the SQLite row id**, not a global string `key`. Conversation
+  turns hang on `conversations.id`; loop follow-ups on `loop_rounds.id`. Worker maps
+  and busy checks use that address. The display string (`slack-<ts>-<bot>` /
+  `<loopId>-r<N>`) is for logs, CLI, and harness titles only.
 - **Anything the relay says on its own initiative goes through the notice entry**, and a notice posted at the channel top is a handover: it belongs to the bot that posted it, and a reply opens the ordinary conversation on that root (`slack-<notice ts>-<bot>`), with the notice body as context. A `reply: { mode: "conversation", key }` binding is the opt-in exception for a notice that must steer a conversation already running; it is set through the notice service, never by `notice emit`. A delivered result is finished work; the reply is a new conversation. An explicit `@` in the notice thread hands the conversation to the mentioned bot, and a bot→bot handoff never inherits an older conversation key.
 - **A notice names its group.** The group table is configuration (`config.json`),
   never a constant in the sources; a group that is not configured falls back to
