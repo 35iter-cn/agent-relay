@@ -1715,11 +1715,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const bot = adapter.bots?.[botId];
     const bin = bot?.worker?.bin ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
-    const resumeSessionId =
-      kind === "grok" || kind === "opencode" ? state.convs?.[key]?.harnessSessionId ?? null
-      : kind === "pi" ? state.convs?.[key]?.harnessSessionId ?? session // pi resolves the id itself; the key is the fallback
-      : null;
-    const resumeSessionFile = kind === "omp" ? state.convs?.[key]?.harnessSessionFile ?? null : null;
+    // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
+    // let the agent create one, then recordHarnessSession writes it back.
+    const resumeSessionId = state.convs?.[key]?.harnessSessionId ?? null;
 
     if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
       return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
@@ -1734,7 +1732,6 @@ export function createCore({ adapter, config, deps = {} }) {
       deps: { spawn, ...(deps.fetch ? { fetch: deps.fetch } : {}) },
       idleMs: workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),
-      ...(resumeSessionFile ? { resumeSessionFile } : {}),
     });
     workers.set(key, worker);
     children.set(key, worker);
@@ -1757,6 +1754,7 @@ export function createCore({ adapter, config, deps = {} }) {
         appendLog({ event: "acp-session", key, sessionId: reportedId, resumed: Boolean(resumeSessionId), kind });
       }
     }
+    // sessionFile is observational (omp still reports it); resume no longer depends on it.
     if (snapshot?.sessionFile && state.convs[key]?.harnessSessionFile !== snapshot.sessionFile) {
       if (!state.convs[key]) state.convs[key] = { session: key };
       state.convs[key].harnessSessionFile = snapshot.sessionFile;
@@ -1765,7 +1763,7 @@ export function createCore({ adapter, config, deps = {} }) {
         event: kind === "omp" ? "omp-session" : "session-file",
         key,
         sessionFile: snapshot.sessionFile,
-        resumed: Boolean(resumeSessionFile),
+        resumed: Boolean(resumeSessionId),
         kind,
       });
     }

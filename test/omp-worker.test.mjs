@@ -67,7 +67,7 @@ test("TC-OO1 workerKindFromBin maps omp and opencode", () => {
   assert.equal(typeof createWorkerFactory({ kind: "opencode" }), "function");
 });
 
-test("TC-OO2 omp spawn args are mode rpc without --session-id", async () => {
+test("TC-OO2 omp spawn args are mode rpc without --session-id when the DB has none", async () => {
   const child = fakeOmpChild();
   let captured = null;
   const worker = createOmpWorker({
@@ -88,19 +88,24 @@ test("TC-OO2 omp spawn args are mode rpc without --session-id", async () => {
   await worker.close();
 });
 
-test("TC-OO3 omp resumes via switch_session when resumeSessionFile is set", async () => {
+test("TC-OO3 omp resumes with --session-id when the DB already has one", async () => {
   const child = fakeOmpChild();
-  const prior = "/tmp/omp-sessions/prior.jsonl";
+  let captured = null;
   const worker = createOmpWorker({
     bin: "omp",
     session: "slack-1-omp",
     cwd: "/tmp",
-    resumeSessionFile: prior,
-    deps: { spawn: () => child },
+    resumeSessionId: "01a248a3-1c2f-739c-a1f8-ae025e62c078",
+    deps: {
+      spawn: (bin, args) => {
+        captured = { bin, args };
+        return child;
+      },
+    },
   });
-  const state = await worker.state();
-  assert.equal(state.sessionFile, prior);
-  assert.ok(child.written.some((m) => m.type === "switch_session" && m.sessionPath === prior));
+  await worker.state();
+  assert.deepEqual(captured.args, ["--mode", "rpc", "--auto-approve", "--session-id", "01a248a3-1c2f-739c-a1f8-ae025e62c078"]);
+  assert.equal(child.written.some((m) => m.type === "switch_session"), false, "id resume does not switch by file path");
   await worker.close();
 });
 

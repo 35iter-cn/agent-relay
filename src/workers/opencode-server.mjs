@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
  * Wire facts (OpenCode v2, experimental API):
  * - stdout: `server listening on http://127.0.0.1:PORT` and `server password <secret>`
  * - auth: HTTP Basic, user `opencode`, that password
- * - `POST /api/session` `{id, title}` creates or returns an existing session
+ * - `POST /api/session` `{id?, title?}` — omit `id` to let OpenCode mint one; supply `id` to resume
  * - `POST /api/session/{id}/prompt` `{text, delivery?}`, `POST .../interrupt`
  * - `GET /api/event`: `data: {"type":"…","data":{…}}` frames
  */
@@ -598,9 +598,22 @@ export function createOpencodeServerManager({
     return stopPromise;
   }
 
-  async function open({ sessionId, resumeSessionId = null, key = null, title = null } = {}) {
-    if (!sessionId) throw new Error("opencode-server open requires sessionId");
+  async function open({ sessionId = null, resumeSessionId = null, key = null, title = null } = {}) {
     await ensureReady();
+    // No id from the DB: let OpenCode mint one (POST without id), then persist what it returns.
+    if (!sessionId) {
+      const created = await request("POST", "/api/session", {
+        ...(title ? { title } : {}),
+      });
+      const id = created?.data?.id ?? null;
+      if (!id) throw new Error("opencode-server create returned no session id");
+      const state = sessionState(id);
+      if (key) state.key = key;
+      state.openedGeneration = generation;
+      ownedSessions.add(id);
+      log("info", "opencode-session", `key=${key ?? "-"} session=${id} resumed=false`);
+      return { sessionId: id, managerId: id };
+    }
     const state = sessionState(sessionId);
     if (key) state.key = key;
     if (state.openedGeneration !== generation) {
@@ -617,20 +630,37 @@ export function createOpencodeServerManager({
     return { sessionId, managerId: id };
   }
 
-  function sessionWorker(sessionId, key = null, { resumeSessionId = null, title = null } = {}) {
-    const state = sessionState(sessionId);
-    if (key) state.key = key;
+  function sessionWorker(sessionId = null, key = null, { resumeSessionId = null, title = null } = {}) {
+    /** Resolved after open(); null means "ask the server for a new id". */
+    let resolvedId = sessionId;
+    if (resolvedId) {
+      const held = sessionState(resolvedId);
+      if (key) held.key = key;
+    }
     /** Server generation this facade was opened against; a restart makes an old facade exited. */
     let openedGeneration = -1;
     let opening = null;
+    const earlyListeners = new Set();
+    const earlyExitListeners = new Set();
     const readyFor = () => {
       if (!opening) {
-        opening = open({ sessionId, resumeSessionId, key, title: title ?? key }).then((result) => {
+        opening = open({ sessionId: resolvedId, resumeSessionId, key, title: title ?? key }).then((result) => {
+          resolvedId = result.sessionId;
+          const state = sessionState(resolvedId);
+          if (key) state.key = key;
+          for (const listener of earlyListeners) state.listeners.add(listener);
+          for (const listener of earlyExitListeners) state.exitListeners.add(listener);
+          earlyListeners.clear();
+          earlyExitListeners.clear();
           openedGeneration = generation;
           return result;
         });
       }
       return opening;
+    };
+    const live = () => {
+      if (!resolvedId) throw new Error("opencode session not opened");
+      return sessionState(resolvedId);
     };
 
     return {
@@ -643,7 +673,9 @@ export function createOpencodeServerManager({
       },
       /** Shared-process marker: core must interrupt this session, not SIGTERM the server. */
       poolId: id,
-      acpSessionId: sessionId,
+      get acpSessionId() {
+        return resolvedId;
+      },
       session: key,
       exited: () => Boolean(exited) || (openedGeneration >= 0 && openedGeneration !== generation),
       kill: (signal) => {
@@ -652,19 +684,33 @@ export function createOpencodeServerManager({
         } catch {}
       },
       stderrTail: (limit = 1024) => api.stderrTail(limit),
-      command: async () => ({ sessionId }),
+      command: async () => {
+        await readyFor();
+        return { sessionId: resolvedId };
+      },
       onEvent: (listener) => {
-        state.listeners.add(listener);
-        return () => state.listeners.delete(listener);
+        if (resolvedId && openedGeneration >= 0) {
+          const state = live();
+          state.listeners.add(listener);
+          return () => state.listeners.delete(listener);
+        }
+        earlyListeners.add(listener);
+        return () => earlyListeners.delete(listener);
       },
       onExit: (listener) => {
-        state.exitListeners.add(listener);
-        return () => state.exitListeners.delete(listener);
+        if (resolvedId && openedGeneration >= 0) {
+          const state = live();
+          state.exitListeners.add(listener);
+          return () => state.exitListeners.delete(listener);
+        }
+        earlyExitListeners.add(listener);
+        return () => earlyExitListeners.delete(listener);
       },
       state: async () => {
         await readyFor();
+        const state = live();
         return {
-          sessionId,
+          sessionId: resolvedId,
           isStreaming: Boolean(state.promptBusy || state.executing),
           messageCount: 0,
           pendingMessageCount: 0,
@@ -672,13 +718,14 @@ export function createOpencodeServerManager({
       },
       prompt: async ({ text }) => {
         await readyFor();
+        const state = live();
         state.promptBusy = true;
         state.aborting = false;
         state.turn = null;
         touch(state);
         emitFor(state, { type: "turn_waiting" });
         try {
-          await request("POST", `/api/session/${sessionId}/prompt`, { text: String(text ?? "") });
+          await request("POST", `/api/session/${resolvedId}/prompt`, { text: String(text ?? "") });
         } catch (error) {
           state.promptBusy = false;
           state.executing = false;
@@ -688,13 +735,14 @@ export function createOpencodeServerManager({
       },
       steer: async ({ text }) => {
         await readyFor();
+        const state = live();
         const body = { text: String(text ?? "") };
         if (!state.promptBusy && !state.executing) {
-          await request("POST", `/api/session/${sessionId}/prompt`, body);
+          await request("POST", `/api/session/${resolvedId}/prompt`, body);
           return "started";
         }
         try {
-          await request("POST", `/api/session/${sessionId}/prompt`, { ...body, delivery: "steer" });
+          await request("POST", `/api/session/${resolvedId}/prompt`, { ...body, delivery: "steer" });
           return "steered";
         } catch (error) {
           log("warn", "opencode-steer", String(error?.message ?? error));
@@ -707,9 +755,10 @@ export function createOpencodeServerManager({
         } catch {
           return { ok: true };
         }
+        const state = live();
         state.aborting = true;
         try {
-          await request("POST", `/api/session/${sessionId}/interrupt`, undefined, { timeoutMs: 15_000 });
+          await request("POST", `/api/session/${resolvedId}/interrupt`, undefined, { timeoutMs: 15_000 });
         } catch (error) {
           log("warn", "opencode-abort", String(error?.message ?? error));
         }
@@ -718,28 +767,40 @@ export function createOpencodeServerManager({
         return { ok: true };
       },
       waitSettled,
-      hasOtherRunning: () => [...sessions.values()].some((other) => other !== state && (other.promptBusy || other.executing || other.wake)),
+      hasOtherRunning: () => {
+        const state = resolvedId ? sessions.get(resolvedId) : null;
+        return [...sessions.values()].some((other) => other !== state && (other.promptBusy || other.executing || other.wake));
+      },
       setWakeBusy: (busyValue) => {
+        if (!resolvedId) return;
+        const state = live();
         state.wake = Boolean(busyValue);
         if (state.wake) touch(state);
         else armIdle();
       },
       close: async () => {
+        if (!resolvedId) {
+          earlyListeners.clear();
+          earlyExitListeners.clear();
+          armIdle();
+          return;
+        }
+        const state = live();
         state.listeners.clear();
         state.exitListeners.clear();
         state.wake = false;
         // Nothing is running (core closes idle workers): drop the runtime slot. The next
         // message reopens the same session id, and the server still owns its history.
         if (!state.promptBusy && !state.executing) {
-          sessions.delete(sessionId);
-          ownedSessions.delete(sessionId);
+          sessions.delete(resolvedId);
+          ownedSessions.delete(resolvedId);
         }
         armIdle();
       },
     };
 
     function waitSettled(timeoutMs = 30_000) {
-      const current = sessions.get(sessionId);
+      const current = resolvedId ? sessions.get(resolvedId) : null;
       if (!current || (!current.promptBusy && !current.executing)) return Promise.resolve(true);
       return new Promise((resolve) => {
         let done = false;
@@ -775,6 +836,6 @@ export function createOpencodeServerWorker({
   idleMs,
 } = {}) {
   const manager = getOpencodeServerManager({ bin, cwd, env, log, deps, idleMs });
-  const sessionId = resumeSessionId ?? manager.newSessionId();
-  return manager.sessionWorker(sessionId, session, { resumeSessionId, title: session });
+  // DB id → resume; no id → open() POSTs without id and takes whatever OpenCode returns.
+  return manager.sessionWorker(resumeSessionId, session, { resumeSessionId, title: session });
 }

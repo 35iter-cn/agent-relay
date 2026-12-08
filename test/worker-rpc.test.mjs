@@ -114,7 +114,7 @@ test("TC-RPC5 an exit rejects pending commands and notifies the exit listener wi
   await expect(worker.state()).rejects.toThrow("rpc-exit 1");
 });
 
-test("TC-RPC6 a recorded session id wins over the conversation key in the launch args", async () => {
+test("TC-RPC6 only a recorded session id is passed; otherwise the harness creates one", async () => {
   const seen = [];
   const make = (extra) => {
     const child = fakeRpc();
@@ -122,6 +122,6 @@ test("TC-RPC6 a recorded session id wins over the conversation key in the launch
   };
   make({});
   make({ resumeSessionId: "01a24ed7-recorded" });
-  expect(seen[0]).toEqual(["--mode", "rpc", "--session-id", "slack-key-1"]);
+  expect(seen[0]).toEqual(["--mode", "rpc"]);
   expect(seen[1]).toEqual(["--mode", "rpc", "--session-id", "01a24ed7-recorded"]);
 });

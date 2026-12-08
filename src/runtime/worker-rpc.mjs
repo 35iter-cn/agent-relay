@@ -8,13 +8,18 @@ const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
 export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env = {}, log = () => {}, deps = {}, handshakeMs = HANDSHAKE_MS, args = null }) {
   const spawn = deps.spawn ?? spawnProcess;
-  // `session` is the conversation key; pi resolves the id itself, so a recorded id wins.
-  const child = spawn(bin, args ?? ["--mode", "rpc", "--session-id", resumeSessionId ?? session], {
-    cwd,
-    detached: true,
-    stdio: ["pipe", "pipe", "pipe"],
-    env,
-  });
+  // Unified resume: only pass --session-id when the DB already has one. Otherwise let the
+  // harness create a session and report its id back for recordHarnessSession to persist.
+  const child = spawn(
+    bin,
+    args ?? ["--mode", "rpc", ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : [])],
+    {
+      cwd,
+      detached: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env,
+    },
+  );
   const pending = new Map();
   const eventListeners = new Set();
   const exitListeners = new Set();
