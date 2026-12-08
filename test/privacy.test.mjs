@@ -64,8 +64,8 @@ test("user prompt sections override the built-in ones without touching the repo"
   const dir = mkdtempSync(join(tmpdir(), "relay-private-"));
   const userDir = join(dir, "prompts");
   mkdirSync(userDir, { recursive: true });
-  writeFileSync(join(userDir, "common.md"), "USER-OVERRIDE {{key}}");
+  writeFileSync(join(userDir, "developer-identity.md"), "USER-OVERRIDE {{key}}");
   const prompts = createPrompts({ dir: join(ROOT, "src", "prompts"), userDir });
-  assert.equal(prompts.read("common.md"), "USER-OVERRIDE {{key}}");
-  assert.match(prompts.read("notice.md"), /\{\{notice_id\}\}/);
+  assert.equal(prompts.read("developer-identity.md"), "USER-OVERRIDE {{key}}");
+  assert.match(prompts.read("developer-notice.md"), /\{\{notice_id\}\}/);
 });

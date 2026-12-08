@@ -584,8 +584,10 @@ test("AC-9 messages without files never download anything", () => {
   assert.equal(acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE).ok, false);
 });
 
-test("TC-12 the slack reply rules in common ask for a labelled link and leave the rest to the renderer", () => {
-  const rules = readFileSync(new URL("../src/prompts/common.md", import.meta.url), "utf8");
+test("TC-12 the slack reply rules in developer blocks ask for a labelled link and leave the rest to the renderer", () => {
+  const delivery = readFileSync(new URL("../src/prompts/developer-delivery.md", import.meta.url), "utf8");
+  const conversation = readFileSync(new URL("../src/prompts/developer-conversation.md", import.meta.url), "utf8");
+  const rules = delivery + conversation;
   assert.match(rules, /\[文字\]\(https:\/\/…\)/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /表格/);

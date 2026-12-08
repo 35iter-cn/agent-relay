@@ -4,9 +4,10 @@ import { mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobCancelName, listJobs, main, precheckSchedule, readNoticeText, sendCommand, unknownNoticeFlag } from "../src/cli.mjs";
+import { JOB_ACTIONS, dueFrom, durationMs, emitNotice, jobCancelName, listJobs, main, parseNoticeId, precheckSchedule, readNotice, readNoticeText, sendCommand, unknownNoticeFlag } from "../src/cli.mjs";
 import { parseFamily } from "../src/command.mjs";
 import { readEnvFile } from "../src/config.mjs";
+import { openStateDb } from "../src/state/db.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
 test("readEnv parses KEY=value lines and ignores comments", () => {
@@ -314,4 +315,24 @@ test("TC-NT13 notice emit resolves the conversation, the thread cache, a group, 
     if (saved.home === undefined) delete process.env.HOME;
     else process.env.HOME = saved.home;
   }
+});
+
+test("TC-NT18 notice get reads SQLite by integer id; ntc- is alias only", () => {
+  assert.equal(parseNoticeId("4"), 4);
+  assert.equal(parseNoticeId("ntc-4"), 4);
+  assert.equal(parseNoticeId(""), null);
+  const dir = mkdtempSync(join(tmpdir(), "relay-notice-get-"));
+  const dbFile = join(dir, "relay-slack.db");
+  const jsonFile = join(dir, "relay-slack.json");
+  writeFileSync(jsonFile, JSON.stringify({ notices: {} }));
+  const db = openStateDb(dbFile);
+  db.query("INSERT INTO notices (id, message_id, sent_at, text, prompt) VALUES (?,?,?,?,?)")
+    .run(42, "m-42", Date.now(), "正文来自库", "附加 prompt");
+  db.close();
+  const fromDb = readNotice(jsonFile, "42", dbFile);
+  assert.equal(fromDb?.text, "正文来自库");
+  assert.equal(fromDb?.prompt, "附加 prompt");
+  assert.equal(fromDb?.id, "42");
+  assert.equal(readNotice(jsonFile, "ntc-42", dbFile)?.text, "正文来自库");
+  assert.equal(readNotice(jsonFile, "99", dbFile), null);
 });

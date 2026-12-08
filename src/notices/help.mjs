@@ -12,7 +12,7 @@ export const NOTICE_VERBS = [
     ],
     example: 'agent-relay notice emit --text "镜像已更新" --channel system',
   },
-  { verb: "get", usage: "notice get <id>", detail: ["the body of one notice, then its prompt when it has one"], example: "agent-relay notice get ntc-1" },
+  { verb: "get", usage: "notice get <id>", detail: ["the body of one notice by its integer id (ntc-N still accepted)", "then its prompt when it has one"], example: "agent-relay notice get 1" },
 ];
 
 const SECTIONS = [

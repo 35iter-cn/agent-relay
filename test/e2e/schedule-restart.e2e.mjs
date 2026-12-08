@@ -8,6 +8,7 @@ const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
+const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");
 const KEY = "slack-1796633842660942-pi";
 const SESSION = KEY;
 
@@ -19,11 +20,11 @@ const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
 for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
 writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`), "{}\n");
-for (const [name, body] of [
-  ["common.md", "COMMON"],
-  ["message.md", "CONV {{text}}"],
-  ["scheduled.md", "<scheduled_round>\n{{head}}\n\n{{brief}}\n</scheduled_round>"],
-]) writeFileSync(join(promptsDir, name), `${body}\n`);
+seedPromptTree(promptsDir, {
+  message: "CONV {{text}}",
+  identity: "COMMON",
+  scheduled: "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
+});
 
 const repliesPath = join(dir, "replies.jsonl");
 const dispatched = [];

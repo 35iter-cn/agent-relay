@@ -4,14 +4,24 @@ import { renderPrompt } from "../shared/prompt.mjs";
 
 export const MESSAGES_DIR = "messages";
 
-// One file per prompt the relay can send; only common.md and message.md are spliced
-// into more than one of them.
-export const COMMON_FILE = "common.md";
 export const MESSAGE_FILE = "message.md";
-export const NOTICE_FILE = "notice.md";
-export const LOOP_FILE = "loop.md";
+export const DEVELOPER_IDENTITY = "developer-identity.md";
+export const DEVELOPER_DELIVERY = "developer-delivery.md";
+export const DEVELOPER_CONVERSATION = "developer-conversation.md";
+export const DEVELOPER_NOTICE = "developer-notice.md";
+export const DEVELOPER_LOOP_DELIVERY = "developer-loop-delivery.md";
+export const RELAY_LOOP = "relay-loop.md";
+export const RELAY_TASK = "relay-task.md";
 export const SCHEDULED_FILE = "scheduled.md";
 
+/** Notice ids in prompts/CLI are the integer primary key; `ntc-N` is a parse alias only. */
+export function noticeIdForPrompt(id) {
+  const raw = String(id ?? "").trim();
+  if (!raw) return "";
+  const stripped = raw.replace(/^ntc-/i, "");
+  const n = Number(stripped);
+  return Number.isInteger(n) && n > 0 ? String(n) : stripped;
+}
 
 export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }) {
   const cache = new Map();
@@ -38,11 +48,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return read(join(MESSAGES_DIR, name)).trim();
   }
 
-  // Channel and thread are stable for a (thread, bot) session, so they belong in
-  // the once-per-session common block. The message ts changes every round and is
-  // supplied by <message_ts> in that round's message block instead.
-  // The loop entry names the round and the loop: the id alone reads like noise when a
-  // title exists, so the two ride on one line, and the trigger rides with the counter.
   function loopLabel(loop) {
     const id = String(loop?.id ?? "").trim();
     const title = String(loop?.title ?? "").trim();
@@ -62,7 +67,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     const parts = [];
     if (channel) parts.push(`--channel ${channel}`);
     if (thread) parts.push(`--thread ${thread}`);
-    if (through) parts.push("--through <message_ts>");
+    if (through) parts.push("--through <ts>");
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
@@ -93,7 +98,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       channel: String(inbound?.channel ?? ""),
       thread: String(inbound?.replyTo ?? inbound?.thread ?? ""),
       workspace: String(adapter.workspaceFor(inbound?.botId) ?? ""),
-      notice_id: notice?.id ?? "",
+      notice_id: noticeIdForPrompt(notice?.id),
       loop_prompt: String(loop?.prompt ?? "").trim(),
       loop_label: loopLabel(loop),
       loop_round: loopRoundLine(loop),
@@ -101,7 +106,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      // 有 id 才多一行；schedule 从环境取目标，这里只展示身份，不教 flag
       schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
       round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（已在环境里，schedule 无需再传目标）` : "",
       thread_read: threadRead(inbound),
@@ -116,45 +120,65 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return text;
   }
 
-  // The optional blocks are dropped from the template before rendering: the template
-  // holds placeholders only, so a message body that happens to look like a tag can
-  // never be eaten.
-  function dropBlock(template, tag) {
-    return template.replace(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>\\s*`), "");
+  // Drop optional inner tags from the message tree before rendering.
+  function dropInner(template, tag) {
+    return template.replace(new RegExp(`\\s*<${tag}>[\\s\\S]*?</${tag}>`, "g"), "");
   }
 
   function messageBlock(v) {
     let template = read(MESSAGE_FILE);
-    if (!String(v.message_ts ?? "").trim()) template = dropBlock(template, "message_ts");
-    if (!String(v.text ?? "").trim()) template = dropBlock(template, "message_content");
-    if (!String(v.attachments ?? "").trim()) template = dropBlock(template, "message_attachments");
+    if (!String(v.message_ts ?? "").trim()) template = dropInner(template, "ts");
+    if (!String(v.text ?? "").trim()) template = dropInner(template, "content");
+    if (!String(v.attachments ?? "").trim()) template = dropInner(template, "attachments");
     return render(template, v, "message").trim();
   }
 
-  // The task block opens the prompt and the shared Slack block follows it; loop rounds
-  // are only their own file (quiet-word + the loop's prompt).
+  function block(file, v, label = file) {
+    return render(read(file), v, label).trim();
+  }
+
+  function joinBlocks(parts) {
+    return parts.filter(Boolean).join("\n\n");
+  }
+
+  function conversationBlocks(v) {
+    return joinBlocks([
+      block(DEVELOPER_IDENTITY, v, "developer-identity"),
+      block(DEVELOPER_DELIVERY, v, "developer-delivery"),
+      block(DEVELOPER_CONVERSATION, v, "developer-conversation"),
+    ]);
+  }
+
   function compose({ entry, adapter, inbound, notice = null, loop = null, extra = null }) {
     const v = values({ adapter, inbound, notice, loop, extra });
-    if (entry === "loop") return render(read(LOOP_FILE), v, "loop");
-    const head = entry === "notice" ? [read(NOTICE_FILE), messageBlock(v)] : [messageBlock(v)];
-    return render([...head, read(COMMON_FILE)].join("\n\n"), v, entry);
+    if (entry === "loop") {
+      const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
+      return joinBlocks([
+        block(RELAY_LOOP, v, "relay-loop"),
+        block(DEVELOPER_LOOP_DELIVERY, v, "developer-loop-delivery"),
+        block(DEVELOPER_DELIVERY, v, "developer-delivery"),
+        task,
+      ]);
+    }
+    const head = entry === "notice"
+      ? [messageBlock(v), block(DEVELOPER_NOTICE, v, "developer-notice")]
+      : [messageBlock(v)];
+    return joinBlocks([...head, conversationBlocks(v)]);
   }
 
   function turnMessage({ adapter, inbound }) {
     return messageBlock(values({ adapter, inbound }));
   }
 
-  function scheduled({ adapter, inbound, head = "", brief, full = false }) {
+  // Warm schedule/wake only: missing session fails before compose (log + notice).
+  // `full` is ignored — cold common splice is gone.
+  function scheduled({ adapter, inbound, head = "", brief, full: _full = false }) {
     const v = values({ adapter, inbound });
     v.head = String(head ?? "").trim();
     v.brief = String(brief ?? "").trim();
-    const round = render(read(SCHEDULED_FILE), v, "scheduled").trim();
-    if (!full) return round;
-    return render([round, read(COMMON_FILE)].filter(Boolean).join("\n\n"), v, "scheduled");
+    return render(read(SCHEDULED_FILE), v, "scheduled").trim();
   }
 
-  // Only one message template is left: the restart prompt the kernel prepends to a
-  // resumed round. Everything the relay says about a failure is a code (replies.mjs).
   function restartPrompt() {
     return message("restart.md");
   }

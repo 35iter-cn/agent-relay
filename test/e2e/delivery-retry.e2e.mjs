@@ -8,6 +8,7 @@ const { createCore } = await import("../../src/runtime/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { isoAt } = await import("../../src/shared/time.mjs");
+const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");
 
 const KEY = "slack-1796633842660939-pi";
 const SESSION = KEY;
@@ -20,12 +21,14 @@ const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
 for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
 
+seedPromptTree(promptsDir, {
+  message: "CONV user={{text}}",
+  identity: "COMMON {{surface}}",
+  notice: "NOTICE id={{notice_id}}",
+});
 for (const [name, body] of [
-  ["common.md", "COMMON {{surface}}"],
   ["20-platform-e2e.md", "REPLY"],
   ["20-platform-e2e-nt.md", "REPLY"],
-  ["message.md", "CONV user={{text}}"],
-  ["notice.md", "NOTICE id={{notice_id}}"],
 ]) writeFileSync(join(promptsDir, name), `${body}\n`);
 const messagesDir = join(promptsDir, "messages");
 mkdirSync(messagesDir, { recursive: true });

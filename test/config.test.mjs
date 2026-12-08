@@ -18,7 +18,17 @@ function configDirWith(body) {
 const config = createConfig({ env: { HOME: "/home/tester" } });
 
 test("the built-in prompts directory is the one that ships with the sources", () => {
-  for (const file of ["common.md", "message.md", "notice.md", "loop.md"]) {
+  for (const file of [
+    "message.md",
+    "developer-identity.md",
+    "developer-delivery.md",
+    "developer-conversation.md",
+    "developer-notice.md",
+    "developer-loop-delivery.md",
+    "relay-loop.md",
+    "relay-task.md",
+    "scheduled.md",
+  ]) {
     assert.equal(existsSync(join(config.promptsDir, file)), true, file);
   }
   for (const file of ["messages/restart.md"]) {

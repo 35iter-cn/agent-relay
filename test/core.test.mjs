@@ -14,6 +14,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 import { openStateDb } from "../src/state/db.mjs";
+import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -55,10 +56,12 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   }
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
-  writeFileSync(join(promptsDir, "common.md"), "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}");
-  writeFileSync(join(promptsDir, "message.md"), "<message_sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n</message_sender>\n\n<message_ts>{{message_ts}}</message_ts>\n\n<message_content>\n{{text}}\n</message_content>\n\n<message_attachments>\n{{attachments}}\n</message_attachments>\n\nCONV platform={{platform}}");
-  writeFileSync(join(promptsDir, "notice.md"), "NOTICE id={{notice_id}} user={{text}}");
-  writeFileSync(join(promptsDir, "loop.md"), "LOOP {{loop_prompt}}");
+  seedPromptTree(promptsDir, {
+    message: "<message>\n  <sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n  </sender>\n  <ts>{{message_ts}}</ts>\n  <content>\n{{text}}\n  </content>\n  <attachments>\n{{attachments}}\n  </attachments>\n</message>\n\nCONV platform={{platform}}",
+    identity: "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}",
+    notice: "NOTICE id={{notice_id}} user={{text}}",
+    loopPromptBody: "LOOP {{loop_prompt}}",
+  });
   const messagesDir = join(promptsDir, "messages");
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
@@ -167,10 +170,10 @@ test("TC-2 a message with an existing session sends the address card plus the ra
   await core.handle(inbound({ text: "续上" }));
   await tick();
   const text = prompts()[0];
-  assert.match(text, /^<message_sender>/);
+  assert.match(text, /^<message>/);
   assert.match(text, /CONV platform=/);
   assert.match(text, /续上/);
-  assert.match(text, /<message_content>/);
+  assert.match(text, /<content>/);
   assert.doesNotMatch(text, /COMMON/);
 });
 test("TC-3 duplicate delivery is dropped without touching state or spawning", async () => {
@@ -404,9 +407,9 @@ test("TC-MB11 a follow-up turn carries the address card and the user text — no
   await tick();
   assert.equal(prompts().length, 1);
   const text = prompts()[0];
-  assert.match(text, /^<message_sender>/);
+  assert.match(text, /^<message>/);
   assert.match(text, /接着说/);
-  assert.match(text, /<message_content>/);
+  assert.match(text, /<content>/);
   assert.doesNotMatch(text, /COMMON/);
   assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
 });
@@ -1263,7 +1266,7 @@ test("TC-40 non-image attachments land in the message block; images never become
   );
   await tick();
   const prompt = prompts()[0];
-  assert.match(prompt, /<message_attachments>\n\/tmp\/report\.pdf\n<\/message_attachments>/);
+  assert.match(prompt, /<attachments>\n\/tmp\/report\.pdf\n {2}<\/attachments>/);
   assert.doesNotMatch(prompt, /a\.jpg|b\.png/, "images travel as image blocks, not as paths");
   assert.match(prompt, /看图/);
 });
@@ -1417,7 +1420,7 @@ test("TC-ST4 replying to a stall notice starts a conversation on the notice thre
   const { core, prompts } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
   await core.handle(inbound({ text: "杀掉", dedupeId: "m-reply", replyIds: ["m-notice"] }));
   await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.match(prompts()[0], /NOTICE id=ntc-1/);
+  assert.match(prompts()[0], /NOTICE id=1/);
   assert.match(prompts()[0], /杀掉/);
   assert.doesNotMatch(prompts()[0], /任务疑似卡住/);
   const job = Object.values(core.state.jobs).find((item) => item.noticeId === "ntc-1");
@@ -2094,7 +2097,7 @@ test("TC-RPC7 images travel as image blocks with an untouched body; other files 
   assert.equal(prompt.images[0].mimeType, "image/png");
   assert.equal(prompt.images[0].data, Buffer.from([1, 2, 3]).toString("base64"));
   assert.match(prompt.message, /看图/);
-  assert.match(prompt.message, /<message_attachments>\n[^<]*b\.pdf[^<]*<\/message_attachments>/, "the file is named inside the message block");
+  assert.match(prompt.message, /<attachments>\n[^<]*b\.pdf[^<]*<\/attachments>/, "the file is named inside the message block");
   assert.ok(!prompt.message.trimEnd().endsWith("b.pdf"), "nothing is appended blind at the end");
   assert.doesNotMatch(prompt.message, /pdf-bytes/);
   assert.doesNotMatch(prompt.message, /a\.png/);
@@ -2848,8 +2851,8 @@ test("TC-55 each round's prompt carries that round's message ts", async () => {
   await tick();
   const list = prompts();
   assert.equal(list.length, 2);
-  assert.match(list[0], /<message_ts>111\.1<\/message_ts>/);
-  assert.match(list[1], /<message_ts>222\.2<\/message_ts>/);
+  assert.match(list[0], /<ts>111\.1<\/ts>/);
+  assert.match(list[1], /<ts>222\.2<\/ts>/);
   assert.doesNotMatch(list[1], /111\.1/, "the later round must not reuse the first ts");
   assert.doesNotMatch(list[1], /COMMON/, "later rounds stay message-only");
 });
@@ -2859,7 +2862,7 @@ test("TC-54 a later turn carries the sender context, not the full common", async
   await core.handle(inbound({ text: "hello <@U-GROK>", authorUsername: "Hao", authorId: "u-ok", authorType: "human", mentioned: ["grok"] }));
   await tick();
   const [text] = prompts();
-  assert.match(text, /^<message_sender>/);
+  assert.match(text, /^<message>/);
   assert.match(text, /username: Hao/, "createJob keeps the resolved sender");
   assert.match(text, /user_id: u-ok/);
   assert.match(text, /user_type: human/);
