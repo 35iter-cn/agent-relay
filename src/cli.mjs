@@ -240,9 +240,9 @@ export function unknownBotProblem(config, botId) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config, { all = false, nowMs = Date.now() } = {}) {
+export function listLoopRows(config, { all = false, nowMs = Date.now(), loops: given = null } = {}) {
   const rows = [];
-  for (const loop of Object.values(readLoops(config.stateFile()))) {
+  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
     if (!all && loop.state === "deleted") continue;
     const due = loopDueAt(loop);
     rows.push({
@@ -266,10 +266,10 @@ export function formatLoopRows(rows) {
   });
 }
 
-export function doctorLoopRows(config) {
+export function doctorLoopRows(config, { loops: given = null } = {}) {
   const allowedWarnings = new Set(["legacy-id", "inline-prompt-allowed", "skip-recent"]);
   const rows = [];
-  for (const loop of Object.values(readLoops(config.stateFile()))) {
+  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
     if (loop.state === "deleted") continue;
     const id = String(loop.id ?? "");
     const problems = [];
@@ -630,6 +630,16 @@ export async function handleLoopCommand(rest, config, log, deps = {}) {
   return loopCommand(parsed, config, log, deps);
 }
 
+/** 有 daemon 时问它要 loops（库是真相）；没有就退回状态文件，单测与离线诊断都还用得上。 */
+async function liveLoops(config, dispatch) {
+  try {
+    const sent = await dispatch(config, { op: "loop-list" });
+    const loops = sent?.loops ?? sent?.result?.loops ?? null;
+    if (loops && typeof loops === "object") return loops;
+  } catch {}
+  return readLoops(config.stateFile());
+}
+
 async function loopCommand({ verb, positional, flags }, config, log, deps = {}) {
   const id = positional[0] ?? "";
   if (!verb) return refuse("action-required");
@@ -640,7 +650,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     reportSent(sent, "delivered");
   };
   if (verb === "list") {
-    const rows = listLoopRows(config, { all: Boolean(flags.all) });
+    const rows = listLoopRows(config, { all: Boolean(flags.all), loops: await liveLoops(config, dispatch) });
     const lines = formatLoopRows(rows);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
@@ -664,7 +674,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     return;
   }
   if (verb === "doctor") {
-    const rows = doctorLoopRows(config);
+    const rows = doctorLoopRows(config, { loops: await liveLoops(config, dispatch) });
     const lines = rows.map((row) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     process.exitCode = rows.some((row) => row.level === "fail") ? 3 : 0;
@@ -677,7 +687,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     }
   }
   if (verb === "create") {
-    const loops = readLoops(config.stateFile());
+    const loops = await liveLoops(config, dispatch);
     const source = loopPromptFlags(flags);
     if (source.error) {
       refuse(source.error);
@@ -732,7 +742,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     refuse("bad-loop-id");
     return;
   }
-  const target = readLoops(config.stateFile())[id];
+  const target = (await liveLoops(config, dispatch))[id];
   if (!target || target.state === "deleted") {
     refuse("not-found");
     return;
