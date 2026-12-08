@@ -43,7 +43,8 @@ import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
 import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
-import { conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import { addressOfJob } from "../state/address.mjs";
+import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
@@ -138,23 +139,33 @@ export function createCore({ adapter, config, deps = {} }) {
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
-  /** 过渡期：给了 db 就在每次落库前把这一轮的终态写成行；loop 轮插行时两个外键都为空。 */
+  /** 给了 db 就在每次落库前把这一轮的终态写成行；并回写行 id 到内存 job（地址）。 */
   const persistJob = (job) => {
     if (!db) return;
-    // 排程用 --loop-round 直接给行 id：显式整数优先，且这一轮没有会话
-    if (job.targetRoundId != null) return saveJob(db, job, { targetRoundId: Number(job.targetRoundId) });
-    let conversationId = conversationIdForKey(db, job.key);
+    // 排程用 loop-round 行 id：显式整数优先，且这一轮没有会话
+    if (job.targetRoundId != null) {
+      job.conversationId = null;
+      job.targetRoundId = Number(job.targetRoundId);
+      return saveJob(db, job, { targetRoundId: job.targetRoundId });
+    }
+    let conversationId = job.conversationId ?? conversationIdForKey(db, job.key);
     if (!conversationId && String(job.kind) !== "loop") {
       // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
       conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
     }
-    if (conversationId) return saveJob(db, job, { conversationId });
+    if (conversationId) {
+      job.conversationId = Number(conversationId);
+      job.targetRoundId = null;
+      return saveJob(db, job, { conversationId: job.conversationId });
+    }
     if (String(job.kind) === "loop") return saveJob(db, job);
     // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
     const parsed = parseRoundKey(job.key);
     const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
     if (!round) return; // 合成轮这类既没会话也没轮次的行，库里没有位置
-    saveJob(db, job, { targetRoundId: round.id });
+    job.targetRoundId = Number(round.id);
+    job.conversationId = null;
+    saveJob(db, job, { targetRoundId: job.targetRoundId });
   };
   /**
    * Writes coalesce into one snapshot per window (src/state/store.mjs). Anything another
@@ -2405,7 +2416,21 @@ export function createCore({ adapter, config, deps = {} }) {
     return kind === "conversation" || kind === "wake";
   }
 
-  function keyIsBusy(key) {
+  /**
+   * 有库且 job/行有地址时按行判忙；否则回退到展示 key 上的 activeJob（无 db 单测路径）。
+   */
+  function keyIsBusy(key, job = null) {
+    if (db) {
+      const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
+        conversationId: conversationIdForKey(db, job?.key ?? key),
+        targetRoundId: (() => {
+          const parsed = parseRoundKey(job?.key ?? key);
+          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          return round?.id ?? null;
+        })(),
+      }) : null);
+      if (address) return addressBusy(db, address);
+    }
     const activeId = state.convs[key]?.activeJob;
     if (!activeId) return false;
     const holder = state.jobs[activeId];
@@ -2425,7 +2450,7 @@ export function createCore({ adapter, config, deps = {} }) {
           if (job.waitFor === "settled") return false;
           const retryAt = Date.parse(job.retryAt ?? "");
           if (Number.isFinite(retryAt) && retryAt > now()) return false;
-          return !keyIsBusy(job.key);
+          return !keyIsBusy(job.key, job);
         });
         if (!pick) return;
         state.inbox = state.inbox.filter((entry) => entry !== pick);
@@ -2438,7 +2463,7 @@ export function createCore({ adapter, config, deps = {} }) {
         if (job.waitFor === "settled") return false;
         const retryAt = Date.parse(job.retryAt ?? "");
         if (Number.isFinite(retryAt) && retryAt > now()) return false;
-        return !keyIsBusy(job.key);
+        return !keyIsBusy(job.key, job);
       });
       if (index < 0) return;
       const [jobId] = state.inbox.splice(index, 1);
@@ -2758,7 +2783,7 @@ export function createCore({ adapter, config, deps = {} }) {
         replyTo: target.thread,
       };
     }
-    if (keyIsBusy(job.key)) {
+    if (keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
         job.waitLoggedAt = isoNow();
         appendLog({ event: "job-waiting-key", job: job.id, key: job.key, lateMs: now() - Date.parse(job.dueAt ?? "") });
@@ -2829,6 +2854,7 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = createJob(state, inbound, isoNow);
     job.kind = join ? "wake" : "scheduled";
     job.targetRoundId = targetRoundId ?? null;
+    job.conversationId = conversationId != null ? Number(conversationId) : null;
     job.chain = caller.depth;
     job.dueAt = isoAt(at);
     job.expiresAt = isoAt(at + graceMs);
@@ -3235,7 +3261,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (job.status !== "retrying") continue;
       const due = Date.parse(job.deliveryRetryAt ?? "");
       if (Number.isFinite(due) && due > now()) continue;
-      if (keyIsBusy(job.key)) continue;
+      if (keyIsBusy(job.key, job)) continue;
       job.status = "answered";
       job.updatedAt = isoNow();
       save();

@@ -1,8 +1,8 @@
 /**
  * 启动时从库重建内存里那个 state 对象。
  *
- * 现在内核还在用这个对象读，所以切换期它必须能从行里长出来；等读侧全部改成查询后，
- * 这层会缩成「只用来给日志与 CLI 拼展示」。
+ * 行身份（conversation_id / target_loop_round_id）是地址；`slack-…` / `{loop}-rN`
+ * 只投影成展示用的 key。读侧迁完后，key 只留给日志与 CLI。
  */
 const iso = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null);
 const keyOfThread = (threadTs, botId) => `slack-${String(threadTs).replaceAll(".", "")}-${botId}`;
@@ -49,6 +49,8 @@ export function loadState(db) {
       id: `job-${row.id}`,
       key,
       session: key,
+      conversationId: row.conversation_id ?? null,
+      targetRoundId: row.target_loop_round_id ?? null,
       kind: row.kind,
       status: row.status,
       chain: row.chain,
