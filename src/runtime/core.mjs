@@ -53,6 +53,7 @@ import {
   deleteSoul,
   listSouls,
   markSoulChanged,
+  requestConversationReset,
   setConversationSoul,
   soulById,
   soulByName,
@@ -907,6 +908,9 @@ export function createCore({ adapter, config, deps = {} }) {
           result = { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("soul-")) {
           const outcome = applySoulCommand(command);
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("conversation-")) {
+          const outcome = applyConversationCommand(command);
           result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("loop-")) {
           const outcome = await applyLoopCommand(command);
@@ -3385,6 +3389,43 @@ export function createCore({ adapter, config, deps = {} }) {
       setConversationSoul(db, caller.conversationId, null);
       appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
       return { op, reset: true };
+    }
+    return { op, refused: "unknown-command" };
+  }
+
+  /**
+   * `conversation reload` 与 `conversation status`。作用对象只有一条会话：调用方带着
+   * 自己那一轮的 conversation id 进来，内核不替它猜另一条。没有会话就不是 not-in-turn。
+   *
+   * reload 只置标记，不关 worker、不 cancel 正在跑的轮次：生效在下一条普通消息的开头
+   * （prepareTurn）。scheduled / loop 轮次不吃它，标记留在会话上等那条普通消息。
+   * 身份（`soul_id`）不动：重载清的是上下文，不是人。
+   */
+  function applyConversationCommand(command) {
+    const op = String(command.op ?? "");
+    if (!db) return { op, refused: "no-state" };
+    const caller = soulCaller(command);
+    if (caller.refused) return { op, refused: caller.refused };
+    const row = conversationById(db, caller.conversationId);
+    if (!row) return { op, refused: "not-in-turn" };
+    const conversationId = row.id;
+    if (op === "conversation-status") {
+      const soul = soulForConversation(db, conversationId);
+      return {
+        op,
+        conversation: conversationId,
+        agent_session_id: row.agent_session_id ?? null,
+        reset_pending: Number(row.reset_pending ?? 0) === 1,
+        soul: soul?.name ?? null,
+      };
+    }
+    if (op === "conversation-reload") {
+      if (!caller.human) return { op, refused: "human-only" };
+      // 把被扔掉的会话 id 随回执交回去：它是 null 就说明这一枪打在一头冷会话上。
+      const session = row.agent_session_id ?? null;
+      requestConversationReset(db, conversationId);
+      appendLog({ event: "conversation-reload", conversation: conversationId, session });
+      return { op, conversation: conversationId, session, takesEffect: "next-message" };
     }
     return { op, refused: "unknown-command" };
   }
