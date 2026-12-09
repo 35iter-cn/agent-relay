@@ -3378,7 +3378,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const row = soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
       const current = conversationSoulId(db, caller.conversationId);
-      if (current === row.id && command.reset !== true) return { op, name: row.name, content: row.content, reset: false };
+      if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
       setConversationSoul(db, caller.conversationId, row.id);
       appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
       return { op, name: row.name, content: row.content, reset: true };
@@ -3430,7 +3430,8 @@ export function createCore({ adapter, config, deps = {} }) {
     return { op, refused: "unknown-command" };
   }
 
-  async function applyLoopCommand(command) {    const op = String(command.op ?? "");
+  async function applyLoopCommand(command) {
+    const op = String(command.op ?? "");
     const loops = state.loops;
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {

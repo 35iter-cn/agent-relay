@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Readable } from "node:stream";
 import { handleConversationCommand } from "../src/cli.mjs";
 import { parseFamily } from "../src/command.mjs";
 
@@ -11,12 +10,6 @@ function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-convcli-"));
   const configDir = join(dir, ".config/agent-relay");
   return { home: dir, cwd: dir, configDir, stateFile: () => join(configDir, "relay-fake.json"), commandDir: () => join(configDir, "relay-fake.cmd") };
-}
-
-function pipe(text) {
-  const stream = Readable.from([text]);
-  stream.isTTY = false;
-  return stream;
 }
 
 async function run(rest, { config = makeConfig(), env = {}, result = { ok: true } } = {}) {
@@ -29,7 +22,7 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
   process.exitCode = 0;
   const dispatch = async (_config, command) => (sent.push(command), { delivered: true, result: typeof result === "function" ? result(command) : result });
   try {
-    await handleConversationCommand(rest, config, () => {}, { sendCommand: dispatch, env, stdin: pipe("") });
+    await handleConversationCommand(rest, config, () => {}, { sendCommand: dispatch, env });
   } finally {
     process.stdout.write = stdout;
     process.stderr.write = stderr;
