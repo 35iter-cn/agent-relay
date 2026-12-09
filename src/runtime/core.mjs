@@ -1000,9 +1000,10 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 换身份要在下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把
-   * 还活着的 worker 关掉——否则 acquireWorker 会直接复用它，旧身份继续在上下文里。
-   * 关闭放在轮次开始时，不打断正在回答的那一轮。
+   * 让下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把还活着的
+   * worker 关掉——否则 acquireWorker 会直接复用它，旧上下文继续留在里面。
+   * 置位的人有三种：换身份、改了身份的正文、`conversation reload`；到这儿是同一条路。
+   * 关闭放在轮次开始时，不打断正在回答的那一轮。会话的身份（`soul_id`）不动。
    */
   async function resetConversationSession(job, entry) {
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
@@ -1012,7 +1013,7 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         await worker.close();
       } catch (error) {
-        log("warn", "soul-reset-close", String(error?.message ?? error));
+        log("warn", "session-reset-close", String(error?.message ?? error));
       }
     }
     mapDelete(workers, job.key, job);
@@ -1026,15 +1027,15 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     setAgentSession(db, conversationId, null);
     clearResetPending(db, conversationId);
-    appendLog({ event: "soul-reset", key: job.key, conversation: conversationId });
+    appendLog({ event: "session-reset", key: job.key, conversation: conversationId });
     return true;
   }
 
   /** 到点时先把该换的会话换掉，再进入这一轮；没到点就直接跑。 */
   function prepareTurn(job, entry) {
     if (!db) return null;
-    // schedule / wake 是「续上一个会话」的轮次：它们不承载换身份，也不该因为换身份
-    // 变成冷启动（#135 之后 scheduled 没有冷 prompt）。切换落到下一条普通消息上。
+    // schedule / wake 是「续上一个会话」的轮次：它们不承载冷启动，也不该因为一次重载
+    // 就失忆（#135 之后 scheduled 没有冷 prompt）。标记留在会话上，落到下一条普通消息。
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
     if (conversationId == null || !conversationNeedsReset(db, conversationId)) return null;
