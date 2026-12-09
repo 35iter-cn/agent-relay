@@ -6,6 +6,12 @@
 
 /** A worker with no active job is closed after this long. */
 export const WORKER_IDLE_MS = 3 * 3_600_000;
+/**
+ * A conversation idle this long is reloaded instead of resumed: the next turn drops the
+ * harness session and starts cold. Resuming a stale context costs more than rebuilding it
+ * from the thread, and the reload note tells the new session to do exactly that.
+ */
+export const CONVERSATION_RELOAD_IDLE_MS = 30 * 60_000;
 /** No ACP terminal: flush the buffered closing message after this much silence. */
 export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
 /** Wall-clock budget of a conversation turn. */

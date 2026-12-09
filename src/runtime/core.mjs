@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import {
   BUDGET_GRACE_MS,
+  CONVERSATION_RELOAD_IDLE_MS,
   DEFAULT_RESTART_UNIT,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
@@ -44,7 +45,7 @@ import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
 import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
 import { addressKey, addressOfJob } from "../state/address.mjs";
-import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import { addressBusy, conversationById, conversationIdForKey, lastTurnEndedAt, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import {
   clearResetPending,
   conversationNeedsReset,
@@ -993,7 +994,9 @@ export function createCore({ adapter, config, deps = {} }) {
     const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
     // 身份只在会话的首轮进 prompt：绑定时已经强制换过 session，后续轮它还在上下文里。
     const soul = full && db && conversationId != null ? soulForConversation(db, conversationId) : null;
-    const base = { adapter, inbound, extra, soul };
+    // 冷启动的来由只活这一轮：说完就没了，不落在库的任何一列上。
+    const reload = takeReload(entry);
+    const base = { adapter, inbound, extra, soul, reload };
     if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
@@ -1006,12 +1009,14 @@ export function createCore({ adapter, config, deps = {} }) {
   /**
    * 让下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把还活着的
    * worker 关掉——否则 acquireWorker 会直接复用它，旧上下文继续留在里面。
-   * 置位的人有三种：换身份、改了身份的正文、`conversation reload`；到这儿是同一条路。
+   * 置位的人有四种：换身份、改了身份的正文、`conversation reload`、空闲过久；到这儿是同一条路。
    * 关闭放在轮次开始时，不打断正在回答的那一轮。会话的身份（`soul_id`）不动。
    */
-  async function resetConversationSession(job, entry) {
+  async function resetConversationSession(job, entry, reason = "reset") {
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
     if (conversationId == null) return false;
+    // 被丢掉的句柄要赶在清空之前拿走：重载那一轮的首轮 prompt 要说出它是谁。
+    const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
     const worker = mapGet(workers, job.key, job);
     if (worker && !worker.exited()) {
       try {
@@ -1028,11 +1033,35 @@ export function createCore({ adapter, config, deps = {} }) {
     if (entry) {
       entry.harnessSessionId = null;
       entry.harnessSessionFile = null;
+      // 这一轮的首轮 prompt 靠这两个字段知道「自己是冷启动、上一个会话是谁」。
+      entry.resetReason = reason;
+      entry.resetSession = dropped;
     }
     setAgentSession(db, conversationId, null);
     clearResetPending(db, conversationId);
-    appendLog({ event: "session-reset", key: job.key, conversation: conversationId });
+    appendLog({ event: "session-reset", key: job.key, conversation: conversationId, reason, session: dropped });
     return true;
+  }
+
+  /** 冷启动的说明只属于那一轮的首轮 prompt：取走即消费，重试不会再拿一次。 */
+  function takeReload(entry) {
+    const reason = String(entry?.resetReason ?? "");
+    if (!reason) return null;
+    const reload = { reason, previous: entry.resetSession ?? null };
+    delete entry.resetReason;
+    delete entry.resetSession;
+    return reload;
+  }
+
+  /**
+   * 空闲到点了没有。没有 harness 句柄就没有可丢的上下文，不算。
+   * 时钟取上一轮结束的时刻，不是 thread 最后一条消息——用户刚说话不等于会话还热。
+   */
+  function idleReloadDue(conversationId, job, entry) {
+    if (!sessionBound(entry)) return false;
+    const endedAt = lastTurnEndedAt(db, conversationId, { excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")) });
+    if (endedAt == null) return false;
+    return now() - endedAt > CONVERSATION_RELOAD_IDLE_MS;
   }
 
   /** 到点时先把该换的会话换掉，再进入这一轮；没到点就直接跑。 */
@@ -1042,8 +1071,11 @@ export function createCore({ adapter, config, deps = {} }) {
     // 就失忆（#135 之后 scheduled 没有冷 prompt）。标记留在会话上，落到下一条普通消息。
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
-    if (conversationId == null || !conversationNeedsReset(db, conversationId)) return null;
-    return resetConversationSession(job, entry);
+    if (conversationId == null) return null;
+    // 置位的（换身份 / `conversation reload`）先走：那是人明确要的一次冷启动。
+    if (conversationNeedsReset(db, conversationId)) return resetConversationSession(job, entry, "reset");
+    if (!idleReloadDue(conversationId, job, entry)) return null;
+    return resetConversationSession(job, entry, "idle");
   }
 
   function execute(job, entry) {

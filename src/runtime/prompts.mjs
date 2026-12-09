@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderPrompt } from "../shared/prompt.mjs";
+import { CONVERSATION_RELOAD_IDLE_MS } from "../shared/limits.mjs";
 
 export const MESSAGES_DIR = "messages";
 
@@ -72,7 +73,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
-  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null }) {
+  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }) {
     const authorBotId = inbound?.authorBotId ?? null;
     const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
     const userId = String(inbound?.authorId ?? "");
@@ -107,6 +108,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
+      reload_reason: String(reload?.reason ?? "").trim(),
+      // The sentence names the policy's own number: one constant, one text.
+      reload_why: String(reload?.reason ?? "") === "idle" ? `这个会话空闲超过 ${Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)} 分钟，` : "",
+      reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
       schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
@@ -149,6 +154,17 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return render(read(file), v, label).trim();
   }
 
+  // The cold-start note rides on the first turn of a reset session. It is not a
+  // message: it says why the context is empty and where to rebuild it from. When the
+  // dropped handle is unknown (only a session file, or a flag set before a restart),
+  // the sentence naming it is dropped instead of printing an empty id.
+  function reloadBlock(v) {
+    if (!String(v.reload_reason ?? "").trim()) return "";
+    let template = read(join(MESSAGES_DIR, "reload.md"));
+    if (!String(v.reload_previous ?? "").trim()) template = dropInner(template, "previous");
+    return render(template, v, "reload").trim();
+  }
+
   function joinBlocks(parts) {
     return parts.filter(Boolean).join("\n\n");
   }
@@ -161,8 +177,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     ]);
   }
 
-  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null }) {
-    const v = values({ adapter, inbound, notice, loop, soul, extra });
+  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }) {
+    const v = values({ adapter, inbound, notice, loop, soul, extra, reload });
     if (entry === "loop") {
       const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
       return joinBlocks([
@@ -177,7 +193,9 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       : [messageBlock(v)];
     // The soul opens the prompt: the voice frames the message and everything after it,
     // while identity/delivery/conversation still close it and keep precedence.
-    return joinBlocks([soulBlock(v), ...head, conversationBlocks(v)]);
+    // A cold start sits between the message and those blocks: read the context first,
+    // then answer the message above.
+    return joinBlocks([soulBlock(v), ...head, reloadBlock(v), conversationBlocks(v)]);
   }
 
   function turnMessage({ adapter, inbound }) {

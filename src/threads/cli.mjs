@@ -16,7 +16,7 @@ export function slackBotsOf(config) {
   return bots && typeof bots === "object" ? bots : {};
 }
 
-export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, through = null, log = () => {} } = {}) {
+export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, through = null, all = false, log = () => {} } = {}) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
   const since = newestTs(store.messages);
@@ -41,7 +41,10 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   const botUser = bots[botId]?.botUser ?? null;
   const botUsers = new Set(Object.values(bots).map((bot) => bot?.botUser).filter(Boolean));
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
-  const window = selectWindow(store.messages, { cursor: store.cursors?.[botId], botUser, through: bound });
+  // `--all` is for a session that has just lost its context: the cursor it still holds
+  // belongs to a context that no longer exists, so the whole cached thread is the window.
+  // It is a read, not a rewind: the cursor still advances to the newest message seen.
+  const window = selectWindow(store.messages, { cursor: all ? null : store.cursors?.[botId], botUser, through: bound });
   store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: bound ?? newestTs(store.messages) });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
@@ -101,6 +104,7 @@ export async function threadCommand({ verb, flags }, config, log, deps = {}) {
   const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
   const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
   const through = flagText(flags, "through");
+  const all = flags.all === true;
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
   const botId = flagText(flags, "bot") || String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
@@ -109,6 +113,6 @@ export async function threadCommand({ verb, flags }, config, log, deps = {}) {
   if (!channel || !thread) return unreadable("no-thread-in-env");
   if (!botId) return unreadable("need-bot");
   if (!bots[botId]?.botToken) return unreadable(`no-bot-token ${botId}`);
-  const result = await readThread({ channel, thread, botId, bots, config, through, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  const result = await readThread({ channel, thread, botId, bots, config, through, all, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }

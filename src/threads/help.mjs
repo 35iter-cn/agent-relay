@@ -3,12 +3,13 @@ import { renderHelp } from "../help.mjs";
 export const THREAD_VERBS = [
   {
     verb: "read",
-    usage: "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>]",
+    usage: "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>] [--all]",
     detail: [
       "the incremental read of one Slack thread: JSON out, every message in the window, including the bot itself",
       "each message carries id (ts), username, user_id and user_type; members is the channel roster and members_more says another page exists",
       "channel, thread and bot default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT",
       "--through <ts> stops at that message, inclusive: a wake reads the trigger and everything before it",
+      "--all ignores this bot's cursor and returns the whole cached thread — a fresh session rebuilding its context uses it; the cursor still advances",
     ],
     example: "agent-relay thread read --channel C0123 --thread 1794634082.877169 --through 1794634082.877169",
   },

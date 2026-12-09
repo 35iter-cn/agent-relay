@@ -50,7 +50,7 @@ test("TC-P1 the prompt tree is message + developer kinds + relay files + message
   assert.equal(existsSync(join(PROMPTS, "loop.md")), false);
   assert.equal(existsSync(join(PROMPTS, "notice.md")), false);
   const messages = readdirSync(join(PROMPTS, "messages")).sort();
-  assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "restart.md"]);
+  assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "reload.md", "restart.md"]);
   for (const name of messages) {
     const text = readFileSync(join(PROMPTS, "messages", name), "utf8").trim();
     assert.match(text, /^<relay_note kind="[a-z-]+">\n[\s\S]+\n<\/relay_note>$/, `${name} is one relay_note block`);
@@ -172,6 +172,32 @@ test("TC-P6 a conversation opens with the message tree", () => {
   const text = render("slack", "conversation");
   assert.match(text, /^<message>/);
   assert.match(text, /<content>\n上游镜像 PR 被 force push 覆盖了，怎么恢复？\n {2}<\/content>/);
+});
+
+test("TC-P25 the cold-start note names the dropped session and rebuilds from the thread", () => {
+  const text = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
+  const note = text.slice(text.indexOf('<relay_note kind="reload">'), text.indexOf("</relay_note>"));
+  assert.match(note, /空闲超过 30 分钟，旧上下文已经丢弃/);
+  assert.match(note, /上一个 harness 会话是 ses-old/);
+  assert.match(note, /`agent-relay thread read --all`/);
+  assert.doesNotMatch(note, /conversation id/, "note 不提 conversation id：这一轮的身份块里已经有一个了");
+  assert.ok(text.indexOf("</message>") < text.indexOf('<relay_note kind="reload">'), "消息在前");
+  assert.ok(text.indexOf("</relay_note>") < text.indexOf('<developer kind="identity">'), "说明在铁律之前");
+  assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET, `rendered ${text.length} characters`);
+
+  // 人明确要的一次 reload（或换身份）没有「空闲」这半句，其余一样
+  const manual = render("slack", "conversation", { reload: { reason: "reset", previous: "ses-old" } });
+  assert.doesNotMatch(manual, /空闲超过 30 分钟/);
+  assert.match(manual, /上一个 harness 会话是 ses-old/);
+
+  // 句柄不可知时整句去掉，不留一个空的 id
+  const unknown = render("slack", "conversation", { reload: { reason: "idle", previous: null } });
+  assert.doesNotMatch(unknown, /上一个 harness 会话是/);
+  assert.match(unknown, /旧上下文已经丢弃/);
+
+  // 没有重载就没有这一块
+  assert.doesNotMatch(render("slack", "conversation"), /<relay_note/);
+  assert.doesNotMatch(text + manual + unknown, /\{\{/);
 });
 
 test("TC-P7 notice uses integer id and never embeds the notice body", () => {
