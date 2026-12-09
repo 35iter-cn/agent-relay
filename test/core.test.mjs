@@ -15,7 +15,7 @@ import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 import { openStateDb } from "../src/state/db.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
-import { clearSoulReset, conversationSoulId, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
+import { clearResetPending, conversationSoulId, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -2750,7 +2750,7 @@ test("TC-SL7 load replaces the harness session and the soul rides the first prom
   assert.match(second, /你只做严格评审。/);
   assert.match(second, /COMMON/, "the new session gets the full first-turn prompt");
   const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
-  assert.equal(after.soul_reset_pending, 0, "the pending reset is spent once the turn starts");
+  assert.equal(after.reset_pending, 0, "the pending reset is spent once the turn starts");
 
   await core.handle(message("m3", "第三问"));
   await tick();
@@ -2780,7 +2780,7 @@ test("TC-SL8 unload is the same reset: the next prompt has no soul and a new ses
   assert.match(third, /COMMON/, "unloading also starts a fresh session");
   assert.match(third, /第三问/);
   assert.equal(conversationSoulId(db, conv.id), null);
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
 });
 
 test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn writes, loads, and cannot delete it in use", async () => {
@@ -2818,14 +2818,14 @@ test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn wri
   assert.equal(load.reset, true);
   assert.equal(load.content, "严格");
   assert.equal(conversationSoulId(db, conversationId) != null, true);
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
 
   const inUse = await drain({ op: "soul-delete", name: "reviewer", conversationId });
   assert.deepEqual(inUse, { ok: false, refused: "soul-in-use" });
 
   const again = await drain({ op: "soul-unload", conversationId });
   assert.deepEqual(again, { ok: true, op: "soul-unload", reset: true });
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
   const empty = await drain({ op: "soul-unload", conversationId });
   assert.deepEqual(empty, { ok: false, refused: "no-soul" }, "nothing to unload is refused, not a silent no-op");
 

@@ -46,13 +46,13 @@ import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, sav
 import { addressKey, addressOfJob } from "../state/address.mjs";
 import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import {
-  clearSoulReset,
-  conversationNeedsSoulReset,
+  clearResetPending,
+  conversationNeedsReset,
   conversationSoulId,
   conversationsUsingSoul,
   deleteSoul,
   listSouls,
-  markSoulReload,
+  markSoulChanged,
   setConversationSoul,
   soulById,
   soulByName,
@@ -1025,7 +1025,7 @@ export function createCore({ adapter, config, deps = {} }) {
       entry.harnessSessionFile = null;
     }
     setAgentSession(db, conversationId, null);
-    clearSoulReset(db, conversationId);
+    clearResetPending(db, conversationId);
     appendLog({ event: "soul-reset", key: job.key, conversation: conversationId });
     return true;
   }
@@ -1037,7 +1037,7 @@ export function createCore({ adapter, config, deps = {} }) {
     // 变成冷启动（#135 之后 scheduled 没有冷 prompt）。切换落到下一条普通消息上。
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
-    if (conversationId == null || !conversationNeedsSoulReset(db, conversationId)) return null;
+    if (conversationId == null || !conversationNeedsReset(db, conversationId)) return null;
     return resetConversationSession(job, entry);
   }
 
@@ -3339,7 +3339,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
       const soul = upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
-      const reload = soul.created || !soul.changed ? [] : markSoulReload(db, soul.id);
+      const reload = soul.created || !soul.changed ? [] : markSoulChanged(db, soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }

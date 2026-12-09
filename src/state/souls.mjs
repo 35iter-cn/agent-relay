@@ -1,6 +1,9 @@
 /**
  * souls 表的读写。身份库是全局的；会话只在自己那一行上记住正在用哪一个
- * （`conversations.soul_id`）以及下一轮要不要先换会话（`soul_reset_pending`）。
+ * （`conversations.soul_id`）以及下一轮要不要先换会话（`conversations.reset_pending`）。
+ *
+ * 冷启动的标记不属于 soul：换身份、改了身份正文、`conversation reload` 置的都是同一列，
+ * 所以这里的读写函数不叫 soulReset。
  *
  * 这里没有「整份状态」：每个函数回答一行，调用方拿到的是表的形状。
  */
@@ -69,24 +72,29 @@ export function conversationSoulId(db, conversationId) {
 export function setConversationSoul(db, conversationId, soulId) {
   return (
     db
-      .query("UPDATE conversations SET soul_id = ?, soul_reset_pending = 1 WHERE id = ?")
+      .query("UPDATE conversations SET soul_id = ?, reset_pending = 1 WHERE id = ?")
       .run(soulId == null ? null : Number(soulId), Number(conversationId)).changes === 1
   );
 }
 
-export function conversationNeedsSoulReset(db, conversationId) {
-  return Boolean(db.query("SELECT 1 FROM conversations WHERE id = ? AND soul_reset_pending = 1").get(Number(conversationId)));
+export function conversationNeedsReset(db, conversationId) {
+  return Boolean(db.query("SELECT 1 FROM conversations WHERE id = ? AND reset_pending = 1").get(Number(conversationId)));
+}
+
+/** 让下一轮冷启动。谁置的都一样：换身份、改身份正文、`conversation reload`。 */
+export function requestConversationReset(db, conversationId) {
+  return db.query("UPDATE conversations SET reset_pending = 1 WHERE id = ?").run(Number(conversationId)).changes === 1;
 }
 
 /** 重置做完了：同一个事务里已经清掉 session id，这里只放倒标记。 */
-export function clearSoulReset(db, conversationId) {
-  db.query("UPDATE conversations SET soul_reset_pending = 0 WHERE id = ?").run(Number(conversationId));
+export function clearResetPending(db, conversationId) {
+  db.query("UPDATE conversations SET reset_pending = 0 WHERE id = ?").run(Number(conversationId));
 }
 
 /** content 改了，正在用它的会话下一轮都得重开（身份变了，旧上下文作废）。 */
-export function markSoulReload(db, soulId) {
+export function markSoulChanged(db, soulId) {
   const ids = conversationsUsingSoul(db, soulId).map((row) => row.id);
   if (!ids.length) return [];
-  db.query(`UPDATE conversations SET soul_reset_pending = 1 WHERE soul_id = ?`).run(Number(soulId));
+  db.query(`UPDATE conversations SET reset_pending = 1 WHERE soul_id = ?`).run(Number(soulId));
   return ids;
 }
