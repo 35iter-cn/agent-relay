@@ -15,7 +15,7 @@ import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 import { openStateDb } from "../src/state/db.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
-import { clearSoulReset, conversationSoulId, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
+import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -2750,7 +2750,7 @@ test("TC-SL7 load replaces the harness session and the soul rides the first prom
   assert.match(second, /你只做严格评审。/);
   assert.match(second, /COMMON/, "the new session gets the full first-turn prompt");
   const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
-  assert.equal(after.soul_reset_pending, 0, "the pending reset is spent once the turn starts");
+  assert.equal(after.reset_pending, 0, "the pending reset is spent once the turn starts");
 
   await core.handle(message("m3", "第三问"));
   await tick();
@@ -2780,7 +2780,7 @@ test("TC-SL8 unload is the same reset: the next prompt has no soul and a new ses
   assert.match(third, /COMMON/, "unloading also starts a fresh session");
   assert.match(third, /第三问/);
   assert.equal(conversationSoulId(db, conv.id), null);
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
 });
 
 test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn writes, loads, and cannot delete it in use", async () => {
@@ -2818,14 +2818,14 @@ test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn wri
   assert.equal(load.reset, true);
   assert.equal(load.content, "严格");
   assert.equal(conversationSoulId(db, conversationId) != null, true);
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
 
   const inUse = await drain({ op: "soul-delete", name: "reviewer", conversationId });
   assert.deepEqual(inUse, { ok: false, refused: "soul-in-use" });
 
   const again = await drain({ op: "soul-unload", conversationId });
   assert.deepEqual(again, { ok: true, op: "soul-unload", reset: true });
-  assert.equal(db.query("SELECT soul_reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
   const empty = await drain({ op: "soul-unload", conversationId });
   assert.deepEqual(empty, { ok: false, refused: "no-soul" }, "nothing to unload is refused, not a silent no-op");
 
@@ -3332,4 +3332,142 @@ test("TC-DB35 a loop round writes its harness session id onto the round row", as
   const round = db.query("SELECT agent_session_id FROM loop_rounds WHERE loop_id = 'loop-slack-1' AND round = 1").get();
   assert.ok(round, "round 行要落库");
   assert.equal(round.agent_session_id, remembered, "loop_rounds.agent_session_id 与内存句柄一致");
+});
+
+/** 一条会话 + 一个正在跑的轮次；drain 用的命令面照 TC-SL9 那条路子。 */
+/** 一个会话 + 它的轮次；另给一条别的 thread 上的会话，用来钉住「只作用当前会话」。 */
+function reloadSeed(db, authorType = "human") {
+  const seed = (threadTs, botId, dedupeId) => {
+    db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
+      .run(threadTs, "c1", "user", "hi", Date.now(), Date.now());
+    const threadId = db.query("SELECT id FROM threads WHERE thread_ts = ?").get(threadTs).id;
+    db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(threadId, botId, Date.now());
+    const conversationId = db.query("SELECT id FROM conversations WHERE thread_id = ? AND bot_id = ?").get(threadId, botId).id;
+    db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id)
+              VALUES (?,?,?,?,?,?,?,?,?,?)`)
+      .run(conversationId, "conversation", "running", Date.now(), Date.now(), dedupeId, "hi", "hi", authorType, botId);
+    return conversationId;
+  };
+  return { conversationId: seed("1796633842.660939", "pi", "m-reload"), otherId: seed("1796633842.660940", "pi", "m-other") };
+}
+
+function commandRunner(core, config) {
+  const cmdDir = config.commandDir();
+  mkdirSync(cmdDir, { recursive: true });
+  let n = 0;
+  return async (body) => {
+    n += 1;
+    const file = join(cmdDir, `${n}-conversation.json`);
+    writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...body }));
+    await core.drainCommands();
+    return JSON.parse(readFileSync(`${file}.result`, "utf8"));
+  };
+}
+
+test("TC-CV1 reload sets the flag, hands back the session it drops, and leaves the running turn alone", async () => {
+  const db = openStateDb(":memory:");
+  const { core, config } = harness({ deps: { db } });
+  const { conversationId, otherId } = reloadSeed(db);
+  db.query("UPDATE conversations SET agent_session_id = ? WHERE id = ?").run("old-session", conversationId);
+  const drain = commandRunner(core, config);
+
+  const reload = await drain({ op: "conversation-reload", conversationId });
+  assert.deepEqual(reload, {
+    ok: true,
+    op: "conversation-reload",
+    conversation: conversationId,
+    session: "old-session",
+    takesEffect: "next-message",
+  });
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
+  assert.equal(
+    db.query("SELECT agent_session_id s FROM conversations WHERE id = ?").get(conversationId).s,
+    "old-session",
+    "置位不动库里的句柄：这一轮的会话还在跑，重载在下一条消息的开头才落地",
+  );
+  assert.equal(
+    db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(otherId).p,
+    0,
+    "另一条会话不受影响：重载只作用于调用它的那一条",
+  );
+});
+
+test("TC-CV2 the next ordinary message starts cold, and the soul outlives the reload", async () => {
+  const db = openStateDb(":memory:");
+  const { core, prompts } = harness({ deps: { db } });
+  const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
+  await core.handle(message("m1", "第一问"));
+  await tick();
+  const conv = db.query("SELECT * FROM conversations").get();
+  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  setConversationSoul(db, conv.id, soul.id);
+  await core.handle(message("m2", "第二问"));
+  await tick();
+  assert.match(prompts()[1], /<soul name="reviewer">/);
+
+  assert.equal(requestConversationReset(db, conv.id), true);
+  await core.handle(message("m3", "第三问"));
+  await tick();
+  const third = prompts()[2];
+  assert.match(third, /COMMON/, "重载之后是冷启动：这一轮拿的是完整的首轮 prompt");
+  assert.match(third, /<soul name="reviewer">/, "重载清掉的是上下文，不是身份");
+  assert.match(third, /第三问/);
+  assert.equal(conversationSoulId(db, conv.id), soul.id, "soul_id 不动");
+  const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
+  assert.equal(after.reset_pending, 0, "标记在轮次开头花掉");
+});
+
+test("TC-CV3 status reports this conversation's own row: session id, the pending flag and the soul", async () => {
+  const db = openStateDb(":memory:");
+  const { core, config } = harness({ deps: { db } });
+  const { conversationId } = reloadSeed(db);
+  db.query("UPDATE conversations SET agent_session_id = ? WHERE id = ?").run("old-session", conversationId);
+  const soul = upsertSoul(db, { name: "reviewer", content: "严格", at: Date.now() });
+  setConversationSoul(db, conversationId, soul.id);
+  const drain = commandRunner(core, config);
+
+  const status = await drain({ op: "conversation-status", conversationId });
+  assert.equal(status.op, "conversation-status");
+  assert.equal(status.conversation, conversationId);
+  assert.equal(status.agent_session_id, "old-session");
+  assert.equal(status.reset_pending, true);
+  assert.equal(status.soul, "reviewer");
+});
+
+test("TC-CV4 only the human's own turn may reload; a bot's turn is refused before anything is written", async () => {
+  const db = openStateDb(":memory:");
+  const { core, config } = harness({ deps: { db } });
+  const { conversationId } = reloadSeed(db, "bot");
+  const drain = commandRunner(core, config);
+
+  const botReload = await drain({ op: "conversation-reload", conversationId });
+  assert.deepEqual(botReload, { ok: false, refused: "human-only" });
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 0);
+
+  db.query("UPDATE jobs SET author_type = 'human' WHERE conversation_id = ?").run(conversationId);
+  const humanReload = await drain({ op: "conversation-reload", conversationId });
+  assert.equal(humanReload.ok, true);
+
+  const unknown = await drain({ op: "conversation-nope", conversationId });
+  assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
+});
+
+test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {
+  const db = openStateDb(":memory:");
+  const { core, prompts } = harness({ deps: { db } });
+  const message = (dedupeId, text, kind) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text, kind });
+  await core.handle(message("m1", "第一问"));
+  await tick();
+  const conv = db.query("SELECT * FROM conversations").get();
+  assert.ok(conv.agent_session_id, "第一轮落下了会话句柄");
+
+  requestConversationReset(db, conv.id);
+  await core.handle(message("m2", "定时的一轮", "scheduled"));
+  await tick();
+  assert.doesNotMatch(prompts()[1], /COMMON/, "定时轮次不吃重载：它续上原来那个会话");
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 1, "标记留着");
+
+  await core.handle(message("m3", "第三问"));
+  await tick();
+  assert.match(prompts()[2], /COMMON/, "重载落在下一条普通消息上");
 });

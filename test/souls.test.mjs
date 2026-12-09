@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
 import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../src/souls/model.mjs";
 import {
-  clearSoulReset,
-  conversationNeedsSoulReset,
+  clearResetPending,
+  conversationNeedsReset,
+  requestConversationReset,
   conversationSoulId,
   conversationsUsingSoul,
   deleteSoul,
   listSouls,
-  markSoulReload,
+  markSoulChanged,
   setConversationSoul,
   soulByName,
   soulForConversation,
@@ -64,15 +65,15 @@ test("TC-SL3 binding a soul is per conversation and marks the next turn for a fr
   const { conversationId } = seeds(db);
   const soul = upsertSoul(db, { name: "reviewer", content: "严格", at: 1 });
   assert.equal(soulForConversation(db, conversationId), null);
-  assert.equal(conversationNeedsSoulReset(db, conversationId), false);
+  assert.equal(conversationNeedsReset(db, conversationId), false);
 
   setConversationSoul(db, conversationId, soul.id);
   assert.equal(conversationSoulId(db, conversationId), soul.id);
-  assert.equal(conversationNeedsSoulReset(db, conversationId), true);
+  assert.equal(conversationNeedsReset(db, conversationId), true);
   assert.equal(soulForConversation(db, conversationId).content, "严格");
 
-  clearSoulReset(db, conversationId);
-  assert.equal(conversationNeedsSoulReset(db, conversationId), false, "the reset is spent once the turn starts");
+  clearResetPending(db, conversationId);
+  assert.equal(conversationNeedsReset(db, conversationId), false, "the reset is spent once the turn starts");
 
   setConversationSoul(db, conversationId, null);
   assert.equal(conversationSoulId(db, conversationId), null);
@@ -87,13 +88,13 @@ test("TC-SL4 editing a soul marks every conversation using it, and only those", 
   const solo = upsertSoul(db, { name: "reviewer", content: "严格", at: 1 });
   const unused = upsertSoul(db, { name: "unused", content: "没人用", at: 1 });
   setConversationSoul(db, conversationId, solo.id);
-  clearSoulReset(db, conversationId);
-  clearSoulReset(db, other);
+  clearResetPending(db, conversationId);
+  clearResetPending(db, other);
 
-  assert.deepEqual(markSoulReload(db, solo.id), [conversationId]);
-  assert.equal(conversationNeedsSoulReset(db, conversationId), true);
-  assert.equal(conversationNeedsSoulReset(db, other), false, "another bot's conversation is not touched");
-  assert.deepEqual(markSoulReload(db, unused.id), []);
+  assert.deepEqual(markSoulChanged(db, solo.id), [conversationId]);
+  assert.equal(conversationNeedsReset(db, conversationId), true);
+  assert.equal(conversationNeedsReset(db, other), false, "another bot's conversation is not touched");
+  assert.deepEqual(markSoulChanged(db, unused.id), []);
 });
 
 test("TC-SL5 a soul in use cannot be deleted; the conversation rows answer that question", () => {

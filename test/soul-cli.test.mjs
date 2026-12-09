@@ -48,7 +48,7 @@ async function run(rest, { config = makeConfig(), env = {}, stdin = pipe(""), re
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {
   assert.deepEqual(parseFamily("soul", ["load", "reviewer"]), { verb: "load", positional: ["reviewer"], flags: {} });
   assert.deepEqual(parseFamily("soul", ["set", "--name", "reviewer", "--content", "严格"]).flags, { name: "reviewer", content: "严格" });
-  assert.equal(parseFamily("soul", ["load", "reviewer", "--reset"]).flags.reset, true);
+  assert.equal(parseFamily("soul", ["load", "reviewer", "--reset"]), null, "--reset is gone: a fresh session is `conversation reload`");
   assert.equal(parseFamily("soul", ["list", "--all"]), null, "a flag the family does not declare is an error");
 });
 

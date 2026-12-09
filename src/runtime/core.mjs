@@ -46,13 +46,14 @@ import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, sav
 import { addressKey, addressOfJob } from "../state/address.mjs";
 import { addressBusy, conversationById, conversationIdForKey, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import {
-  clearSoulReset,
-  conversationNeedsSoulReset,
+  clearResetPending,
+  conversationNeedsReset,
   conversationSoulId,
   conversationsUsingSoul,
   deleteSoul,
   listSouls,
-  markSoulReload,
+  markSoulChanged,
+  requestConversationReset,
   setConversationSoul,
   soulById,
   soulByName,
@@ -908,6 +909,9 @@ export function createCore({ adapter, config, deps = {} }) {
         } else if (String(command.op ?? "").startsWith("soul-")) {
           const outcome = applySoulCommand(command);
           result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("conversation-")) {
+          const outcome = applyConversationCommand(command);
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("loop-")) {
           const outcome = await applyLoopCommand(command);
           appendLog({ event: command.op, ...outcome });
@@ -1000,9 +1004,10 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 换身份要在下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把
-   * 还活着的 worker 关掉——否则 acquireWorker 会直接复用它，旧身份继续在上下文里。
-   * 关闭放在轮次开始时，不打断正在回答的那一轮。
+   * 让下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把还活着的
+   * worker 关掉——否则 acquireWorker 会直接复用它，旧上下文继续留在里面。
+   * 置位的人有三种：换身份、改了身份的正文、`conversation reload`；到这儿是同一条路。
+   * 关闭放在轮次开始时，不打断正在回答的那一轮。会话的身份（`soul_id`）不动。
    */
   async function resetConversationSession(job, entry) {
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
@@ -1012,7 +1017,7 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         await worker.close();
       } catch (error) {
-        log("warn", "soul-reset-close", String(error?.message ?? error));
+        log("warn", "session-reset-close", String(error?.message ?? error));
       }
     }
     mapDelete(workers, job.key, job);
@@ -1025,19 +1030,19 @@ export function createCore({ adapter, config, deps = {} }) {
       entry.harnessSessionFile = null;
     }
     setAgentSession(db, conversationId, null);
-    clearSoulReset(db, conversationId);
-    appendLog({ event: "soul-reset", key: job.key, conversation: conversationId });
+    clearResetPending(db, conversationId);
+    appendLog({ event: "session-reset", key: job.key, conversation: conversationId });
     return true;
   }
 
   /** 到点时先把该换的会话换掉，再进入这一轮；没到点就直接跑。 */
   function prepareTurn(job, entry) {
     if (!db) return null;
-    // schedule / wake 是「续上一个会话」的轮次：它们不承载换身份，也不该因为换身份
-    // 变成冷启动（#135 之后 scheduled 没有冷 prompt）。切换落到下一条普通消息上。
+    // schedule / wake 是「续上一个会话」的轮次：它们不承载冷启动，也不该因为一次重载
+    // 就失忆（#135 之后 scheduled 没有冷 prompt）。标记留在会话上，落到下一条普通消息。
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
-    if (conversationId == null || !conversationNeedsSoulReset(db, conversationId)) return null;
+    if (conversationId == null || !conversationNeedsReset(db, conversationId)) return null;
     return resetConversationSession(job, entry);
   }
 
@@ -3339,7 +3344,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
       const soul = upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
-      const reload = soul.created || !soul.changed ? [] : markSoulReload(db, soul.id);
+      const reload = soul.created || !soul.changed ? [] : markSoulChanged(db, soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }
@@ -3373,7 +3378,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const row = soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
       const current = conversationSoulId(db, caller.conversationId);
-      if (current === row.id && command.reset !== true) return { op, name: row.name, content: row.content, reset: false };
+      if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
       setConversationSoul(db, caller.conversationId, row.id);
       appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
       return { op, name: row.name, content: row.content, reset: true };
@@ -3388,7 +3393,45 @@ export function createCore({ adapter, config, deps = {} }) {
     return { op, refused: "unknown-command" };
   }
 
-  async function applyLoopCommand(command) {    const op = String(command.op ?? "");
+  /**
+   * `conversation reload` 与 `conversation status`。作用对象只有一条会话：调用方带着
+   * 自己那一轮的 conversation id 进来，内核不替它猜另一条。没有会话就不是 not-in-turn。
+   *
+   * reload 只置标记，不关 worker、不 cancel 正在跑的轮次：生效在下一条普通消息的开头
+   * （prepareTurn）。scheduled / loop 轮次不吃它，标记留在会话上等那条普通消息。
+   * 身份（`soul_id`）不动：重载清的是上下文，不是人。
+   */
+  function applyConversationCommand(command) {
+    const op = String(command.op ?? "");
+    if (!db) return { op, refused: "no-state" };
+    const caller = soulCaller(command);
+    if (caller.refused) return { op, refused: caller.refused };
+    const row = conversationById(db, caller.conversationId);
+    if (!row) return { op, refused: "not-in-turn" };
+    const conversationId = row.id;
+    if (op === "conversation-status") {
+      const soul = soulForConversation(db, conversationId);
+      return {
+        op,
+        conversation: conversationId,
+        agent_session_id: row.agent_session_id ?? null,
+        reset_pending: Number(row.reset_pending ?? 0) === 1,
+        soul: soul?.name ?? null,
+      };
+    }
+    if (op === "conversation-reload") {
+      if (!caller.human) return { op, refused: "human-only" };
+      // 把被扔掉的会话 id 随回执交回去：它是 null 就说明这一枪打在一头冷会话上。
+      const session = row.agent_session_id ?? null;
+      requestConversationReset(db, conversationId);
+      appendLog({ event: "conversation-reload", conversation: conversationId, session });
+      return { op, conversation: conversationId, session, takesEffect: "next-message" };
+    }
+    return { op, refused: "unknown-command" };
+  }
+
+  async function applyLoopCommand(command) {
+    const op = String(command.op ?? "");
     const loops = state.loops;
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {

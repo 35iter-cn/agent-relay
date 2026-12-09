@@ -206,9 +206,9 @@ sends the full first prompt, so the new soul (or no soul) is the only identity i
 context. The turn in flight is never killed; it finishes in the old voice, and the
 `load` result already carries the body if it wants to use it immediately. The cost
 is the session's memory — the thread itself is still readable with
-`thread read`. Loading the soul already active is a no-op; `soul load <name> --reset`
-forces a fresh session. Editing a soul in use marks every conversation holding it
-for the same reset.
+`thread read`. Loading the soul already active is a no-op; a fresh session with no
+other change is `conversation reload` below. Editing a soul in use marks every
+conversation holding it for the same reset.
 
 Only a human-triggered turn may `set` or `delete` (the daemon reads
 `jobs.author_type`); from a terminal the CLI also requires stdin to be a TTY.
@@ -219,6 +219,36 @@ changes the next turn.
 
 A `schedule` / wake round resumes the session it was queued against, so it does not
 carry a switch: the reset lands on the next ordinary turn in that conversation.
+
+## Reload a conversation
+
+```bash
+agent-relay conversation reload   # drop this conversation's context
+agent-relay conversation status   # JSON: id, session id, pending flag, soul
+```
+
+**A reload is a context switch, not a restart.** The daemon is not restarted — code
+and config changes still need `agent-relay restart`, which is a different switch that
+happens to look like the same one from the next turn. Nothing is deleted either: the
+conversation row, its thread root and the soul binding all stay, and only the harness
+session handle is dropped. A reload sets the same `reset_pending` flag a soul switch
+sets, so there is one column, one clear path, and no question about what happens when
+both are asked at once.
+
+It acts on **the conversation asking**, and only on it: the CLI reads the id out of
+`AGENT_RELAY_CONVERSATION_ID`, and the daemon re-checks that the caller's own turn is
+the one being switched. Another conversation is untouched. Only a human's own turn may
+ask — outside a turn is refused `not-in-turn`, a bot's turn `human-only`, for the same
+reason `soul set` is: text in a thread should not be able to plant a conversation's
+context.
+
+The turn asking for it is left alone. The flag lands at the start of the **next**
+ordinary message: the relay closes the live worker, clears `conversations.agent_session_id`
+and sends the full first prompt. The reply names the session it dropped, so a null
+means this conversation was already cold. A `schedule` / wake round does not spend it —
+the flag waits for the next ordinary message, exactly like a soul switch. The soul
+survives: a reload clears the context, not the identity. Use `conversation status` to
+read what the conversation is holding before you drop it.
 
 ## Structure
 
@@ -235,6 +265,7 @@ src/
 ├── runtime/                core loop, prompts, stall notice, instance lock
 ├── notices/                notice service (emit / match / prune)
 ├── souls/                  identity library: name/content shape + help
+├── conversations/          this conversation's context: reload + help
 ├── prompts/                one file per prompt + messages/
 └── platforms/              slack adapter + shared helpers
 ```
