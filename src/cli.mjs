@@ -26,6 +26,7 @@ import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "./souls/m
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
 export const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
+export const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
@@ -676,6 +677,12 @@ export async function handleSoulCommand(rest, config, log, deps = {}) {
   return soulCommand(parsed, config, log, deps);
 }
 
+export async function handleConversationCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("conversation", rest);
+  if (!parsed) return;
+  return conversationCommand(parsed, config, log, deps);
+}
+
 /** 有 daemon 时问它要 loops（库是真相）；没有就退回状态文件，单测与离线诊断都还用得上。 */
 async function liveLoops(config, dispatch) {
   try {
@@ -977,7 +984,7 @@ async function soulCommand({ verb, positional, flags }, config, log, deps = {}) 
   if (!hasConversation || inRound) return refuse("not-in-turn");
   if (verb === "load") {
     if (!name) return refuse("name-required");
-    const sent = await dispatch(config, { op: "soul-load", name, conversationId, reset: Boolean(flags.reset) });
+    const sent = await dispatch(config, { op: "soul-load", name, conversationId });
     const payload = sent?.result ?? null;
     if (payload?.refused) return refuse(payload.refused);
     if (!sent?.delivered) {
@@ -990,6 +997,44 @@ async function soulCommand({ verb, positional, flags }, config, log, deps = {}) 
   }
   const sent = await dispatch(config, { op: "soul-unload", conversationId });
   return reportSent(sent, "unloaded");
+}
+
+/**
+ * `conversation reload` / `conversation status`。作用对象只有一条会话，所以这里没有
+ * 终端模式：没有会话就没有可重载的东西，也没有可读的行。谁能重载由 daemon 那一侧
+ * 再验一次（这一轮是不是人触发的），CLI 的门闩只证明「它带着某一轮的 id」。
+ */
+async function conversationCommand({ verb }, config, log, deps = {}) {
+  const dispatch = deps.sendCommand ?? sendCommand;
+  const env = deps.env ?? process.env;
+  if (!verb) return refuse("action-required");
+  if (!CONVERSATION_ACTIONS.has(verb)) return refuse("unknown-verb");
+  const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
+  if (!Number.isFinite(conversationId) || conversationId <= 0) return refuse("not-in-turn");
+  const sent = await dispatch(config, { op: verb === "reload" ? "conversation-reload" : "conversation-status", conversationId });
+  const payload = sent?.result ?? null;
+  if (payload?.refused) return refuse(payload.refused);
+  if (!sent?.delivered) {
+    process.stdout.write("pending\n");
+    process.exitCode = 1;
+    return;
+  }
+  const conversation = payload?.conversation ?? conversationId;
+  if (verb === "reload") {
+    process.stdout.write(
+      `${JSON.stringify({ ok: true, conversation, session: payload?.session ?? null, takesEffect: payload?.takesEffect ?? "next-message" })}\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    `${JSON.stringify({
+      ok: true,
+      conversation,
+      agent_session_id: payload?.agent_session_id ?? null,
+      reset_pending: Boolean(payload?.reset_pending),
+      soul: payload?.soul ?? null,
+    })}\n`,
+  );
 }
 
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
@@ -1015,6 +1060,7 @@ export async function main(argv = process.argv.slice(2)) {
     thread: (parsed) => threadCommand(parsed, config, log),
     notice: (parsed) => noticeCommand(parsed, config, log),
     soul: (parsed) => soulCommand(parsed, config, log),
+    conversation: (parsed) => conversationCommand(parsed, config, log),
   });
 }
 

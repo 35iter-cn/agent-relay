@@ -31,11 +31,11 @@ export const SOUL_VERBS = [
   },
   {
     verb: "load",
-    usage: "soul load <name> [--reset]",
+    usage: "soul load <name>",
     detail: [
       "bind this soul to the current (thread, bot) conversation and print its content so this turn can use it",
       "the real switch is the next turn: the session is replaced and the first prompt carries the soul once",
-      "loading the soul already active is a no-op; --reset forces the fresh session anyway",
+      "loading the soul already active is a no-op; a fresh session with nothing else to change is `conversation reload`",
       "outside a relay turn there is no conversation to bind: refused not-in-turn",
     ],
   },
