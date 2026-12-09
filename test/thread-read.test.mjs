@@ -120,6 +120,22 @@ test("TC-MB24 a read returns the delta including its own lines, advances only th
   assert.equal(cache.messages.length, 4, "the cache keeps the whole thread");
 });
 
+test("TC-MB52 --all replays the whole cached thread for a session that lost its context", async () => {
+  const config = fakeConfig();
+  const first = replyFetch([{ ok: true, messages: [msg("1.0", "第一条"), msg("2.0", "第二条")], has_more: false }]);
+  const one = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn: first.fetchFn });
+  assert.deepEqual(one.messages.map((m) => m.content), ["第一条", "第二条"]);
+
+  const warm = replyFetch([]);
+  const after = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn: warm.fetchFn });
+  assert.deepEqual(after.messages, [], "游标已经过去了，普通读什么都不返回");
+
+  const replay = replyFetch([]);
+  const all = await readThread({ channel: "C1", thread: "1.0", botId: "pi", bots: config.slack.bots, config, fetchFn: replay.fetchFn, all: true });
+  assert.deepEqual(all.messages.map((m) => m.content), ["第一条", "第二条"], "整条 thread 重放");
+  assert.equal(all.cursor, "2.0", "游标照常前进，不回退");
+});
+
 test("TC-MB25 a failed fetch still answers from cache and says it is stale", async () => {
   const config = fakeConfig();
   const good = replyFetch([{ ok: true, messages: [msg("1.0", "缓存里的")], has_more: false }]);

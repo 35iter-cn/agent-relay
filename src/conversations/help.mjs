@@ -10,6 +10,7 @@ export const CONVERSATION_VERBS = [
       "the reply names the session it dropped, so a null means this conversation was already cold",
       "the soul stays bound: a reload clears the context, not the identity",
       "a scheduled or loop round does not spend it — the flag waits for the next ordinary message",
+      "an idle conversation reloads by itself: 30 minutes after the previous turn ended, the next ordinary message starts cold",
       "only the human's own turn may ask: outside a turn is refused not-in-turn, a bot's turn human-only",
     ],
   },

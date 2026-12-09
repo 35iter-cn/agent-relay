@@ -250,6 +250,21 @@ the flag waits for the next ordinary message, exactly like a soul switch. The so
 survives: a reload clears the context, not the identity. Use `conversation status` to
 read what the conversation is holding before you drop it.
 
+A conversation also reloads **by itself** when nothing has happened in it for 30
+minutes (`CONVERSATION_RELOAD_IDLE_MS` in `src/shared/limits.mjs`): the next ordinary
+message drops the stale session instead of resuming it, exactly like `reload` with the
+flag already set, and no notice is posted. The idle clock is the **end of the previous
+turn**, read from the conversation's own job rows — not the thread's last message, and
+never the turn that just arrived. A scheduled or wake round is still not where a reload
+lands; the rule waits for the next ordinary message like everything else.
+
+That first turn carries a `relay_note kind="reload"` block: the context is gone, the
+harness session it replaced is named, and the new session is told to rebuild from the
+thread with `agent-relay thread read --all` before answering. The flag is why
+`thread read` has `--all`: the bot's cursor is a property of the thread, not of the
+session, so a cold session's ordinary read returns almost nothing. `--all` reads the
+whole cached thread once and still advances the cursor.
+
 ## Structure
 
 ```

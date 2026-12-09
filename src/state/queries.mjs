@@ -37,6 +37,21 @@ export function addressBusy(db, address) {
   return false;
 }
 
+/**
+ * 会话上一轮结束的时刻（ms）：已终态那几行里最新的 updated_at。
+ *
+ * 当前这一轮不算——它刚建出来，updated_at 就是现在，算进去时钟永远不会到点。
+ * 没有已终态的轮次回答 null：那时也没有会话可续，调用方不该凭一个空库里没有的行去重载。
+ */
+export function lastTurnEndedAt(db, conversationId, { excludeJobId = null } = {}) {
+  const row = db
+    .query(`SELECT max(updated_at) AS at FROM jobs
+             WHERE conversation_id = ? AND status IN ${FINISHED} AND id <> ?`)
+    .get(Number(conversationId), Number(excludeJobId ?? 0));
+  const at = Number(row?.at);
+  return Number.isFinite(at) && at > 0 ? at : null;
+}
+
 export function conversationFor(db, threadTs, botId) {
   return db
     .query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?")

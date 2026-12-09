@@ -67,6 +67,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
+  writeFileSync(join(messagesDir, "reload.md"), '<relay_note kind="reload">RELOAD why={{reload_why}}previous={{reload_previous}}</relay_note>');
   writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
   writeFileSync(join(messagesDir, "ask-unavailable.md"), '<relay_note kind="ask-unavailable">ASK-UNAVAILABLE</relay_note>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
@@ -3450,6 +3451,75 @@ test("TC-CV4 only the human's own turn may reload; a bot's turn is refused befor
 
   const unknown = await drain({ op: "conversation-nope", conversationId });
   assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
+});
+
+/** 一条有句柄、上一轮在 `endedAgoMs` 之前结束的会话。 */
+function idleSeed(db, endedAgoMs, session = "ses-old") {
+  const at = Date.now();
+  const endedAt = at - endedAgoMs;
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
+    .run("1796633842.660939", "c1", "user", "hi", at, at);
+  const threadId = db.query("SELECT id FROM threads WHERE thread_ts = ?").get("1796633842.660939").id;
+  db.query("INSERT INTO conversations (thread_id,bot_id,agent_session_id,created_at) VALUES (?,?,?,?)")
+    .run(threadId, "pi", session, at);
+  const conversationId = db.query("SELECT id FROM conversations").get().id;
+  db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?)`)
+    .run(conversationId, "conversation", "done", endedAt - 60_000, endedAt, "m-old", "上一轮", "hi", "human", "pi");
+  return conversationId;
+}
+
+/** 一个记下每轮交给 worker 的选项（resumeSessionId）与 prompt 的 harness。 */
+function idleHarness(db) {
+  const seen = [];
+  const workers = [];
+  const built = harness({
+    deps: {
+      db,
+      workerFactory: (options) => {
+        seen.push(options);
+        const worker = workerFromChild(fakeChild({ stdout: "好" }), options);
+        workers.push(worker);
+        return worker;
+      },
+    },
+  });
+  return { ...built, seen, sent: () => workers.flatMap((worker) => worker.prompts) };
+}
+
+const IDLE_KEY = "slack-1796633842660939-pi";
+const idleMessage = (text, dedupeId = "m-new") =>
+  inbound({ key: IDLE_KEY, session: IDLE_KEY, dedupeId, replyTo: "1796633842.660939", messageId: "1796633842.660939", text });
+
+test("TC-CV11 idle past the threshold reloads instead of resuming, and the first turn says which session it dropped", async () => {
+  const db = openStateDb(":memory:");
+  idleSeed(db, 31 * 60_000);
+  const { core, seen, sent } = idleHarness(db);
+
+  assert.equal(await core.handle(idleMessage("半个多小时后回来了")), "accepted");
+  await tick();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].resumeSessionId, undefined, "不回续：旧句柄已经丢掉");
+  const prompt = sent()[0];
+  assert.match(prompt, /COMMON/, "冷启动拿的是完整首轮 prompt");
+  assert.match(prompt, /<relay_note kind="reload">/);
+  assert.match(prompt, /RELOAD why=这个会话空闲超过 30 分钟，previous=ses-old/, "note 说出为什么冷启动、丢掉的是哪个会话");
+  assert.match(prompt, /半个多小时后回来了/);
+  assert.notEqual(db.query("SELECT agent_session_id s FROM conversations").get().s, "ses-old", "库里换成了新会话的句柄");
+});
+
+test("TC-CV12 a conversation inside the idle window resumes quietly, with no cold-start note", async () => {
+  const db = openStateDb(":memory:");
+  idleSeed(db, 5 * 60_000);
+  const { core, seen, sent } = idleHarness(db);
+
+  assert.equal(await core.handle(idleMessage("刚过五分钟")), "accepted");
+  await tick();
+  assert.equal(seen[0].resumeSessionId, "ses-old", "窗口内照常续上");
+  const prompt = sent()[0];
+  assert.match(prompt, /^<message>/);
+  assert.doesNotMatch(prompt, /COMMON|<relay_note/);
+  assert.match(prompt, /刚过五分钟/);
 });
 
 test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {

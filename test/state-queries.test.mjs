@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
-import { conversationFor, jobById, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/state/queries.mjs";
+import { conversationFor, jobById, lastTurnEndedAt, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/state/queries.mjs";
 
 const now = Date.now();
 
@@ -28,6 +28,17 @@ test("TC-DB10 conversations resolve by (thread, bot), not by a string key", () =
   assert.equal(conversationFor(db, "1796633842.660939", "opencode").agent_session_id, null);
   assert.equal(conversationFor(db, "1796633842.660939", "grok"), null);
   assert.equal(conversationFor(db, "1700000000.000000", "pi"), null);
+});
+
+test("TC-DB36 the idle clock is the last finished turn, and never the row asking", () => {
+  const db = fresh();
+  const conv = conversationFor(db, "1796633842.660939", "pi").id;
+  assert.equal(lastTurnEndedAt(db, conv), null, "还没有终态的一轮，就没有上一轮的结束时刻");
+  const ended = job(db, { conversation_id: conv, status: "done", updated_at: now - 40 * 60_000 });
+  assert.equal(lastTurnEndedAt(db, conv), now - 40 * 60_000);
+  job(db, { conversation_id: conv, status: "running", updated_at: now });
+  assert.equal(lastTurnEndedAt(db, conv), now - 40 * 60_000, "还在跑的轮次不算结束");
+  assert.equal(lastTurnEndedAt(db, conv, { excludeJobId: ended }), null, "排除那一行之后就没有上一轮了");
 });
 
 test("TC-DB11 openRoundJob asks the job's status, not whether the round exists", () => {

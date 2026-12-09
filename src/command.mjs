@@ -84,6 +84,7 @@ export const FAMILIES = {
       ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
       ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
       ["--through <ts>", "read up to and including this message"],
+      ["--all", "read the whole cached thread, ignoring this bot's cursor"],
     ],
   },
   notice: {
