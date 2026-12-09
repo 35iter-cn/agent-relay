@@ -3364,7 +3364,7 @@ function commandRunner(core, config) {
   };
 }
 
-test("TC-CR1 reload sets the flag, hands back the session it drops, and leaves the running turn alone", async () => {
+test("TC-CV1 reload sets the flag, hands back the session it drops, and leaves the running turn alone", async () => {
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
   const { conversationId, otherId } = reloadSeed(db);
@@ -3392,7 +3392,7 @@ test("TC-CR1 reload sets the flag, hands back the session it drops, and leaves t
   );
 });
 
-test("TC-CR2 the next ordinary message starts cold, and the soul outlives the reload", async () => {
+test("TC-CV2 the next ordinary message starts cold, and the soul outlives the reload", async () => {
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
@@ -3417,7 +3417,7 @@ test("TC-CR2 the next ordinary message starts cold, and the soul outlives the re
   assert.equal(after.reset_pending, 0, "标记在轮次开头花掉");
 });
 
-test("TC-CR3 status reports this conversation's own row: session id, the pending flag and the soul", async () => {
+test("TC-CV3 status reports this conversation's own row: session id, the pending flag and the soul", async () => {
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
   const { conversationId } = reloadSeed(db);
@@ -3434,7 +3434,7 @@ test("TC-CR3 status reports this conversation's own row: session id, the pending
   assert.equal(status.soul, "reviewer");
 });
 
-test("TC-CR4 only the human's own turn may reload; a bot's turn is refused before anything is written", async () => {
+test("TC-CV4 only the human's own turn may reload; a bot's turn is refused before anything is written", async () => {
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
   const { conversationId } = reloadSeed(db, "bot");
@@ -3452,7 +3452,7 @@ test("TC-CR4 only the human's own turn may reload; a bot's turn is refused befor
   assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
 });
 
-test("TC-CR5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {
+test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text, kind) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text, kind });

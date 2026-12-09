@@ -34,27 +34,27 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
 
 const IN_TURN = { AGENT_RELAY_CONVERSATION_ID: "810" };
 
-test("TC-CV1 the declared surface is two actions and no flags at all", () => {
+test("TC-CV6 the declared surface is two actions and no flags at all", () => {
   assert.deepEqual(parseFamily("conversation", ["reload"]), { verb: "reload", positional: [], flags: {} });
   assert.deepEqual(parseFamily("conversation", ["status"]), { verb: "status", positional: [], flags: {} });
   assert.equal(parseFamily("conversation", ["reload", "--now"]), null, "a flag the family does not declare is an error");
 });
 
-test("TC-CV2 the help page names both actions, the timing and the exit codes", async () => {
+test("TC-CV7 the help page names both actions, the timing and the exit codes", async () => {
   const { out } = await run(["--help"]);
   for (const word of ["conversation reload", "conversation status"]) assert.match(out, new RegExp(word.replace(" ", "\\s")));
   assert.match(out, /next message/);
   assert.match(out, /0 done \| 1 daemon not running \| 3 refused/);
 });
 
-test("TC-CV3 with no conversation there is nothing to reload: refused before anything is sent", async () => {
+test("TC-CV8 with no conversation there is nothing to reload: refused before anything is sent", async () => {
   const { code, out, sent } = await run(["reload"], { env: {} });
   assert.equal(code, 3);
   assert.match(out, /refused: not-in-turn/);
   assert.deepEqual(sent, [], "no command file for a refused reload");
 });
 
-test("TC-CV4 reload reports the session it drops and when it lands; status reports the row", async () => {
+test("TC-CV9 reload reports the session it drops and when it lands; status reports the row", async () => {
   const reload = await run(["reload"], {
     env: IN_TURN,
     result: { ok: true, op: "conversation-reload", conversation: 810, session: "sess-old", takesEffect: "next-message" },
@@ -81,7 +81,7 @@ test("TC-CV4 reload reports the session it drops and when it lands; status repor
   });
 });
 
-test("TC-CV5 a refusal from the daemon surfaces as the reason, not as a receipt", async () => {
+test("TC-CV10 a refusal from the daemon surfaces as the reason, not as a receipt", async () => {
   const { code, out, sent } = await run(["reload"], { env: IN_TURN, result: { ok: false, refused: "human-only" } });
   assert.equal(code, 3);
   assert.match(out, /refused: human-only/);
