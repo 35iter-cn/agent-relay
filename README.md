@@ -397,6 +397,13 @@ Design rules:
   process exists, which is what makes reap-after-crash work at any delay.
   Platform-connection heartbeats (Slack `ping`/`pong`) are a different
   mechanism and stay where they are.
+- **The CLI asks the daemon; it never reads the state document.** Every answer a
+  command prints comes back inside `sendCommand`'s `result`; the daemon resolves
+  ids, keys and thread channels against what it holds, and a command that did
+  nothing (`nothing-to-cancel`, `not-running`, `nothing-to-redeliver`) is a
+  `refused`, never a success word. A read of `stateFile()` on the CLI side is
+  either a second truth or a stale one: the daemon writes SQLite now, so that
+  snapshot stopped moving — and a CLI that reports from it reports from a freeze.
 
 ## The adapter
 

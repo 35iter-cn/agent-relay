@@ -10,14 +10,13 @@ import { acquireInstanceLock } from "./runtime/instance-lock.mjs";
 import { createPlatform } from "./platforms/slack.mjs";
 import { durationMs } from "./shared/duration.mjs";
 import { DEFAULT_RESTART_UNIT, RESTART_HEALTH_MS, RESTART_SPAWN_MS, RESTART_WAIT_MS } from "./shared/limits.mjs";
-import { readJson } from "./shared/json.mjs";
 import { localStamp } from "./shared/time.mjs";
 import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
 import { withHead } from "./notices/title.mjs";
-import { resolveNoticeTarget } from "./notices/target.mjs";
+import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
 import { createSystemctl, executeRestart, spawnBackfill, spawnDetachedRestart } from "./restart/execute.mjs";
 import { threadCommand } from "./threads/cli.mjs";
@@ -27,7 +26,6 @@ export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause"
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
 export const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
 export const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
-const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
 
@@ -77,8 +75,24 @@ export async function sendCommand(config, command, { waitMs = COMMAND_WAIT_MS, s
   return { delivered: result !== null, result, file };
 }
 
+/**
+ * What the daemon said, or null when it did not answer. Every command handler reads the
+ * payload from here: `sendCommand` returns `{delivered, result, file}`, and the fields a
+ * command produces live inside `result` — a handler that reads `sent.rows` finds nothing
+ * and reports success anyway.
+ */
+export function payloadOf(sent) {
+  return sent?.result ?? null;
+}
+
+/**
+ * The one place a command result becomes an exit code. `refused` is the daemon's own
+ * word for "I did not do it"; an `ok: false` without one is the same fact under a
+ * different shape, and neither may be printed as success.
+ */
 export function reportSent(sent, word) {
-  const refused = sent?.result?.refused;
+  const payload = payloadOf(sent);
+  const refused = payload?.refused ?? (payload && payload.ok === false ? "failed" : null);
   if (refused) {
     process.stderr.write(`refused: ${refused}\n`);
     process.exitCode = 3;
@@ -89,7 +103,32 @@ export function reportSent(sent, word) {
     process.exitCode = 1;
     return false;
   }
-  process.stdout.write(`${word}\n`);
+  const text = typeof word === "function" ? word(payload) : word;
+  process.stdout.write(`${text}\n`);
+  process.exitCode = 0;
+  return true;
+}
+
+/** A read command: print the daemon's rows, or say honestly why there are none. */
+export function reportRows(sent) {
+  const payload = payloadOf(sent);
+  if (payload?.refused) {
+    process.stderr.write(`refused: ${payload.refused}\n`);
+    process.exitCode = 3;
+    return false;
+  }
+  if (!sent?.delivered) {
+    process.stdout.write("pending\n");
+    process.exitCode = 1;
+    return false;
+  }
+  const lines = payload?.rows ?? [];
+  if (!Array.isArray(lines)) {
+    process.stderr.write("refused: bad-result\n");
+    process.exitCode = 3;
+    return false;
+  }
+  process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
   process.exitCode = 0;
   return true;
 }
@@ -111,40 +150,8 @@ export function dueFrom(flags, nowMs = Date.now()) {
   return null;
 }
 
-export function precheckSchedule(stateFile, { key, name, prompt, taken = false } = {}) {
-  if (!NAME_PATTERN.test(String(name ?? ""))) return "name-invalid";
-  if (!prompt || !String(prompt).trim()) return "empty-prompt";
-  if (Buffer.byteLength(String(prompt)) > PROMPT_MAX_BYTES) return "too-long";
-  let state = null;
-  try {
-    state = JSON.parse(readFileSync(stateFile, "utf8"));
-  } catch {
-    return "no-state";
-  }
-  if (!state?.convs?.[key]) return "unknown-key";
-  if (state.seen?.[name] || taken) return "name-taken";
-  return null;
-}
-
 function firstLine(text) {
   return String(text ?? "").split("\n")[0].slice(0, 60);
-}
-
-export function findRedeliverable(stateFile, query) {
-  let state = null;
-  try {
-    state = JSON.parse(readFileSync(stateFile, "utf8"));
-  } catch {
-    return null;
-  }
-  const jobs = Object.values(state?.jobs ?? {});
-  const wanted = String(query ?? "").trim();
-  if (!wanted) return null;
-  const direct = state?.jobs?.[wanted];
-  if (direct) return direct.answer ? direct : null;
-  return jobs
-    .filter((job) => job?.key === wanted && job.answer)
-    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 }
 
 /** Parse notice primary key; `ntc-N` is an alias for integer N. */
@@ -156,50 +163,30 @@ export function parseNoticeId(id) {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-/** Prefer SQLite; fall back to legacy JSON snapshot only when the db is missing. */
-export function readNotice(stateFile, id, stateDbFile = null) {
+/**
+ * A notice body lives in the SQLite notices table now; the JSON snapshot stopped being
+ * written when the daemon moved to the database, so there is nothing to fall back to.
+ * A missing database is reported as such instead of as "this notice has no body".
+ */
+export function readNotice(stateDbFile, id) {
   const seq = parseNoticeId(id);
-  if (seq == null) return null;
-  if (stateDbFile && existsSync(stateDbFile)) {
+  if (seq == null) return { error: "notice-id-invalid" };
+  if (!stateDbFile || !existsSync(stateDbFile)) return { error: "no-state-db" };
+  try {
+    const db = new Database(stateDbFile, { readonly: true });
     try {
-      const db = new Database(stateDbFile, { readonly: true });
-      try {
-        const row = db.query("SELECT id, text, prompt FROM notices WHERE id = ?").get(seq);
-        if (!row) return null;
-        const text = row.text ?? "";
-        const prompt = row.prompt ?? "";
-        if (!String(text).trim() && !String(prompt).trim()) return null;
-        return { id: String(row.id), text, prompt };
-      } finally {
-        db.close();
-      }
-    } catch {
-      return null;
+      const row = db.query("SELECT id, text, prompt FROM notices WHERE id = ?").get(seq);
+      if (!row) return { notice: null };
+      const text = row.text ?? "";
+      const prompt = row.prompt ?? "";
+      if (!String(text).trim() && !String(prompt).trim()) return { notice: null };
+      return { notice: { id: String(row.id), text, prompt } };
+    } finally {
+      db.close();
     }
-  }
-  let state = null;
-  try {
-    state = JSON.parse(readFileSync(stateFile, "utf8"));
   } catch {
-    return null;
+    return { error: "state-db-unreadable" };
   }
-  const notice = state?.notices?.[`ntc-${seq}`] ?? state?.notices?.[String(seq)] ?? state?.notices?.[String(id ?? "")];
-  if (!notice) return null;
-  return notice.text || notice.prompt ? { ...notice, id: String(seq) } : null;
-}
-
-export function listJobs(stateFile, key) {
-  let state = null;
-  try {
-    state = JSON.parse(readFileSync(stateFile, "utf8"));
-  } catch {
-    return [];
-  }
-  return Object.values(state?.jobs ?? {})
-    .filter((job) => job.status === "scheduled" || job.status === "running")
-    .filter((job) => !key || job.key === key)
-    .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
-    .map((job) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? firstLine(job.inbound?.text)}`);
 }
 
 export function loopPromptFlags(flags) {
@@ -249,22 +236,25 @@ async function readSoulContent(value, stdin) {
   return readNoticeText(value, { stdin });
 }
 
-export async function emitNotice(config, text, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = createLog() } = {}) {
+export async function emitNotice(config, text, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = createLog(), adapter = null, dispatch = sendCommand } = {}) {
   const head = messageText(code, at, title ? { title } : {});
   const sentAt = new Date(at).toISOString();
-  const sent = await sendCommand(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error) => {
+  const sent = await dispatch(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error) => {
     log("warn", "notice-command", String(error?.message ?? error));
     return { delivered: false };
   });
-  if (sent.delivered) return { delivered: true };
-  const adapter = createPlatform({ config, log });
-  const posted = await adapter.postNotice(withHead(head, text), { group, channel, thread });
+  // A refusal is the daemon saying it did not post: posting it here anyway would send
+  // the notice the daemon just rejected.
+  if (sent?.result?.refused) return { delivered: false, refused: sent.result.refused };
+  if (sent?.result?.ok === false) return { delivered: false, refused: "failed" };
+  if (sent?.delivered) return { delivered: true };
+  // No daemon: resolve the target from config and the thread cache, then post it
+  // directly. There is no state document to consult — the daemon owns that.
+  const target = resolveNoticeTarget(config, { channel: channel || group || "", thread: thread ?? "", state: null });
+  if (target.refused) return { delivered: false, refused: target.refused };
+  const poster = adapter ?? createPlatform({ config, log });
+  const posted = await poster.postNotice(withHead(head, text), { group: target.group ?? "", channel: target.channel ?? null, thread });
   return { delivered: false, messageId: posted?.messageId ?? null, channel: posted?.channel ?? null };
-}
-
-export function readLoops(file) {
-  const state = readJson(file, null);
-  return state?.loops ?? {};
 }
 
 /**
@@ -282,9 +272,9 @@ export function unknownBotProblem(config, botId) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config, { all = false, nowMs = Date.now(), loops: given = null } = {}) {
+export function listLoopRows(config, { all = false, nowMs = Date.now(), loops = {} } = {}) {
   const rows = [];
-  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
+  for (const loop of Object.values(loops ?? {})) {
     if (!all && loop.state === "deleted") continue;
     const due = loopDueAt(loop);
     rows.push({
@@ -308,10 +298,10 @@ export function formatLoopRows(rows) {
   });
 }
 
-export function doctorLoopRows(config, { loops: given = null } = {}) {
+export function doctorLoopRows(config, { loops = {} } = {}) {
   const allowedWarnings = new Set(["legacy-id", "inline-prompt-allowed", "skip-recent"]);
   const rows = [];
-  for (const loop of Object.values(given ?? readLoops(config.stateFile()))) {
+  for (const loop of Object.values(loops ?? {})) {
     if (loop.state === "deleted") continue;
     const id = String(loop.id ?? "");
     const problems = [];
@@ -342,9 +332,23 @@ export function restartUnitFor(config) {
   return String(unit).replace("%p", PLATFORM);
 }
 
-export function readRestartSlot(config) {
-  const state = readJson(config.stateFile());
-  return state?.restart ?? null;
+/**
+ * One restart slot, rendered for `restart status`. The slot comes from the daemon;
+ * a CLI that reads the state document sees a snapshot that stopped moving.
+ */
+export function formatRestartSlot(slot, nowMs = Date.now()) {
+  if (!slot) return `${PLATFORM}: nothing pending`;
+  const seq = slot.seq;
+  if (slot.status === "pending") {
+    const waited = slot.requestedAt ? Math.max(0, Math.round((nowMs - Date.parse(slot.requestedAt)) / 60_000)) : 0;
+    const deadline = slot.deadlineAt ? `deadline ${localStamp(Date.parse(slot.deadlineAt))}` : "no deadline";
+    return `${PLATFORM}: request ${seq} pending, ${waited} min waited, ${deadline}`;
+  }
+  if (slot.status === "stopping") return `${PLATFORM}: request ${seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`;
+  if (slot.status === "done") {
+    return `${PLATFORM}: request ${seq} done, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited, ${Number(slot.finishedJobs) || 0} round(s) finished`;
+  }
+  return `${PLATFORM}: request ${seq} ${slot.status}`;
 }
 
 // One request to the one daemon. A daemon that cannot take one is reported, not
@@ -383,6 +387,9 @@ export async function requestRestartAll(config, flags, deps = {}) {
     const line = await restartDirectOrSkip(config, deps);
     lines.push(`${PLATFORM}: ${line}`);
     code = Math.max(code, 1);
+  } else if (sent.result?.ok === false) {
+    lines.push(`${PLATFORM}: refused: ${sent.result.refused ?? "failed"}`);
+    code = Math.max(code, 3);
   } else {
     const { request, superseded } = sent.result;
     lines.push(superseded ? `${PLATFORM}: superseded (request ${request} replaced ${superseded})` : `${PLATFORM}: queued (request ${request})`);
@@ -441,23 +448,34 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
       process.exitCode = 0;
       return;
     }
-    await emitNotice(config, "", { group: "system", code: "E6001", log }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
+    const notice = deps.emitNotice ?? emitNotice;
+    await notice(config, "", { group: "system", code: "E6001", log, adapter: deps.adapter }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
     process.stderr.write(`restart failed (request ${request}): ${unit} is not active or MainPID did not change\n`);
     process.exitCode = 1;
     return;
   }
   if (action === "status") {
-    const slot = readRestartSlot(config);
-    let line = `${PLATFORM}: nothing pending`;
-    if (slot) {
-      const waited = slot.requestedAt ? Math.max(0, Math.round((Date.now() - Date.parse(slot.requestedAt)) / 60_000)) : 0;
-      const deadline = slot.deadlineAt ? `deadline ${localStamp(Date.parse(slot.deadlineAt))}` : "no deadline";
-      if (slot.status === "pending") line = `${PLATFORM}: request ${slot.seq} pending, ${waited} min waited, ${deadline}`;
-      else if (slot.status === "stopping") line = `${PLATFORM}: request ${slot.seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`;
-      else if (slot.status === "done") line = `${PLATFORM}: request ${slot.seq} done, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited, ${Number(slot.finishedJobs) || 0} round(s) finished`;
-      else line = `${PLATFORM}: request ${slot.seq} ${slot.status}`;
+    // The slot is the daemon's: asking the state document answers with a snapshot that
+    // stopped being written when the state moved into SQLite.
+    const dispatch = deps.sendCommand ?? sendCommand;
+    let sent = null;
+    try {
+      sent = await dispatch(config, { op: "restart-status" });
+    } catch (error) {
+      sent = { delivered: false };
     }
-    process.stdout.write(`${line}\n`);
+    if (sent?.result?.refused) {
+      process.stderr.write(`refused: ${sent.result.refused}\n`);
+      process.exitCode = 3;
+      return;
+    }
+    if (!sent?.delivered) {
+      process.stdout.write(`${PLATFORM}: daemon not running; no restart to report\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${formatRestartSlot(sent.result?.restart ?? null, deps.nowMs ?? Date.now())}\n`);
+    process.exitCode = 0;
     return;
   }
   if (action === "cancel") {
@@ -477,6 +495,9 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
       line = `${PLATFORM}: nothing pending`;
     } else if (sent?.result?.refused) {
       line = `${PLATFORM}: refused: ${sent.result.refused}`;
+      code = Math.max(code, 3);
+    } else if (sent?.result?.ok === false) {
+      line = `${PLATFORM}: refused: ${sent.result.refused ?? "failed"}`;
       code = Math.max(code, 3);
     } else if (sent?.delivered) {
       line = `${PLATFORM}: cancelled (request ${sent.result.request ?? "-"})`;
@@ -507,21 +528,15 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
   if (verb === "list") {
     const sent = await dispatch(config, { op: "list-jobs", key: typeof flags.key === "string" ? flags.key : null });
-    const lines = sent?.rows ?? [];
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    reportRows(sent);
     return;
   }
   if (verb === "redeliver") {
     const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
     if (!target) return refuse("target-required");
-    const job = findRedeliverable(config.stateFile(), target);
-    if (!job) {
-      process.stderr.write("refused: nothing-to-redeliver\n");
-      process.exitCode = 3;
-      return;
-    }
-    const sent = await dispatch(config, { op: "redeliver", job: job.id, key: job.key });
-    reportSent(sent, "redelivered");
+    // 目标原样交给 daemon：它按 job id 或 key 都能解析，CLI 手里那份快照只会更旧。
+    const sent = await dispatch(config, { op: "redeliver", job: target });
+    reportSent(sent, (payload) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${payload?.outcome ?? "scheduled"}`));
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
@@ -550,8 +565,7 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if (action === "list") {
     if (!active) return refuse("bad-platform");
     const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
-    const lines = sent?.rows ?? [];
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    reportRows(sent);
     return;
   }
   if (action === "cancel") {
@@ -571,19 +585,21 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if (!conversationId && !targetRoundId) return refuse("missing-target");
   if (conversationId && targetRoundId) return refuse("two-targets");
   if (!name) return refuse("name-required");
-  if (process.stdin.isTTY) {
+  const stdin = deps.stdin ?? process.stdin;
+  if (deps.isTTY ?? stdin.isTTY) {
     process.stderr.write("refused: stdin-is-tty\n");
     process.exitCode = 3;
     return;
   }
   const dueAt = dueFrom(flags);
   if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time");
-  const stdin = await readStdinText();
-  const prompt = stdin.text.trim();
-  // 预检交给 daemon：CLI 不再读 state 文件
-  const refused = stdin.overflow ? "too-long" : null;
-  if (refused) {
-    process.stderr.write(`refused: ${refused}\n`);
+  const graceMs = flags.grace === undefined ? DEFAULT_GRACE_MS : durationMs(flags.grace, null);
+  if (graceMs === null) return refuse("bad-grace");
+  const read = await readStdinText(PROMPT_MAX_BYTES, stdin);
+  const prompt = read.text.trim();
+  // 校验全在 daemon（库是真相）；这里只拦「读到的就已经超了」这一件 CLI 自己知道的事。
+  if (read.overflow) {
+    process.stderr.write("refused: too-long\n");
     process.exitCode = 3;
     return;
   }
@@ -595,25 +611,35 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
     prompt,
     dueAt,
     join: flags.join === true || flags.join === "true",
-    graceMs: durationMs(flags.grace, DEFAULT_GRACE_MS),
+    graceMs,
   });
-  if (!reportSent(sent, `scheduled\t${promptPath(config, name)}`)) return;
+  reportSent(sent, `scheduled\t${promptPath(config, name)}`);
 }
 
-async function serve(config, log) {
-  ensurePrivateDir(config.configDir);
-  ensurePrivateDir(config.logDir);
+/**
+ * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
+ * what makes a restart safe — can be asserted without a real platform or a real timer.
+ */
+export async function serve(config, log, deps = {}) {
+  const on = deps.on ?? ((event, handler) => process.on(event, handler));
+  const exit = deps.exit ?? ((code) => process.exit(code));
+  const every = deps.setInterval ?? setInterval;
+  const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
+  ensureDir(config.configDir);
+  ensureDir(config.logDir);
   // 库是真相：第一次启动前必须先把 JSON 导入，否则会从空库重新开始
   if (config.stateDb && !existsSync(config.stateDb())) {
     if (existsSync(config.stateFile())) {
       process.stderr.write(`state database missing: ${config.stateDb()}\nrun: bun scripts/migrate-state-sqlite.mjs\n`);
-      process.exit(1);
+      exit(1);
+      return;
     }
   }
-  const lock = acquireInstanceLock({ dir: config.configDir });
+  const lock = (deps.acquireLock ?? acquireInstanceLock)({ dir: config.configDir });
   if (!lock) {
     log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);
-    process.exit(1);
+    exit(1);
+    return;
   }
   const release = () => lock.release();
   /**
@@ -625,17 +651,17 @@ async function serve(config, log) {
     core?.flushState?.();
     release();
   };
-  process.on("exit", shutdown);
+  on("exit", shutdown);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
-    process.on(signal, () => {
+    on(signal, () => {
       shutdown();
-      process.exit(0);
+      exit(0);
     });
   }
-  const adapter = createPlatform({ config, log });
-  core = createCore({ adapter, config });
+  const adapter = (deps.createPlatform ?? createPlatform)({ config, log });
+  core = (deps.createCore ?? createCore)({ adapter, config });
   core.pruneLogs();
-  setInterval(() => core.pruneLogs(), 86_400_000).unref();
+  every(() => core.pruneLogs(), 86_400_000).unref();
   const tick = () =>
     core.drainCommands()
       .then(() => core.checkRestart())
@@ -647,7 +673,7 @@ async function serve(config, log) {
   const boot = async () => {
     if (booted) return;
     booted = true;
-    setInterval(tick, 15_000).unref();
+    every(tick, 15_000).unref();
     try {
       await core.recover();
     } catch (error) {
@@ -663,6 +689,7 @@ async function serve(config, log) {
     },
     core,
   });
+  return { core, adapter, shutdown, boot };
 }
 
 export async function handleLoopCommand(rest, config, log, deps = {}) {
@@ -683,17 +710,31 @@ export async function handleConversationCommand(rest, config, log, deps = {}) {
   return conversationCommand(parsed, config, log, deps);
 }
 
-/** 有 daemon 时问它要 loops（库是真相）；没有就退回状态文件，单测与离线诊断都还用得上。 */
-async function liveLoops(config, dispatch) {
+/**
+ * Loops come from the daemon — the only writer. No daemon means no answer, and the
+ * answer is said out loud instead of being replaced by a stale snapshot.
+ */
+async function requireLoops(config, dispatch) {
+  let sent = null;
   try {
-    const sent = await dispatch(config, { op: "loop-list" });
-    const loops = sent?.loops ?? sent?.result?.loops ?? null;
-    if (loops && typeof loops === "object") return loops;
-  } catch {}
-  return readLoops(config.stateFile());
+    sent = await dispatch(config, { op: "loop-list" });
+  } catch {
+    sent = { delivered: false };
+  }
+  const payload = payloadOf(sent);
+  if (payload?.refused) {
+    refuse(payload.refused);
+    return null;
+  }
+  if (!sent?.delivered || !payload?.loops || typeof payload.loops !== "object") {
+    process.stdout.write("pending\n");
+    process.exitCode = 1;
+    return null;
+  }
+  return payload.loops;
 }
 
-async function loopCommand({ verb, positional, flags }, config, log, deps = {}) {
+export async function loopCommand({ verb, positional, flags }, config, log, deps = {}) {
   const id = positional[0] ?? "";
   if (!verb) return refuse("action-required");
   if (!LOOP_ACTIONS.has(verb)) return refuse("unknown-verb");
@@ -702,12 +743,8 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     const sent = await dispatch(config, command);
     reportSent(sent, "delivered");
   };
-  if (verb === "list") {
-    const rows = listLoopRows(config, { all: Boolean(flags.all), loops: await liveLoops(config, dispatch) });
-    const lines = formatLoopRows(rows);
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
-    return;
-  }
+  // Log and show-run read the round ledger, which is a file the CLI owns a reader for;
+  // everything about a loop's definition or state asks the daemon.
   if (verb === "log") {
     const limit = Number(flags.limit ?? 20);
     const rounds = listRounds(config.loopHistoryDir, id, { limit: Number.isFinite(limit) ? limit : 20 });
@@ -726,8 +763,16 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     process.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
     return;
   }
+  const loops = await requireLoops(config, dispatch);
+  if (!loops) return;
+  if (verb === "list") {
+    const rows = listLoopRows(config, { all: Boolean(flags.all), loops });
+    const lines = formatLoopRows(rows);
+    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    return;
+  }
   if (verb === "doctor") {
-    const rows = doctorLoopRows(config, { loops: await liveLoops(config, dispatch) });
+    const rows = doctorLoopRows(config, { loops });
     const lines = rows.map((row) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     process.exitCode = rows.some((row) => row.level === "fail") ? 3 : 0;
@@ -740,7 +785,6 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     }
   }
   if (verb === "create") {
-    const loops = await liveLoops(config, dispatch);
     const source = loopPromptFlags(flags);
     if (source.error) {
       refuse(source.error);
@@ -795,7 +839,7 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
     refuse("bad-loop-id");
     return;
   }
-  const target = (await liveLoops(config, dispatch))[id];
+  const target = loops[id];
   if (!target || target.state === "deleted") {
     refuse("not-found");
     return;
@@ -885,13 +929,21 @@ async function loopCommand({ verb, positional, flags }, config, log, deps = {}) 
   refuse("unknown-verb");
 }
 
-async function noticeCommand({ verb, positional, flags }, config, log) {
+export async function handleNoticeCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("notice", rest);
+  if (!parsed) return;
+  return noticeCommand(parsed, config, log, deps);
+}
+
+async function noticeCommand({ verb, positional, flags }, config, log, deps = {}) {
   if (verb === "get") {
     const unknown = unknownNoticeFlag(flags, new Set());
     const id = positional[0] ?? "";
     if (unknown) return refuse(`unknown-flag --${unknown}`);
     if (!id) return refuse("notice-id-required");
-    const notice = readNotice(config.stateFile(), id, typeof config.stateDb === "function" ? config.stateDb() : config.stateDb);
+    const stateDbFile = typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null;
+    const { notice, error } = readNotice(stateDbFile, id);
+    if (error) return refuse(error);
     if (!notice) return refuse("no-payload");
     const body = String(notice.text ?? "").trim();
     const prompt = String(notice.prompt ?? "").trim();
@@ -904,17 +956,19 @@ async function noticeCommand({ verb, positional, flags }, config, log) {
   const title = typeof flags.title === "string" ? flags.title.trim() : "";
   const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
   const thread = typeof flags.thread === "string" ? flags.thread.trim() : "";
+  // 通道的形状是配置里的事实，先在这里拦一次；线程归属只有 daemon 手里的库知道。
+  if (channel && !noticeGroups(config)[channel] && !looksLikeChannelId(channel)) return refuse("bad-channel");
   const { text, error } = await readNoticeText(flags.text);
   if (error || !text) return refuse(error ?? "text-required");
-  const target = resolveNoticeTarget(config, { channel, thread, state: readJson(config.stateFile(), null) });
-  if (target.refused) return refuse(target.refused);
   const result = await emitNotice(config, text, {
     title,
-    group: target.group ?? "",
-    channel: target.channel ?? null,
+    channel: channel || null,
     thread: thread || null,
     log,
+    adapter: deps.adapter ?? null,
+    dispatch: deps.sendCommand,
   });
+  if (result.refused) return refuse(result.refused);
   process.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
 }
 
@@ -1045,12 +1099,11 @@ function stallCommand() {
   process.exitCode = 3;
 }
 
-export async function main(argv = process.argv.slice(2)) {
-  const log = createLog();
-  const config = createConfig();
-  await runMain(argv, {
+/** The command table `main` hands to the parser: one entry per name in the index. */
+export function commandTable(config, log, deps = {}) {
+  return {
     serve: async () => {
-      await serve(config, log);
+      await serve(config, log, deps.serve);
     },
     stall: stallCommand,
     job: (parsed) => jobCommand(parsed, config, log),
@@ -1061,7 +1114,13 @@ export async function main(argv = process.argv.slice(2)) {
     notice: (parsed) => noticeCommand(parsed, config, log),
     soul: (parsed) => soulCommand(parsed, config, log),
     conversation: (parsed) => conversationCommand(parsed, config, log),
-  });
+  };
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const log = createLog();
+  const config = createConfig();
+  await runMain(argv, commandTable(config, log));
 }
 
 if (import.meta.main) {

@@ -19,7 +19,7 @@ function makeConfig() {
   };
 }
 
-async function run(argv, config, sent = []) {
+async function run(argv, config, sent = [], { result = null } = {}) {
   const out = [];
   const write = (chunk) => (out.push(String(chunk)), true);
   const stdout = process.stdout.write;
@@ -27,7 +27,7 @@ async function run(argv, config, sent = []) {
   process.stdout.write = write;
   process.stderr.write = write;
   process.exitCode = 0;
-  const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
+  const dispatch = async (cfg, command) => (sent.push({ command }), result ? { delivered: true, result } : { delivered: true, result: { ok: true } });
   try {
     await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
   } finally {
@@ -145,15 +145,17 @@ function stateWith(jobs) {
   return config;
 }
 
-test("TC-RD3 redeliver sends the failed job id to the daemon and reports it", async () => {
+test("TC-RD3 redeliver passes the target through and reports what the daemon did", async () => {
   const config = stateWith({
     "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent, {
+    result: { ok: true, job: "job-9", key: "th-abc", outcome: "delivered" },
+  });
   assert.equal(code, 0);
   assert.match(out, /redelivered/);
-  assert.deepEqual(sent, [{ command: { op: "redeliver", job: "job-9", key: "th-abc" } }]);
+  assert.deepEqual(sent, [{ command: { op: "redeliver", job: "th-abc" } }], "the key goes to the daemon, which resolves it against the live jobs");
 });
 
 test("TC-RD3b a job id may be given instead of the conversation key", async () => {
@@ -161,20 +163,36 @@ test("TC-RD3b a job id may be given instead of the conversation key", async () =
     "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code } = await run(["redeliver", "job-9"], config, sent);
+  const { code } = await run(["redeliver", "job-9"], config, sent, {
+    result: { ok: true, job: "job-9", key: "th-abc", outcome: "delivered" },
+  });
   assert.equal(code, 0);
   assert.equal(sent[0].command.job, "job-9");
 });
 
-test("TC-RD4 nothing to resend is refused before the daemon is touched", async () => {
+test("TC-RD3c a redelivery the platform did not take is not printed as delivered", async () => {
+  const config = makeConfig();
+  const sent = [];
+  const retrying = await run(["redeliver", "th-abc"], config, sent, { result: { ok: true, job: "job-9", key: "th-abc", outcome: "retrying" } });
+  assert.equal(retrying.code, 0);
+  assert.match(retrying.out, /redelivery retrying/, "a retry scheduled is not a delivery");
+
+  const refused = await run(["redeliver", "th-abc"], config, sent, { result: { ok: false, refused: "delivery-failed" } });
+  assert.equal(refused.code, 3);
+  assert.match(refused.out, /refused: delivery-failed/);
+});
+
+test("TC-RD4 nothing to resend is the daemon's refusal, not a local guess", async () => {
   const config = stateWith({
     "job-9": { id: "job-9", key: "th-abc", status: "done", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
-  const { code, out } = await run(["redeliver", "th-abc"], config, sent);
+  const { code, out } = await run(["redeliver", "th-abc"], config, sent, {
+    result: { ok: false, refused: "nothing-to-redeliver" },
+  });
   assert.equal(code, 3);
   assert.match(out, /refused: nothing-to-redeliver/);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1, "the CLI asks the daemon; only the daemon knows whether the body is still there");
 });
 
 test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {

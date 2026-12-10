@@ -5,35 +5,51 @@
 
 const FINISHED = `('done','failed','cancelled','interrupted')`;
 
-/** 一个会话同时只能有一轮在跑；重试与已作答也算占着它。 */
-export function conversationBusy(db, conversationId) {
-  return Boolean(db.query("SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') LIMIT 1").get(Number(conversationId)));
+/**
+ * 一个会话同时只能有一轮在跑；重试与已作答也算占着它。
+ *
+ * `excludeJobId` 是给「这一行自己在问」的调用方（例如投递重试）：不排除它，它就把
+ * 自己当成了别人，重试永远轮不到自己。
+ */
+export function conversationBusy(db, conversationId, { excludeJobId = null } = {}) {
+  return Boolean(
+    db
+      .query("SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1")
+      .get(Number(conversationId), rowIdOf(excludeJobId)),
+  );
+}
+
+/** `job-7` / `7` / null → 7 / 7 / 0；NaN 一律当 0，绝不让它变成 SQL 里的 NULL。 */
+function rowIdOf(value) {
+  const n = Number(String(value ?? "").replace(/^job-/, ""));
+  return Number.isFinite(n) ? n : 0;
 }
 
 /**
  * 一轮 loop 同时只能有一个未终态 job：round.job_id 指向的那条，
  * 或任何 `target_loop_round_id` 指着这轮的 follow-up。
  */
-export function roundBusy(db, loopRoundId) {
+export function roundBusy(db, loopRoundId, { excludeJobId = null } = {}) {
   const id = Number(loopRoundId);
   if (!Number.isFinite(id)) return false;
+  const skip = rowIdOf(excludeJobId);
   const viaRound = db
     .query(`SELECT 1 FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
-             WHERE r.id = ? AND j.status IN ('running','retrying','answered') LIMIT 1`)
-    .get(id);
+             WHERE r.id = ? AND j.status IN ('running','retrying','answered') AND j.id <> ? LIMIT 1`)
+    .get(id, skip);
   if (viaRound) return true;
   return Boolean(
     db
-      .query("SELECT 1 FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') LIMIT 1")
-      .get(id),
+      .query("SELECT 1 FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1")
+      .get(id, skip),
   );
 }
 
 /** 有行地址就按行判忙；否则 false（调用方再回退展示 key）。 */
-export function addressBusy(db, address) {
+export function addressBusy(db, address, options = {}) {
   if (!db || !address) return false;
-  if (address.loopRoundId != null) return roundBusy(db, address.loopRoundId);
-  if (address.conversationId != null) return conversationBusy(db, address.conversationId);
+  if (address.loopRoundId != null) return roundBusy(db, address.loopRoundId, options);
+  if (address.conversationId != null) return conversationBusy(db, address.conversationId, options);
   return false;
 }
 
@@ -60,10 +76,6 @@ export function conversationFor(db, threadTs, botId) {
 
 export function conversationById(db, id) {
   return db.query("SELECT * FROM conversations WHERE id = ?").get(Number(id)) ?? null;
-}
-
-export function threadFor(db, key) {
-  return db.query("SELECT * FROM threads WHERE id = ?").get(Number(key)) ?? null;
 }
 
 export function roundFor(db, loopId, round) {

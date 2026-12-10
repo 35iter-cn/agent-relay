@@ -83,17 +83,57 @@ check("E-2b the restart adopted the pi session handle between stop and start", a
 const stuck = await run(["restart", "--execute", "--unit", "agent-relay@e2e", "--request", "8"], { RELAY_E2E_STUCK: "1" });
 check("E-3 an unchanged MainPID exits 1", stuck.code === 1 && /restart failed \(request 8\)/.test(stuck.err), `code=${stuck.code} err=${stuck.err.trim()}`);
 
-// E-4 status reads the slot the daemon wrote, one line
+// E-4 status asks the daemon: the CLI writes a command file, a real core drains it and
+// answers with the slot it holds, and the CLI prints that answer — one line.
 writeFileSync(
-  join(configDir, "relay-slack.json"),
+  statePath,
   `${JSON.stringify({
     jobs: {},
     restart: { seq: 7, status: "pending", requestedAt: new Date(Date.now() - 3 * 60_000).toISOString(), deadlineAt: new Date(Date.now() + 57 * 60_000).toISOString() },
   })}\n`,
 );
+const { createCore } = await import("../../src/runtime/core.mjs");
+const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
+const promptsDir = join(HERE, "..", "..", "src", "prompts");
+const coreConfig = {
+  home: dir,
+  cwd,
+  configDir,
+  logDir: join(dir, "logs"),
+  promptsDir,
+  userPromptsDir: join(configDir, "prompts"),
+  uploadsDir: join(configDir, "uploads"),
+  loopHistoryDir: join(configDir, "loops"),
+  cli: "agent-relay",
+  stateFile: () => statePath,
+  commandDir: () => join(configDir, "relay-slack.cmd"),
+};
+const core = createCore({
+  adapter: {
+    ...adapterSurface(),
+    name: "slack",
+    allowedUser: null,
+    chunkLimit: 3500,
+    timeoutMs: 1_000,
+    maxWorkers: 1,
+    queueDepth: 1,
+    worker: "pi",
+    piBin: "/bin/true",
+    replyRules: "",
+    sessionFor: (key) => key,
+    reply: async () => ({ messageId: "m" }),
+    postNotice: async () => ({ messageId: "m" }),
+  },
+  config: coreConfig,
+  deps: { log: () => {} },
+});
+const ticking = setInterval(() => core.drainCommands().catch(() => {}), 10);
 const status = await run(["restart", "status"]);
-check("E-4 status prints the pending slot", status.code === 0 && /slack: request 7 pending, 3 min waited, deadline /.test(status.out), status.out.trim());
+clearInterval(ticking);
+check("E-4 status prints the slot the daemon answered", status.code === 0 && /slack: request 7 pending, 3 min waited, deadline /.test(status.out), `code=${status.code} out=${status.out.trim()} err=${status.err.trim()}`);
 check("E-4b status prints exactly one line", status.out.trim().split("\n").length === 1, status.out.trim());
+const noDaemon = await run(["restart", "status"]);
+check("E-4c with no daemon answer status says so instead of reading an old slot", noDaemon.code === 1 && /daemon not running; no restart to report/.test(noDaemon.out), `code=${noDaemon.code} out=${noDaemon.out.trim()}`);
 
 // E-6 no daemon and no active unit: nothing is queued, nothing is restarted, and the
 // caller is told instead of getting one opaque error

@@ -14,7 +14,7 @@ export const RESTART_VERBS = [
     ],
     example: "restart --wait 30m --reason \"after the release build\"",
   },
-  { verb: "status", usage: "restart status", detail: ["one line per platform: request, running, queued, waited, deadline"] },
+  { verb: "status", usage: "restart status", detail: ["the slot the running daemon holds: request, waited, deadline or finished rounds", "asks the daemon; with no daemon it says so instead of reporting an old slot"] },
   { verb: "cancel", usage: "restart cancel", detail: ["drops a pending request on every platform; one already stopping is refused"] },
 ];
 

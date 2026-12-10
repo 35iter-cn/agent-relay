@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows, readLoops } from "../src/cli.mjs";
+import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { appendRound } from "../src/loops/history.mjs";
@@ -30,7 +30,10 @@ function promptFileFor(config, id, text = "看 CI\n") {
   return file;
 }
 
+// 库是真相：loop-list 由 daemon 回答。这个桩就是那个 daemon，seed 换它的内容。
+const DAEMON = new WeakMap();
 function seed(config, loops) {
+  DAEMON.set(config, loops);
   writeJsonAtomic(config.stateFile(), { ...emptyState(), loops });
 }
 
@@ -53,7 +56,7 @@ function loopOf(overrides = {}) {
   };
 }
 
-async function run(argv, config, sent = [], env = {}) {
+async function run(argv, config, sent = [], env = {}, daemon = {}) {
   const out = [];
   const write = (chunk) => (out.push(String(chunk)), true);
   const stdout = process.stdout.write;
@@ -62,10 +65,12 @@ async function run(argv, config, sent = [], env = {}) {
   process.stderr.write = write;
   process.exitCode = 0;
   const dispatch = async (cfg, command) => {
-  // 读路径会先问一次 loop-list；它不是被测试的动作，不记账
-  if (command?.op !== "loop-list") sent.push({ command });
-  return { delivered: true };
-};
+    // 读路径会先问一次 loop-list；它不是被测试的动作，不记账
+    if (command?.op !== "loop-list") sent.push({ command });
+    if (daemon.answer) return daemon.answer(command);
+    if (command?.op === "loop-list") return { delivered: true, result: { ok: true, loops: DAEMON.get(config) ?? {} } };
+    return { delivered: true, result: { ok: true } };
+  };
   try {
     await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env });
   } finally {
@@ -156,15 +161,14 @@ test("TC-LC5 list sorts by id, marks overdue loops and hides deleted ones unless
     "loop-slack-2": loopOf({ id: "loop-slack-2", state: "deleted" }),
     "loop-slack-3": loopOf({ id: "loop-slack-3", cron: "0 13 * * *" }),
   });
-  const rows = listLoopRows(config);
+  const rows = listLoopRows(config, { loops: DAEMON.get(config) });
   assert.deepEqual(rows.map((row) => row.id), ["loop-slack-1", "loop-slack-3"]);
   assert.equal(rows.find((row) => row.id === "loop-slack-1").overMs > 5 * 60_000, true);
   const lines = formatLoopRows(rows);
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^loop-slack-1\tarmed\tcron \*\/30 \* \* \* \*\t.*overdue \d+m\tok\t看 CI$/);
   assert.match(lines[1], /cron 0 13 \* \* \*/);
-  assert.equal(listLoopRows(config, { all: true }).length, 3);
-  assert.equal(readLoops(config.stateFile())["loop-slack-1"].lastRound, 4);
+  assert.equal(listLoopRows(config, { all: true, loops: DAEMON.get(config) }).length, 3);
 });
 
 test("TC-LC6 log and show-run read the round history, and show prints the definition", async () => {
@@ -229,7 +233,7 @@ test("TC-LC8 a cron schedule validates, dispatches and shows up in list and show
   assert.deepEqual(sent.at(-1).command, { op: "loop-update", id: "loop-slack-1", cron: "*/10 * * * *" });
 
   seed(config, { "loop-slack-1": loopOf({ id: "loop-slack-1", cron: "0 13 * * *" }) });
-  const rows = listLoopRows(config);
+  const rows = listLoopRows(config, { loops: DAEMON.get(config) });
   assert.equal(rows[0].schedule, "cron 0 13 * * *");
   assert.ok(Number.isFinite(rows[0].due));
   const definition = await run(["show", "loop-slack-1"], config, sent);
@@ -328,7 +332,7 @@ test("TC-LC10 show and list name the prompt file instead of pretending to carry 
   const shown = await run(["show", "intake-slack"], config, sent);
   assert.equal(shown.code, 0);
   assert.match(shown.out, new RegExp(`prompt-file: ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  const rows = formatLoopRows(listLoopRows(config));
+  const rows = formatLoopRows(listLoopRows(config, { loops: DAEMON.get(config) }));
   assert.equal(rows.length, 1);
   assert.match(rows[0], new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
@@ -379,7 +383,7 @@ test("TC-LC15 --bot moves a scheduled loop in place, and a bot the platform did 
   assert.match(created.out, /refused: unknown-bot/, "create refuses the same typo instead of parking the loop on the fallback worker");
 
   seed(config, { "loop-slack-1": loopOf({ botId: "ghost" }) });
-  const [row] = doctorLoopRows(config);
+  const [row] = doctorLoopRows(config, { loops: DAEMON.get(config) });
   assert.equal(row.level, "fail", "an unconfigured bot is a failure, not a warning");
   assert.ok(row.problems.includes("unknown-bot"), `doctor reports the bot the config no longer lists: ${row.problems}`);
 });
@@ -400,7 +404,96 @@ test("TC-LC14 L in the day field is accepted, and the dialects around it stay re
   }
 
   seed(config, { "loop-slack-1": loopOf({ id: "loop-slack-1", cron: "0 21 L * *" }) });
-  const rows = listLoopRows(config);
+  const rows = listLoopRows(config, { loops: DAEMON.get(config) });
   assert.equal(rows[0].schedule, "cron 0 21 L * *");
   assert.ok(Number.isFinite(rows[0].due));
+});
+
+test("TC-LC16 loop list prints the daemon's loops, and no daemon is pending — never the stale file", async () => {
+  const config = makeConfig();
+  seed(config, { "loop-slack-1": loopOf({ id: "loop-slack-1" }), "loop-slack-2": loopOf({ id: "loop-slack-2", state: "deleted" }) });
+  const listed = await run(["list"], config);
+  assert.equal(listed.code, 0);
+  assert.match(listed.out, /^loop-slack-1\tarmed\t/);
+  assert.doesNotMatch(listed.out, /loop-slack-2/);
+  assert.match((await run(["list", "--all"], config)).out, /loop-slack-2/);
+
+  const pending = await run(["list"], config, [], {}, { answer: async () => ({ delivered: false }) });
+  assert.equal(pending.code, 1);
+  assert.equal(pending.out, "pending\n", "the state file on disk is not a substitute for the daemon");
+
+  const refused = await run(["list"], config, [], {}, { answer: async () => ({ delivered: true, result: { ok: false, refused: "failed" } }) });
+  assert.equal(refused.code, 3);
+  assert.match(refused.out, /refused: failed/);
+
+  const threw = await run(["list"], config, [], {}, {
+    answer: async () => {
+      throw new Error("no daemon");
+    },
+  });
+  assert.equal(threw.code, 1);
+  assert.equal(threw.out, "pending\n");
+
+  const malformed = await run(["list"], config, [], {}, { answer: async () => ({ delivered: true, result: { ok: true } }) });
+  assert.equal(malformed.code, 1);
+  assert.equal(malformed.out, "pending\n");
+});
+
+test("TC-LC17 a refused loop action is not printed as delivered", async () => {
+  const config = makeConfig();
+  seed(config, { "loop-slack-1": loopOf() });
+  const { code, out } = await run(["run", "loop-slack-1"], config, [], {}, {
+    answer: async (command) =>
+      command.op === "loop-list"
+        ? { delivered: true, result: { ok: true, loops: DAEMON.get(config) } }
+        : { delivered: true, result: { ok: false, refused: "too-many-loops" } },
+  });
+  assert.equal(code, 3);
+  assert.match(out, /refused: too-many-loops/);
+  assert.doesNotMatch(out, /delivered/);
+});
+
+test("TC-LC18 the loop verbs that need an id refuse without one, and an unknown verb is refused", async () => {
+  const config = makeConfig();
+  seed(config, {});
+  const missing = await run(["show"], config);
+  assert.equal(missing.code, 3);
+  assert.match(missing.out, /refused: missing-id/);
+  const unknown = await run(["frobnicate"], config);
+  assert.equal(unknown.code, 3);
+  assert.match(unknown.out, /refused: unknown-verb/);
+});
+
+test("TC-LC19 update refuses a bad cron, an ambiguous prompt source and an oversized inline prompt", async () => {
+  const config = makeConfig();
+  seed(config, { "loop-slack-1": loopOf() });
+  const sent = [];
+  const badCron = await run(["update", "loop-slack-1", "--cron", "0 13 * *"], config, sent);
+  assert.equal(badCron.code, 3);
+  assert.match(badCron.out, /refused: bad-cron/);
+  const ambiguous = await run(["update", "loop-slack-1", "--prompt", "x", "--prompt-file", promptFileFor(config, "loop-slack-1")], config, sent);
+  assert.equal(ambiguous.code, 3);
+  assert.match(ambiguous.out, /refused: prompt-source-ambiguous/);
+  const tooLong = await run(["update", "loop-slack-1", "--prompt", "x".repeat(4097), "--allow-inline"], config, sent);
+  assert.equal(tooLong.code, 3);
+  assert.match(tooLong.out, /refused: prompt-too-long/);
+  assert.equal(sent.length, 0);
+});
+
+test("TC-LC20 doctor flags a loop with no prompt at all", () => {
+  const config = makeConfig();
+  seed(config, { "empty-slack": loopOf({ id: "empty-slack", prompt: "", promptFile: null }) });
+  const [row] = doctorLoopRows(config, { loops: DAEMON.get(config) });
+  assert.equal(row.level, "fail");
+  assert.ok(row.problems.includes("empty-prompt"));
+});
+
+test("TC-LC21 create with no prompt source is refused as empty-prompt", async () => {
+  const config = makeConfig();
+  seed(config, {});
+  const sent = [];
+  const { code, out } = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "bare"], config, sent);
+  assert.equal(code, 3);
+  assert.match(out, /refused: empty-prompt/);
+  assert.equal(sent.length, 0);
 });

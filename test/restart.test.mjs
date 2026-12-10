@@ -364,9 +364,14 @@ test("TC-RS13b cancelling nothing is a no-op, not a refusal", async () => {
   assert.match(result.out, /slack: nothing pending/);
 });
 
-test("TC-RS14 status reads the restart slot, and cancel goes through the daemon", async () => {
-  const { config } = harness({ state: { restart: { seq: 7, status: "pending", requestedAt: new Date(Date.now() - 3 * 60_000).toISOString(), deadlineAt: new Date(Date.now() + 57 * 60_000).toISOString() } } });
-  const status = await runCli(["status"], config);
+test("TC-RS14 status asks the daemon for the slot, and cancel goes through the daemon", async () => {
+  const { config } = harness();
+  const slot = { seq: 7, status: "pending", requestedAt: new Date(Date.now() - 3 * 60_000).toISOString(), deadlineAt: new Date(Date.now() + 57 * 60_000).toISOString() };
+  const asked = [];
+  const status = await runCli(["status"], config, {
+    sendCommand: async (c, cmd) => (asked.push(cmd), { delivered: true, result: { ok: true, restart: slot } }),
+  });
+  assert.deepEqual(asked, [{ op: "restart-status" }], "the slot is the daemon's, not a snapshot the CLI reads itself");
   assert.match(status.out, /slack: request 7 pending, 3 min waited, deadline /);
 
   const cancelled = await runCli(["cancel"], config, {
@@ -378,6 +383,36 @@ test("TC-RS14 status reads the restart slot, and cancel goes through the daemon"
   const down = await runCli(["cancel"], config, { sendCommand: async () => ({ delivered: false }) });
   assert.equal(down.code, 1);
   assert.match(down.out, /slack: daemon not running; nothing to cancel/);
+});
+
+test("TC-RS14b status renders every slot the daemon can hold, and says when there is none", async () => {
+  const { config } = harness();
+  const now = Date.parse("2026-11-20T02:00:00.000Z");
+  const run = (restart) =>
+    runCli(["status"], config, {
+      nowMs: now,
+      sendCommand: async () => ({ delivered: true, result: { ok: true, restart } }),
+    });
+  assert.match((await run(null)).out, /^slack: nothing pending$/m);
+  assert.match(
+    (await run({ seq: 3, status: "stopping", waitedMs: 120_000 })).out,
+    /^slack: request 3 stopping, 2 min waited$/m,
+  );
+  assert.match(
+    (await run({ seq: 4, status: "done", waitedMs: 300_000, finishedJobs: 2 })).out,
+    /^slack: request 4 done, 5 min waited, 2 round\(s\) finished$/m,
+  );
+  assert.match((await run({ seq: 5, status: "expired" })).out, /^slack: request 5 expired$/m);
+  assert.match(
+    (await run({ seq: 6, status: "pending", requestedAt: "2026-11-20T01:00:00.000Z" })).out,
+    /^slack: request 6 pending, 60 min waited, no deadline$/m,
+  );
+  const offline = await runCli(["status"], config, { sendCommand: async () => ({ delivered: false }) });
+  assert.equal(offline.code, 1);
+  assert.match(offline.out, /^slack: daemon not running; no restart to report$/m);
+  const refused = await runCli(["status"], config, { sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "failed" } }) });
+  assert.equal(refused.code, 3);
+  assert.match(refused.err, /refused: failed/);
 });
 
 test("TC-RS15 a requested restart posts N1002 then N1001 on a new boot, both system and Chinese", async () => {
@@ -466,4 +501,124 @@ test("TC-RS19 a restart unit that never got registered falls back to the unit it
   assert.equal(await core.checkRestart(), "stopping");
   assert.equal(logEvents().filter((event) => event.event === "restart-fallback").length, 1);
   assert.deepEqual(calls.map((call) => call.bin), ["systemd-run", "systemctl"], "the fallback restarts the unit itself");
+});
+
+test("TC-RS18 a request that never reached the daemon restarts the unit directly, or says it could not", async () => {
+  const { config } = harness();
+  const inactive = await runCli([], config, {
+    sendCommand: async () => {
+      throw new Error("command dir gone");
+    },
+    systemctl: async () => "inactive",
+  });
+  assert.equal(inactive.code, 1);
+  assert.match(inactive.out, /slack: daemon not running; unit not active, skipped/);
+
+  const spawned = [];
+  const restarted = await runCli([], config, {
+    sendCommand: async () => ({ delivered: false }),
+    systemctl: async (...args) => (args[0] === "is-active" ? "active" : ""),
+    spawn: (bin, args) => (spawned.push({ bin, args }), fakeChild()),
+  });
+  assert.match(restarted.out, /slack: daemon not running; restarted directly \(detached\)/);
+  assert.equal(spawned.length, 1);
+
+  const broke = await runCli([], config, {
+    sendCommand: async () => ({ delivered: false }),
+    systemctl: async (...args) => (args[0] === "is-active" ? "active" : ""),
+    spawn: () => fakeChild({ code: 1 }),
+  });
+  assert.equal(broke.code, 1);
+  assert.match(broke.out, /slack: daemon not running; could not start the restart unit/);
+});
+
+test("TC-RS19 an answer without a request id is a refusal, not 'queued (request undefined)'", async () => {
+  const { config } = harness();
+  const seen = [];
+  const ok = await runCli([], config, {
+    sendCommand: async (c, command) => (seen.push(command), { delivered: true, result: { ok: true, request: 2, superseded: 1 } }),
+  });
+  assert.equal(ok.code, 0);
+  assert.match(ok.out, /slack: superseded \(request 2 replaced 1\)/);
+  const broken = await runCli([], config, { sendCommand: async () => ({ delivered: true, result: { ok: false } }) });
+  assert.equal(broken.code, 3);
+  assert.match(broken.out, /slack: refused: failed/);
+});
+
+test("TC-RS20 the executor path reports the pid swap, and a failed one posts E6001", async () => {
+  const { config } = harness();
+  let pidProbe = "9000";
+  const systemctl = async (...args) => {
+    if (args[0] === "is-active") return "active";
+    if (args[0] === "show") {
+      const previous = pidProbe;
+      pidProbe = "9001";
+      return previous;
+    }
+    return "";
+  };
+  const good = await runCli(["--execute", "--unit", "agent-relay@fake", "--request", "3"], config, {
+    systemctl,
+    healthMs: 50,
+    sleep: () => {},
+    backfill: async () => ({ ok: true, out: "filled" }),
+  });
+  assert.equal(good.code, 0);
+  assert.equal(good.out, "restart ok (request 3, pid 9000 -> 9001)\n");
+
+  const notices = [];
+  const stuck = async (...args) => (args[0] === "is-active" ? "active" : "9000");
+  const failed = await runCli(["--execute", "--unit", "agent-relay@fake", "--request", "4"], config, {
+    systemctl: stuck,
+    healthMs: 20,
+    sleep: () => {},
+    emitNotice: async (cfg, text, options) => notices.push({ text, options }),
+  });
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /restart failed \(request 4\): agent-relay@fake is not active or MainPID did not change/);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].options.code, "E6001");
+  assert.equal(notices[0].options.group, "system");
+
+  const missing = await runCli(["--execute"], config, {});
+  assert.equal(missing.code, 3);
+  assert.match(missing.err, /refused: no-unit/);
+});
+
+test("TC-RS21 cancel distinguishes an old daemon, a refusal and an ok:false answer", async () => {
+  const { config } = harness();
+  const old = await runCli(["cancel"], config, {
+    sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "unknown-command" } }),
+  });
+  assert.equal(old.code, 1);
+  assert.match(old.out, /slack: old daemon; nothing to cancel/);
+
+  const refused = await runCli(["cancel"], config, {
+    sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "already-stopping" } }),
+  });
+  assert.equal(refused.code, 3);
+  assert.match(refused.out, /slack: refused: already-stopping/);
+
+  const bare = await runCli(["cancel"], config, { sendCommand: async () => ({ delivered: true, result: { ok: false } }) });
+  assert.equal(bare.code, 3);
+  assert.match(bare.out, /slack: refused: failed/);
+
+  const threw = await runCli(["cancel"], config, {
+    sendCommand: async () => {
+      throw new Error("no command dir");
+    },
+  });
+  assert.equal(threw.code, 1);
+  assert.match(threw.out, /slack: daemon not running; nothing to cancel/);
+});
+
+test("TC-RS22 status survives a daemon that cannot take the question", async () => {
+  const { config } = harness();
+  const { code, out } = await runCli(["status"], config, {
+    sendCommand: async () => {
+      throw new Error("no command dir");
+    },
+  });
+  assert.equal(code, 1);
+  assert.match(out, /slack: daemon not running; no restart to report/);
 });

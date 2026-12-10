@@ -530,14 +530,18 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function redeliver({ job: jobId = null, key = "" } = {}) {
     const target = (jobId ? state.jobs[jobId] : null) ?? latestJobFor(String(key || jobId || ""));
-    if (!target || !target.answer) return { job: target?.id ?? null, key: String(key || jobId || ""), outcome: "nothing-to-redeliver" };
+    // 无事可做就是拒绝，不是成功：CLI 只有 refused 这一条真话通道。
+    if (!target || !target.answer) return { rejected: "nothing-to-redeliver", job: target?.id ?? null, key: String(key || jobId || "") };
     target.status = "answered";
     target.error = undefined;
     target.deliveryAttempts = 0;
     target.updatedAt = isoNow();
     save();
     const status = await deliver(target);
-    return { job: target.id, key: target.key, outcome: status };
+    // deliver 的终态是 done / retrying / failed。只有 done 算送达；failed 已经是拒绝，
+    // retrying 要原样告诉调用方，不能被读成「已重投」。
+    if (status === "failed") return { rejected: "delivery-failed", job: target.id, key: target.key };
+    return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
   }
 
   function dropQueued(key) {
@@ -806,9 +810,9 @@ export function createCore({ adapter, config, deps = {} }) {
       await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
     }
-    if (isFinished(job)) return { outcome: "nothing-to-cancel", job: job.id };
+    if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
     const ok = await finishStalled({ key: job.key, action: "cancel" });
-    return { job: job.id, outcome: ok ? "cancelled" : "nothing-to-cancel" };
+    return ok ? { job: job.id, outcome: "cancelled" } : { rejected: "nothing-to-cancel", job: job.id };
   }
 
   async function restartJob({ job: jobId, text = "" } = {}) {
@@ -821,7 +825,7 @@ export function createCore({ adapter, config, deps = {} }) {
       return { job: job.id, outcome: "restarted", next: next.id };
     }
     const ok = await finishStalled({ key: job.key, action: "restart", text });
-    return { job: job.id, outcome: ok ? "restarted" : "not-running" };
+    return ok ? { job: job.id, outcome: "restarted" } : { rejected: "not-running", job: job.id };
   }
 
   async function drainCommands() {
@@ -848,15 +852,13 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         if (command.op === "emit") {
           const thread = String(command.thread ?? "").trim() || null;
-          const direct = {
-            channel: String(command.channel ?? "").trim() || null,
-            group: String(command.group ?? "").trim(),
-          };
-          // A bare emit that names only a thread has to find the thread's channel;
-          // if nothing knows it, refuse instead of rerouting to the default group.
-          const target = !direct.channel && !direct.group && thread
-            ? resolveNoticeTarget(config, { thread, state })
-            : direct;
+          // 目标只在这里解析一次：组名、频道 id、线程归属、默认组，用的是库里的事实，
+          // 不是调用方手里的那份快照。旧 CLI 把解析结果放在 group 里，这里照样接住。
+          const target = resolveNoticeTarget(config, {
+            channel: command.channel || command.group || "",
+            thread,
+            state,
+          });
           if (target.refused) {
             result = { ok: false, refused: target.refused };
           } else {
@@ -903,10 +905,12 @@ export function createCore({ adapter, config, deps = {} }) {
         } else if (command.op === "restart-cancel") {
           const outcome = cancelRestart(command);
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "restart-status") {
+          result = { ok: true, restart: state.restart ?? null };
         } else if (command.op === "redeliver") {
           const outcome = await redeliver(command);
           appendLog({ event: "command-redeliver", ...outcome });
-          result = { ok: true, ...outcome };
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("soul-")) {
           const outcome = applySoulCommand(command);
           result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
@@ -2586,6 +2590,9 @@ export function createCore({ adapter, config, deps = {} }) {
    * 有库且 job/行有地址时按行判忙；否则回退到展示 key 上的 activeJob（无 db 单测路径）。
    */
   function keyIsBusy(key, job = null) {
+    // 问「这个 key 还有人占着吗」时，问话的那一行本身不算占着它：投递重试就是这一行
+    // 自己在等，把自己算成忙碌，重试永远不会发生。
+    const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     if (db) {
       const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
         conversationId: conversationIdForKey(db, job?.key ?? key),
@@ -2595,12 +2602,12 @@ export function createCore({ adapter, config, deps = {} }) {
           return round?.id ?? null;
         })(),
       }) : null);
-      if (address) return addressBusy(db, address);
+      if (address) return addressBusy(db, address, { excludeJobId });
     }
     const activeId = state.convs[key]?.activeJob;
     if (!activeId) return false;
     const holder = state.jobs[activeId];
-    return Boolean(holder) && !isFinished(holder);
+    return Boolean(holder) && !isFinished(holder) && holder.id !== job?.id;
   }
 
   function drainInbox() {
