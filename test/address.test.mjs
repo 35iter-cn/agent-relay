@@ -53,6 +53,9 @@ test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () =
   assert.equal(conversationBusy(db, 1), true);
   assert.equal(addressBusy(db, { conversationId: 1 }), true);
   assert.equal(addressBusy(db, { conversationId: 99 }), false);
+  assert.equal(addressBusy(db, {}), false, "an address with no id names nothing to be busy on");
+  assert.equal(addressBusy(null, { conversationId: 1 }), false);
+  assert.equal(roundBusy(db, "not-a-round"), false);
 
   db.query("UPDATE jobs SET status = 'done' WHERE id = ?").run(running);
   assert.equal(conversationBusy(db, 1), false);
@@ -103,4 +106,28 @@ test("TC-ADDR4 loadState projects conversationId and targetRoundId onto jobs", (
   assert.equal(state.jobs[`job-${followId}`].targetRoundId, roundId);
   assert.equal(state.jobs[`job-${followId}`].conversationId, null);
   assert.equal(state.jobs[`job-${followId}`].key, "intake-r2");
+});
+
+test("TC-ADDR5 the row asking about its own address is not busy on itself", () => {
+  const db = openStateDb(":memory:");
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
+    .run("1796633842.660939", "C0", "user", "hi", now, now);
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run("pi", now);
+  db.query("INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','retrying',?,?,'d-1','t','r')")
+    .run(now, now);
+  const id = db.query("SELECT id FROM jobs WHERE dedupe_id = 'd-1'").get().id;
+
+  assert.equal(conversationBusy(db, 1), true);
+  assert.equal(conversationBusy(db, 1, { excludeJobId: id }), false, "the retrying row must not block its own delivery");
+  assert.equal(addressBusy(db, { conversationId: 1 }, { excludeJobId: id }), false);
+  assert.equal(conversationBusy(db, 1, { excludeJobId: 0 }), true);
+  assert.equal(conversationBusy(db, 1, { excludeJobId: "nonsense" }), true, "an unusable id excludes nothing instead of dropping the guard");
+
+  // 库本身只允许一行非终态：这条约束和「重试问自己」叠在一起，就是一环死锁。
+  assert.throws(
+    () =>
+      db.query("INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','running',?,?,'d-2','t','r')")
+        .run(now, now),
+    /UNIQUE constraint failed: jobs.conversation_id/,
+  );
 });

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.mjs";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, DELIVERY_BACKOFF_MS } from "../src/runtime/core.mjs";
@@ -686,7 +686,7 @@ test("TC-RD1 a failed delivery is resent by redeliver once the platform is back"
   assert.equal(core.state.jobs[jobId].status, "retrying");
   broken = false;
   const outcome = await core.redeliver({ job: jobId });
-  assert.equal(outcome.outcome, "done");
+  assert.equal(outcome.outcome, "delivered");
   const job = core.state.jobs[jobId];
   assert.equal(job.status, "done");
   assert.equal(job.parts[0].messageId, "m-redelivered");
@@ -724,6 +724,36 @@ test("TC-RT1 a retryable failure enters the retry queue and the scheduled delive
   assert.equal(job.deliveryRetryAt, undefined);
   assert.equal(job.deliveryFailedAt, undefined);
   assert.equal(job.deliveryAttempts, 0);
+});
+
+test("TC-RT1B a retrying delivery is not blocked by its own conversation row", async () => {
+  // 库是真相时，投递重试这一行还占着自己的会话：忙检查不排除它，它永远轮不到自己。
+  // 没有库的单测走 activeJob，轮次结束时已经清空，所以过去守不住这条。
+  const KEY = "slack-1796633842660939-pi";
+  const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
+  const db = openStateDb(":memory:");
+  let broken = true;
+  const built = harness({
+    spawn: () => fakeChild({ stdout: "答案" }),
+    deps: { db, deliveryRetryMs: 0, now: () => clock.now },
+    adapterOverrides: {
+      reply: async () => (broken ? null : { messageId: "m-retried" }),
+    },
+  });
+  await built.core.handle(inbound({ key: KEY, session: `fs-${KEY}` }));
+  await tick();
+  const job = built.core.state.jobs[built.core.state.seen.m1];
+  assert.equal(job.status, "retrying");
+  const row = db.query("SELECT id, conversation_id, status FROM jobs WHERE dedupe_id = ?").get("m1");
+  assert.ok(row, "the conversation is in the database, so the row is the address that makes it busy");
+  assert.notEqual(row.status, "done");
+
+  broken = false;
+  clock.now += 30_000;
+  assert.equal(await built.core.startDueDeliveries(), 1, "the retry must run while its own row is the only one in the conversation");
+  assert.equal(job.status, "done");
+  assert.equal(job.parts[0].messageId, "m-retried");
+  assert.equal(db.query("SELECT status FROM jobs WHERE dedupe_id = ?").get("m1")?.status, "done", "the row closes with the delivery");
 });
 
 test("TC-RT2 the window closes after five minutes and the owner is told once", async () => {
@@ -920,7 +950,7 @@ test("TC-RD2 redeliver refuses a job whose answer is already gone", async () => 
   const jobId = core.state.seen.m1;
   assert.equal(core.state.jobs[jobId].status, "done");
   const outcome = await core.redeliver({ job: jobId });
-  assert.equal(outcome.outcome, "nothing-to-redeliver");
+  assert.equal(outcome.rejected, "nothing-to-redeliver");
 });
 
 function jobState({ status = "running", lease = null, parts = [], answer = null } = {}) {
@@ -1230,7 +1260,7 @@ test("TC-ST14 a stall action with nothing running replies instead of staying sil
   state.convs["th-abc"].activeJob = null;
   const { core, replies, dir } = harness({ state });
   const outcome = await core.cancelJob({ job: jobIdOf(core) });
-  assert.equal(outcome.outcome, "nothing-to-cancel");
+  assert.equal(outcome.rejected, "nothing-to-cancel");
   assert.equal(replies.length, 0);
 });
 
@@ -1238,7 +1268,7 @@ test("TC-ST34 a cancel on a lease without a child answers E1002", async () => {
   const state = jobState({ status: "running", lease: { pid: null, startTicks: null, startedAt: Date.now() } });
   const built = harness({ state });
   const outcome = await built.core.cancelJob({ job: jobIdOf(built.core) });
-  assert.equal(outcome.outcome, "nothing-to-cancel");
+  assert.equal(outcome.rejected, "nothing-to-cancel");
   assert.match(built.replies[0].text, /^E1002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没有可停的轮次$/);
 });
 
@@ -3540,4 +3570,228 @@ test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the fl
   await core.handle(message("m3", "第三问"));
   await tick();
   assert.match(prompts()[2], /COMMON/, "重载落在下一条普通消息上");
+});
+
+// ── the command surface the CLI depends on ────────────────────────────────────────
+// Every row the CLI prints and every `refused` word it exits on is decided here. A
+// case that only calls the inner function leaves this seam untested — that is how
+// `job list` printed nothing and `job cancel` printed `cancelled` for months.
+
+function wireDrain(built) {
+  const cmdDir = built.config.commandDir();
+  mkdirSync(cmdDir, { recursive: true });
+  let n = 0;
+  return async (body) => {
+    n += 1;
+    const file = join(cmdDir, `${n}-wire.json`);
+    writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...body }));
+    await built.core.drainCommands();
+    return JSON.parse(readFileSync(`${file}.result`, "utf8"));
+  };
+}
+
+test("TC-CMD1 list-jobs returns the rows the CLI prints, filtered by key and by scheduled-only", async () => {
+  const state = jobState();
+  state.jobs["job-2"] = {
+    ...state.jobs["job-1"],
+    id: "job-2",
+    key: "th-other",
+    status: "scheduled",
+    dueAt: "2026-11-01T00:00:00.000Z",
+    inbound: { ...state.jobs["job-1"].inbound, name: "nightly", promptFile: "/prompts/nightly.md", text: "看 CI\n第二行" },
+  };
+  state.jobs["job-3"] = { ...state.jobs["job-1"], id: "job-3", status: "done" };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+
+  const all = await drain({ op: "list-jobs", key: null });
+  assert.deepEqual(all, {
+    ok: true,
+    rows: [
+      "running\tjob-1\tth-abc\t-\t-\thello",
+      "scheduled\tjob-2\tth-other\tnightly\t2026-11-01T00:00:00.000Z\t/prompts/nightly.md",
+    ],
+  }, "a finished round is not listed; a prompt file wins over the text; dueAt sorts the scheduled rows after the running one");
+
+  const byKey = await drain({ op: "list-jobs", key: "th-other" });
+  assert.deepEqual(byKey.rows.map((row) => row.split("\t")[1]), ["job-2"]);
+
+  const scheduledOnly = await drain({ op: "list-jobs", scheduledOnly: true });
+  assert.deepEqual(scheduledOnly.rows.map((row) => row.split("\t")[0]), ["scheduled"]);
+});
+
+test("TC-CMD2 loop-list and restart-status answer from the live state", async () => {
+  const state = jobState();
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *" } };
+  state.restart = { seq: 3, status: "pending", requestedAt: new Date().toISOString() };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+
+  const loops = await drain({ op: "loop-list" });
+  assert.equal(loops.ok, true);
+  assert.deepEqual(Object.keys(loops.loops), ["loop-slack-1"], "the daemon answers with the loops it holds");
+
+  const slot = await drain({ op: "restart-status" });
+  assert.deepEqual(slot, { ok: true, restart: state.restart });
+
+  delete built.core.state.restart;
+  const empty = await drain({ op: "restart-status" });
+  assert.deepEqual(empty, { ok: true, restart: null }, "no slot is an answer, not a silence");
+});
+
+test("TC-CMD3 nothing-to-do is a refusal on the wire, for cancel, restart, cancel-schedule and redeliver", async () => {
+  const state = jobState({ status: "done", lease: null });
+  state.convs["th-abc"].activeJob = null;
+  state.jobs["job-2"] = {
+    ...state.jobs["job-1"],
+    id: "job-2",
+    status: "scheduled",
+    lease: null,
+    dueAt: "2026-11-01T00:00:00.000Z",
+    inbound: { ...state.jobs["job-1"].inbound, name: "nightly" },
+  };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+
+  assert.deepEqual(await drain({ op: "cancel-job", job: "job-1" }), { ok: false, refused: "nothing-to-cancel" });
+  assert.deepEqual(await drain({ op: "restart-job", job: "job-1", text: "" }), { ok: false, refused: "not-running" });
+  assert.deepEqual(await drain({ op: "cancel-job", job: "job-2" }), { ok: false, refused: "not-running" }, "a scheduled round is dropped by its name, not by job cancel");
+  assert.deepEqual(await drain({ op: "redeliver", job: "job-1" }), { ok: false, refused: "nothing-to-redeliver" });
+
+  const cancelled = await drain({ op: "cancel-schedule", name: "nightly" });
+  assert.equal(cancelled.ok, true);
+  assert.equal(cancelled.job, "job-2");
+  assert.equal(built.core.state.jobs["job-2"].status, "cancelled");
+  assert.deepEqual(await drain({ op: "cancel-schedule", name: "nightly" }), { ok: false, refused: "already-started" });
+  assert.deepEqual(await drain({ op: "cancel-schedule", name: "ghost" }), { ok: false, refused: "unknown" });
+});
+
+test("TC-CMD4 a redelivery that lands answers delivered; one that does not is refused or says retrying", async () => {
+  const answered = jobState({ status: "failed", answer: "答案", parts: [] });
+  const delivered = harness({ state: answered, spawn: () => fakeChild({ stdout: "答案" }) });
+  const drain = wireDrain(delivered);
+  const ok = await drain({ op: "redeliver", job: "job-1" });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.outcome, "delivered");
+  assert.equal(delivered.core.state.jobs["job-1"].status, "done");
+
+  const retrying = harness({
+    state: jobState({ status: "failed", answer: "答案", parts: [] }),
+    adapterOverrides: { reply: async () => null },
+    deps: { deliveryRetryMs: 0 },
+  });
+  const outcome = await wireDrain(retrying)({ op: "redeliver", job: "job-1" });
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.outcome, "retrying", "a scheduled retry is not a delivery");
+});
+
+test("TC-CMD5 an op that throws is refused as failed, and an unknown op as unknown-command", async () => {
+  const built = harness({ adapterOverrides: { postNotice: async () => { throw new Error("slack is down"); } } });
+  const drain = wireDrain(built);
+  const emit = await drain({ op: "emit", head: "N9000:2026-12-04T09:00:00+08:00 x", text: "body", channel: "C0TEST1" });
+  assert.deepEqual(emit, { ok: false, refused: "failed" });
+
+  const unknown = await drain({ op: "frobnicate" });
+  assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
+});
+
+test("TC-CMD6 a missing command directory is zero commands, a broken envelope is skipped, and a result that cannot be written is logged", async () => {
+  const built = harness();
+  const commandDir = built.config.commandDir();
+  rmSync(commandDir, { recursive: true, force: true });
+  assert.equal(await built.core.drainCommands(), 0, "no directory is not an error");
+
+  mkdirSync(commandDir, { recursive: true });
+  writeFileSync(join(commandDir, "0-broken.json"), "{not json");
+  assert.equal(await built.core.drainCommands(), 0, "an envelope that cannot be parsed is dropped, not counted");
+  assert.equal(existsSync(join(commandDir, "0-broken.json")), false, "and it does not come back on the next tick");
+
+  const cmdDir = built.config.commandDir();
+  mkdirSync(cmdDir, { recursive: true });
+  const file = join(cmdDir, "1-wire.json");
+  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), op: "list-jobs" }));
+  chmodSync(cmdDir, 0o500);
+  let handled = null;
+  try {
+    handled = await built.core.drainCommands();
+  } finally {
+    chmodSync(cmdDir, 0o700);
+  }
+  assert.equal(handled, 1, "the command was still handled");
+  assert.equal(existsSync(`${file}.result`), false, "no receipt was written, so the caller times out into pending");
+  assert.ok(built.logs.some((line) => line.includes("command-result")), built.logs.join("\n"));
+});
+
+test("TC-CMD7 the schedule op maps a rejected row to refused and a made one to a job id", async () => {
+  const built = harness({ state: jobState() });
+  const drain = wireDrain(built);
+  const refused = await drain({ op: "schedule", name: "nightly", prompt: "看 CI" });
+  assert.deepEqual(refused, { ok: false, refused: "unknown-key" }, "no target key is refused, not silently scheduled nowhere");
+
+  const made = await drain({ op: "schedule", key: "th-abc", name: "nightly", prompt: "看 CI", dueAt: new Date(Date.now() + 3_600_000).toISOString(), graceMs: 3_600_000 });
+  assert.equal(made.ok, true);
+  assert.match(made.job, /^job-\d+$/);
+  assert.equal(built.core.state.jobs[made.job].status, "scheduled");
+  assert.equal(built.core.state.jobs[made.job].inbound.name, "nightly");
+});
+
+test("TC-CMD8 loop-state moves a loop and refuses a state it does not have", async () => {
+  const state = jobState();
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", failStreak: 2 } };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+
+  const paused = await drain({ op: "loop-state", id: "loop-slack-1", state: "paused" });
+  assert.deepEqual(paused, { ok: true, op: "loop-state", id: "loop-slack-1", state: "paused" });
+  const armed = await drain({ op: "loop-state", id: "loop-slack-1", state: "armed" });
+  assert.equal(armed.state, "armed");
+  assert.equal(built.core.state.loops["loop-slack-1"].failStreak, 0, "arming a loop clears the failure streak");
+  assert.deepEqual(await drain({ op: "loop-state", id: "loop-slack-1", state: "nonsense" }), { ok: false, refused: "bad-state" });
+  assert.deepEqual(await drain({ op: "loop-state", id: "loop-slack-9", state: "paused" }), { ok: false, refused: "not-found" });
+});
+
+test("TC-CMD9 soul-list and soul-show answer with the rows the CLI prints", async () => {
+  const db = openStateDb(":memory:");
+  const built = harness({ deps: { db } });
+  const drain = wireDrain(built);
+  const saved = await drain({ op: "soul-set", name: "reviewer", content: "严格", terminal: true });
+  assert.equal(saved.ok, true);
+
+  const list = await drain({ op: "soul-list", terminal: true });
+  assert.equal(list.ok, true);
+  assert.equal(list.rows.length, 1);
+  assert.equal(list.rows[0].name, "reviewer");
+  assert.equal(list.rows[0].bytes, 6);
+  assert.equal(list.rows[0].active, false, "a terminal has no conversation, so nothing is active");
+  assert.match(list.rows[0].edited, /^\d{4}-\d{2}-\d{2}T/);
+
+  assert.deepEqual(await drain({ op: "soul-show", name: "reviewer", terminal: true }), { ok: true, op: "soul-show", name: "reviewer", content: "严格" });
+  assert.deepEqual(await drain({ op: "soul-show", name: "ghost", terminal: true }), { ok: false, refused: "not-found" });
+  assert.deepEqual(await drain({ op: "soul-frobnicate", terminal: true }), { ok: false, refused: "unknown-command" });
+});
+
+test("TC-CMD10 loop-update replaces an inline prompt, takes a canonical file, and refuses a bad title", async () => {
+  const state = jobState();
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", prompt: "旧", promptFile: null, promptInline: true, title: "早报" } };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+
+  const inline = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "新标准", promptFile: null, promptInline: true });
+  assert.equal(inline.ok, true);
+  assert.equal(built.core.state.loops["loop-slack-1"].prompt, "新标准");
+  assert.equal(built.core.state.loops["loop-slack-1"].promptInline, true);
+
+  const promptFile = join(built.config.configDir, "prompts", "loops", "loop-slack-1", "prompt.md");
+  mkdirSync(dirname(promptFile), { recursive: true });
+  writeFileSync(promptFile, "看 CI\n");
+  const file = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "", promptFile, promptInline: false });
+  assert.equal(file.ok, true);
+  assert.equal(built.core.state.loops["loop-slack-1"].promptFile, promptFile);
+  assert.equal(built.core.state.loops["loop-slack-1"].prompt, "");
+
+  const renamed = await drain({ op: "loop-update", id: "loop-slack-1", title: "早报" });
+  assert.equal(renamed.ok, true);
+  assert.equal(built.core.state.loops["loop-slack-1"].title, "早报");
+  assert.deepEqual(await drain({ op: "loop-update", id: "loop-slack-1", title: "日".repeat(27) }), { ok: false, refused: "title-too-long" });
+  assert.deepEqual(await drain({ op: "loop-frobnicate", id: "loop-slack-1" }), { ok: false, refused: "unknown-op" });
 });
