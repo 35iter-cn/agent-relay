@@ -502,7 +502,7 @@ Conversation turns: the first turn of a `(thread, bot)` session gets the compose
 
 Slack reaction emoji for a turn: one reaction per bot, added when the message is accepted (including while it waits in the queue) and removed on settle / fail / interrupt. `slack.bots.<id>.emoji` picks the name (default `thinking_face`); a name the workspace does not have falls back to `thinking_face` with one `emoji-fallback` warning, and a bot without `reactions:write` gets no reaction and one `reactions-missing-scope` warning.
 
-Grok replies are cut at the same boundary as Pi's: text streamed before a tool call closes as `stopReason: toolUse` and never reaches Slack, so a turn posts only its closing message — the narration ("先查…再…") stays inside the session.
+Grok replies are cut at the same boundary as Pi's: text streamed before a tool call closes as `stopReason: toolUse`. Short narration ("先查…再…") stays inside the session; narration at least `NARRATION_MIN_CHARS` long is collected and merged ahead of the closing message, so a turn still posts exactly one message — and a turn that ends without a closing message delivers its collected narration as the round's answer.
 
 Listening is not the group table. The adapter accepts a message from any channel the
 bot is in, as long as the author is `allowedUser` and the channel is not in

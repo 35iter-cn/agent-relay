@@ -14,6 +14,13 @@ export const WORKER_IDLE_MS = 3 * 3_600_000;
 export const CONVERSATION_RELOAD_IDLE_MS = 30 * 60_000;
 /** No ACP terminal: flush the buffered closing message after this much silence. */
 export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
+/**
+ * Narration merged into a turn's closing message. Text an assistant writes before a tool
+ * call (stopReason toolUse) is dropped by default; only narration at least this long is
+ * collected and merged ahead of the closing message, so one turn still posts one message.
+ * Short narration stays inside the session. Changing this is a code change, not a knob.
+ */
+export const NARRATION_MIN_CHARS = 120;
 /** Wall-clock budget of a conversation turn. */
 export const ROUND_MAX_MS = 90 * 60_000;
 /** Default harness binary; a bot may name its own under bots.<id>.worker.bin. */

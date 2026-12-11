@@ -110,7 +110,7 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 
 **UAT-9（AC-10）grok 只投结论，不投过程句。**
 让 grok 做一件要调工具的事（例如「现在几点了，用一句话说」）。预期：Slack 里只有最终那句话，
-没有「先查一下…再核对…」这类过程句；ACP 侧这些文本以 `stopReason: toolUse` 收尾，不进 Slack。
+没有「先查一下…再核对…」这类过程句；ACP 侧这些文本以 `stopReason: toolUse` 收尾，短的过程句不进 Slack（达到 `NARRATION_MIN_CHARS` 的实质叙事会并入本轮收尾消息，仍是一条）。
 
 ## 3. 复杂场景
 

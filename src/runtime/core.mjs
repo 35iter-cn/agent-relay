@@ -13,6 +13,7 @@ import {
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
   LOOP_RENOTICE_MS,
+  NARRATION_MIN_CHARS,
   POOL_ENABLED,
   POOL_FIRST_FRAME_MS,
   POOL_MAX_AGE_MS,
@@ -1546,7 +1547,13 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = buf.jobId ? state.jobs[buf.jobId] : null;
     if (!job) return;
     const entry = state.convs[key];
-    const text = String(buf.text ?? "").trim();
+    let text = String(buf.text ?? "").trim();
+    if (!text && buf.narration?.length) {
+      // A turn that ended on a tool boundary with no closing message: deliver the collected
+      // narration as the round's answer instead of dropping it.
+      text = buf.narration.join("\n\n").trim();
+      buf.narration = [];
+    }
     const run = { undelivered: [], sending: Promise.resolve() };
     try {
       if (!text || isQuietAnswer(text)) {
@@ -1658,22 +1665,22 @@ export function createCore({ adapter, config, deps = {} }) {
       const reason = record.message?.stopReason ?? null;
       const body = assistantTextOf(record);
       if (!isAnswerSegment(reason, body)) {
-        // A tool boundary ends a message but not the turn: drop the narration so a
-        // short settle timer can only ever flush the closing answer.
+        // A tool boundary ends a message but not the turn. Collect substantial narration
+        // and merge it into the closing message; short narration is dropped.
         if (reason === "toolUse") {
-          const buf = syntheticBuffers.get(key);
-          if (buf) {
-            buf.text = "";
-            syntheticBuffers.set(key, buf);
-          }
+          const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
+          if (String(body ?? "").trim().length >= NARRATION_MIN_CHARS) buf.narration.push(body);
+          buf.text = "";
+          syntheticBuffers.set(key, buf);
         }
         return;
       }
       const job = openSyntheticJob(key);
       if (!job) return;
-      const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+      const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
       buf.jobId = job.id;
-      buf.text = body;
+      buf.text = buf.narration.length ? `${buf.narration.join("\n\n")}\n\n${body}` : body;
+      buf.narration = [];
       buf.openTool = false;
       syntheticBuffers.set(key, buf);
       await finishSyntheticJob(key);
@@ -1686,7 +1693,7 @@ export function createCore({ adapter, config, deps = {} }) {
     // First assistant text frame of an unowned turn: this is the synthetic job's start.
     const job = openSyntheticJob(key);
     if (!job) return;
-    const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+    const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
     buf.jobId = job.id;
     buf.text = text;
     buf.openTool = false;
@@ -1956,7 +1963,7 @@ export function createCore({ adapter, config, deps = {} }) {
           mode: "rpc",
         });
       }
-      const run = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+      const run = { text: "", stopReason: null, segments: [], narration: [], undelivered: [], sending: Promise.resolve(), index: 0 };
       const deliverSegments = kindOf(job) === "conversation";
       let settle;
       let settled = new Promise((resolve) => (settle = resolve));
@@ -2020,16 +2027,29 @@ export function createCore({ adapter, config, deps = {} }) {
           const content = Array.isArray(record.message.content) ? record.message.content : [];
           const reason = record.message.stopReason ?? null;
           const text = content.filter((part) => part && part.type === "text").map((part) => part.text).join("");
-          if (reason && reason !== "toolUse") {
-            run.text = text;
-            run.stopReason = reason;
+          if (reason === "toolUse") {
+            // Narration before a tool call: keep only substantial text and merge it ahead of
+            // the turn's closing message, so a turn still posts one message. Short narration
+            // is dropped and stays inside the session.
+            if (String(text ?? "").trim().length >= NARRATION_MIN_CHARS) run.narration.push(text);
+            return;
           }
-
-          if (!isAnswerSegment(reason, text)) return;
+          if (!isAnswerSegment(reason, text)) {
+            if (reason) {
+              run.text = text;
+              run.stopReason = reason;
+            }
+            return;
+          }
+          // A closing message (stop/length): merge any collected narration ahead of it.
+          const merged = run.narration.length ? `${run.narration.join("\n\n")}\n\n${text}` : text;
+          run.narration = [];
+          run.text = merged;
+          run.stopReason = reason;
           run.index += 1;
-          const segment = { index: run.index, text, stopReason: reason };
+          const segment = { index: run.index, text: merged, stopReason: reason };
           run.segments.push(segment);
-          appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
+          appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: merged.length, stopReason: reason });
           if (reason === "length") appendLog({ event: "answer-truncated", job: job.id, key: job.key, index: segment.index });
           if (!deliverSegments) return;
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
@@ -2086,6 +2106,7 @@ export function createCore({ adapter, config, deps = {} }) {
         run.segments = [];
         run.index = 0;
         run.undelivered = [];
+        run.narration = [];
         settled = new Promise((resolve) => (settle = resolve));
         try {
           await worker.prompt({ text: prompts.message("ask-unavailable.md") });
@@ -2095,6 +2116,13 @@ export function createCore({ adapter, config, deps = {} }) {
           log("warn", "ask-restart", String(error?.message ?? error));
           break;
         }
+      }
+      // Narration that never found a closing message (the turn ended without one) becomes
+      // the round's answer, so it is not lost and does not count as an empty turn.
+      if (run.narration.length) {
+        const narration = run.narration.join("\n\n");
+        run.narration = [];
+        run.text = run.text ? `${run.text}\n\n${narration}` : narration;
       }
       // A terminal that arrives with zero content frames means the harness finished the
       // round without putting a single character on the wire. That is not a model choosing
@@ -2128,6 +2156,7 @@ export function createCore({ adapter, config, deps = {} }) {
           run.segments = [];
           run.index = 0;
           run.undelivered = [];
+          run.narration = [];
           settled = new Promise((resolve) => (settle = resolve));
           try {
             await worker.prompt({ text: prompts.message("empty-retry.md") });

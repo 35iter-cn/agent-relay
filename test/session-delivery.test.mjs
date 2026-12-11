@@ -351,3 +351,47 @@ test("TC-AP12f a tool boundary drops the narration and a later closing message i
   await tick(120);
   assert.deepEqual(replies.slice(after).map((r) => r.text), []);
 });
+
+test("TC-AP12h a substantial toolUse narration is merged into the closing message", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "h1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+
+  // Orphan turn: substantial narration, tool boundary, then the closing message.
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: narration }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: narration }], stopReason: "toolUse" } });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }], stopReason: "stop" } });
+  await tick(80);
+  assert.deepEqual(replies.slice(before).map((r) => r.text), [`${narration}\n\nclosing-answer`], "the narration is merged ahead of the closing message");
+});
+
+test("TC-AP12i a synthetic turn that ends on a tool boundary delivers its narration", async () => {
+  const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "i1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(60);
+  const before = replies.length;
+
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+
+  // Orphan turn: substantial narration on a tool boundary, then settle with no closing message.
+  worker.emit({ type: "turn_start" });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: narration }] } });
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: narration }], stopReason: "toolUse" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+  assert.deepEqual(replies.slice(before).map((r) => r.text), [narration], "the narration is delivered as the round's answer, not dropped");
+});
