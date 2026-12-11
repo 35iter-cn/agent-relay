@@ -2054,6 +2054,28 @@ test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () =>
   assert.deepEqual(replies.map((reply) => reply.text), ["查完了"]);
 });
 
+test("TC-RPC22b a substantial toolUse narration is merged ahead of the closing message", async () => {
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "收尾说明", stopReason: "stop" }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  await core.handle(inbound({ text: "跑批量" }));
+  await tick();
+  assert.equal(replies.length, 1, "one turn posts one message");
+  assert.equal(replies[0].text, `${narration}\n\n收尾说明`, "the narration is merged ahead of the closing message");
+});
+
+test("TC-RPC22c a turn that ends without a closing message still delivers its narration", async () => {
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  await core.handle(inbound({ text: "跑批量" }));
+  await tick();
+  assert.equal(replies.length, 1, "the narration becomes the round's answer, not an empty turn");
+  assert.equal(replies[0].text, narration);
+});
+
 test("TC-RPC23 an error frame is never delivered as an answer segment", async () => {
   const child = fakeRpcChild({ frames: [{ text: "供应商拒答", stopReason: "error" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
