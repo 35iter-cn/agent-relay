@@ -866,7 +866,6 @@ export function createCore({ adapter, config, deps = {} }) {
               head: command.head ?? "",
               text: command.text ?? "",
               prompt: command.prompt ?? "",
-              reply: command.reply ?? null,
               channel: target.channel ?? null,
               group: target.group ?? "",
               thread,
@@ -3278,33 +3277,6 @@ export function createCore({ adapter, config, deps = {} }) {
     save();
   }
 
-  async function handleBoundReply(inbound, key) {
-    const keyed = { ...inbound, key, session: adapter.sessionFor(key), rootText: state.convs[key]?.rootText ?? inbound.text };
-    // A reply in a notice's thread is still a word to the turn that thread belongs to:
-    // while that turn runs it interjects, instead of queueing a second job behind it.
-    if (await replaceRunningTurn(keyed)) {
-      // Falls through to a job of its own.
-    } else if (await deliveredAsSteer(keyed)) {
-      appendLog({ event: "bound-steer", job: state.seen[inbound.dedupeId] ?? null, key });
-      return "steered";
-    }
-    const job = acceptJob(keyed);
-    if (guardBacklog(job)) {
-      state.inbox = state.inbox.filter((id) => id !== job.id);
-      job.status = "failed";
-      job.error = "queue-backlog";
-      job.updatedAt = isoNow();
-      persistJob(job);
-      delete state.seen[keyed.dedupeId];
-      save();
-      return "backlog";
-    }
-    startProgress(job);
-    appendLog({ event: "bound-reply", job: job.id, key });
-    drainInbox();
-    return "accepted";
-  }
-
   function throttleNotice(loopId = "") {
     const at = Date.parse(state.meta.loopThrottleAt ?? "");
     if (Number.isFinite(at) && now() - at < 3_600_000) return;
@@ -3613,11 +3585,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function handleNoticeReply(inbound, notice) {
-    // A loop round's legacy binding must not pull a reply back into that finished
-    // round: results are handovers now. An explicit CLI binding to a conversation
-    // key still steers that conversation.
-    const legacyRound = /-r\d+$/.test(String(notice.reply?.key ?? ""));
-    if (notice.reply?.mode === "conversation" && notice.reply.key && !legacyRound) return handleBoundReply(inbound, notice.reply.key);
     // A notice posted as a channel root is context, not a session: the reply joins
     // the ordinary thread conversation keyed by that root and the bot that owns it.
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;
@@ -3628,6 +3595,12 @@ export function createCore({ adapter, config, deps = {} }) {
       noticeId: notice.id,
       rootText: notice.text ?? inbound.text,
     };
+    // A reply in a notice's thread is still a word to the turn that thread belongs to:
+    // while that turn runs it interjects, instead of queueing a second job behind it.
+    if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
+      appendLog({ event: "notice-steer", job: state.seen[inbound.dedupeId] ?? null, key, notice: notice.id });
+      return "steered";
+    }
     const job = acceptJob(keyed, { notice });
     if (guardBacklog(job)) {
       state.inbox = state.inbox.filter((id) => id !== job.id);

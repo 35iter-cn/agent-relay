@@ -129,9 +129,6 @@ export function loadState(db) {
       code: row.code ?? undefined,
       text: row.text ?? undefined,
       prompt: row.prompt ?? undefined,
-      ...(row.bound_conversation_id
-        ? { reply: { mode: "conversation", key: db.query(`SELECT 'slack-' || replace(t.thread_ts, '.', '') || '-' || c.bot_id AS k FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE c.id = ?`).get(row.bound_conversation_id)?.k } }
-        : {}),
     };
   }
   state.notices = notices;

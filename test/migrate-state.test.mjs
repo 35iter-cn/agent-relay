@@ -30,7 +30,7 @@ const STATE = {
     "job-3": { id: "job-3", key: "intake-slack-r7", kind: "scheduled", status: "done", createdAt: "2026-12-03T00:00:00.000Z", updatedAt: "2026-12-03T00:10:00.000Z", inbound: { botId: "pi", text: "follow-up", rootText: "round", dedupeId: "follow-1", name: "follow-1", channel: "C0" } },
   },
   notices: {
-    "ntc-1": { id: "ntc-1", messageId: "1796633950000001", sentAt: "2026-12-02T00:11:00.000Z", botId: "pi", reply: { mode: "conversation", key: "slack-1796633842660939-pi" } },
+    "ntc-1": { id: "ntc-1", messageId: "1796633950000001", sentAt: "2026-12-02T00:11:00.000Z", botId: "pi", text: "N9000:… 播报\n本轮没有新候选", reply: { mode: "conversation", key: "slack-1796633842660939-pi" } },
   },
   seen: { "follow-1": "job-3" },
 };
@@ -51,7 +51,8 @@ test("TC-DB8 import lands every shape and keeps the indexes honest", () => {
   assert.equal(jobs.length, 3);
   assert.equal(jobs[1].conversation_id, null, "a loop job has no conversation");
   assert.equal(jobs[2].target_loop_round_id, rounds[0].job_id === 2 ? db.query("SELECT id FROM loop_rounds").get().id : null, "the follow-up targets the round row");
-  assert.equal(db.query("SELECT count(*) c FROM notices WHERE bound_conversation_id IS NOT NULL").get().c, 1);
+  assert.equal(db.query("SELECT text FROM notices WHERE id = 1").get().text, "N9000:… 播报\n本轮没有新候选", "a notice keeps its body, whatever the old snapshot bound it to");
+  assert.equal(db.query("SELECT count(*) c FROM pragma_table_info('notices') WHERE name = 'bound_conversation_id'").get().c, 0, "the binding column is gone");
   assert.equal(db.query("PRAGMA foreign_key_check").all().length, 0);
 });
 

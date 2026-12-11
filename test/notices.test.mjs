@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, normalizeReply, truncatePrompt } from "../src/notices/service.mjs";
+import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/notices/service.mjs";
 import { channelForThread, resolveNoticeTarget } from "../src/notices/target.mjs";
 import { withHead } from "../src/notices/title.mjs";
 import { emptyState } from "../src/state/schema.mjs";
@@ -23,7 +23,7 @@ test("matchNotice resolves a reply id to the newest matching notice only", () =>
   assert.equal(matchNotice(notices, []), null);
 });
 
-test("TC-NT3 a conversation binding keeps no text or prompt, a prompt notice keeps both", async () => {
+test("TC-NT3 a notice keeps its body and its prompt", async () => {
   const state = emptyState();
   const posted = [];
   const service = createNoticeService({
@@ -33,29 +33,32 @@ test("TC-NT3 a conversation binding keeps no text or prompt, a prompt notice kee
     now: () => now(),
   });
   const head = "N9000:2026-10-26T20:00:00+08:00 外部通知";
-  const bound = await service.emit({ head, text: "本轮检查完成", reply: { mode: "conversation", key: "loop-fake-1-r3" } });
+  const plain = await service.emit({ head, text: "本轮检查完成" });
   assert.equal(posted[0], `${head}\n本轮检查完成`);
-  assert.equal(bound.messageId, "m-1");
-  assert.equal(bound.code, "N9000");
-  assert.deepEqual(bound.reply, { mode: "conversation", key: "loop-fake-1-r3" });
-  assert.equal(bound.text, undefined);
-  assert.equal(bound.prompt, undefined);
-  const plain = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 loop 已暂停", text: "卡住了", prompt: "看情况", reply: { mode: "prompt" } });
-  assert.equal(plain.text, "N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了");
-  assert.equal(plain.prompt, "看情况");
-  assert.equal(plain.reply, undefined);
-  assert.equal(service.match(["m-1"]).id, bound.id);
-  assert.equal(service.match(["m-2"]).id, plain.id);
+  assert.equal(plain.messageId, "m-1");
+  assert.equal(plain.code, "N9000");
+  assert.equal(plain.text, `${head}\n本轮检查完成`);
+  assert.equal(plain.prompt, "");
+  const prompted = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 loop 已暂停", text: "卡住了", prompt: "看情况" });
+  assert.equal(prompted.text, "N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了");
+  assert.equal(prompted.prompt, "看情况");
+  assert.equal(service.match(["m-1"]).id, plain.id);
+  assert.equal(service.match(["m-2"]).id, prompted.id);
   await assert.rejects(() => service.emit({ text: "  " }), /notice needs head or text/);
 });
 
-test("TC-NT4 a reply binding needs a mode and a key", () => {
-  assert.deepEqual(normalizeReply({ mode: "conversation", key: "k" }), { mode: "conversation", key: "k" });
-  assert.equal(normalizeReply({ mode: "conversation" }), null);
-  assert.equal(normalizeReply({ mode: "conversation", key: "  " }), null);
-  assert.deepEqual(normalizeReply({ mode: "prompt" }), { mode: "prompt" });
-  assert.equal(normalizeReply({ mode: "nope" }), null);
-  assert.equal(normalizeReply(undefined), null);
+test("TC-NT4 a conversation binding is gone: the key is ignored and the body is kept", async () => {
+  const posted = [];
+  const service = createNoticeService({
+    state: emptyState(),
+    save: () => {},
+    adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
+    now: () => now(),
+  });
+  const notice = await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 播报", text: "本轮检查完成", reply: { mode: "conversation", key: "loop-fake-1-r3" } });
+  assert.equal(notice.reply, undefined, "a notice cannot point its reply at another conversation");
+  assert.equal(notice.text, "N9000:2026-10-26T20:00:00+08:00 播报\n本轮检查完成");
+  assert.equal(posted.length, 1);
 });
 
 test("TC-NT5 notices are never pruned on their own", () => {
@@ -91,7 +94,7 @@ test("TC-NT6 the head is the first line and the payload stays below it", async (
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
-  await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 播报", text: "本轮没有新候选", reply: { mode: "conversation", key: "k" } });
+  await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 播报", text: "本轮没有新候选" });
   assert.deepEqual(posted, ["N9000:2026-10-26T20:00:00+08:00 播报\n本轮没有新候选"]);
 });
 

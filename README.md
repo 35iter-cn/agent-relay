@@ -69,11 +69,14 @@ only falls back to the system group, `E5002` lands in the system group, `E3001`
 lands in the conversation. Codes are never reused — a body may be reworded, a code
 may not.
 
-`reply: { mode: "conversation", key }` is the opt-in exception: a notice emitted by the
-relay service to steer a conversation that is still running binds that key, so the reply
-continues that session instead of opening a thread conversation. `notice emit` never sets
-it. Delivered results (a loop round, a stall alert, a failed delivery) do not use it — the
-result is finished work, and its reply is a new conversation that reads the notice body.
+A notice owns exactly one thread: the one its own message opened (`slack-<notice ts>-<bot>`),
+and its reply never lands anywhere else. A human answering a notice is talking to whatever
+runs in that thread, so **the reply steers first**: while a turn is already running there it
+interjects that turn (a harness with a native steer gets the text before its next model call;
+an ACP one is replaced, as everywhere else), and only when nothing is running does it start a
+job of its own. The same holds for a delivered result (a loop round, a stall alert, a failed
+delivery): the result is finished work, and its reply is a new conversation that reads the
+notice body.
 
 That means:
 
@@ -159,9 +162,9 @@ The shape is enforced rather than documented: `--slug` is required, and the only
 
 The schedule is cron, five fields, on wall-clock minutes in `Asia/Shanghai` (`0 13 * * *` is every day at 13:00). The day-of-month field also takes a bare `L`, the last day of the month, so `0 21 L * *` is a monthly report on the 28th, 29th, 30th or 31st; every other spelling (`L-3`, `LW`, `15W`, `5L`, `1#2`, a seconds field, `@daily`) is refused with `bad-cron`. The next due point is the first match after the previous trigger; when it arrives while the previous round is still running, **that trigger is dropped rather than caught up** — the anchor moves past it, so a round finishing at 21:59 with `*/30` meets the 22:00 trigger, and `loop show` reports the dropped point as `skipped`. A one-off turn is `schedule --in/--at`, never a loop. A stored loop still carrying the retired `every` / `at` schedule is paused at boot and reported by one notice, and `loop doctor` fails it with `bad-schedule` — it never dies silently.
 
-Every round is a **fresh session**: the round's conversation key is `<loopId>-r<round>`, so nothing from the previous round leaks in. The round's output goes out through the **notice entry** as a channel-root delivery with no conversation binding: the posting bot owns the root, and a reply opens the ordinary conversation on that thread (`slack-<notice ts>-<bot>`). The round is finished work; a reply is a new conversation that reads the delivered body, not a resumed round.
+Every round is a **fresh session**: the round's conversation key is `<loopId>-r<round>`, so nothing from the previous round leaks in. The round's output goes out through the **notice entry** as a channel-root delivery: the posting bot owns the root, and a reply opens the ordinary conversation on that thread (`slack-<notice ts>-<bot>`). The round is finished work; a reply is a new conversation that reads the delivered body, not a resumed round.
 
-A notice is never pruned on its own. An unbound notice keeps the body it delivered; a bound one stores only its binding, because the body already lives elsewhere and the state document is rewritten as a whole (one snapshot per flush window).
+A notice is never pruned on its own, and every notice keeps the body it delivered: the state document is rewritten as a whole (one snapshot per flush window), so the body has to live in it to survive a restart.
 
 An empty round is quiet: nothing is posted, the round is recorded as `noop`, and the loop stays healthy. The quiet-word rule lives in `src/prompts/loop.md` — a round with nothing to report answers the single word `NOOP` — so "nothing to report" does not turn into one message per interval. The kernel enforces exactly that and nothing else: a body that is the quiet word (decoration and case ignored) posts nothing — a loop round, a scheduled turn and a reply to a person alike. A round with any other body is delivered as written, so working notes left in the body reach the channel; the prompt, not the kernel, keeps them out of loop rounds. A quiet round never counts as a failure: it is a healthy round whose outcome is `noop`.
 
@@ -327,12 +330,11 @@ Design rules:
 - **A notice the relay raises is posted at the channel top, never inside a thread.**
   Its own message id is the thread root and the reply target, and the bot that posted it
   owns the thread: a reply opens the ordinary conversation on that root with the
-  notice body as context. Threaded, the reply would join the busy conversation
-  instead — interjecting, or queueing behind, the very round it is meant to act
-  on. `notice emit --thread <ts>` is the deliberate exception: a notice sent into an
-  existing thread joins it and does not take it over. A notice that must steer a
-  running conversation binds its key through the notice service; a delivered result
-  never does.
+  notice body as context. The top is where a person finds it; inside a thread it is
+  one more line in a conversation nobody is looking at. `notice emit --thread <ts>` is
+  the deliberate exception: a notice sent into an existing thread joins it and does not
+  take it over. A notice never steers another conversation — the reply belongs to the
+  thread the notice opened, and there it steers that thread's own running turn.
 - **A wake round reads up to the message that woke it.** `thread read` takes
   `--through <ts>`, and the prompt passes the inbound message id. A message the
   person sends after the trigger belongs to its own job, not to this turn's
