@@ -174,7 +174,34 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
     for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
   }
+  // 一轮里插进来的话：整段重写。一次 steer 只有个位数行，DELETE + INSERT 比按 seq
+  // 比对简单，也不会留下上一轮写完就再没人碰的残行。`job-` 前缀在这里已经被拆掉。
+  db.query("DELETE FROM job_steers WHERE job_id = ?").run(id);
+  const insertSteer = db.prepare(
+    "INSERT INTO job_steers (job_id,seq,ts,message_id,at,text,chars,disposition,consumed,kind) VALUES (?,?,?,?,?,?,?,?,?,?)",
+  );
+  (job.steers ?? []).forEach((item, seq) => {
+    const text = String(item.text ?? "");
+    insertSteer.run(
+      id, seq, opt(item.ts), opt(item.messageId), ms(item.at), text,
+      Number(item.chars ?? text.length), opt(item.disposition), item.consumed ? 1 : 0, opt(item.kind),
+    );
+  });
   return id;
+}
+
+/**
+ * 一轮把这些插话收下了：只翻 `consumed`，正文与顺序都留着。
+ * 按 (job, seq) 定位，不重写整段——别的行不该因为一次消费而变动。
+ */
+export function consumeSteers(db, jobId, seqs) {
+  if (!Array.isArray(seqs) || !seqs.length) return 0;
+  const id = Number(String(jobId ?? "").replace(/^job-/, ""));
+  if (!Number.isFinite(id)) return 0;
+  const update = db.prepare("UPDATE job_steers SET consumed = 1 WHERE job_id = ? AND seq = ?");
+  let changed = 0;
+  for (const seq of seqs) changed += update.run(id, Number(seq)).changes;
+  return changed;
 }
 
 /**

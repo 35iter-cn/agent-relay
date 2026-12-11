@@ -34,6 +34,7 @@ is not repeated here.
   channel id goes there directly, a bare `--thread` must resolve to the thread's own
   channel (conversation state, then the thread cache) and refuses when it cannot.
 - **Notices are not pruned, and every notice carries its payload.** `emit` stores `text`/`prompt` for every notice, because the state document is rewritten as a whole (one snapshot per flush window) and a body that lives only in the platform cannot come back after a restart.
+- **A steer is a row, not a memory.** A message that joins a turn already running is written to `job_steers` the moment it lands and marked consumed when the turn takes it. A restart rebuilds the list from those rows; the in-memory `job.steers` is a projection, and the resend of an unconsumed steer asks the database, not that list.
 
 ## Tests
 

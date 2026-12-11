@@ -202,6 +202,13 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return messageBlock(values({ adapter, inbound }));
   }
 
+  // A message that arrives mid-turn is the turn's own message block, plus one note saying
+  // it joined a round already running: the session must not read it as a new round.
+  function steerMessage({ adapter, inbound }) {
+    const v = values({ adapter, inbound });
+    return joinBlocks([messageBlock(v), render(read(join(MESSAGES_DIR, "steer.md")), v, "steer").trim()]);
+  }
+
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
   function scheduled({ adapter, inbound, head = "", brief, full: _full = false }) {
@@ -220,6 +227,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     message,
     compose,
     turnMessage,
+    steerMessage,
     scheduled,
     restartPrompt,
     conversation: (args) => compose({ ...args, entry: "conversation" }),

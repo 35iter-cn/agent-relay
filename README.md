@@ -302,7 +302,8 @@ Design rules:
   `message.md` is the turn's message block, `notice.md` the notice entry,
   `scheduled.md` a scheduled turn's relay head plus its brief, `loop.md` a loop round
   in three blocks: the round's context (loop, round, previous round, bot), its
-  delivery boundary (the quiet word), and the loop's task (`<round_task>`).
+  delivery boundary (the quiet word), and the loop's task (`<round_task>`);
+  `messages/steer.md` is the note that follows a mid-turn message's block.
   A file spliced into more than one prompt lives in its own file; anything used once
   lives in the prompt that sends it. `src/runtime/prompts.mjs` only assembles.
 - **The ledger is not relay's.** Relay decides which job runs when and how it
@@ -493,7 +494,7 @@ New Slack apps start from [`docs/slack-bot/manifest.template.json`](docs/slack-b
 
 A flat `appToken` / `botToken` / `botUser` on `slack` still starts: the daemon migrates them to `bots.pi` with one warning. Prefer the `bots` table. One process opens one Socket Mode connection per bot. A channel with a single present bot accepts without `@`; two or more require an `@` mention (or a bare reply while that bot is the thread's exclusive speaker). `@` another bot in the same thread makes only the newly mentioned bot(s) wake — the prior speaker stays silent. `@` via the App entry (`B…`) or the member entry (`U…`) both count; write the native `<@U…>` tag (or `<@U…|label>`) in the body. A mention alone inside a code span loses its backticks; a span with other text is left alone. The old `@name:id` label is no longer rewritten. Fenced code is left alone. `loop create` needs `--bot <id>`.
 
-A message that arrives while a turn is running: a harness with a native steer (pi, omp) takes it mid-turn; opencode takes it the same way (`delivery: "steer"` over HTTP); any other ACP harness refuses a second prompt, so the relay stops the running turn and starts the message as its own round. A stopped turn's unfinished text is never posted.
+A message that arrives while a turn is running: a harness with a native steer (pi, omp) takes it mid-turn; opencode takes it the same way (`delivery: "steer"` over HTTP); any other ACP harness refuses a second prompt, so the relay stops the running turn and starts the message as its own round. A stopped turn's unfinished text is never posted. What a steered turn receives is the same block a turn's own message gets — `<sender>`, `<ts>`, `<content>` — followed by `messages/steer.md`, one `<relay_note kind="steer">` saying it joined a round already running. The words are a row in `job_steers` the moment they land and are marked consumed when the turn takes them, so a restart still knows what was said; a wake (`--join`) is the relay's own brief and keeps no `<sender>`.
 
 An `opencode` bot runs one private `opencode serve` per bot and one HTTP session per conversation. Every assistant turn in a session the relay owns is delivered to its thread exactly once, whether the relay prompted it or the server started it (a subagent waking its parent); child sessions and sessions the relay never created are ignored. Delivery is deduped by `assistantMessageID`, so an SSE reconnect cannot post the same answer twice. The server stops after the worker idle limit (3h) with nothing running, and the next message restarts it and resumes the session by id; a crash does the same. Because the server process is shared, per-turn row identity (`AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`) is stripped from the shared server env; OpenCode session `title` may still carry the display key (`slack-…`) as a label only.
 
