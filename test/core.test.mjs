@@ -2608,6 +2608,61 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
   if (resend) assert.equal(resend.inbound.messageId, "m-2");
 });
 
+test("TC-RPC45 a steer reaches the worker inside a message block naming the sender", async () => {
+  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
+  await tick();
+  await core.handle(
+    inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1", authorUsername: "Hao", authorType: "human" }),
+  );
+  await tick();
+  const steer = child.written.find((record) => record.type === "steer");
+  assert.ok(steer, "the second message interjected the running turn");
+  assert.match(steer.message, /^<message>/);
+  assert.match(steer.message, /username: Hao\nuser_id: u-ok\nuser_type: human/);
+  assert.match(steer.message, /<ts>m-2<\/ts>/);
+  assert.match(steer.message, /<content>\n插一句\n {2}<\/content>/);
+  assert.match(steer.message, /<relay_note kind="steer">/, "the note says it joined a round already running");
+  assert.doesNotMatch(steer.message, /<developer/, "a steer carries no rule blocks");
+  child.settle();
+});
+
+test("TC-RPC46 a steer is a row: the words survive a restart and are consumed when taken", async () => {
+  const db = openStateDb(":memory:");
+  const key = "slack-1796964581283099-opencode";
+  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const message = (dedupeId, messageId, text) =>
+    inbound({ key, session: key, replyTo: "1796964581.283099", messageId, dedupeId, text, channel: "c1" });
+  const first = harness({ deps: { db }, spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await first.core.handle(message("m1", "1796964581.283099", "第一句"));
+  await tick();
+  await first.core.handle(message("m2", "1796964775.113139", "插一句"));
+  await tick();
+
+  const rows = db.query("SELECT * FROM job_steers ORDER BY seq").all();
+  assert.equal(rows.length, 1, "the interjection is a row");
+  assert.equal(rows[0].text, "插一句");
+  assert.equal(rows[0].message_id, "1796964775.113139");
+  assert.equal(rows[0].consumed, 0);
+
+  // A second daemon reads the same database: the words are still there.
+  const second = harness({ deps: { db } });
+  const rebuilt = Object.values(second.core.state.jobs).find((job) => (job.steers ?? []).length);
+  assert.equal(rebuilt?.steers[0]?.text, "插一句", "a restart rebuilds the steer from its row");
+
+  // The harness reports nothing left to deliver: the interjection is taken, never re-sent.
+  child.settle();
+  await tick();
+  await tick();
+  assert.equal(db.query("SELECT consumed FROM job_steers ORDER BY seq").get().consumed, 1);
+  assert.equal(
+    Object.values(first.core.state.jobs).filter((job) => job.auto === "steer-resend").length,
+    0,
+    "a taken interjection is not answered as a new round",
+  );
+});
+
 test("TC-ST23 a notice stays at the channel top so its reply can reach the stuck round", async () => {
   const clock = { now: Date.parse("2026-10-26T13:00:00.000Z") };
   const built = harness({ sessions: ["fs-th-abc"], spawn: () => controlledChild(), deps: { now: () => clock.now, stallGraceMs: 5 } });

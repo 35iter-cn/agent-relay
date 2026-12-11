@@ -14,6 +14,7 @@ export function seedPromptTree(promptsDir, {
   scheduled = "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
   loopPromptBody = null,
   soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
+  steer = "<relay_note kind=\"steer\">\nSTEER-NOTE text={{text}}\n</relay_note>",
 } = {}) {
   mkdirSync(promptsDir, { recursive: true });
   writeFileSync(join(promptsDir, "message.md"), message);
@@ -29,4 +30,6 @@ export function seedPromptTree(promptsDir, {
     : relayTask);
   writeFileSync(join(promptsDir, "scheduled.md"), scheduled);
   writeFileSync(join(promptsDir, "soul.md"), soul);
+  mkdirSync(join(promptsDir, "messages"), { recursive: true });
+  writeFileSync(join(promptsDir, "messages", "steer.md"), steer);
 }

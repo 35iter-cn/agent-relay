@@ -50,7 +50,7 @@ test("TC-P1 the prompt tree is message + developer kinds + relay files + message
   assert.equal(existsSync(join(PROMPTS, "loop.md")), false);
   assert.equal(existsSync(join(PROMPTS, "notice.md")), false);
   const messages = readdirSync(join(PROMPTS, "messages")).sort();
-  assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "reload.md", "restart.md"]);
+  assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "reload.md", "restart.md", "steer.md"]);
   for (const name of messages) {
     const text = readFileSync(join(PROMPTS, "messages", name), "utf8").trim();
     assert.match(text, /^<relay_note kind="[a-z-]+">\n[\s\S]+\n<\/relay_note>$/, `${name} is one relay_note block`);
@@ -326,6 +326,19 @@ test("TC-P21 turnMessage is message-only", () => {
   assert.match(text, /^<message>/);
   assert.match(text, /username: grok\nuser_id: U-GROK\nuser_type: bot/);
   assert.match(text, /<content>\n下一句\n {2}<\/content>/);
+  assert.doesNotMatch(text, /<developer/);
+});
+
+test("TC-P26 a steer is the turn's message block plus one note, never a bare line", () => {
+  const text = builtin().steerMessage({
+    platform: "slack",
+    adapter: addressAdapter,
+    inbound: { key: "slack-1796951681205659-opencode", channel: "C1", botId: "opencode", text: "只读分析", messageId: "1796962341.151489", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" },
+  });
+  assert.match(text, /^<message>/);
+  assert.match(text, /username: Hao\nuser_id: U-HAO\nuser_type: human/);
+  assert.match(text, /<ts>1796962341.151489<\/ts>/);
+  assert.match(text, /<\/message>\n\n<relay_note kind="steer">/);
   assert.doesNotMatch(text, /<developer/);
 });
 

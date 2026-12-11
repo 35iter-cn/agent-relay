@@ -54,6 +54,27 @@ export function addressBusy(db, address, options = {}) {
 }
 
 /**
+ * 一轮里收到、还没被它消费的插话。问库而不是问内存：daemon 重启后内存是库的投影，
+ * 重投只看库里仍然标着未消费的那几条，日志与正文都以行为准。
+ */
+export function pendingSteers(db, jobId) {
+  return db
+    .query("SELECT * FROM job_steers WHERE job_id = ? AND consumed = 0 ORDER BY seq")
+    .all(rowIdOf(jobId))
+    .map((row) => ({
+      seq: row.seq,
+      ts: row.ts,
+      messageId: row.message_id,
+      at: Number(row.at) > 0 ? new Date(Number(row.at)).toISOString() : null,
+      text: row.text,
+      chars: row.chars,
+      disposition: row.disposition,
+      consumed: Boolean(row.consumed),
+      kind: row.kind,
+    }));
+}
+
+/**
  * 会话上一轮结束的时刻（ms）：已终态那几行里最新的 updated_at。
  *
  * 当前这一轮不算——它刚建出来，updated_at 就是现在，算进去时钟永远不会到点。

@@ -43,9 +43,9 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
-import { attachRoundThread, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
+import { attachRoundThread, consumeSteers, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
 import { addressKey, addressOfJob } from "../state/address.mjs";
-import { addressBusy, conversationById, conversationIdForKey, lastTurnEndedAt, parseRoundKey, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
+import { addressBusy, conversationById, conversationIdForKey, lastTurnEndedAt, parseRoundKey, pendingSteers, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import {
   clearResetPending,
   conversationNeedsReset,
@@ -2244,8 +2244,15 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function drainUnconsumedSteers(job, worker) {
-    const pending = (job.steers ?? []).filter((steer) => !steer.consumed);
+    // The rows are the record: a restart rebuilds memory from them, so "was this
+    // interjection taken?" is asked of the database, not of a list this process happens to hold.
+    const pending = db ? pendingSteers(db, job.id) : (job.steers ?? []).filter((steer) => !steer.consumed);
     if (!pending.length) return;
+    const markTaken = () => {
+      if (db) consumeSteers(db, job.id, pending.map((steer) => steer.seq));
+      for (const steer of job.steers ?? []) steer.consumed = true;
+      save();
+    };
     let snapshot = null;
     try {
       snapshot = await worker.state();
@@ -2253,8 +2260,7 @@ export function createCore({ adapter, config, deps = {} }) {
       log("warn", "steer-state", String(error?.message ?? error));
     }
     if (!snapshot || !snapshot.pendingMessageCount) {
-      for (const steer of pending) steer.consumed = true;
-      save();
+      markTaken();
       return;
     }
     try {
@@ -2262,7 +2268,7 @@ export function createCore({ adapter, config, deps = {} }) {
     } catch (error) {
       log("warn", "steer-clear", String(error?.message ?? error));
     }
-    for (const steer of pending) steer.consumed = true;
+    markTaken();
     await dropReceipts(job);
     const text = pending.map((steer) => steer.text).filter(Boolean).join("\n\n");
     const messageId = pending.map((steer) => steer.messageId).filter(Boolean).at(-1) ?? job.inbound?.messageId ?? null;
@@ -3659,6 +3665,8 @@ export function createCore({ adapter, config, deps = {} }) {
     }
   }
 
+  // A wake is the relay's own brief, not a person's message: it steers the words as they
+  // are, without a `<message>` block naming a sender who never wrote them.
   async function steerIntoRunning(inbound, kind) {
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
@@ -3673,6 +3681,7 @@ export function createCore({ adapter, config, deps = {} }) {
     state.seen[inbound.dedupeId] = target.job.id;
     target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false, kind }];
     target.job.updatedAt = isoNow();
+    persistJob(target.job);
     save();
     appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition, kind });
     return { job: target.job.id, outcome: "steered" };
@@ -3707,7 +3716,13 @@ export function createCore({ adapter, config, deps = {} }) {
     const target = await steerTarget(inbound);
     if (!target) return false;
     state.seen[inbound.dedupeId] = target.job.id;
-    const payload = expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
+    // Same block a turn's own message gets, so the session can tell who said it and where
+    // the text ends; the attachment paths already ride inside it, only images take the side channel.
+    const payload = expandAttachments({
+      prompt: prompts.steerMessage({ adapter, inbound }),
+      attachments: inbound.attachments,
+      includeText: false,
+    });
     let disposition = null;
     try {
       disposition = await target.worker.steer(payload);
@@ -3725,6 +3740,8 @@ export function createCore({ adapter, config, deps = {} }) {
       if (isFinished(target.job)) await dropReceipts(target.job);
     }
     target.job.updatedAt = isoNow();
+    // The row is the record: a restart must still know the words that were interjected.
+    persistJob(target.job);
     save();
     appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition });
     return true;

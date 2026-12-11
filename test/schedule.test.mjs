@@ -455,6 +455,9 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
   const active = core.state.jobs[core.state.convs["th-1"].activeJob];
   assert.equal((active.steers ?? []).length, 1, "the result is queued on the running turn");
   assert.equal((active.steers ?? [])[0].kind, "wake");
+  const steer = child.written.find((record) => record.type === "steer");
+  assert.ok(steer, "the wake landed as a steer");
+  assert.doesNotMatch(steer.message, /<sender>/, "a wake is the relay's own brief, not a person's message");
   child.settle();
 });
 
