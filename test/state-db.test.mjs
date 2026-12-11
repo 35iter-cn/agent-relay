@@ -47,7 +47,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-db-"));
   const file = join(dir, "relay-slack.db");
   const first = openStateDb(file);
-  assert.equal(schemaVersion(first), 3);
+  assert.equal(schemaVersion(first), 4);
   const tables = first.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
   for (const table of [
     "meta", "restart", "alert_mutes", "notices", "loops", "threads", "conversations", "jobs",
@@ -58,7 +58,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   }
   first.close();
   const second = openStateDb(file);
-  assert.equal(schemaVersion(second), 3, "reopening must not re-run a migration");
+  assert.equal(schemaVersion(second), 4, "reopening must not re-run a migration");
   assert.equal(second.query("SELECT count(*) c FROM loops").get().c, 0);
 });
 

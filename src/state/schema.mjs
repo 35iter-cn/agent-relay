@@ -102,6 +102,8 @@ export function emptyState() {
   };
 }
 
+// 旧快照（SQLite 之前）里的 notice 可能带 `reply` 绑定。绑定本身已经退场，这里只剩一件事
+// 要做：把那条会话的 thread 根消息补回来，否则那条会话上的排程轮会找不到落点。
 function latestBoundNotices(notices) {
   const latest = new Map();
   for (const notice of Object.values(notices ?? {})) {

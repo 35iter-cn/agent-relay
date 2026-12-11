@@ -136,29 +136,9 @@ function decodeState(state) {
     fallbackConv.set(jobId, key);
   }
 
-  // 3. 绑定的通知：reply.key 可能是会话，也可能是一轮 loop；后者用那轮发出去的 thread
-  const bound = new Map();
-  for (const [id, notice] of Object.entries(notices)) {
-    const key = notice?.reply?.key;
-    if (!key) continue;
-    const classified = classifyKey(key);
-    const bot = text(notice.botId) ?? "pi";
-    let ts = null;
-    if (classified.kind === "thread") ts = classified.threadTs;
-    else if (classified.kind === "loop_round") {
-      // 指向 loop 轮的绑定是旧写法：handleNoticeReply 明确忽略它，导入也不该激活
-      continue;
-    } else if (classified.kind === "notice") {
-      ts = noticeTs.get(classified.noticeId) ?? null;
-    }
-    if (!ts) continue;
-    noteThread(ts, { origin: "loop_result" in Object.fromEntries([]) ? "user" : "user" });
-    const convKey = `${ts}|${classified.kind === "thread" ? classified.botId : bot}`;
-    if (!conversations.has(convKey)) conversations.set(convKey, { session: null, lastMsgAt: null });
-    bound.set(id, convKey);
-  }
-
-  return { threads, conversations, rounds, noticeTs, loopTs, problems, dropped, fallbackConv, bound };
+  // 一条 notice 只属于自己那条消息开的 thread（`notice-reply-steer`）：旧的
+  // `reply.key` 绑定不再有落点，导入时不建会话、不写绑定的那一列。
+  return { threads, conversations, rounds, noticeTs, loopTs, problems, dropped, fallbackConv };
 }
 
 /** 每条 job 落到 conversation 还是 loop round。 */
@@ -258,10 +238,9 @@ if (import.meta.main) {
         if (jobId) linkRound.run(jobId, round.loopId, round.round);
       }
     }
-    const insertNotice = db.prepare("INSERT INTO notices (id,message_id,sent_at,bot_id,code,text,prompt,bound_conversation_id) VALUES (?,?,?,?,?,?,?,?)");
+    const insertNotice = db.prepare("INSERT INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)");
     for (const [id, notice] of Object.entries(state.notices ?? {})) {
-      const boundId = decoded.bound.get(id) ? convId.get(decoded.bound.get(id)) ?? null : null;
-      insertNotice.run(Number(String(id).replace(/^ntc-/, "")), String(notice.messageId ?? ""), iso(notice.sentAt) ?? Date.now(), text(notice.botId), text(notice.code), text(notice.text), text(notice.prompt), boundId);
+      insertNotice.run(Number(String(id).replace(/^ntc-/, "")), String(notice.messageId ?? ""), iso(notice.sentAt) ?? Date.now(), text(notice.botId), text(notice.code), text(notice.text), text(notice.prompt));
     }
     // seen 不再单独落表：名字的唯一性由 jobs(name) 的部分唯一索引承担，
     // 消息与 loop 轮次的去重由 jobs(dedupe_id) 承担，所以这张 map 只用来校验。

@@ -328,12 +328,12 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
   assert.equal(slack.resolveThread("notice-ntc-166"), null);
 });
 
-test("TC-SJ16 a scheduled turn threads under the conversation's bound message, a notice's own message, or the channel top", async () => {
+test("TC-SJ16 a scheduled turn threads under the conversation's recorded message, a notice's own message, or the channel top", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, replies } = harness({ clock });
   core.state.convs["loop-fake-1-r7"] = { session: "fs-1", rootText: "轮次", lastMsgTs: null, messageId: "1794981707.262569", activeJob: null };
   core.state.convs["notice-ntc-1"] = { session: "fs-2", rootText: "通知", lastMsgTs: null, messageId: null, activeJob: null };
-  core.state.notices["ntc-1"] = { id: "ntc-1", messageId: "1794474032.795939", reply: { mode: "conversation", key: "notice-ntc-1" } };
+  core.state.notices["ntc-1"] = { id: "ntc-1", messageId: "1794474032.795939", text: "通知正文" };
   core.state.convs["loop-fake-1-r8"] = { session: "fs-3", rootText: "空轮", lastMsgTs: null, messageId: null, activeJob: null };
 
   for (const [key, name] of [["loop-fake-1-r7", "round"], ["notice-ntc-1", "notice"], ["loop-fake-1-r8", "bare"]]) {

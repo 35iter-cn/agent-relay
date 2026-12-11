@@ -26,14 +26,14 @@ is not repeated here.
   turns hang on `conversations.id`; loop follow-ups on `loop_rounds.id`. Worker maps
   and busy checks use that address. The display string (`slack-<ts>-<bot>` /
   `<loopId>-r<N>`) is for logs, CLI, and harness titles only.
-- **Anything the relay says on its own initiative goes through the notice entry**, and a notice posted at the channel top is a handover: it belongs to the bot that posted it, and a reply opens the ordinary conversation on that root (`slack-<notice ts>-<bot>`), with the notice body as context. A `reply: { mode: "conversation", key }` binding is the opt-in exception for a notice that must steer a conversation already running; it is set through the notice service, never by `notice emit`. A delivered result is finished work; the reply is a new conversation. An explicit `@` in the notice thread hands the conversation to the mentioned bot, and a bot→bot handoff never inherits an older conversation key.
+- **Anything the relay says on its own initiative goes through the notice entry**, and a notice posted at the channel top is a handover: it belongs to the bot that posted it, and a reply opens the ordinary conversation on that root (`slack-<notice ts>-<bot>`), with the notice body as context. A notice can never point its reply at another conversation. Because the reply is addressed to whatever runs in that thread, **it steers first**: while a turn is running there it interjects that turn, and only when nothing is running does it start a job. A delivered result is finished work; the reply is a new conversation. An explicit `@` in the notice thread hands the conversation to the mentioned bot, and a bot→bot handoff never inherits an older conversation key.
 - **A notice names its group.** The group table is configuration (`config.json`),
   never a constant in the sources; a group that is not configured falls back to
   `defaultGroup` with one warning instead of dropping the notice. `notice emit`
   targets with `--channel`: a configured group name goes to that group's channel, a
   channel id goes there directly, a bare `--thread` must resolve to the thread's own
   channel (conversation state, then the thread cache) and refuses when it cannot.
-- **Notices are not pruned, and a bound notice carries no payload.** `emit` stores `text`/`prompt` only for prompt-mode notices; a bound one keeps `{messageId, reply}` alone, because the state document is rewritten as a whole (one snapshot per flush window) and the body already exists elsewhere.
+- **Notices are not pruned, and every notice carries its payload.** `emit` stores `text`/`prompt` for every notice, because the state document is rewritten as a whole (one snapshot per flush window) and a body that lives only in the platform cannot come back after a restart.
 
 ## Tests
 

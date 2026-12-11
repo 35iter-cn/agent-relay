@@ -141,7 +141,7 @@ test("TC-LR1 a due loop starts a round in a fresh session and posts it to the ch
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
   assert.equal(notice.messageId, replies[0].messageId);
   assert.equal(notice.reply, undefined, "a result notice is a handover, not a resumed round");
-  assert.match(notice.text, /轮次输出/, "an unbound notice keeps the delivered body");
+  assert.match(notice.text, /轮次输出/, "a notice keeps the delivered body");
   assert.equal(core.state.loops["loop-slack-1"].lastMessageId, replies[0].messageId);
 });
 

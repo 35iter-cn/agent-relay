@@ -841,7 +841,7 @@ test("TC-MS2 a reply that never arrived and its attachment are both named", asyn
   const job = core.state.jobs[core.state.seen.m1];
   clock.now += 5 * 60_000 + 1;
   await core.startDueDeliveries();
-  // the bound notice itself needs a working reply path to be seen
+  // the reply itself needs a working path to be seen
   assert.equal(job.status, "failed");
   const logged = core.state.jobs[core.state.seen.m1];
   assert.equal(logged.error, "reply-failed");
@@ -2482,27 +2482,29 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
 test("TC-RPC14 a reply in a notice's thread interjects the running turn instead of queueing a second job", async () => {
   const child = fakeRpcChild({ answer: "答案", hold: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "第一句" }));
+  const notice = await core.notices.emit({ text: "第 1 轮" });
+  await core.handle(inbound({ key: "th-root", text: "第一句", dedupeId: "m1", messageId: "m-1", replyIds: [notice.messageId] }));
   await tick();
-  const notice = await core.notices.emit({ text: "第 1 轮", reply: { mode: "conversation", key: "th-abc" } });
   await core.handle(inbound({ key: "th-root", text: "插一句", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
+  await tick();
+  await core.handle(inbound({ key: "th-root", text: "再插一句", dedupeId: "m3", messageId: "m-3", replyIds: [notice.messageId] }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 1, "interjecting must not queue a second job");
-  assert.equal(jobs[0].steers.length, 1);
-  assert.equal(jobs[0].steers[0].text, "插一句");
-  assert.equal(child.written.filter((record) => record.type === "steer").length, 1);
+  assert.deepEqual(jobs[0].steers.map((steer) => steer.text), ["插一句", "再插一句"], "every message sent mid-turn reaches the same turn");
+  assert.equal(child.written.filter((record) => record.type === "steer").length, 2);
 });
 
 test("TC-RPC15 a reply in a notice's thread with nothing running still lands on that conversation's key", async () => {
   const child = fakeRpcChild({ answer: "答案" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  const notice = await core.notices.emit({ text: "第 1 轮", reply: { mode: "conversation", key: "th-abc" } });
+  const notice = await core.notices.emit({ text: "第 1 轮" });
   await core.handle(inbound({ key: "th-root", text: "继续问", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].key, "th-abc");
+  assert.equal(jobs[0].key, "th-root");
+  assert.equal(jobs[0].inbound.rootText, notice.text, "the notice body is the context the turn reads");
   assert.equal(jobs[0].steers?.length ?? 0, 0);
 });
 
@@ -2966,14 +2968,14 @@ test("TC-AD3 a prompt rejected with already processing parks the job instead of 
   assert.equal(child.prompted, 5, "the job was retried, not dropped");
 });
 
-test("TC-MB38 an explicit @ in a bound notice thread does not inherit the old round key", async () => {
+test("TC-MB38 an explicit @ in a notice thread opens the mentioned bot's own thread", async () => {
   const state = emptyState();
   state.notices["ntc-1"] = {
     id: "ntc-1",
     platform: "fake",
     messageId: "m-notice",
     sentAt: new Date().toISOString(),
-    reply: { mode: "conversation", key: "loop-fake-1-r1" },
+    text: "第 275 轮报告",
   };
   const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
   const result = await core.handle(
@@ -2989,17 +2991,17 @@ test("TC-MB38 an explicit @ in a bound notice thread does not inherit the old ro
   assert.equal(result, "accepted");
   const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-reply");
   assert.equal(job.key, "slack-1796000000000001-grok", "the @ target's own thread wins");
-  assert.equal(job.inbound.boundKey, null, "the old round key is not inherited");
+  assert.equal(job.inbound.boundKey, null, "the notice thread's key is not inherited");
 });
 
-test("TC-MB39 a configured bot author is accepted and never inherits a notice binding", async () => {
+test("TC-MB39 a relayed bot author opens its own thread, not the notice's", async () => {
   const state = emptyState();
   state.notices["ntc-1"] = {
     id: "ntc-1",
     platform: "fake",
     messageId: "m-notice",
     sentAt: new Date().toISOString(),
-    reply: { mode: "conversation", key: "loop-fake-1-r1" },
+    text: "第 275 轮报告",
   };
   const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
   const accepted = await core.handle(
@@ -3015,31 +3017,6 @@ test("TC-MB39 a configured bot author is accepted and never inherits a notice bi
   );
   assert.equal(accepted, "accepted");
   const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-bot");
-  assert.equal(job.key, "slack-1796000000000001-pi");
-  assert.equal(job.inbound.boundKey, null);
-});
-
-test("TC-MB51 a legacy loop-round binding does not pull the reply back into the round", async () => {
-  const state = emptyState();
-  state.notices["ntc-1"] = {
-    id: "ntc-1",
-    platform: "fake",
-    messageId: "m-notice",
-    sentAt: new Date().toISOString(),
-    reply: { mode: "conversation", key: "loop-fake-1-r3" },
-  };
-  const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
-  const result = await core.handle(
-    inbound({
-      key: "slack-1796000000000001-pi",
-      session: "fs-slack-1796000000000001-pi",
-      dedupeId: "m-reply",
-      text: "继续",
-      replyIds: ["m-notice"],
-    }),
-  );
-  assert.equal(result, "accepted");
-  const job = Object.values(core.state.jobs).find((item) => item.inbound?.dedupeId === "m-reply");
   assert.equal(job.key, "slack-1796000000000001-pi");
   assert.equal(job.inbound.boundKey, null);
 });
