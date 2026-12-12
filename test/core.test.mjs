@@ -1337,6 +1337,21 @@ test("TC-BOOT a platform that opts out never announces, a machine without a boot
   assert.ok(noId.logs.some((line) => line.includes("no-boot-id")));
 });
 
+test("TC-BOOT a restart on the same boot id stays silent; only a new boot id announces again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-boot-restart-"));
+  const dbPath = join(dir, "relay-slack.db");
+  const first = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b1" } });
+  assert.equal(await first.core.onReady(), true);
+  first.core.flushState();
+  const second = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b1" } });
+  assert.equal(await second.core.onReady(), false, "同一 boot id 的重启不再播报 N1001");
+  assert.equal(second.replies.length, 0, "没有通知被发出");
+  assert.equal(second.core.state.meta.bootNotice.bootId, "b1", "bootNotice 从库里的 meta 行还原");
+  const third = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b2" } });
+  assert.equal(await third.core.onReady(), true, "新的 boot id 才播报");
+  assert.equal(third.core.state.notices[third.core.state.meta.bootNotice.noticeId].code, "N1001");
+});
+
 function jobIdOf(core) {
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc") ?? Object.values(core.state.jobs)[0];
   return job.id;
