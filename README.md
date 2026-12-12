@@ -463,6 +463,12 @@ agent-relay up                                  # start the daemon
 without one it detaches a serve of its own. `agent-relay serve` still runs in the
 foreground.
 
+On Linux the trigger runs the daemon through your login shell:
+`ExecStart=$SHELL -lc 'exec <bun> <cli> serve'`. The shell computes the PATH your own
+config gives you (bash: `~/.profile`; fish: `config.fish`), and `exec` hands the process
+and exit 75 straight to systemd. No usable `$SHELL`, or a path with whitespace, falls back
+to the direct `[bun, cli.mjs, serve]`.
+
 Configuration lives in `~/.config/agent-relay/` (override the directory with
 `AGENT_RELAY_CONFIG_DIR`):
 

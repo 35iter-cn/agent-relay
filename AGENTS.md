@@ -72,11 +72,15 @@ agent-relay restart                             # after an upgrade, the trigger 
 ```
 
 `service install` writes the trigger — a systemd user unit, a LaunchAgent, or a logon
-task — with `ExecStart` = `[bun, the package's cli.mjs, serve]`. It never guesses a PATH
-and never writes a checkout path. `agent-relay restart` asks the running daemon to exit
-75 once its rounds are done; the trigger pulls the new version back up. The upgrade is the
-package manager line plus one `restart` — there is no `update` or `rollback` command, and
-the trigger does not change across versions because the package directory carries none.
+task. On Linux the unit runs the daemon through your login shell
+(`$SHELL -lc 'exec <bun> <cli> serve'`), so the PATH your shell configures reaches the
+workers: a bash user keeps it in `~/.profile` (a login shell does not read `~/.bashrc`),
+a fish user in `config.fish`. With no usable `$SHELL` it falls back to
+`[bun, the package's cli.mjs, serve]`. It never writes a checkout path. `agent-relay restart`
+asks the running daemon to exit 75 once its rounds are done; the trigger pulls the new
+version back up. The upgrade is the package manager line plus one `restart` — there is no
+`update` or `rollback` command, and the trigger does not change across versions because the
+package directory carries none.
 
 ## Where things live
 

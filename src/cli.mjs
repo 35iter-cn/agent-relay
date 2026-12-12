@@ -641,7 +641,7 @@ async function serviceCommand({ verb }, config, log, deps = {}) {
       if (result.error === "drop-in") return refuse(`drop-in-overrides-execstart ${result.path}`);
       return refuse(result.error);
     }
-    process.stdout.write(`installed (${svc.kind})\n`);
+    process.stdout.write(`installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`);
     const legacy = Array.isArray(result.legacy) ? result.legacy : [];
     if (legacy.length) {
       process.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);

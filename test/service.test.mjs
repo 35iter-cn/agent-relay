@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { serviceFor } from "../src/service/index.mjs";
-import { systemdUnit, systemdAdapter, UNIT_NAME } from "../src/service/systemd.mjs";
+import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/service/systemd.mjs";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/service/launchd.mjs";
 import { taskXml, taskXmlBytes, taskSchedulerAdapter, TASK_NAME } from "../src/service/task-scheduler.mjs";
 import { handleServiceCommand } from "../src/cli.mjs";
@@ -58,6 +58,24 @@ test("TC-SVC1 the systemd unit carries [bun, cli.mjs, serve] and no Environment=
   assert.match(unit, /Restart=always/, "exit 75 must be pulled back up");
   assert.doesNotMatch(unit, /Environment=/, "the trigger carries no config and no environment");
   assert.doesNotMatch(unit, /%p|%i/, "the unit is not a template");
+});
+
+test("TC-SVC1b a usable login shell wraps ExecStart, so workers get the PATH the shell configures", () => {
+  const unit = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/fish" });
+  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\.mjs serve'$/m);
+  assert.doesNotMatch(unit, /Environment=/, "the shell is the only thing carrying the user's environment");
+
+  const bash = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/bin/bash" });
+  assert.match(bash, /^ExecStart=\/bin\/bash -lc 'exec /m);
+
+  assert.equal(loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }), null, "an unknown shell is not a login shell");
+  assert.equal(loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "fish" }), null, "a relative shell is not trusted");
+  assert.equal(
+    loginShellCommand({ execPath: "/opt/my bun/bin/bun", cliPath: CLI, shell: "/bin/bash" }),
+    null,
+    "the command is one quoted argument: whitespace falls back to the direct form",
+  );
+  assert.match(systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }), new RegExp(`^ExecStart=${EXEC} ${CLI} serve$`, "m"));
 });
 
 test("TC-SVC2 the LaunchAgent plist keeps the job alive and throttles restarts", () => {
@@ -195,6 +213,20 @@ test("TC-SVC6b install and status report a legacy template instance still enable
   assert.equal(deps.unitDir, "/home/x/.config/systemd/user");
 });
 
+test("TC-SVC6c install uses $SHELL when it names a shell that exists, and reports it", async () => {
+  const { deps, written, adapter } = systemdHarness({
+    env: { SHELL: "/usr/bin/fish" },
+    exists: (p) => p === "/usr/bin/fish" || written.has(p),
+  });
+  const result = await adapter.install();
+  assert.equal(result.ok, true);
+  assert.equal(result.shell, "/usr/bin/fish");
+  assert.match(written.get(`${deps.unitDir}/${UNIT_NAME}`), /^ExecStart=\/usr\/bin\/fish -lc 'exec /m);
+
+  const missing = await systemdHarness({ env: { SHELL: "/usr/bin/fish" }, exists: () => false }).adapter.install();
+  assert.equal(missing.shell, null, "a $SHELL that is not on disk is not written into the unit");
+});
+
 test("TC-SVC7 install refuses when a drop-in already overrides ExecStart, and names it", async () => {
   const { deps, adapter } = systemdHarness({
     readdir: () => ["override.conf"],
@@ -255,6 +287,11 @@ test("TC-SVC10b service install names a legacy template instance the adapter fou
     service: { kind: "systemd", install: async () => ({ ok: true, legacy: [] }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
   });
   assert.equal(clean.out, "installed (systemd)\n");
+
+  const wrapped = await invoke(handleServiceCommand, ["install"], config, {
+    service: { kind: "systemd", install: async () => ({ ok: true, legacy: [], shell: "/usr/bin/fish" }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+  });
+  assert.equal(wrapped.out, "installed (systemd) — through /usr/bin/fish -lc\n");
 });
 
 test("TC-SVC11 a drop-in refusal exits 3 and prints the drop-in path; no-supervisor exits 3", async () => {

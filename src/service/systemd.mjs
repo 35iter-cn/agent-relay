@@ -5,13 +5,36 @@ import { runCommand } from "./exec.mjs";
 
 export const UNIT_NAME = "agent-relay.service";
 
+const LOGIN_SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ksh"]);
+const SAFE_ARG = /^[A-Za-z0-9_.\/@+-]+$/;
+
+/** A shell the platform can start us through, or null when it is not one we know. */
+export function loginShell(shell) {
+  if (typeof shell !== "string" || !shell.startsWith("/")) return null;
+  return LOGIN_SHELLS.has(shell.slice(shell.lastIndexOf("/") + 1)) ? shell : null;
+}
+
 /**
- * The systemd user unit. `ExecStart` is `[bun, cli.mjs, serve]` — the runtime and the
- * package's own cli, never a checkout path and never a PATH guess. No `Environment=` is
- * written: the trigger carries no config and no environment, and the daemon spells
- * `AGENT_RELAY_PLATFORM` into its own process env at the top of `serve`.
+ * `ExecStart` runs `$SHELL -lc 'exec <bun> <cli> serve'`: a login shell computes the
+ * PATH the user's own config gives them, and `exec` hands the process — and exit 75 —
+ * straight to the daemon. Paths with whitespace or quotes fall back to the direct form,
+ * because the shell command is one quoted argument.
  */
-export function systemdUnit({ execPath, cliPath }) {
+export function loginShellCommand({ execPath, cliPath, shell }) {
+  const usable = loginShell(shell);
+  if (!usable || !SAFE_ARG.test(execPath) || !SAFE_ARG.test(cliPath)) return null;
+  return [usable, "-lc", `exec ${execPath} ${cliPath} serve`];
+}
+
+/**
+ * The systemd user unit. With a usable login shell the command goes through it; without
+ * one it is `[bun, cli.mjs, serve]` — never a checkout path, never a PATH guess from the
+ * unit itself. No `Environment=` is written: the trigger carries no config, and the daemon
+ * spells `AGENT_RELAY_PLATFORM` into its own process env at the top of `serve`.
+ */
+export function systemdUnit({ execPath, cliPath, shell = null }) {
+  const wrapped = loginShellCommand({ execPath, cliPath, shell });
+  const execStart = wrapped ? `${wrapped[0]} -lc '${wrapped[2]}'` : `${execPath} ${cliPath} serve`;
   return [
     "[Unit]",
     "Description=agent-relay",
@@ -22,7 +45,7 @@ export function systemdUnit({ execPath, cliPath }) {
     "Restart=always",
     "RestartSec=5",
     "TimeoutStopSec=10",
-    `ExecStart=${execPath} ${cliPath} serve`,
+    `ExecStart=${execStart}`,
     "",
     "[Install]",
     "WantedBy=default.target",
@@ -108,6 +131,8 @@ export function systemdAdapter(config, deps = {}) {
       const override = dropInOverride({ dropInDir, readdir, read });
       if (override) return { ok: false, error: "drop-in", path: override };
       const [execPath, cliPath] = self();
+      const wanted = "loginShell" in deps ? deps.loginShell : (deps.env ?? process.env).SHELL;
+      const shell = wanted && exists(wanted) ? wanted : null;
       mkdir(unitDir, { recursive: true });
       // An existing unit is copied aside before it is replaced, so a bad install is recoverable.
       if (exists(unitPath)) {
@@ -115,12 +140,12 @@ export function systemdAdapter(config, deps = {}) {
           write(`${unitPath}.bak`, read(unitPath));
         } catch {}
       }
-      write(unitPath, systemdUnit({ execPath, cliPath }));
+      write(unitPath, systemdUnit({ execPath, cliPath, shell }));
       const reload = await systemctl("daemon-reload");
       if (reload.code !== 0) return { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
       const enable = await systemctl("enable", UNIT_NAME);
       if (enable.code !== 0) return { ok: false, error: `enable: ${enable.stderr.trim() || enable.code}` };
-      return { ok: true, legacy: legacyUnits() };
+      return { ok: true, legacy: legacyUnits(), shell: loginShell(shell) };
     },
     async uninstall() {
       if (!exists(unitPath)) return { ok: true };

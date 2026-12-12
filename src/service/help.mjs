@@ -7,7 +7,9 @@ export const SERVICE_VERBS = [
     detail: [
       "write this platform's trigger so the supervisor runs the daemon and pulls it back after a restart",
       "Linux: a systemd user unit; macOS: a LaunchAgent plist; Windows: a logon scheduled task",
-      "ExecStart is [bun, the package's cli.mjs, serve] — never a checkout path, never a PATH guess",
+      "Linux runs the daemon through your login shell ($SHELL -lc 'exec …'), so workers get the PATH your shell configures",
+      "no usable $SHELL (unknown shell or a path with whitespace): ExecStart is the direct [bun, cli.mjs, serve]",
+      "a login shell reads ~/.profile, not ~/.bashrc: bash keeps PATH in ~/.profile, fish in config.fish",
       "refuses when a drop-in already overrides ExecStart, or when there is no supervisor (no-supervisor)",
       "reports a legacy `agent-relay@<platform>.service` still enabled — both triggers would race for the pid lock",
     ],
