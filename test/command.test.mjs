@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { COMMANDS, EXIT_CODES, createProgram, indexHelp } from "../src/command.mjs";
@@ -115,4 +115,14 @@ test("TC-CL6 no page teaches a help verb, and every page is one screen of action
     assert.doesNotMatch(out, /^commands:/m, `${argv[0]} is one page, not an index`);
   }
   assert.doesNotMatch(indexHelp(), /help \[<verb>\]/);
+});
+
+test("TC-CL7 --version answers with the version the package landed with", async () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  for (const argv of [["--version"], ["-V"]]) {
+    const { code, out, err } = await cli(argv);
+    assert.equal(code, 0, `${argv[0]} is a success`);
+    assert.equal(err, "", "the version is an answer, not a diagnostic");
+    assert.equal(out.trim(), pkg.version, `${argv[0]} reads package.json`);
+  }
 });

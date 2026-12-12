@@ -27,7 +27,7 @@ const SECTIONS = [
       "without a deadline the slot ends when idle, a newer request replaces it, or someone cancels",
     ],
   },
-  { heading: "exit", lines: ["0 queued on every platform | 1 a platform was restarted directly or skipped | 3 a platform refused"] },
+  { heading: "exit", lines: ["0 queued on every platform | 1 no daemon was running: the service was started, or there is nothing to start | 3 a platform refused"] },
 ];
 
 const SUMMARY = [

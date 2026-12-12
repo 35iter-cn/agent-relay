@@ -28,11 +28,15 @@ import {
   reportSent,
   sendCommand,
   serve,
+  statusCommand,
+  downCommand,
+  upCommand,
   unknownNoticeFlag,
 } from "../src/cli.mjs";
 import { COMMANDS, parseFamily, runMain } from "../src/command.mjs";
 import { readEnvFile } from "../src/config.mjs";
 import { openStateDb } from "../src/state/db.mjs";
+import { selfCommand } from "../src/shared/self.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 
 test("readEnv parses KEY=value lines and ignores comments", () => {
@@ -1000,4 +1004,215 @@ test("TC-GATE1 no read command touches the state document — the daemon is the 
   });
   assert.equal(notice.code, 0);
   assert.equal(notice.out, "delivered\n");
+});
+
+// ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
+
+async function runLifecycle(handler, config, deps = {}) {
+  const out = [];
+  const err = [];
+  const stdout = process.stdout.write;
+  const stderr = process.stderr.write;
+  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
+  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
+  process.exitCode = 0;
+  try {
+    await handler(config, deps);
+  } finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+  }
+  const code = process.exitCode;
+  process.exitCode = 0;
+  return { code, out: out.join(""), err: err.join("") };
+}
+
+// A platform with no supervisor: the shape `serviceFor` returns off the three supported
+// platforms, so a status test that is not about the supervisor stays deterministic.
+function noneService() {
+  return {
+    kind: "none",
+    async status() {
+      return { kind: "none", installed: false, active: false };
+    },
+    async start() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async stop() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async install() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async uninstall() {
+      return { ok: false, error: "no-supervisor" };
+    },
+  };
+}
+
+function lifecycleService({ installed = true, active = false, calls = [], startOk = true, stopOk = true } = {}) {
+  return {
+    kind: "systemd",
+    async status() {
+      return { kind: "systemd", installed, active };
+    },
+    async start() {
+      calls.push("start");
+      return startOk ? { ok: true } : { ok: false, error: "start failed" };
+    },
+    async stop() {
+      calls.push("stop");
+      return stopOk ? { ok: true } : { ok: false, error: "stop failed" };
+    },
+    async install() {
+      calls.push("install");
+      return { ok: true };
+    },
+    async uninstall() {
+      calls.push("uninstall");
+      return { ok: true };
+    },
+  };
+}
+
+function withLiveLock(config) {
+  writeFileSync(join(config.configDir, "serve-slack.pid"), `${process.pid}\n`);
+}
+
+test("TC-UP1 up is idempotent: a live pid lock is reported, not raced", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const calls = [];
+  const { code, out } = await runLifecycle(upCommand, config, { service: lifecycleService({ calls }) });
+  assert.equal(code, 0);
+  assert.equal(out, `already running (pid ${process.pid})\n`);
+  assert.deepEqual(calls, [], "the supervisor is not touched while the daemon runs");
+});
+
+test("TC-UP2 without a supervisor, up detaches a serve of its own and waits for the lock", async () => {
+  const config = makeConfig();
+  const spawned = [];
+  const { code, out } = await runLifecycle(upCommand, config, {
+    spawn: (bin, args, options) => (spawned.push({ bin, args, options }), { unref() {} }),
+    waitForLock: async () => 4242,
+  });
+  assert.equal(code, 0);
+  assert.equal(out, "started (pid 4242)\n");
+  assert.equal(spawned.length, 1);
+  assert.deepEqual(spawned[0].args, [selfCommand()[1], "serve"], "the detached serve is this tree's own CLI");
+  assert.equal(spawned[0].options.detached, true);
+});
+
+test("TC-UP3 with a supervisor installed, up starts the service and waits for the lock", async () => {
+  const config = makeConfig();
+  const calls = [];
+  const spawned = [];
+  const { code, out } = await runLifecycle(upCommand, config, {
+    service: lifecycleService({ calls }),
+    spawn: (bin, args) => (spawned.push({ bin, args }), { unref() {} }),
+    waitForLock: async () => 4242,
+  });
+  assert.equal(code, 0);
+  assert.equal(out, "started (pid 4242)\n");
+  assert.deepEqual(calls, ["start"]);
+  assert.equal(spawned.length, 0, "the supervisor starts it, the CLI does not detach a second serve");
+});
+
+test("TC-UP4 a service that will not start is reported, not waited out", async () => {
+  const config = makeConfig();
+  const { code, out } = await runLifecycle(upCommand, config, {
+    service: lifecycleService({ startOk: false }),
+    waitForLock: async () => null,
+  });
+  assert.equal(code, 1);
+  assert.equal(out, "service start failed: start failed\n");
+});
+
+test("TC-UP5 nothing came up: the lock never appeared, and up says so", async () => {
+  const config = makeConfig();
+  const { code, out } = await runLifecycle(upCommand, config, {
+    spawn: () => ({ unref() {} }),
+    waitForLock: async () => null,
+  });
+  assert.equal(code, 1);
+  assert.equal(out, "did not start\n");
+});
+
+test("TC-DOWN1 down on nothing is a no-op, not a refusal", async () => {
+  const config = makeConfig();
+  const { code, out } = await runLifecycle(downCommand, config, {});
+  assert.equal(code, 0);
+  assert.equal(out, "not running\n");
+});
+
+test("TC-DOWN2 without a supervisor, down asks the daemon to flush and exit", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const seen = [];
+  const { code, out } = await runLifecycle(downCommand, config, {
+    sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true } }),
+    waitLockGone: async () => true,
+  });
+  assert.equal(code, 0);
+  assert.equal(out, `stopped (pid ${process.pid})\n`);
+  assert.deepEqual(seen, [{ op: "stop" }], "the daemon leaves through the front door: flush, exit 0");
+});
+
+test("TC-DOWN3 with a supervisor installed, down stops the service", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const calls = [];
+  const { code, out } = await runLifecycle(downCommand, config, {
+    service: lifecycleService({ calls }),
+    waitLockGone: async () => true,
+  });
+  assert.equal(code, 0);
+  assert.equal(out, `stopped (pid ${process.pid})\n`);
+  assert.deepEqual(calls, ["stop"]);
+});
+
+test("TC-DOWN4 a daemon that ignores the request gets SIGTERM, and one that ignores that is reported", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const killed = [];
+  let calls = 0;
+  const recovered = await runLifecycle(downCommand, config, {
+    sendCommand: async () => ({ delivered: false }),
+    waitLockGone: async () => (calls += 1) > 1,
+    kill: (pid) => killed.push(pid),
+  });
+  assert.equal(recovered.code, 0);
+  assert.equal(recovered.out, `stopped (pid ${process.pid})\n`);
+  assert.deepEqual(killed, [process.pid], "the timeout ends in SIGTERM, which the daemon flushes on");
+
+  const stubborn = await runLifecycle(downCommand, config, {
+    sendCommand: async () => ({ delivered: false }),
+    waitLockGone: async () => false,
+    kill: () => {},
+  });
+  assert.equal(stubborn.code, 1);
+  assert.equal(stubborn.out, `still running (pid ${process.pid})\n`);
+});
+
+test("TC-ST1 status reads the pid lock as process identity, and says what keeps it alive", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });
+  assert.equal(code, 0);
+  assert.equal(out, `running (pid ${process.pid})\nservice: none installed\n`);
+});
+
+test("TC-ST2 status when nothing runs answers not running, exit 1", async () => {
+  const config = makeConfig();
+  const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });
+  assert.equal(code, 1);
+  assert.equal(out, "not running\nservice: none installed\n");
+});
+
+test("TC-ST3 status names the supervisor and whether it is active", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const { code, out } = await runLifecycle(statusCommand, config, { service: lifecycleService({ installed: true, active: true }) });
+  assert.equal(code, 0);
+  assert.equal(out, `running (pid ${process.pid})\nservice: systemd, installed, active\n`);
 });

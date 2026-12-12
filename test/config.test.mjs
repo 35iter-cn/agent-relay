@@ -62,25 +62,20 @@ test("TC-CFG10 an empty relay section resolves to the shipped defaults", () => {
   const { options, problems } = resolveOptions({});
   assert.deepEqual(problems, []);
   assert.deepEqual(options, DEFAULTS);
-  assert.deepEqual(DEFAULTS.relay, {
-    timeZone: "",
-    restart: { unit: "agent-relay@%p" },
-  });
+  assert.deepEqual(DEFAULTS.relay, { timeZone: "" });
 });
 
 test("TC-CFG11 a configured key overrides only itself", () => {
-  const { options, problems } = resolveOptions({ restart: { unit: "relay@%p" } });
+  const { options, problems } = resolveOptions({ timeZone: "Asia/Shanghai" });
   assert.deepEqual(problems, []);
-  assert.equal(options.relay.restart.unit, "relay@%p");
-  assert.equal(options.relay.timeZone, DEFAULTS.relay.timeZone);
+  assert.equal(options.relay.timeZone, "Asia/Shanghai");
 });
 
 test("TC-CFG12 bad values, unknown keys and removed keys are refused with their key", () => {
   const cases = [
     [{ timeZone: 9 }, "relay.timeZone"],
     [{ timeZone: "Not/AZone" }, "relay.timeZone"],
-    [{ restart: { unit: "" } }, "relay.restart.unit"],
-    [{ restart: { unit: 5 } }, "relay.restart.unit"],
+    [{ restart: { unit: "agent-relay@%p" } }, "relay.restart.unit"],
     [{ turn: { roundMax: 1 } }, "relay.turn.roundMax"],
     [{ worker: { mode: "print" } }, "relay.worker.mode"],
     [{ worker: { steer: true } }, "relay.worker.steer"],
@@ -119,7 +114,14 @@ test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () 
   assert.equal(empty.config, null);
   const broken = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith("{oops") } });
   assert.match(broken.configProblem, /bad-config/);
-  assert.equal(broken.options.relay.restart.unit, "agent-relay@%p");
+});
+
+test("TC-CFG19 relay.restart.unit is retired: the reason names the generated unit, not a config edit", () => {
+  const { problems } = resolveOptions({ restart: { unit: "agent-relay@%p" } });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /^relay\.restart\.unit: 已移除/);
+  assert.match(problems[0], /service install/);
+  assert.match(problems[0], /bun scripts\/migrate-config\.mjs/);
 });
 
 test("TC-CFG14 platform sections are read whole, credentials included", () => {

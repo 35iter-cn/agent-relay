@@ -55,8 +55,8 @@ test("TC-MC5 retired relay keys are stripped and the surviving identity stays", 
     },
   };
   const removed = stripRetiredRelayKeys(config);
-  assert.deepEqual(removed.sort(), ["relay.pool.enabled", "relay.pool.maxSessions", "relay.restart.waitMs"]);
-  assert.deepEqual(config.relay, { timeZone: "Asia/Shanghai", restart: { unit: "relay@%p" } }, "timeZone and restart.unit survive");
+  assert.deepEqual(removed.sort(), ["relay.pool.enabled", "relay.pool.maxSessions", "relay.restart.unit", "relay.restart.waitMs"]);
+  assert.deepEqual(config.relay, { timeZone: "Asia/Shanghai" }, "only the identity key survives");
 });
 
 test("TC-MC6 migrateRelayConfig writes once and a dry run changes nothing", () => {

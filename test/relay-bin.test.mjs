@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ensureRelayShim, pathWith, relayBinDir } from "../src/shared/relay-bin.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "relay-bin-"));
@@ -29,4 +30,17 @@ test("TC-MB30 pathWith puts the shim first and never doubles a separator", () =>
   assert.equal(pathWith("/cfg/bin", "/usr/bin:/bin"), "/cfg/bin:/usr/bin:/bin");
   assert.equal(pathWith("/cfg/bin", ""), "/cfg/bin");
   assert.equal(pathWith(null, "/usr/bin"), "/usr/bin");
+});
+
+test("TC-MB31 the default shim path is this tree's own cli.mjs, pinned by the module, not argv", () => {
+  const configDir = tmp();
+  const savedArgv = process.argv[1];
+  process.argv[1] = "/somewhere/else/cli.mjs";
+  try {
+    ensureRelayShim({ configDir });
+  } finally {
+    process.argv[1] = savedArgv;
+  }
+  const expected = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.mjs");
+  assert.equal(readFileSync(join(relayBinDir(configDir), "agent-relay"), "utf8"), `#!/bin/sh\nexec ${process.execPath} ${expected} "$@"\n`);
 });
