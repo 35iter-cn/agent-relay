@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { basename } from "node:path";
-import { MAX_BYTES, mimeForExt } from "../platforms/shared/uploads.mjs";
+import { MAX_BYTES } from "../platforms/shared/uploads.mjs";
+import { mimeForExt } from "../shared/mime.mjs";
 
 export const MAX_MEDIA = 8;
 const LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;

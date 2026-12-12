@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import { extname } from "node:path";
 import { INTERACTION_REQUEST } from "../workers/contract.mjs";
-import { mimeForExt } from "../platforms/shared/uploads.mjs";
+import { mimeForExt } from "../shared/mime.mjs";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
