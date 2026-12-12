@@ -18,7 +18,7 @@ const ABORT_SETTLE_MS = 10_000;
  * shape expandAttachments produces (the source path is the carrier for other workers,
  * not part of the wire block).
  */
-function contentOf(text, images) {
+export function contentOf(text, images) {
   const content = [{ type: "text", text: String(text ?? "") }];
   for (const image of images ?? []) {
     content.push({ type: "image", data: image.data, mimeType: image.mimeType });

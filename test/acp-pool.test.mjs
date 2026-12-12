@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
 
-function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason = "end_turn", chunks = true } = {}) {
+function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason = "end_turn", chunks = true, steering = false } = {}) {
   const child = new EventEmitter();
   child.pid = 515151;
   child.stdout = new EventEmitter();
@@ -29,6 +29,7 @@ function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason =
                   loadSession: true,
                   sessionCapabilities: close ? { close: {} } : {},
                 },
+                ...(steering ? { _meta: { steering: { supported: true } } } : {}),
               },
             })}\n`,
           );
@@ -61,6 +62,8 @@ function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason =
             return;
           }
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason } })}\n`);
+        } else if (msg.method === "_session/steering") {
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { outcome: "injected" } })}\n`);
         } else if (msg.method === "session/close") {
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
         } else if (msg.method === "session/cancel") {
@@ -366,4 +369,43 @@ test("TC-AP22 a server request id that collides with a pending one is not read a
   const opened = await pool.open({ key: "k-collide" });
   assert.equal(opened.sessionId, "sess-1", "session/new resolves with its own result, not with the ask payload");
   assert.ok(child.written.some((m) => m.id != null && !m.method && m.result?.outcome === "chat_about_this"));
+});
+
+test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-img" });
+  const worker = pool.sessionWorker(sessionId, "k-img");
+  await worker.prompt({ text: "看图", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  const sent = child.written.find((msg) => msg.method === "session/prompt");
+  assert.deepEqual(sent.params.prompt, [
+    { type: "text", text: "看图" },
+    { type: "image", data: "aGk=", mimeType: "image/png" },
+  ]);
+});
+
+test("TC-AP24 a pooled steer carries image blocks into _session/steering", async () => {
+  const child = fakePoolChild({ steering: true, hold: true });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-steer-img" });
+  const worker = pool.sessionWorker(sessionId, "k-steer-img");
+  const running = worker.prompt({ text: "先答着" });
+  await new Promise((r) => setTimeout(r, 20));
+  const disposition = await worker.steer({ text: "补一句", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  assert.equal(disposition, "steered");
+  const sent = child.written.find((msg) => msg.method === "_session/steering");
+  assert.deepEqual(sent.params.prompt, [
+    { type: "text", text: "补一句" },
+    { type: "image", data: "aGk=", mimeType: "image/png" },
+  ]);
+  await worker.abort();
+  await running;
 });
