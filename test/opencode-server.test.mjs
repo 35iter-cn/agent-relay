@@ -206,7 +206,7 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
   }
 });
 
-test("TC-OS2 a prompt maps execution frames to one message_end with the last non-empty text", async () => {
+test("TC-OS2 a prompt maps execution frames to one message_end carrying every text block", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_2", "th-abc");
@@ -230,7 +230,7 @@ test("TC-OS2 a prompt maps execution frames to one message_end with the last non
     assert.equal(types.at(-1), "agent_settled");
     const end = events.find((record) => record.type === "message_end");
     assert.equal(end.message.role, "assistant");
-    assert.equal(end.message.content[0].text, "final answer");
+    assert.equal(end.message.content[0].text, "partial\n\nfinal answer", "both blocks survive, joined in arrival order");
     assert.equal(end.message.stopReason, "stop");
   } finally {
     await manager.close();
@@ -286,6 +286,36 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
     const tricky = "/tmp/relay/my image #100%.png";
     await facade.prompt({ text: "特殊路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
     assert.equal(fileURLToPath(server.state.prompts[4].files[0].uri), tricky);
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
+test("TC-OS22 an answer, a background-result continuation and a confirmation all survive one execution", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_22", "th-abc");
+  const events = [];
+  facade.onEvent((record) => events.push(record));
+  try {
+    await facade.state();
+    const answer = "回归范围：core.mjs 的 dispatch 与 job_attachments 两处，其余模块不受影响。";
+    const confirmation = "后台任务已完成，结果与上面的表一致。";
+    await facade.prompt({ text: "回归范围是什么？" });
+    server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_22" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", ordinal: 0, text: answer } });
+    // A tool call lands between the two blocks; it must not clear what accumulated.
+    server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_22", id: "toolu_1", name: "bash" } });
+    server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_22", id: "toolu_1" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", ordinal: 1, text: confirmation } });
+    server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_22" } });
+    await tick(40);
+
+    const ends = events.filter((record) => record.type === "message_end");
+    assert.equal(ends.length, 1, "one execution still posts one message");
+    assert.equal(ends[0].message.content[0].text, `${answer}\n\n${confirmation}`, "the answer and the confirmation both arrive");
+    assert.equal(ends[0].message.stopReason, "stop");
   } finally {
     await manager.close();
     server.stop();
