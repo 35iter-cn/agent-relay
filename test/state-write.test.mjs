@@ -200,7 +200,7 @@ test("TC-DB28 a follow-up without a conversation lands on its target round, and 
   assert.equal(loopRow.last_run_id, "intake-slack-r2");
 });
 
-test("TC-DB37 saveJob persists inbound attachments and load reads them back", () => {
+test("TC-DB38 saveJob persists inbound attachments and load reads them back", () => {
   const db = fresh();
   const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "看图", at: now });
   const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
