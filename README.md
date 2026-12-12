@@ -450,11 +450,18 @@ sends every text chunk first and the images after, and only the adapters that im
 
 ## Run
 
+bun is the prerequisite — `bin/agent-relay`'s shebang is `#!/usr/bin/env bun`, so a machine
+without bun cannot run the CLI at all.
+
 ```bash
-bun scripts/install.mjs            # link agent-relay into ~/.local/bin
-bun scripts/install.mjs --systemd  # also link the systemd template unit
-agent-relay serve
+bun add -g github:35iter-cn/agent-relay#<tag>   # install the package; public repo, no credentials
+agent-relay service install                     # write this platform's trigger (once)
+agent-relay up                                  # start the daemon
 ```
+
+`agent-relay up` is the idempotent start: with a trigger installed it starts the service,
+without one it detaches a serve of its own. `agent-relay serve` still runs in the
+foreground.
 
 Configuration lives in `~/.config/agent-relay/` (override the directory with
 `AGENT_RELAY_CONFIG_DIR`):
@@ -473,7 +480,7 @@ whole file; no other key is read.
 | top level | required | what it is |
 | --- | --- | --- |
 | `slack` | for the slack daemon | the Slack section below |
-| `relay` | no | deployment identity (display zone, systemd unit), table below |
+| `relay` | no | deployment identity (display zone), table below |
 
 `slack`:
 
@@ -526,7 +533,6 @@ no entry in the table is "the channel I talk in".
 | key | default | what it is |
 | --- | --- | --- |
 | `timeZone` | `""` | the zone cron, log days and upload folders are read in. `""` is this machine's zone; otherwise an IANA name such as `Asia/Shanghai` |
-| `restart.unit` | `agent-relay@%p` | the systemd unit a restart drives, `%p` being the platform |
 
 How the relay behaves is not a config key. Worker idle and synthetic settle, the
 conversation budget, parallel workers, the stall thresholds and watchdog cadence,
@@ -564,51 +570,33 @@ other's state. A stale pid file is reclaimed automatically.
 
 ## Upgrade
 
-Restart a running instance without killing the jobs that are still working:
+Upgrade is the package manager line plus one restart. There is no `update` or `rollback`
+command, and the trigger does not change across versions because the package directory
+carries none:
 
 ```bash
-git -C ~/code/agent-relay pull --ff-only
-bun scripts/install.mjs
+bun add -g github:35iter-cn/agent-relay#<new-tag>
 agent-relay restart
 ```
 
-`agent-relay restart` takes no platform: it sends one request to the daemon,
-which restarts itself once it has nothing `queued` or `running`
-and nothing whose `updatedAt` is inside the 15s settle window. The
-settle window exists because `applyWorkerResult()` saves the new status *before*
-awaiting the delivery: a job that finished mid-check is still a reply on its way
-out.
+`agent-relay restart` takes no platform: it sends one request to the running daemon, which
+exits 75 once it has nothing `queued` or `running` and nothing whose `updatedAt` is inside
+the 15s settle window. The trigger — systemd's `Restart=always`, launchd's `KeepAlive`, the
+logon task's restart-on-failure — pulls the new version back up. The settle window exists
+because `applyWorkerResult()` saves the new status *before* awaiting the delivery: a job
+that finished mid-check is still a reply on its way out.
 
-The wait defaults to no deadline (`--wait 0`); `--wait 30m` sets a positive deadline. A request with a deadline that never
-finds an idle daemon expires and restarts nothing; with no deadline it stays
-pending until the daemon is idle, a newer request replaces it, or someone cancels.
-A second request replaces the first — one slot, `seq` grows, and a
-request that arrives while a restart is already in flight becomes the next one.
+The wait defaults to no deadline (`--wait 0`); `--wait 30m` sets a positive deadline. A
+request with a deadline that never finds an idle daemon expires and restarts nothing; with
+no deadline it stays pending until the daemon is idle, a newer request replaces it, or
+someone cancels. A second request replaces the first — one slot, `seq` grows.
 
-The daemon that takes the request does not perform the restart itself: it spawns a
-one-shot `relay-restart-slack` unit that runs `agent-relay restart --execute`,
-which restarts `agent-relay@slack` and requires both `is-active` and a changed
-`MainPID` within 60s. On success the new instance posts
-`N1002` to the system group (request / waited / finished); `N1001` still only fires
-when the boot id changes (whole-machine reboot). A failed or expired restart posts
-`E6001` to the system group.
-
-Spawning that unit is confirmed, not assumed. `systemd-run` runs with `--no-block`
-and its own exit is awaited, bounded by 15s: exit 0 means
-systemd owns the job, anything else is reported as `could not start the restart
-unit` rather than printed as a restart that did not happen. The distinction is not
-academic — the caller can be a transient unit that exits immediately, and its cgroup
-takes an unanswered bus request with it. The daemon waits for the same exit and
-falls back to `systemctl --user restart` when the one-shot unit could not be
-registered.
-Everything the restart says is in the system group: `N1002` when a requested restart
-finishes, `N1001` on a new boot id, `E6001` for an expiry or a failed restart. Two
-message templates are left in `src/prompts/messages/`: the resume prompt the kernel
-prepends to a restarted round, and the one it sends when a terminal arrived with zero
-content frames and the round is asked to say the same thing again.
-
-`agent-relay-upgrade` and `scripts/relay-upgrade.sh` are gone as of this verb: one
-entry point, no shim.
+The new instance posts `N1002` to the system group when the requested restart finishes;
+`N1001` still only fires when the boot id changes (whole-machine reboot). An expiry posts
+`E6001`. Everything the restart says is in the system group. Two message templates are left
+in `src/prompts/messages/`: the resume prompt the kernel prepends to a restarted round, and
+the one it sends when a terminal arrived with zero content frames and the round is asked to
+say the same thing again.
 
 ## Privacy and retention
 

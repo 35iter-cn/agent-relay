@@ -42,7 +42,7 @@ Event subscriptions in the template match what `src/platforms/slack.mjs` listens
 7. **Channel.** For a public channel the bot is not in yet, either:
    - post `@bot` and confirm Slackbot’s “Add them”, or
    - `conversations.join` with the bot token (needs `channels:join` from the template).
-8. **Restart.** `agent-relay restart` (or `systemctl --user restart 'agent-relay@slack'`). Journal should show `socket-hello <id>` for every configured bot.
+8. **Restart.** `agent-relay restart` — the daemon exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
 
 ## Updating an existing app

@@ -61,22 +61,22 @@ part of `bun test`, because it takes seconds instead of milliseconds.
 
 ## Deploying
 
-Code changes do nothing until the daemon restarts:
+The daemon runs from an installed package, not a checkout, and bun is the prerequisite:
+`bin/agent-relay`'s shebang is `#!/usr/bin/env bun`, so a machine without bun cannot run
+it at all.
 
 ```bash
-git -C ~/code/agent-relay pull --ff-only
-bun install --frozen-lockfile
-agent-relay restart
+bun add -g github:35iter-cn/agent-relay#<tag>   # the package; public repo, no credentials
+agent-relay service install                     # write this platform's trigger (once)
+agent-relay restart                             # after an upgrade, the trigger pulls the new code in
 ```
 
-The install comes before the restart, and the order is load-bearing: `pull` lands
-`package.json` and `bun.lock`, and a daemon that starts before `node_modules` matches
-cannot resolve a runtime dependency — systemd retries a boot that cannot succeed.
-
-`agent-relay restart` sends one request to the daemon; it waits until it
-has nothing queued or running, so the turn that asked for the restart finishes first.
-`--wait 0` waits with no deadline; a second request replaces the first. The restart
-itself kills that platform's sessions, new messages included, until it is back.
+`service install` writes the trigger — a systemd user unit, a LaunchAgent, or a logon
+task — with `ExecStart` = `[bun, the package's cli.mjs, serve]`. It never guesses a PATH
+and never writes a checkout path. `agent-relay restart` asks the running daemon to exit
+75 once its rounds are done; the trigger pulls the new version back up. The upgrade is the
+package manager line plus one `restart` — there is no `update` or `rollback` command, and
+the trigger does not change across versions because the package directory carries none.
 
 ## Where things live
 
