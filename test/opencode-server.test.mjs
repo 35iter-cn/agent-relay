@@ -264,6 +264,30 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
   }
 });
 
+test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_21", "th-abc");
+  try {
+    await facade.state();
+    const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
+    await facade.prompt({ text: "看图", images });
+    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "看图", files: [{ uri: "file:///tmp/relay/a.png" }] });
+    // No execution frame has settled, so promptBusy is still true: steer takes the steer path.
+    await facade.steer({ text: "补一句", images });
+    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "补一句", files: [{ uri: "file:///tmp/relay/a.png" }], delivery: "steer" });
+    // An image without a path falls back to its data: URI — nothing is dropped.
+    await facade.prompt({ text: "无路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+    assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "无路径", files: [{ uri: "data:image/png;base64,aGk=" }] });
+    // Without images the body shape is unchanged — no files key.
+    await facade.prompt({ text: "plain" });
+    assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
 test("TC-OS6 child and unknown session events never reach a facade", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
