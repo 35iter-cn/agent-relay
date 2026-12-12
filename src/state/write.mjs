@@ -174,6 +174,14 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
     for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
   }
+  // 入站附件：整段重写，与 job_parts 同形。mime 不落库（表里没有这一列）——
+  // 读回时 kind=image 加扩展名就够重建（expandAttachments 会推）。
+  db.query("DELETE FROM job_attachments WHERE job_id = ?").run(id);
+  const insertAttachment = db.prepare("INSERT INTO job_attachments (job_id,seq,kind,path,name) VALUES (?,?,?,?,?)");
+  (Array.isArray(inbound.attachments) ? inbound.attachments : []).forEach((file, seq) => {
+    if (!file?.path) return;
+    insertAttachment.run(id, seq, opt(file.kind), String(file.path), opt(file.name));
+  });
   // 一轮里插进来的话：整段重写。一次 steer 只有个位数行，DELETE + INSERT 比按 seq
   // 比对简单，也不会留下上一轮写完就再没人碰的残行。`job-` 前缀在这里已经被拆掉。
   db.query("DELETE FROM job_steers WHERE job_id = ?").run(id);
