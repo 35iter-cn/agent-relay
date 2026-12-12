@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "./shared/log.mjs";
 import { DEFAULT_WORKER_BIN } from "./shared/limits.mjs";
@@ -8,7 +8,8 @@ import { configureTimeZone } from "./shared/time.mjs";
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_FILE = "config.json";
-export const MIGRATE_CONFIG_COMMAND = "bun scripts/migrate-config.mjs";
+export const MIGRATE_CONFIG_COMMAND = `bun ${resolve(SRC_DIR, "..", "scripts", "migrate-config.mjs")}`;
+export const MIGRATE_STATE_COMMAND = `bun ${resolve(SRC_DIR, "..", "scripts", "migrate-state-sqlite.mjs")}`;
 
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
 export const PLATFORM = "slack";
@@ -19,7 +20,6 @@ export const PLATFORM = "slack";
 export const DEFAULTS = {
   relay: {
     timeZone: "",
-    restart: { unit: "agent-relay@%p" },
   },
 };
 
@@ -52,6 +52,7 @@ export const RETIRED_KEYS = {
   "restart.settleMs": "重启的静默窗口固定为 15s",
   "restart.healthMs": "重启的健康检查固定为 60s",
   "restart.spawnMs": "重启单元的注册超时固定为 15s",
+  "restart.unit": "触发器单元由 service install 按 selfCommand() 生成，不再有可配的单元名",
   "pool.enabled": "ACP 池是 grok 的唯一行为（常开）",
   "pool.maxSessions": "池会话上限固定为 3",
   "pool.maxAgeMs": "池回收年龄固定为 4h",
@@ -90,7 +91,7 @@ export function resolveOptions(section = {}) {
     return { options: DEFAULTS, problems: ["relay: expected an object"] };
   }
   const problems = [];
-  const options = { relay: { timeZone: DEFAULTS.relay.timeZone, restart: { ...DEFAULTS.relay.restart } } };
+  const options = { relay: { timeZone: DEFAULTS.relay.timeZone } };
   for (const [path, value] of Object.entries(flatten(section ?? {}))) {
     if (Object.hasOwn(RETIRED_KEYS, path)) {
       problems.push(`relay.${path}: 已移除（${RETIRED_KEYS[path]}）；运行 ${MIGRATE_CONFIG_COMMAND} 清理 config.json`);
@@ -101,14 +102,6 @@ export function resolveOptions(section = {}) {
         problems.push(`relay.timeZone: expected "" or an IANA zone name, got ${JSON.stringify(value)}`);
       } else {
         options.relay.timeZone = value;
-      }
-      continue;
-    }
-    if (path === "restart.unit") {
-      if (typeof value !== "string" || !value.trim()) {
-        problems.push(`relay.restart.unit: expected a non-empty string, got ${JSON.stringify(value)}`);
-      } else {
-        options.relay.restart.unit = value;
       }
       continue;
     }

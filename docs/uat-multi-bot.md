@@ -12,8 +12,8 @@
 ### 0.1 daemon
 
 ```bash
-systemctl --user is-active agent-relay@slack
-journalctl --user -u agent-relay@slack --since '-5 min' --no-pager | grep -E 'socket-hello|error' | tail
+systemctl --user is-active agent-relay.service
+journalctl --user -u agent-relay.service --since '-5 min' --no-pager | grep -E 'socket-hello|error' | tail
 ps -eo pid,lstart,args | grep '[c]li.mjs serve'
 ```
 
@@ -161,11 +161,11 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 cp ~/.config/agent-relay/config.json ~/.config/agent-relay/config.json.uat.bak
 
 # 2. 写 drop-in（%h 是 home；路径不要带空格）
-mkdir -p ~/.config/systemd/user/agent-relay@<platform>.service.d
-cat > ~/.config/systemd/user/agent-relay@<platform>.service.d/uat.conf <<'UNIT'
+mkdir -p ~/.config/systemd/user/agent-relay.service.d
+cat > ~/.config/systemd/user/agent-relay.service.d/uat.conf <<'UNIT'
 [Service]
 ExecStart=
-ExecStart=%h/.bun/bin/bun <worktree>/src/cli.mjs serve <platform>
+ExecStart=%h/.bun/bin/bun <worktree>/src/cli.mjs serve
 UNIT
 
 # 3. 池化与短超时是常量，不是 config.json 键（retired key 会让 daemon 起不来）。
@@ -189,11 +189,11 @@ systemctl --user daemon-reload
 ### 6.2 恢复
 
 ```bash
-rm -f ~/.config/systemd/user/agent-relay@<platform>.service.d/uat.conf
+rm -f ~/.config/systemd/user/agent-relay.service.d/uat.conf
 cp ~/.config/agent-relay/config.json.uat.bak ~/.config/agent-relay/config.json
 systemctl --user stop uat-boot.timer uat-watchdog.timer
 systemctl --user daemon-reload
-systemctl --user restart agent-relay@<platform>
+systemctl --user restart agent-relay.service
 # 验证：ps 回主检出、四个 bot 各一条 socket-hello、PATH shim 指回主检出
 ```
 

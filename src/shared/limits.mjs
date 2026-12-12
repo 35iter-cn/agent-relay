@@ -46,12 +46,18 @@ export const LOOP_RENOTICE_MS = 2 * 3_600_000;
 export const LOOP_NOTICE_MAX = 3;
 export const LOOP_PARK_MS = 6 * 3_600_000;
 
-/** Restart: no deadline by default, quiet window, health check, unit spawn timeout. */
+/** Restart: no deadline by default; the quiet window after the last finished round. */
 export const RESTART_WAIT_MS = 0;
 export const RESTART_SETTLE_MS = 15_000;
-export const RESTART_HEALTH_MS = 60_000;
-export const RESTART_SPAWN_MS = 15_000;
-export const DEFAULT_RESTART_UNIT = "agent-relay@%p";
+/**
+ * The one cross-platform restart contract: a daemon that was asked to restart exits
+ * with this code once it has flushed. systemd's Restart=always, launchd's KeepAlive
+ * and Task Scheduler's restart-on-failure all pull it back up; a plain exit 0 is not
+ * pulled up by Task Scheduler, which is why `down` without a supervisor exits 0.
+ */
+export const RESTART_EXIT_CODE = 75;
+/** The stopping daemon waits this long before exiting, so the request's receipt lands. */
+export const RESTART_EXIT_DELAY_MS = 500;
 
 /**
  * ACP session pool (grok). Pooling is the only grok mode this deployment runs;

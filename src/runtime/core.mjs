@@ -8,7 +8,6 @@ import { appendDailyJsonl, createLog } from "../shared/log.mjs";
 import {
   BUDGET_GRACE_MS,
   CONVERSATION_RELOAD_IDLE_MS,
-  DEFAULT_RESTART_UNIT,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
@@ -18,9 +17,9 @@ import {
   POOL_FIRST_FRAME_MS,
   POOL_MAX_AGE_MS,
   POOL_MAX_SESSIONS,
-  RESTART_HEALTH_MS,
+  RESTART_EXIT_CODE,
+  RESTART_EXIT_DELAY_MS,
   RESTART_SETTLE_MS,
-  RESTART_SPAWN_MS,
   RESTART_WAIT_MS,
   ROUND_MAX_MS,
   STALL_CHECK_MS,
@@ -35,7 +34,6 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
 import { pruneState, pruneStateDb } from "../state/prune.mjs";
 import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
-import { spawnDetachedRestart } from "../restart/execute.mjs";
 import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
 import { readProcStartTicks } from "../jobs/lease.mjs";
 import { DELIVERY_RETRY_INTERVAL_MS, DELIVERY_RETRY_WINDOW_MS, MEDIA_RETRY_INTERVAL_MS, MEDIA_RETRY_WINDOW_MS, deliveryError, hashOf, isRetryable, planParts } from "../jobs/delivery.mjs";
@@ -117,7 +115,7 @@ export function createCore({ adapter, config, deps = {} }) {
   });
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
-  const configuredRestartUnit = config.options?.relay?.restart?.unit ?? DEFAULT_RESTART_UNIT;
+  const exitProcess = deps.exit ?? ((code) => process.exit(code));
   const timings = {
     stallMs: STALL_SILENCE_MS,
     toolStallMs: STALL_TOOL_MS,
@@ -134,9 +132,6 @@ export function createCore({ adapter, config, deps = {} }) {
   const restartOpts = {
     waitMs: RESTART_WAIT_MS,
     settleMs: RESTART_SETTLE_MS,
-    healthMs: RESTART_HEALTH_MS,
-    spawnMs: RESTART_SPAWN_MS,
-    unit: configuredRestartUnit,
     ...(deps.restart ?? {}),
   };
   const poolOpts = {
@@ -669,10 +664,6 @@ export function createCore({ adapter, config, deps = {} }) {
 
   // A restart is a request the platform records, not a shell command: the daemon
   // knows when its own rounds are done, and the new instance closes the loop.
-  function restartUnit() {
-    return String(restartOpts.unit ?? "agent-relay@%p").replace("%p", adapter.name);
-  }
-
   function busyCounts() {
     let running = 0;
     let queued = 0;
@@ -747,16 +738,6 @@ export function createCore({ adapter, config, deps = {} }) {
     return { request: req.seq, outcome: "cancelled" };
   }
 
-  async function spawnRestartUnit(request) {
-    return spawnDetachedRestart({
-      unit: restartUnit(),
-      request,
-      spawn,
-      log,
-      exitMs: restartOpts.spawnMs,
-    });
-  }
-
   async function checkRestart() {
     const req = state.restart;
     if (!req || req.status !== "pending") return null;
@@ -778,21 +759,17 @@ export function createCore({ adapter, config, deps = {} }) {
     req.waitedMs = at - Date.parse(req.requestedAt);
     req.finishedJobs = finishedSince(req.requestedAt);
     save();
-    // The unit this spawns is about to take this process down: the request's state has
-    // to be on disk before it is, or the next instance restarts all over again.
+    // The exit is about to take this process down: the request's state has to be on
+    // disk before it is, or the next instance restarts all over again.
     flush();
     appendLog({ event: "restart-stopping", request: req.seq, waitedMs: req.waitedMs, finished: req.finishedJobs });
-    if (!(await spawnRestartUnit(req.seq))) {
-      // No systemd-run: restart anyway, but nothing is left to report the health check.
-      appendLog({ event: "restart-fallback", request: req.seq });
-      try {
-        const child = spawn("systemctl", ["--user", "restart", restartUnit(adapter.name)], { detached: true, stdio: "ignore" });
-        if (typeof child?.on === "function") child.on("error", (error) => log("warn", "restart-fallback", String(error?.message ?? error)));
-        child?.unref?.();
-      } catch (error) {
-        log("warn", "restart-fallback", String(error?.message ?? error));
-      }
-    }
+    // 75 is the one cross-platform contract: systemd's Restart=always, launchd's
+    // KeepAlive and Task Scheduler's restart-on-failure all pull the daemon back up.
+    // Without a supervisor nobody does — that is what `up` is for.
+    setTimeout(() => {
+      appendLog({ event: "restart-exit", request: req.seq });
+      exitProcess(RESTART_EXIT_CODE);
+    }, RESTART_EXIT_DELAY_MS).unref();
     return "stopping";
   }
 
@@ -907,6 +884,8 @@ export function createCore({ adapter, config, deps = {} }) {
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "restart-status") {
           result = { ok: true, restart: state.restart ?? null };
+        } else if (command.op === "stop") {
+          result = { ok: true };
         } else if (command.op === "redeliver") {
           const outcome = await redeliver(command);
           appendLog({ event: "command-redeliver", ...outcome });
@@ -936,6 +915,13 @@ export function createCore({ adapter, config, deps = {} }) {
         writeFileSync(`${file}.result`, JSON.stringify(result), { mode: 0o600 });
       } catch (error) {
         log("warn", "command-result", String(error?.message ?? error));
+      }
+      if (command.op === "stop") {
+        // `down` without a supervisor: the receipt is on disk and the state is
+        // flushed, so the daemon leaves through the front door. Exit 0 — no
+        // supervisor pulls a plain exit up, and nothing should.
+        flush();
+        exitProcess(0);
       }
     }
     return handled;
@@ -1816,7 +1802,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function workerEnv(key, chain, botId, inbound, identity = {}) {
     const env = {
       ...process.env,
-      PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
+      PATH: pathWith(ensureRelayShim({ configDir: config.configDir }), process.env.PATH),
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
       ...(inbound?.channel ? { AGENT_RELAY_CHANNEL: String(inbound.channel) } : {}),

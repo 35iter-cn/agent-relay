@@ -1,0 +1,41 @@
+import { renderHelp } from "../help.mjs";
+
+export const SERVICE_VERBS = [
+  {
+    verb: "install",
+    usage: "service install",
+    detail: [
+      "write this platform's trigger so the supervisor runs the daemon and pulls it back after a restart",
+      "Linux: a systemd user unit; macOS: a LaunchAgent plist; Windows: a logon scheduled task",
+      "Linux runs the daemon through your login shell ($SHELL -lc 'exec …'), so workers get the PATH your shell configures",
+      "no usable $SHELL (unknown shell or a path with whitespace): ExecStart is the direct [bun, cli.mjs, serve]",
+      "a login shell reads ~/.profile, not ~/.bashrc: bash keeps PATH in ~/.profile, fish in config.fish",
+      "refuses when a drop-in already overrides ExecStart, or when there is no supervisor (no-supervisor)",
+      "reports a legacy `agent-relay@<platform>.service` still enabled — both triggers would race for the pid lock",
+    ],
+    example: "service install",
+  },
+  { verb: "uninstall", usage: "service uninstall", detail: ["remove the trigger; the daemon is left as it is"] },
+  { verb: "status", usage: "service status", detail: ["what is written and whether the supervisor has it running"] },
+];
+
+const SECTIONS = [
+  {
+    heading: "restart",
+    lines: [
+      "the daemon exits 75 when asked to restart; the trigger pulls it back",
+      "systemd Restart=always, launchd KeepAlive, Task Scheduler restart-on-failure all do this",
+      "a plain exit 0 is not pulled up by Task Scheduler, which is why `down` without a trigger exits 0",
+    ],
+  },
+  { heading: "exit", lines: ["0 installed / uninstalled / reported | 3 refused: no-supervisor or a drop-in override"] },
+];
+
+const SUMMARY = [
+  "the supervisor that keeps the daemon alive, one trigger per platform",
+  "install writes it, restart relies on it, status reports it",
+];
+
+export function serviceHelp() {
+  return renderHelp({ title: "agent-relay service — the trigger that keeps the daemon alive", summary: SUMMARY, verbs: SERVICE_VERBS, sections: SECTIONS });
+}

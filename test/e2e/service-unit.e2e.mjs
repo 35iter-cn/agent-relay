@@ -1,0 +1,58 @@
+#!/usr/bin/env bun
+// 触发器是这台机器认的文本，不是我们自说自话的字符串：把生成的 unit 交给系统的
+// 解析器，能过才算写对了。装好的触发器没人验证过，正是「装完起不来」的来源。
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const { systemdUnit } = await import("../../src/service/systemd.mjs");
+const { launchdPlist } = await import("../../src/service/launchd.mjs");
+
+const failures = [];
+function check(name, ok, detail = "") {
+  if (ok) {
+    process.stdout.write(`ok ${name}\n`);
+    return;
+  }
+  failures.push(name);
+  process.stdout.write(`FAIL ${name}${detail ? ` — ${detail}` : ""}\n`);
+}
+
+const CLI = join(import.meta.dir, "..", "..", "src", "cli.mjs");
+const dir = mkdtempSync(join(tmpdir(), "relay-unit-e2e-"));
+
+function parse(file, args) {
+  const res = spawnSync(args[0], [...args.slice(1), file], { encoding: "utf8" });
+  return { code: res.status, out: `${res.stdout ?? ""}${res.stderr ?? ""}` };
+}
+
+if (process.platform === "linux" && existsSync("/run/systemd/system")) {
+  const unit = join(dir, "agent-relay.service");
+  writeFileSync(unit, systemdUnit({ execPath: process.execPath, cliPath: CLI }));
+  const real = parse(unit, ["systemd-analyze", "verify"]);
+  check("systemd accepts the generated unit", real.code === 0 && !/Failed to/.test(real.out), real.out.trim());
+
+  const broken = join(dir, "agent-relay-broken.service");
+  writeFileSync(broken, systemdUnit({ execPath: process.execPath, cliPath: CLI }).replace("Restart=always", "Restart=alwayz"));
+  const wrong = parse(broken, ["systemd-analyze", "verify"]);
+  check("the same check rejects a unit with a bad directive value", /Failed to/.test(wrong.out), wrong.out.trim());
+} else {
+  process.stdout.write("skip systemd unit: no systemd on this machine\n");
+}
+
+if (process.platform === "darwin") {
+  const plist = join(dir, "agent-relay.plist");
+  writeFileSync(plist, launchdPlist({ execPath: "/opt/homebrew/bin/bun", cliPath: CLI }));
+  const lint = parse(plist, ["plutil", "-lint"]);
+  check("launchd accepts the generated plist", lint.code === 0 && /OK/.test(lint.out), lint.out.trim());
+} else {
+  process.stdout.write("skip launchd plist: not macOS\n");
+}
+
+if (failures.length) {
+  process.stderr.write(`\n${failures.length} failure(s)\n`);
+  process.exit(1);
+}
+process.stdout.write("\nservice unit e2e ok\n");
+process.exit(0);

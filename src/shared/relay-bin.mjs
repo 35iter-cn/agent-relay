@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { selfCommand } from "./self.mjs";
 
 /**
  * The daemon must hand its workers its own CLI, not whatever `agent-relay` PATH happens
@@ -11,11 +12,12 @@ export function relayBinDir(configDir) {
   return join(configDir, "bin");
 }
 
-export function ensureRelayShim({ configDir, cliPath = process.argv[1], execPath = process.execPath, binName = "agent-relay" } = {}) {
+export function ensureRelayShim({ configDir, cliPath, execPath = process.execPath, binName = "agent-relay" } = {}) {
   const dir = relayBinDir(configDir);
-  if (!configDir || !cliPath) return null;
+  if (!configDir) return null;
+  const [exec, script] = selfCommand({ execPath, cliPath });
   const file = join(dir, binName);
-  const body = `#!/bin/sh\nexec ${execPath} ${cliPath} "$@"\n`;
+  const body = `#!/bin/sh\nexec ${exec} ${script} "$@"\n`;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   let current = null;
   try {
