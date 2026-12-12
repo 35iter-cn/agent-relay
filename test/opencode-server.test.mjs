@@ -205,7 +205,7 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
   }
 });
 
-test("TC-OS2 a prompt maps execution frames to one message_end with the last non-empty text", async () => {
+test("TC-OS2 a prompt maps execution frames to one message_end carrying every text block", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_2", "th-abc");
@@ -229,7 +229,7 @@ test("TC-OS2 a prompt maps execution frames to one message_end with the last non
     assert.equal(types.at(-1), "agent_settled");
     const end = events.find((record) => record.type === "message_end");
     assert.equal(end.message.role, "assistant");
-    assert.equal(end.message.content[0].text, "final answer");
+    assert.equal(end.message.content[0].text, "partial\n\nfinal answer", "both blocks survive, joined in arrival order");
     assert.equal(end.message.stopReason, "stop");
   } finally {
     await manager.close();
@@ -258,6 +258,60 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
     const ends = events.filter((record) => record.type === "message_end");
     assert.equal(ends.length, 1, "the replay is dropped by assistantMessageID");
     assert.equal(ends[0].message.content[0].text, "once");
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
+test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_21", "th-abc");
+  try {
+    await facade.state();
+    const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
+    await facade.prompt({ text: "看图", images });
+    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "看图", files: [{ uri: "file:///tmp/relay/a.png" }] });
+    // No execution frame has settled, so promptBusy is still true: steer takes the steer path.
+    await facade.steer({ text: "补一句", images });
+    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "补一句", files: [{ uri: "file:///tmp/relay/a.png" }], delivery: "steer" });
+    // An image without a path falls back to its data: URI — nothing is dropped.
+    await facade.prompt({ text: "无路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+    assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "无路径", files: [{ uri: "data:image/png;base64,aGk=" }] });
+    // Without images the body shape is unchanged — no files key.
+    await facade.prompt({ text: "plain" });
+    assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
+test("TC-OS22 an answer, a background-result continuation and a confirmation all survive one execution", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_22", "th-abc");
+  const events = [];
+  facade.onEvent((record) => events.push(record));
+  try {
+    await facade.state();
+    const answer = "回归范围：core.mjs 的 dispatch 与 job_attachments 两处，其余模块不受影响。";
+    const confirmation = "后台任务已完成，结果与上面的表一致。";
+    await facade.prompt({ text: "回归范围是什么？" });
+    server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_22" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", ordinal: 0, text: answer } });
+    // A tool call lands between the two blocks; it must not clear what accumulated.
+    server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_22", id: "toolu_1", name: "bash" } });
+    server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_22", id: "toolu_1" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", ordinal: 1, text: confirmation } });
+    server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_22" } });
+    await tick(40);
+
+    const ends = events.filter((record) => record.type === "message_end");
+    assert.equal(ends.length, 1, "one execution still posts one message");
+    assert.equal(ends[0].message.content[0].text, `${answer}\n\n${confirmation}`, "the answer and the confirmation both arrive");
+    assert.equal(ends[0].message.stopReason, "stop");
   } finally {
     await manager.close();
     server.stop();

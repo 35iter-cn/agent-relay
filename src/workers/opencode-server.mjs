@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
  * - stdout: `server listening on http://127.0.0.1:PORT` and `server password <secret>`
  * - auth: HTTP Basic, user `opencode`, that password
  * - `POST /api/session` `{id?, title?}` — omit `id` to let OpenCode mint one; supply `id` to resume
- * - `POST /api/session/{id}/prompt` `{text, delivery?}`, `POST .../interrupt`
+ * - `POST /api/session/{id}/prompt` `{text, files?, delivery?}`, `POST .../interrupt`
  * - `GET /api/event`: `data: {"type":"…","data":{…}}` frames
  */
 
@@ -24,6 +24,17 @@ const ABORT_SETTLE_MS = 10_000;
 const ACTIVITY_THROTTLE_MS = 2_000;
 const SEEN_CAP = 4_000;
 const STOP_GRACE_MS = 5_000;
+
+/**
+ * The server takes `files: [{ uri }]`, not base64 image blocks. The relay lands
+ * attachments on the same host, so a `file://` path is the carrier; an image without
+ * a path falls back to its `data:` URI. Nothing is dropped.
+ */
+function filesOf(images) {
+  return (images ?? []).map((image) => ({
+    uri: image.path ? `file://${image.path}` : `data:${image.mimeType};base64,${image.data}`,
+  }));
+}
 
 /** Events that mean "the turn is alive", never answer text. */
 const ACTIVITY_TYPES = new Set([
@@ -210,7 +221,7 @@ export function createOpencodeServerManager({
 
   function beginTurn(state, emitStart) {
     if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, text: "", messageId: null };
+    if (!state.turn) state.turn = { started: false, settled: false, texts: [], messageId: null };
     state.executing = true;
     touch(state);
     if (!state.turn.started) {
@@ -220,8 +231,10 @@ export function createOpencodeServerManager({
   }
 
   /**
-   * One message_end per execution, carrying the last non-empty `session.text.ended`.
-   * `assistantMessageID` is the dedupe key: a replay never emits a second frame.
+   * One message_end per execution, carrying every non-empty `session.text.ended` block,
+   * joined in arrival order: an execution that answers first and confirms after a
+   * background result loses neither. `assistantMessageID` (the last block's) is the
+   * dedupe key: a replay never emits a second frame.
    */
   function finishTurn(state, reason) {
     const turn = state.turn;
@@ -235,7 +248,8 @@ export function createOpencodeServerManager({
       return;
     }
     turn.settled = true;
-    if (turn.text) {
+    const text = turn.texts.join("\n\n");
+    if (text) {
       if (!remember(state, turn.messageId)) {
         // A replay of an already-emitted message must not settle a newer turn either.
         settleWaiters(state);
@@ -244,7 +258,7 @@ export function createOpencodeServerManager({
       }
       emitFor(state, {
         type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text: turn.text }], stopReason: reason },
+        message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
       });
     }
     emitFor(state, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
@@ -271,7 +285,7 @@ export function createOpencodeServerManager({
       beginTurn(state, false);
       const text = typeof data.text === "string" ? data.text : "";
       if (text.trim()) {
-        state.turn.text = text;
+        state.turn.texts.push(text);
         if (data.assistantMessageID) state.turn.messageId = String(data.assistantMessageID);
       }
       touch(state, { activity: true });
@@ -716,7 +730,7 @@ export function createOpencodeServerManager({
           pendingMessageCount: 0,
         };
       },
-      prompt: async ({ text }) => {
+      prompt: async ({ text, images }) => {
         await readyFor();
         const state = live();
         state.promptBusy = true;
@@ -724,8 +738,11 @@ export function createOpencodeServerManager({
         state.turn = null;
         touch(state);
         emitFor(state, { type: "turn_waiting" });
+        const body = { text: String(text ?? "") };
+        const files = filesOf(images);
+        if (files.length) body.files = files;
         try {
-          await request("POST", `/api/session/${resolvedId}/prompt`, { text: String(text ?? "") });
+          await request("POST", `/api/session/${resolvedId}/prompt`, body);
         } catch (error) {
           state.promptBusy = false;
           state.executing = false;
@@ -733,10 +750,12 @@ export function createOpencodeServerManager({
         }
         return "started";
       },
-      steer: async ({ text }) => {
+      steer: async ({ text, images }) => {
         await readyFor();
         const state = live();
         const body = { text: String(text ?? "") };
+        const files = filesOf(images);
+        if (files.length) body.files = files;
         if (!state.promptBusy && !state.executing) {
           await request("POST", `/api/session/${resolvedId}/prompt`, body);
           return "started";

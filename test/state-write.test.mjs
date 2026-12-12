@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/state/db.mjs";
+import { loadState } from "../src/state/load.mjs";
 import { conversationFor } from "../src/state/queries.mjs";
 import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/state/write.mjs";
 
@@ -197,4 +198,44 @@ test("TC-DB28 a follow-up without a conversation lands on its target round, and 
   const loopRow = db.query("SELECT last_round, last_run_id FROM loops WHERE id = 'intake-slack'").get();
   assert.equal(loopRow.last_round, 2, "ensureLoop 之后每轮都要推进计数");
   assert.equal(loopRow.last_run_id, "intake-slack-r2");
+});
+
+test("TC-DB37 saveJob persists inbound attachments and load reads them back", () => {
+  const db = fresh();
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "看图", at: now });
+  const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
+  const job = {
+    id: "job-37",
+    kind: "conversation",
+    status: "queued",
+    createdAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    inbound: {
+      text: "看图", rootText: "看图", dedupeId: "pi:37", channel: "C0", thread: "1796633842.660939", botId: "pi",
+      attachments: [
+        { kind: "image", path: "/tmp/uploads/a.png", name: "a.png", mime: "image/png" },
+        { kind: "file", path: "/tmp/uploads/b.pdf", name: "b.pdf", mime: "application/pdf" },
+      ],
+    },
+  };
+  assert.equal(saveJob(db, job, { conversationId: cid }), 37);
+  const rows = db.query("SELECT seq, kind, path, name FROM job_attachments WHERE job_id = 37 ORDER BY seq").all();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].kind, "image");
+  assert.equal(rows[0].path, "/tmp/uploads/a.png");
+  assert.equal(rows[0].name, "a.png");
+  assert.equal(rows[1].kind, "file");
+  assert.equal(rows[1].name, "b.pdf");
+
+  // 读回：重启重建 job，附件还在。mime 不落库，kind 与路径足够重建。
+  const state = loadState(db);
+  const restored = state.jobs["job-37"];
+  assert.deepEqual(restored.inbound.attachments.map((a) => ({ kind: a.kind, path: a.path, name: a.name })), [
+    { kind: "image", path: "/tmp/uploads/a.png", name: "a.png" },
+    { kind: "file", path: "/tmp/uploads/b.pdf", name: "b.pdf" },
+  ]);
+
+  // 再存一次不会多出重复行。
+  saveJob(db, job, { conversationId: cid });
+  assert.equal(db.query("SELECT count(*) c FROM job_attachments WHERE job_id = 37").get().c, 2);
 });
