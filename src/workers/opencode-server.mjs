@@ -221,7 +221,7 @@ export function createOpencodeServerManager({
 
   function beginTurn(state, emitStart) {
     if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, text: "", messageId: null };
+    if (!state.turn) state.turn = { started: false, settled: false, texts: [], messageId: null };
     state.executing = true;
     touch(state);
     if (!state.turn.started) {
@@ -231,8 +231,10 @@ export function createOpencodeServerManager({
   }
 
   /**
-   * One message_end per execution, carrying the last non-empty `session.text.ended`.
-   * `assistantMessageID` is the dedupe key: a replay never emits a second frame.
+   * One message_end per execution, carrying every non-empty `session.text.ended` block,
+   * joined in arrival order: an execution that answers first and confirms after a
+   * background result loses neither. `assistantMessageID` (the last block's) is the
+   * dedupe key: a replay never emits a second frame.
    */
   function finishTurn(state, reason) {
     const turn = state.turn;
@@ -246,7 +248,8 @@ export function createOpencodeServerManager({
       return;
     }
     turn.settled = true;
-    if (turn.text) {
+    const text = turn.texts.join("\n\n");
+    if (text) {
       if (!remember(state, turn.messageId)) {
         // A replay of an already-emitted message must not settle a newer turn either.
         settleWaiters(state);
@@ -255,7 +258,7 @@ export function createOpencodeServerManager({
       }
       emitFor(state, {
         type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text: turn.text }], stopReason: reason },
+        message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
       });
     }
     emitFor(state, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
@@ -282,7 +285,7 @@ export function createOpencodeServerManager({
       beginTurn(state, false);
       const text = typeof data.text === "string" ? data.text : "";
       if (text.trim()) {
-        state.turn.text = text;
+        state.turn.texts.push(text);
         if (data.assistantMessageID) state.turn.messageId = String(data.assistantMessageID);
       }
       touch(state, { activity: true });
