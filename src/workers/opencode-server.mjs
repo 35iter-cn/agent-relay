@@ -222,7 +222,7 @@ export function createOpencodeServerManager({
 
   function beginTurn(state, emitStart) {
     if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, text: "", messageId: null };
+    if (!state.turn) state.turn = { started: false, settled: false, texts: new Map(), messageId: null, seq: 0 };
     state.executing = true;
     touch(state);
     if (!state.turn.started) {
@@ -232,8 +232,12 @@ export function createOpencodeServerManager({
   }
 
   /**
-   * One message_end per execution, carrying the last non-empty `session.text.ended`.
-   * `assistantMessageID` is the dedupe key: a replay never emits a second frame.
+   * One message_end per execution, carrying every non-empty `session.text.ended` block,
+   * joined in arrival order: an execution that answers first and confirms after a
+   * background result loses neither. Blocks accumulate under their own identity
+   * (assistantMessageID + ordinal — the block key in OpenCode's event schema), so a
+   * replayed block updates in place instead of joining a second copy. The last block's
+   * assistantMessageID remains the delivery dedupe key: a replay never emits a second frame.
    */
   function finishTurn(state, reason) {
     const turn = state.turn;
@@ -247,7 +251,8 @@ export function createOpencodeServerManager({
       return;
     }
     turn.settled = true;
-    if (turn.text) {
+    const text = [...turn.texts.values()].join("\n\n");
+    if (text) {
       if (!remember(state, turn.messageId)) {
         // A replay of an already-emitted message must not settle a newer turn either.
         settleWaiters(state);
@@ -256,7 +261,7 @@ export function createOpencodeServerManager({
       }
       emitFor(state, {
         type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text: turn.text }], stopReason: reason },
+        message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
       });
     }
     emitFor(state, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
@@ -283,8 +288,10 @@ export function createOpencodeServerManager({
       beginTurn(state, false);
       const text = typeof data.text === "string" ? data.text : "";
       if (text.trim()) {
-        state.turn.text = text;
-        if (data.assistantMessageID) state.turn.messageId = String(data.assistantMessageID);
+        const messageId = data.assistantMessageID ? String(data.assistantMessageID) : null;
+        const key = messageId ? `${messageId}\u0000${data.ordinal ?? ""}` : `anon\u0000${(state.turn.seq += 1)}`;
+        state.turn.texts.set(key, text);
+        if (messageId) state.turn.messageId = messageId;
       }
       touch(state, { activity: true });
       return;
