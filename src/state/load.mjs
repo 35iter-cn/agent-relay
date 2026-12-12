@@ -148,7 +148,21 @@ export function loadState(db) {
     state.threadSpeak[row.thread_ts] = [...(state.threadSpeak[row.thread_ts] ?? []), row.bot_id];
   }
   for (const row of db.query("SELECT * FROM alert_mutes").all()) state.alerts[row.kind] = iso(row.at);
-  for (const row of db.query("SELECT * FROM meta").all()) state.meta[row.k] = row.v;
+  const metaRows = new Map(db.query("SELECT * FROM meta").all().map((row) => [row.k, row.v]));
+  for (const [k, v] of metaRows) state.meta[k] = v;
+  if (metaRows.has("boot_id") || metaRows.has("boot_at") || metaRows.has("boot_notice_id")) {
+    state.meta.bootNotice = {
+      bootId: metaRows.get("boot_id") ?? null,
+      at: metaRows.get("boot_at") ?? null,
+      noticeId: metaRows.get("boot_notice_id") ?? null,
+    };
+    delete state.meta.boot_id;
+    delete state.meta.boot_at;
+    delete state.meta.boot_notice_id;
+  }
+  const maxNoticeId = Number(db.query("SELECT COALESCE(MAX(id), 0) AS id FROM notices").get()?.id ?? 0);
+  state.meta.noticeSeq = Math.max(Number(metaRows.get("notice_seq") ?? 0), maxNoticeId);
+  state.meta.jobSeq = Math.max(Number(metaRows.get("job_seq") ?? 0), 0);
   for (const row of db.query("SELECT * FROM loop_round_stamps ORDER BY at").all()) {
     state.meta.loopRoundStamps = [...(state.meta.loopRoundStamps ?? []), iso(row.at)];
   }

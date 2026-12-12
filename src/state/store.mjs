@@ -37,6 +37,8 @@ export function createStateStore({ file, db = null, log = () => {}, flushMs = ST
     if (boot?.bootId) meta.run("boot_id", String(boot.bootId));
     if (boot?.at) meta.run("boot_at", String(boot.at));
     if (boot?.noticeId) meta.run("boot_notice_id", String(boot.noticeId));
+    meta.run("notice_seq", String(Number(state.meta?.noticeSeq ?? 0)));
+    meta.run("job_seq", String(Number(state.meta?.jobSeq ?? 0)));
     db.query("DELETE FROM restart").run();
     if (state.restart) {
       db.query("INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)")
