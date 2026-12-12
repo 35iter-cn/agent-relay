@@ -2,6 +2,7 @@ import { Command, CommanderError } from "commander";
 import { jobHelp, scheduleHelp } from "./jobs/help.mjs";
 import { loopHelp } from "./loops/help.mjs";
 import { restartHelp } from "./restart/help.mjs";
+import { serviceHelp } from "./service/help.mjs";
 import { noticeHelp } from "./notices/help.mjs";
 import { threadHelp } from "./threads/help.mjs";
 import { soulHelp } from "./souls/help.mjs";
@@ -20,6 +21,7 @@ export const COMMANDS = [
   { name: "schedule", usage: "schedule [create|list|cancel] …", summary: "queue one round for a later moment" },
   { name: "loop", usage: "loop <action> …", summary: "a prompt on a clock, a fresh session every round" },
   { name: "restart", usage: "restart [status|cancel] …", summary: "restart every daemon once its rounds are done" },
+  { name: "service", usage: "service <install|uninstall|status>", summary: "the trigger that keeps the daemon alive: install, uninstall or status" },
   { name: "thread", usage: "thread read …", summary: "read the thread this round belongs to" },
   { name: "notice", usage: "notice <emit|get> …", summary: "post a notice, or read one back by id" },
   { name: "soul", usage: "soul <action> …", summary: "identities by name: list, show, set, delete, load, unload" },
@@ -75,6 +77,11 @@ export const FAMILIES = {
       ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
       ["--reason <text>", "the reason, carried into the notice"],
     ],
+  },
+  service: {
+    page: serviceHelp,
+    actions: ["install", "uninstall", "status"],
+    options: [],
   },
   thread: {
     page: threadHelp,

@@ -1,14 +1,18 @@
+import { launchdAdapter } from "./launchd.mjs";
+import { systemdAdapter } from "./systemd.mjs";
+import { taskSchedulerAdapter } from "./task-scheduler.mjs";
+
 /**
- * The supervisor that keeps the daemon alive. The three platform adapters land in
- * P-3; until then there is no supervisor anywhere: `up` always detaches a serve of
- * its own, and `restart` with no daemon has nothing to start.
- *
- * The contract every adapter keeps:
+ * The supervisor that keeps the daemon alive. One adapter per platform; the contract each
+ * keeps:
  * - `status()` → `{kind, installed, active}` — what is written, and whether it runs.
  * - `start()/stop()/install()/uninstall()` → `{ok: true}` or `{ok: false, error}`.
  *   Nothing throws: a failed supervisor action is a fact to report, not a crash.
+ *
+ * A platform with no adapter (or a machine whose supervisor is absent) gets the `none`
+ * adapter: `up` detaches a serve of its own, and `service install` refuses `no-supervisor`.
  */
-export function serviceFor(config, deps = {}) {
+function noneAdapter() {
   return {
     kind: "none",
     async status() {
@@ -28,3 +32,13 @@ export function serviceFor(config, deps = {}) {
     },
   };
 }
+
+export function serviceFor(config, deps = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (platform === "linux") return systemdAdapter(config, deps);
+  if (platform === "darwin") return launchdAdapter(config, deps);
+  if (platform === "win32") return taskSchedulerAdapter(config, deps);
+  return noneAdapter();
+}
+
+export { systemdAdapter, launchdAdapter, taskSchedulerAdapter };

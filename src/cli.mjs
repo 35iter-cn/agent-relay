@@ -605,6 +605,44 @@ export async function statusCommand(config, deps = {}) {
   process.exitCode = running ? 0 : 1;
 }
 
+// ── service: the trigger that keeps the daemon alive, one per platform ──
+
+export async function handleServiceCommand(rest, config, log, deps = {}) {
+  const parsed = parseFamily("service", rest);
+  if (!parsed) return;
+  return serviceCommand(parsed, config, log, deps);
+}
+
+async function serviceCommand({ verb }, config, log, deps = {}) {
+  const svc = deps.service ?? serviceFor(config, deps);
+  if (!verb) return refuse("action-required");
+  if (verb === "install") {
+    const result = await svc.install();
+    if (!result.ok) {
+      // A drop-in that already owns ExecStart is the user's; install refuses and names it.
+      if (result.error === "drop-in") return refuse(`drop-in-overrides-execstart ${result.path}`);
+      return refuse(result.error);
+    }
+    process.stdout.write(`installed (${svc.kind})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  if (verb === "uninstall") {
+    const result = await svc.uninstall();
+    if (!result.ok) return refuse(result.error);
+    process.stdout.write(`uninstalled (${svc.kind})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  if (verb === "status") {
+    const status = await svc.status();
+    process.stdout.write(`${serviceLine(status)}\n`);
+    process.exitCode = 0;
+    return;
+  }
+  refuse("unknown-verb");
+}
+
 export async function handleJobCommand(rest, config, log, deps = {}) {
   const parsed = parseFamily("job", rest);
   if (!parsed) return;
@@ -1206,6 +1244,7 @@ export function commandTable(config, log, deps = {}) {
     schedule: (parsed) => scheduleCommand(parsed, config, log),
     loop: (parsed) => loopCommand(parsed, config, log),
     restart: (parsed) => restartCommand(parsed, config, log),
+    service: (parsed) => serviceCommand(parsed, config, log, deps.service),
     thread: (parsed) => threadCommand(parsed, config, log),
     notice: (parsed) => noticeCommand(parsed, config, log),
     soul: (parsed) => soulCommand(parsed, config, log),

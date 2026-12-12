@@ -1027,6 +1027,29 @@ async function runLifecycle(handler, config, deps = {}) {
   return { code, out: out.join(""), err: err.join("") };
 }
 
+// A platform with no supervisor: the shape `serviceFor` returns off the three supported
+// platforms, so a status test that is not about the supervisor stays deterministic.
+function noneService() {
+  return {
+    kind: "none",
+    async status() {
+      return { kind: "none", installed: false, active: false };
+    },
+    async start() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async stop() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async install() {
+      return { ok: false, error: "no-supervisor" };
+    },
+    async uninstall() {
+      return { ok: false, error: "no-supervisor" };
+    },
+  };
+}
+
 function lifecycleService({ installed = true, active = false, calls = [], startOk = true, stopOk = true } = {}) {
   return {
     kind: "systemd",
@@ -1174,14 +1197,14 @@ test("TC-DOWN4 a daemon that ignores the request gets SIGTERM, and one that igno
 test("TC-ST1 status reads the pid lock as process identity, and says what keeps it alive", async () => {
   const config = makeConfig();
   withLiveLock(config);
-  const { code, out } = await runLifecycle(statusCommand, config, {});
+  const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });
   assert.equal(code, 0);
   assert.equal(out, `running (pid ${process.pid})\nservice: none installed\n`);
 });
 
 test("TC-ST2 status when nothing runs answers not running, exit 1", async () => {
   const config = makeConfig();
-  const { code, out } = await runLifecycle(statusCommand, config, {});
+  const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });
   assert.equal(code, 1);
   assert.equal(out, "not running\nservice: none installed\n");
 });
