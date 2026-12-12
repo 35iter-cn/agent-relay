@@ -13,6 +13,9 @@ import { HELP_HINT, refuse } from "./shared/refuse.mjs";
 // levels, so the library cannot grow a third one by accident.
 export const COMMANDS = [
   { name: "serve", usage: "serve", summary: "run the daemon, started by the supervisor" },
+  { name: "up", usage: "up", summary: "start the daemon, through the supervisor when there is one" },
+  { name: "down", usage: "down", summary: "stop the daemon, flushing on the way out" },
+  { name: "status", usage: "status", summary: "is the daemon running, and what keeps it alive" },
   { name: "job", usage: "job <action> …", summary: "cancel, list, redeliver or restart a running round" },
   { name: "schedule", usage: "schedule [create|list|cancel] …", summary: "queue one round for a later moment" },
   { name: "loop", usage: "loop <action> …", summary: "a prompt on a clock, a fresh session every round" },
@@ -71,9 +74,6 @@ export const FAMILIES = {
     options: [
       ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
       ["--reason <text>", "the reason, carried into the notice"],
-      ["--execute", "internal: the executor path"],
-      ["--unit <unit>", "internal: the unit to restart"],
-      ["--request <n>", "internal: the request being executed"],
     ],
   },
   thread: {
@@ -153,6 +153,38 @@ const SIMPLE_PAGES = {
     "  AGENT_RELAY_PLATFORM is the same platform, spelled where a daemon reads it",
     "",
   ].join("\n"),
+  up: [
+    "agent-relay up — start the daemon if it is not already running",
+    "",
+    "usage:",
+    "  agent-relay up",
+    "",
+    "  with a supervisor installed (`service install`), it starts the service;",
+    "  without one, it detaches a serve of its own and waits for the pid lock",
+    "  already running: prints `already running (pid N)`, exit 0",
+    "",
+  ].join("\n"),
+  down: [
+    "agent-relay down — stop the daemon, flushing on the way out",
+    "",
+    "usage:",
+    "  agent-relay down",
+    "",
+    "  with a supervisor installed, the supervisor stops it (SIGTERM, which flushes);",
+    "  without one, the daemon is asked to flush and exit; SIGTERM only on timeout",
+    "  not running: prints `not running`, exit 0",
+    "",
+  ].join("\n"),
+  status: [
+    "agent-relay status — is the daemon running, and what keeps it alive",
+    "",
+    "usage:",
+    "  agent-relay status",
+    "",
+    "  the pid lock is process identity, not state; the restart slot asks the daemon",
+    "  exit 0 when running, 1 when not",
+    "",
+  ].join("\n"),
   stall: [
     "agent-relay stall — gone",
     "",
@@ -230,6 +262,13 @@ export function createProgram({ run = {}, capture = null, stdout = process.stdou
       .allowExcessArguments(true)
       .configureHelp({ formatHelp: () => SIMPLE_PAGES.serve })
       .action(() => run.serve?.({ verb: "serve", positional: [], flags: {} }));
+    for (const name of ["up", "down", "status"]) {
+      program
+        .command(name)
+        .allowExcessArguments(true)
+        .configureHelp({ formatHelp: () => SIMPLE_PAGES[name] })
+        .action(() => run[name]?.({ verb: name, positional: [], flags: {} }));
+    }
     program
       .command("stall")
       .allowExcessArguments(true)

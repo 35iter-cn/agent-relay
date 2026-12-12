@@ -37,3 +37,37 @@ export function acquireInstanceLock({ dir, pid = process.pid, alive = isProcessA
   }
   return null;
 }
+
+/** The pid the lock names, or null when there is no lock to read. */
+export function readLock(dir) {
+  try {
+    const pid = Number(readFileSync(lockFileFor(dir), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The first live pid the lock names within the timeout, or null. */
+export async function waitForLock(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isProcessAlive } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const pid = read(dir);
+    if (pid && alive(pid)) return pid;
+    if (Date.now() >= deadline) return null;
+    await wait(pollMs);
+  }
+}
+
+/** True once the lock names nobody, within the timeout. */
+export async function waitLockGone(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isProcessAlive } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const pid = read(dir);
+    if (!pid || !alive(pid)) return true;
+    if (Date.now() >= deadline) return false;
+    await wait(pollMs);
+  }
+}

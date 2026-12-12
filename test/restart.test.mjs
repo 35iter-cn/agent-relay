@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../src/runtime/core.mjs";
 import { handleRestartCommand } from "../src/cli.mjs";
-import { executeRestart, spawnDetachedRestart } from "../src/restart/execute.mjs";
 import { restartHelp } from "../src/restart/help.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +34,7 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
   const clock = { now: Date.parse("2026-11-20T02:00:00.000Z") };
   const notices = [];
   const spawned = [];
+  const exits = [];
   const adapter = {
     ...adapterSurface(),
     name: "fake",
@@ -56,6 +56,7 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
       now: () => clock.now,
       readBootId: () => "b1",
       log: () => {},
+      exit: (code) => exits.push(code),
       spawn: (bin, args) => {
         spawned.push({ bin, args });
         return fakeChild();
@@ -84,7 +85,7 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     await core.drainCommands();
     return JSON.parse(readFileSync(`${file}.result`, "utf8"));
   }
-  return { core, config, clock, notices, spawned, dir, adapter, send, logEvents };
+  return { core, config, clock, notices, spawned, exits, dir, adapter, send, logEvents };
 }
 
 function emptyStateLike() {
@@ -109,6 +110,41 @@ function fakeChild({ code = 0, signal = null, silent = false } = {}) {
   return child;
 }
 
+// The daemon exits on a timer (RESTART_EXIT_DELAY_MS) so the request's receipt lands
+// first; a test that asserts the exit waits for it instead of racing it.
+async function waitForExit(exits, timeoutMs = 2_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!exits.length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  return exits;
+}
+
+// A supervisor double: `calls` records start/stop in order, so a test asserts the
+// sequence the CLI drives, not the platform underneath.
+function fakeService({ installed = true, active = false, calls = [], startOk = true, stopOk = true } = {}) {
+  return {
+    kind: "systemd",
+    async status() {
+      return { kind: "systemd", installed, active };
+    },
+    async start() {
+      calls.push("start");
+      return startOk ? { ok: true } : { ok: false, error: "start failed" };
+    },
+    async stop() {
+      calls.push("stop");
+      return stopOk ? { ok: true } : { ok: false, error: "stop failed" };
+    },
+    async install() {
+      calls.push("install");
+      return { ok: true };
+    },
+    async uninstall() {
+      calls.push("uninstall");
+      return { ok: true };
+    },
+  };
+}
+
 const noticeText = (notices) => notices.filter((item) => item.key === "notice").map((item) => item.text).join("\n");
 
 test("TC-RS1 a running round keeps the request pending and restarts nothing", async () => {
@@ -127,17 +163,17 @@ test("TC-RS1 a running round keeps the request pending and restarts nothing", as
   assert.equal(noticeText(notices), "", "a queued request is not pushed to the user");
 });
 
-test("TC-RS2 an idle platform logs the restart and spawns the one-shot unit", async () => {
-  const { core, notices, spawned, send, logEvents } = harness();
+test("TC-RS2 an idle platform logs the restart and exits 75 for the supervisor", async () => {
+  const { core, notices, spawned, exits, send, logEvents } = harness();
   await send({ op: "restart", waitMs: 3_600_000 });
   assert.equal(await core.checkRestart(), "stopping");
   assert.equal(core.state.restart.status, "stopping");
   assert.equal(logEvents().filter((event) => event.event === "restart-stopping").length, 1);
   assert.equal(noticeText(notices), "", "the new instance's boot notice is the receipt, not a second message");
-  assert.equal(spawned.length, 1);
-  assert.equal(spawned[0].bin, "systemd-run");
-  assert.ok(spawned[0].args.includes("--unit=relay-restart-slack"));
-  assert.deepEqual(spawned[0].args.slice(-6), ["restart", "--execute", "--unit", "agent-relay@fake", "--request", "1"]);
+  assert.equal(spawned.length, 0, "no systemctl or systemd-run child: the exit code is the contract");
+  await waitForExit(exits);
+  assert.deepEqual(exits, [75], "75 is what every supervisor pulls back up");
+  assert.equal(logEvents().filter((event) => event.event === "restart-exit").length, 1);
 });
 
 test("TC-RS3 a newer request replaces the older one: one slot, seq grows, deadline resets", async () => {
@@ -183,7 +219,7 @@ test("TC-RS6 a round that finished inside the settle window still blocks the res
   assert.equal(await core.checkRestart(), null, "a reply that is still on its way out holds the restart");
   clock.now += 20_000;
   assert.equal(await core.checkRestart(), "stopping");
-  assert.equal(spawned.length, 1);
+  assert.equal(spawned.length, 0, "the restart is an exit code, not a spawned unit");
 });
 
 test("TC-RS7 cancel drops a pending request and refuses one already stopping", async () => {
@@ -239,68 +275,11 @@ test("TC-RS9 the boot notice and N1002 both fire when a requested restart lands 
   assert.equal(core.state.restart.status, "done");
 });
 
-test("TC-RS10 the executor reports a dead unit and a healthy one", async () => {
-  const calls = [];
-  const systemctl = async (...args) => {
-    calls.push(args.join(" "));
-    if (args[0] === "stop" || args[0] === "start") return "";
-    if (args[0] === "is-active") return "active";
-    return calls.filter((line) => line.startsWith("show")).length > 1 ? "9001" : "9000";
-  };
-  const ok = await executeRestart({ unit: "agent-relay@fake", request: 3, systemctl, healthMs: 50, sleep: () => {} });
-  assert.equal(ok.code, 0);
-  assert.equal(ok.before, "9000");
-  assert.equal(ok.pid, "9001");
-  assert.deepEqual(calls.slice(0, 3), ["show agent-relay@fake -p MainPID --value", "stop agent-relay@fake", "start agent-relay@fake"], "a restart is stop, (backfill), start");
-
-  const stuck = async (...args) => (args[0] === "is-active" ? "active" : "9000");
-  const failed = await executeRestart({ unit: "agent-relay@fake", request: 4, systemctl: stuck, healthMs: 30, sleep: () => {} });
-  assert.equal(failed.code, 1, "an unchanged MainPID never counts as a restart");
-});
-
-test("TC-RS20 the backfill runs between stop and start, and its failure does not block the start", async () => {
-  const order = [];
-  const systemctl = async (...args) => {
-    order.push(args[0]);
-    if (args[0] === "is-active") return "active";
-    if (args[0] === "show") return order.filter((name) => name === "show").length > 1 ? "9001" : "9000";
-    return "";
-  };
-  const ok = await executeRestart({
-    unit: "agent-relay@fake",
-    request: 5,
-    systemctl,
-    healthMs: 50,
-    sleep: () => {},
-    backfill: async () => {
-      order.push("backfill");
-      return { ok: true, out: '{"filled":3}' };
-    },
-  });
-  assert.equal(ok.code, 0);
-  assert.deepEqual(order.slice(0, 3), ["show", "stop", "backfill"], "the state file is only rewritten while the daemon is down");
-  assert.equal(order[3], "start", "a slow backfill never delays the start beyond itself");
-
-  const failedOrder = [];
-  const withFailure = await executeRestart({
-    unit: "agent-relay@fake",
-    request: 6,
-    systemctl: async (...args) => {
-      failedOrder.push(args[0]);
-      if (args[0] === "is-active") return "active";
-      if (args[0] === "show") return failedOrder.filter((name) => name === "show").length > 1 ? "9001" : "9000";
-      return "";
-    },
-    healthMs: 50,
-    sleep: () => {},
-    backfill: async () => {
-      failedOrder.push("backfill");
-      throw new Error("no sessions directory");
-    },
-    log: () => {},
-  });
-  assert.equal(withFailure.code, 0, "a failed backfill still boots the unit");
-  assert.ok(failedOrder.includes("start"));
+test("TC-RS23 op stop flushes and exits 0: down without a supervisor leaves through the front door", async () => {
+  const { core, exits, send } = harness();
+  const sent = await send({ op: "stop" });
+  assert.equal(sent.ok, true);
+  assert.deepEqual(exits, [0], "a plain exit 0 — no supervisor pulls that up, and nothing should");
 });
 
 function runCli(argv, config, deps) {
@@ -333,21 +312,17 @@ test("TC-RS12 a refused wait value never reaches a daemon", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("TC-RS13 a daemon that predates the verb is restarted detached, and a refusal stays a refusal", async () => {
+test("TC-RS13 a daemon that predates the verb is restarted through the service, and a refusal stays a refusal", async () => {
   const { config } = harness();
-  const systemctl = async (...args) => (args[0] === "is-active" && args[1] === "agent-relay@slack" ? "active" : "inactive");
-  const spawned = [];
+  const calls = [];
   const old = await runCli([], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "unknown-command" } }),
-    systemctl,
-    spawn: (bin, args) => (spawned.push({ bin, args }), fakeChild()),
+    service: fakeService({ calls }),
   });
   assert.equal(old.code, 1);
-  assert.match(old.out, /slack: daemon too old for this verb; restarted directly \(detached\)/);
-  assert.equal(spawned.length, 1, "only the active unit is restarted");
-  assert.equal(spawned[0].bin, "systemd-run");
-  assert.ok(spawned[0].args.includes("--unit=relay-restart-slack"));
-  assert.deepEqual(spawned[0].args.slice(-6), ["restart", "--execute", "--unit", "agent-relay@slack", "--request", "0"]);
+  assert.match(old.out, /slack: daemon too old for this verb; service restarted/);
+  assert.deepEqual(calls, ["stop", "start"], "the old daemon cannot drain: stop, then start");
+
   const refused = await runCli([], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "already-stopping" } }),
   });
@@ -438,98 +413,20 @@ test("TC-RS16 the help says the command returns before the restart happens", () 
   assert.doesNotMatch(text, /[\u4e00-\u9fff]/);
 });
 
-test("TC-RS17 a detached restart settles on systemd-run's exit, not on the spawn call", async () => {
-  const calls = [];
-  const logged = [];
-  const ok = await spawnDetachedRestart({
-    unit: "agent-relay@fake",
-    request: 1,
-    spawn: (bin, args) => (calls.push({ bin, args }), fakeChild({ code: 0 })),
-    log: (level, tag, message) => logged.push({ level, tag, message }),
-  });
-  assert.equal(ok, true);
-  assert.ok(calls[0].args.includes("--no-block"), "systemd-run hands the job over instead of running it in the caller");
-
-  const failed = await spawnDetachedRestart({
-    unit: "agent-relay@fake",
-    request: 1,
-    spawn: () => fakeChild({ code: 1 }),
-    log: (level, tag, message) => logged.push({ level, tag, message }),
-  });
-  assert.equal(failed, false, "a systemd-run that failed is a restart that did not happen");
-  assert.match(logged.at(-1).message, /systemd-run exited with 1/);
-
-  const silent = await spawnDetachedRestart({
-    unit: "agent-relay@fake",
-    request: 1,
-    spawn: () => fakeChild({ silent: true }),
-    exitMs: 5,
-  });
-  assert.equal(silent, false, "a systemd-run that never returns is not a success either");
-
-  const threw = await spawnDetachedRestart({
-    unit: "agent-relay@fake",
-    request: 1,
-    spawn: () => {
-      throw new Error("ENOENT");
-    },
-  });
-  assert.equal(threw, false);
-});
-
-test("TC-RS18 a direct restart nobody registered is reported, not printed as done", async () => {
+test("TC-RS18 a request that never reached the daemon starts the service, or says there is nothing to start", async () => {
   const { config } = harness();
-  const spawned = [];
-  const result = await runCli([], config, {
-    sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "unknown-command" } }),
-    systemctl: async () => "active",
-    spawnMs: 500,
-    spawn: (bin, args) => (spawned.push({ bin, args }), fakeChild({ code: 1 })),
-  });
-  assert.equal(result.code, 1);
-  assert.match(result.out, /slack: daemon too old for this verb; could not start the restart unit/);
-  assert.doesNotMatch(result.out, /restarted directly/);
-  assert.equal(spawned.length, 1);
-});
-
-test("TC-RS19 a restart unit that never got registered falls back to the unit itself", async () => {
   const calls = [];
-  const { core, send, logEvents } = harness({
-    deps: { spawn: (bin, args) => (calls.push({ bin, args }), fakeChild({ code: 1 })) },
-  });
-  await send({ op: "restart", waitMs: 3_600_000 });
-  assert.equal(await core.checkRestart(), "stopping");
-  assert.equal(logEvents().filter((event) => event.event === "restart-fallback").length, 1);
-  assert.deepEqual(calls.map((call) => call.bin), ["systemd-run", "systemctl"], "the fallback restarts the unit itself");
-});
-
-test("TC-RS18 a request that never reached the daemon restarts the unit directly, or says it could not", async () => {
-  const { config } = harness();
-  const inactive = await runCli([], config, {
-    sendCommand: async () => {
-      throw new Error("command dir gone");
-    },
-    systemctl: async () => "inactive",
-  });
-  assert.equal(inactive.code, 1);
-  assert.match(inactive.out, /slack: daemon not running; unit not active, skipped/);
-
-  const spawned = [];
-  const restarted = await runCli([], config, {
+  const withService = await runCli([], config, {
     sendCommand: async () => ({ delivered: false }),
-    systemctl: async (...args) => (args[0] === "is-active" ? "active" : ""),
-    spawn: (bin, args) => (spawned.push({ bin, args }), fakeChild()),
+    service: fakeService({ calls }),
   });
-  assert.match(restarted.out, /slack: daemon not running; restarted directly \(detached\)/);
-  assert.equal(spawned.length, 1);
+  assert.equal(withService.code, 1);
+  assert.match(withService.out, /slack: daemon not running; service started/);
+  assert.deepEqual(calls, ["start"], "no daemon means start, never a transient unit");
 
-  const broke = await runCli([], config, {
-    sendCommand: async () => ({ delivered: false }),
-    systemctl: async (...args) => (args[0] === "is-active" ? "active" : ""),
-    spawn: () => fakeChild({ code: 1 }),
-  });
-  assert.equal(broke.code, 1);
-  assert.match(broke.out, /slack: daemon not running; could not start the restart unit/);
+  const without = await runCli([], config, { sendCommand: async () => ({ delivered: false }) });
+  assert.equal(without.code, 1);
+  assert.match(without.out, /slack: daemon not running; no service installed — run `agent-relay up`/);
 });
 
 test("TC-RS19 an answer without a request id is a refusal, not 'queued (request undefined)'", async () => {
@@ -545,44 +442,12 @@ test("TC-RS19 an answer without a request id is a refusal, not 'queued (request 
   assert.match(broken.out, /slack: refused: failed/);
 });
 
-test("TC-RS20 the executor path reports the pid swap, and a failed one posts E6001", async () => {
+test("TC-RS20 the internal executor flags are gone: --execute is an unknown option", async () => {
   const { config } = harness();
-  let pidProbe = "9000";
-  const systemctl = async (...args) => {
-    if (args[0] === "is-active") return "active";
-    if (args[0] === "show") {
-      const previous = pidProbe;
-      pidProbe = "9001";
-      return previous;
-    }
-    return "";
-  };
-  const good = await runCli(["--execute", "--unit", "agent-relay@fake", "--request", "3"], config, {
-    systemctl,
-    healthMs: 50,
-    sleep: () => {},
-    backfill: async () => ({ ok: true, out: "filled" }),
-  });
-  assert.equal(good.code, 0);
-  assert.equal(good.out, "restart ok (request 3, pid 9000 -> 9001)\n");
-
-  const notices = [];
-  const stuck = async (...args) => (args[0] === "is-active" ? "active" : "9000");
-  const failed = await runCli(["--execute", "--unit", "agent-relay@fake", "--request", "4"], config, {
-    systemctl: stuck,
-    healthMs: 20,
-    sleep: () => {},
-    emitNotice: async (cfg, text, options) => notices.push({ text, options }),
-  });
-  assert.equal(failed.code, 1);
-  assert.match(failed.err, /restart failed \(request 4\): agent-relay@fake is not active or MainPID did not change/);
-  assert.equal(notices.length, 1);
-  assert.equal(notices[0].options.code, "E6001");
-  assert.equal(notices[0].options.group, "system");
-
-  const missing = await runCli(["--execute"], config, {});
-  assert.equal(missing.code, 3);
-  assert.match(missing.err, /refused: no-unit/);
+  const result = await runCli(["--execute", "--unit", "agent-relay@fake", "--request", "3"], config, {});
+  assert.equal(result.code, 3);
+  assert.match(result.err, /unknown option/);
+  assert.doesNotMatch(result.err, /no-unit/);
 });
 
 test("TC-RS21 cancel distinguishes an old daemon, a refusal and an ok:false answer", async () => {

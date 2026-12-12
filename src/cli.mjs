@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawn as spawnProcess } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Database } from "bun:sqlite";
@@ -7,10 +8,10 @@ import { createConfig, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
 import { createCore } from "./runtime/core.mjs";
-import { acquireInstanceLock } from "./runtime/instance-lock.mjs";
+import { acquireInstanceLock, isProcessAlive, readLock, waitLockGone, waitForLock } from "./runtime/instance-lock.mjs";
 import { createPlatform } from "./platforms/slack.mjs";
 import { durationMs } from "./shared/duration.mjs";
-import { DEFAULT_RESTART_UNIT, RESTART_HEALTH_MS, RESTART_SPAWN_MS, RESTART_WAIT_MS } from "./shared/limits.mjs";
+import { RESTART_WAIT_MS } from "./shared/limits.mjs";
 import { localStamp } from "./shared/time.mjs";
 import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
@@ -19,7 +20,8 @@ import { findRound, listRounds } from "./loops/history.mjs";
 import { withHead } from "./notices/title.mjs";
 import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
-import { createSystemctl, executeRestart, spawnBackfill, spawnDetachedRestart } from "./restart/execute.mjs";
+import { serviceFor } from "./service/index.mjs";
+import { selfCommand } from "./shared/self.mjs";
 import { threadCommand } from "./threads/cli.mjs";
 import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "./souls/model.mjs";
 
@@ -328,11 +330,6 @@ export function doctorLoopRows(config, { loops = {} } = {}) {
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
 
-export function restartUnitFor(config) {
-  const unit = config.options?.relay?.restart?.unit ?? DEFAULT_RESTART_UNIT;
-  return String(unit).replace("%p", PLATFORM);
-}
-
 /**
  * One restart slot, rendered for `restart status`. The slot comes from the daemon;
  * a CLI that reads the state document sees a snapshot that stopped moving.
@@ -378,14 +375,14 @@ export async function requestRestartAll(config, flags, deps = {}) {
   }
   if (sent?.result?.refused === "unknown-command") {
     // The daemon predates this verb (it is the one being upgraded): nothing to queue.
-    const line = await restartDirectOrSkip(config, deps, "daemon too old for this verb");
+    const line = await restartServiceOrSay(config, deps, "daemon too old for this verb");
     lines.push(`${PLATFORM}: ${line}`);
     code = Math.max(code, 1);
   } else if (sent?.result?.refused) {
     lines.push(`${PLATFORM}: refused: ${sent.result.refused}`);
     code = Math.max(code, 3);
   } else if (!sent?.delivered) {
-    const line = await restartDirectOrSkip(config, deps);
+    const line = await startServiceOrSay(config, deps);
     lines.push(`${PLATFORM}: ${line}`);
     code = Math.max(code, 1);
   } else if (sent.result?.ok === false) {
@@ -400,22 +397,28 @@ export async function requestRestartAll(config, flags, deps = {}) {
   return { lines };
 }
 
-// No daemon answered: nothing is running that we could wait for, so restart the unit —
-// detached, through the same executor, because this is exactly the first upgrade and the
-// unit we restart may be the one this command is running on.
-async function restartDirectOrSkip(config, deps = {}, reason = "daemon not running") {
-  const systemctl = deps.systemctl ?? createSystemctl();
-  const unit = restartUnitFor(config);
-  const active = await systemctl("is-active", unit).catch(() => "");
-  if (active !== "active") return `${reason}; unit not active, skipped`;
-  const spawned = await spawnDetachedRestart({
-    unit,
-    request: 0,
-    spawn: deps.spawn,
-    log: deps.log ?? (() => {}),
-    exitMs: deps.spawnMs ?? RESTART_SPAWN_MS,
-  });
-  return spawned ? `${reason}; restarted directly (detached)` : `${reason}; could not start the restart unit`;
+// No daemon answered: nothing is running that we could wait for. Start the
+// supervisor's service when there is one; without one there is nothing to start,
+// and `up` is the command that detaches a serve of its own.
+async function startServiceOrSay(config, deps = {}, reason = "daemon not running") {
+  const svc = deps.service ?? serviceFor(config);
+  const status = await svc.status();
+  if (!status.installed) return `${reason}; no service installed — run \`agent-relay up\``;
+  const started = await svc.start();
+  return started.ok ? `${reason}; service started` : `${reason}; service start failed: ${started.error}`;
+}
+
+// A daemon that answers but predates the verb is the one being upgraded: it cannot
+// drain, so the service is stopped and started — the forced restart the old unit
+// path performed, minus the transient unit and the health check.
+async function restartServiceOrSay(config, deps = {}, reason = "daemon too old for this verb") {
+  const svc = deps.service ?? serviceFor(config);
+  const status = await svc.status();
+  if (!status.installed) return `${reason}; no service installed — upgrade the package, then \`agent-relay up\``;
+  const stopped = await svc.stop();
+  if (!stopped.ok) return `${reason}; service stop failed: ${stopped.error}`;
+  const started = await svc.start();
+  return started.ok ? `${reason}; service restarted` : `${reason}; service start failed: ${started.error}`;
 }
 
 export async function handleRestartCommand(rest, config, log, deps = {}) {
@@ -426,35 +429,6 @@ export async function handleRestartCommand(rest, config, log, deps = {}) {
 
 async function restartCommand({ verb, flags }, config, log, deps = {}) {
   const action = verb || "restart";
-  if (flags.execute) {
-    const unit = typeof flags.unit === "string" && flags.unit ? flags.unit : "";
-    const request = Number(flags.request ?? 0) || 0;
-    if (!unit) {
-      process.stderr.write("refused: no-unit\n");
-      process.exitCode = 3;
-      return;
-    }
-    const systemctl = deps.systemctl ?? createSystemctl();
-    const result = await executeRestart({
-      unit,
-      request,
-      systemctl,
-      healthMs: deps.healthMs ?? RESTART_HEALTH_MS,
-      sleep: deps.sleep,
-      log,
-      backfill: deps.backfill ?? (() => spawnBackfill({ config, platform: PLATFORM, log })),
-    });
-    if (result.code === 0) {
-      process.stdout.write(`restart ok (request ${request}, pid ${result.before} -> ${result.pid})\n`);
-      process.exitCode = 0;
-      return;
-    }
-    const notice = deps.emitNotice ?? emitNotice;
-    await notice(config, "", { group: "system", code: "E6001", log, adapter: deps.adapter }).catch((error) => log("warn", "restart-failed-notice", String(error?.message ?? error)));
-    process.stderr.write(`restart failed (request ${request}): ${unit} is not active or MainPID did not change\n`);
-    process.exitCode = 1;
-    return;
-  }
   if (action === "status") {
     // The slot is the daemon's: asking the state document answers with a snapshot that
     // stopped being written when the state moved into SQLite.
@@ -515,6 +489,120 @@ async function restartCommand({ verb, flags }, config, log, deps = {}) {
     return;
   }
   await requestRestartAll(config, flags, deps);
+}
+
+// ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
+
+const UP_WAIT_MS = 10_000;
+const DOWN_WAIT_MS = 10_000;
+const KILL_WAIT_MS = 5_000;
+
+function serviceLine(status) {
+  if (status.kind === "none") return "service: none installed";
+  const installed = status.installed ? "installed" : "not installed";
+  return `service: ${status.kind}, ${installed}${status.installed ? `, ${status.active ? "active" : "inactive"}` : ""}`;
+}
+
+/**
+ * `up`: start the daemon. With a supervisor installed it starts the service; without
+ * one it detaches a serve of its own and waits for the pid lock. Idempotent: an
+ * already-running daemon is reported, not raced.
+ */
+export async function upCommand(config, deps = {}) {
+  const spawn = deps.spawn ?? spawnProcess;
+  const read = deps.readLock ?? readLock;
+  const alive = deps.alive ?? isProcessAlive;
+  const waitFor = deps.waitForLock ?? waitForLock;
+  const svc = deps.service ?? serviceFor(config);
+  const holder = read(config.configDir);
+  if (holder && alive(holder)) {
+    process.stdout.write(`already running (pid ${holder})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  const status = await svc.status();
+  if (status.installed) {
+    const started = await svc.start();
+    if (!started.ok) {
+      process.stdout.write(`service start failed: ${started.error}\n`);
+      process.exitCode = 1;
+      return;
+    }
+  } else {
+    const [exec, script] = selfCommand();
+    const child = spawn(exec, [script, "serve"], { detached: true, stdio: "ignore" });
+    child?.unref?.();
+  }
+  const pid = await waitFor(config.configDir, deps.waitMs ?? UP_WAIT_MS, { read, alive, sleep: deps.sleep, pollMs: deps.pollMs });
+  if (pid) {
+    process.stdout.write(`started (pid ${pid})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  process.stdout.write("did not start\n");
+  process.exitCode = 1;
+}
+
+/**
+ * `down`: stop the daemon. With a supervisor it stops the service (systemd's stop is
+ * today's Ctrl-C: SIGTERM, and the daemon flushes on the way out). Without one the
+ * daemon is asked to flush and exit on its own; SIGTERM only on timeout.
+ */
+export async function downCommand(config, deps = {}) {
+  const dispatch = deps.sendCommand ?? sendCommand;
+  const read = deps.readLock ?? readLock;
+  const alive = deps.alive ?? isProcessAlive;
+  const gone = deps.waitLockGone ?? waitLockGone;
+  const kill = deps.kill ?? ((pid) => process.kill(pid, "SIGTERM"));
+  const svc = deps.service ?? serviceFor(config);
+  const holder = read(config.configDir);
+  if (!holder || !alive(holder)) {
+    process.stdout.write("not running\n");
+    process.exitCode = 0;
+    return;
+  }
+  const status = await svc.status();
+  if (status.installed) {
+    const stopped = await svc.stop();
+    if (!stopped.ok) {
+      process.stdout.write(`service stop failed: ${stopped.error}\n`);
+      process.exitCode = 1;
+      return;
+    }
+  } else {
+    await dispatch(config, { op: "stop" }).catch(() => ({ delivered: false }));
+  }
+  const waitOpts = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
+  if (await gone(config.configDir, deps.waitMs ?? DOWN_WAIT_MS, waitOpts)) {
+    process.stdout.write(`stopped (pid ${holder})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  try {
+    kill(holder);
+  } catch {}
+  if (await gone(config.configDir, deps.killWaitMs ?? KILL_WAIT_MS, waitOpts)) {
+    process.stdout.write(`stopped (pid ${holder})\n`);
+    process.exitCode = 0;
+    return;
+  }
+  process.stdout.write(`still running (pid ${holder})\n`);
+  process.exitCode = 1;
+}
+
+/**
+ * `status`: is the daemon running, and what keeps it alive. The pid lock is process
+ * identity, not state; the restart slot still asks the daemon (`restart status`).
+ */
+export async function statusCommand(config, deps = {}) {
+  const read = deps.readLock ?? readLock;
+  const alive = deps.alive ?? isProcessAlive;
+  const svc = deps.service ?? serviceFor(config);
+  const holder = read(config.configDir);
+  const running = Boolean(holder && alive(holder));
+  const status = await svc.status();
+  process.stdout.write(`${running ? `running (pid ${holder})` : "not running"}\n${serviceLine(status)}\n`);
+  process.exitCode = running ? 0 : 1;
 }
 
 export async function handleJobCommand(rest, config, log, deps = {}) {
@@ -622,6 +710,10 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
  * what makes a restart safe — can be asserted without a real platform or a real timer.
  */
 export async function serve(config, log, deps = {}) {
+  const env = deps.env ?? process.env;
+  // The supervisor passes no environment: the daemon spells its platform where a
+  // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
+  if (!env.AGENT_RELAY_PLATFORM) env.AGENT_RELAY_PLATFORM = PLATFORM;
   const on = deps.on ?? ((event, handler) => process.on(event, handler));
   const exit = deps.exit ?? ((code) => process.exit(code));
   const every = deps.setInterval ?? setInterval;
@@ -1106,6 +1198,9 @@ export function commandTable(config, log, deps = {}) {
     serve: async () => {
       await serve(config, log, deps.serve);
     },
+    up: async () => upCommand(config, deps.up),
+    down: async () => downCommand(config, deps.down),
+    status: async () => statusCommand(config, deps.status),
     stall: stallCommand,
     job: (parsed) => jobCommand(parsed, config, log),
     schedule: (parsed) => scheduleCommand(parsed, config, log),
