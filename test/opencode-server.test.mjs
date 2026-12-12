@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
+import { fileURLToPath } from "node:url";
 import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeServerManagers } from "../src/workers/opencode-server.mjs";
 import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/workers/index.mjs";
 import { createCore } from "../src/runtime/core.mjs";
@@ -282,6 +283,9 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
     // Without images the body shape is unchanged — no files key.
     await facade.prompt({ text: "plain" });
     assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
+    const tricky = "/tmp/relay/my image #100%.png";
+    await facade.prompt({ text: "特殊路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
+    assert.equal(fileURLToPath(server.state.prompts[4].files[0].uri), tricky);
   } finally {
     await manager.close();
     server.stop();

@@ -1,5 +1,6 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 /**
  * OpenCode server client: one private `opencode serve` per bot, one HTTP session per key.
@@ -32,7 +33,7 @@ const STOP_GRACE_MS = 5_000;
  */
 function filesOf(images) {
   return (images ?? []).map((image) => ({
-    uri: image.path ? `file://${image.path}` : `data:${image.mimeType};base64,${image.data}`,
+    uri: image.path ? pathToFileURL(image.path).href : `data:${image.mimeType};base64,${image.data}`,
   }));
 }
 
