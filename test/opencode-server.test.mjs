@@ -322,6 +322,55 @@ test("TC-OS22 an answer, a background-result continuation and a confirmation all
   }
 });
 
+test("TC-OS23 a replayed text block does not join twice into the answer", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_23", "th-abc");
+  const events = [];
+  facade.onEvent((record) => events.push(record));
+  try {
+    await facade.state();
+    await facade.prompt({ text: "hello" });
+    server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_23" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", ordinal: 0, text: "second block" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
+    server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_23" } });
+    await tick(40);
+
+    const ends = events.filter((record) => record.type === "message_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].message.content[0].text, "first block\n\nsecond block", "the replayed block keeps its place, once");
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
+test("TC-OS24 two text parts of one assistant message both survive", async () => {
+  const server = fakeOpencodeServer();
+  const { manager } = managerFor(server);
+  const facade = manager.sessionWorker("ses_test_24", "th-abc");
+  const events = [];
+  facade.onEvent((record) => events.push(record));
+  try {
+    await facade.state();
+    await facade.prompt({ text: "hello" });
+    server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_24" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 0, text: "part one" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 1, text: "part two" } });
+    server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_24" } });
+    await tick(40);
+
+    const ends = events.filter((record) => record.type === "message_end");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].message.content[0].text, "part one\n\npart two", "ordinal separates the parts of one message");
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});
+
 test("TC-OS6 child and unknown session events never reach a facade", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
