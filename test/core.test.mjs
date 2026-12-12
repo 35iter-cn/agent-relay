@@ -2162,6 +2162,41 @@ test("TC-RPC7 images travel as image blocks with an untouched body; other files 
   assert.doesNotMatch(prompt.message, /a\.png/);
 });
 
+test("TC-RPC16 a Slack-shaped image attachment becomes an image block without a mime", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-attach-slack-"));
+  writeFileSync(join(dir, "a.png"), Buffer.from([1, 2, 3]));
+  writeFileSync(join(dir, "b.pdf"), "pdf-bytes");
+  const child = fakeRpcChild({ answer: "ok" });
+  const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({
+    text: "看图",
+    attachments: [
+      { kind: "image", path: join(dir, "a.png"), name: "a.png" },
+      { kind: "file", path: join(dir, "b.pdf"), name: "b.pdf" },
+    ],
+  }));
+  await tick();
+  const prompt = child.written.find((record) => record.type === "prompt");
+  assert.equal(prompt.images.length, 1);
+  assert.equal(prompt.images[0].mimeType, "image/png", "the mime is inferred from the extension");
+  assert.equal(prompt.images[0].data, Buffer.from([1, 2, 3]).toString("base64"));
+  assert.equal(prompt.images[0].path, join(dir, "a.png"), "the block carries its source path");
+  assert.match(prompt.message, /看图/);
+  assert.match(prompt.message, /<attachments>\n[^<]*b\.pdf[^<]*<\/attachments>/, "the file is named inside the message block");
+  assert.doesNotMatch(prompt.message, /a\.png/, "the image does not ride the text");
+});
+
+test("TC-RPC17 an image that cannot be read demotes to its path instead of vanishing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-attach-lost-"));
+  const child = fakeRpcChild({ answer: "ok" });
+  const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+  await core.handle(inbound({ text: "看图", attachments: [{ kind: "image", path: join(dir, "gone.png"), name: "gone.png" }] }));
+  await tick();
+  const prompt = child.written.find((record) => record.type === "prompt");
+  assert.equal((prompt.images ?? []).length, 0, "no image blocks travel");
+  assert.match(prompt.message, /gone\.png/, "the path rides the text — nothing vanishes silently");
+});
+
 test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered text", async () => {
   const empty = fakeRpcChild({ answer: null });
   const first = harness({ spawn: () => empty, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
