@@ -402,7 +402,9 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
         const target = join(dir, `${item.key.slice(0, 12)}.${extFor(mime, item.name)}`);
         ensurePrivateDir(dir);
         writeFileSync(target, bytes, { mode: 0o600 });
-        saved.push({ kind: mime.startsWith("image/") ? "image" : "file", path: target, name: item.name });
+        // mime rides with the attachment: the worker side decides image-ness from it
+        // (and job_attachments has no mime column, so a restored attachment leans on kind).
+        saved.push({ kind: mime.startsWith("image/") ? "image" : "file", path: target, name: item.name, mime });
       } catch (error) {
         log("error", "attachment", String(file?.id ?? ""), String(error?.message ?? error));
         failed.push(file);

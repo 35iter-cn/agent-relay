@@ -8,7 +8,7 @@ import {
   summarizeAcpWire,
   turnCompletedFromWire,
 } from "./acp-frames.mjs";
-import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession } from "./acp.mjs";
+import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession, contentOf } from "./acp.mjs";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.mjs";
 
 /**
@@ -536,7 +536,7 @@ export function createAcpPool({
     exited: () => exited,
     stderrTail: (limit = 1024) => stderr.slice(-limit),
     open,
-    async prompt({ sessionId, text }) {
+    async prompt({ sessionId, text, images }) {
       await ensureProcess();
       const slot = pool.slots.get(sessionId);
       if (!slot) throw new Error(`acp-pool unknown session ${sessionId}`);
@@ -548,20 +548,20 @@ export function createAcpPool({
       slot.running = true;
       slot.idleSince = null;
       emitFor(sessionId, { type: "turn_waiting" });
-      const result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      const result = await request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
       const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
       settleTurn(sessionId, stopReason, { via: "rpc", promptId: result?._meta?.promptId ?? null });
       return "started";
     },
-    async steer({ sessionId, text }) {
+    async steer({ sessionId, text, images }) {
       await ensureProcess();
       const slot = pool.slots.get(sessionId);
       if (!slot) throw new Error(`acp-pool unknown session ${sessionId}`);
       if (!slot.promptBusy) {
-        await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+        await request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
         return "started";
       }
-      const prompt = [{ type: "text", text: String(text ?? "") }];
+      const prompt = contentOf(text, images);
       if (steeringSupported) {
         // Non-standard extension opencode advertises in `_meta.steering`.
         const result = await request("_session/steering", { sessionId, prompt }, 30_000);
@@ -714,8 +714,8 @@ export function createAcpPool({
         onEvent: (listener) => api.onEvent(sessionId, listener),
         onExit: (listener) => api.onExit(listener),
         state: async () => api.state({ sessionId }),
-        prompt: async ({ text }) => api.prompt({ sessionId, text }),
-        steer: async ({ text }) => api.steer({ sessionId, text }),
+        prompt: async ({ text, images }) => api.prompt({ sessionId, text, images }),
+        steer: async ({ text, images }) => api.steer({ sessionId, text, images }),
         abort: async () => {
           api.cancelSession(sessionId);
           // Wait for the cancelled turn to answer; a new prompt before that is refused.

@@ -85,6 +85,24 @@ test("TC-MB13b grok ACP worker handshakes, prompts, and emits Pi-shaped settle e
   assert.ok(child.written.some((m) => m.method === "session/cancel" && m.id == null));
 });
 
+test("TC-MB53 an ACP prompt carries image content blocks", async () => {
+  const child = fakeAcpChild();
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
+  await worker.state();
+  const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
+  await worker.prompt({ text: "看图", images });
+  const prompt = child.written.find((m) => m.method === "session/prompt");
+  assert.deepEqual(prompt.params.prompt, [
+    { type: "text", text: "看图" },
+    { type: "image", data: "aGk=", mimeType: "image/png" },
+  ], "the image block reaches the wire; the carrier path stays behind");
+});
+
 test("TC-MB13c grok ACP resumes with session/load when resumeSessionId is set", async () => {
   const child = fakeAcpChild();
   const worker = createGrokWorker({

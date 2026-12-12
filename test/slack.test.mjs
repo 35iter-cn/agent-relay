@@ -507,6 +507,16 @@ test("AC-1 a captioned image lands in uploads and is passed as an attachment", a
   assert.doesNotMatch(text, /\[附件\]/);
 });
 
+test("TC-MEDIA5 a saved attachment carries its mime so the worker side can recognise images", async () => {
+  const { download } = attachmentHarness();
+  const parsed = await download([slackFile()]);
+  assert.equal(parsed.saved.length, 1);
+  assert.equal(parsed.saved[0].mime, "image/jpeg", "the mimetype rides with the attachment");
+  const headerOnly = attachmentHarness();
+  const bare = await headerOnly.download([slackFile({ mimetype: "" })]);
+  assert.equal(bare.saved[0].mime, "image/jpeg", "without a mimetype the content-type header fills in");
+});
+
 test("AC-2 an image without text is accepted and says how many files arrived", async () => {
   const { download } = attachmentHarness();
   const parsed = await download([slackFile()]);
