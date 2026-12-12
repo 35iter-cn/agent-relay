@@ -14,6 +14,19 @@ export const STDERR_CAP = 8 * 1024;
 const ABORT_SETTLE_MS = 10_000;
 
 /**
+ * ACP content blocks carry images as `{ type: "image", data, mimeType }` — exactly the
+ * shape expandAttachments produces (the source path is the carrier for other workers,
+ * not part of the wire block).
+ */
+function contentOf(text, images) {
+  const content = [{ type: "text", text: String(text ?? "") }];
+  for (const image of images ?? []) {
+    content.push({ type: "image", data: image.data, mimeType: image.mimeType });
+  }
+  return content;
+}
+
+/**
  * Shared ACP worker: newline JSON-RPC over stdio, Pi-shaped events for core.
  * Cancel = notification `session/cancel` (no id). Mid-turn steer is degraded (queued).
  *
@@ -342,14 +355,14 @@ export function createAcpWorker({
       await ready;
       return { sessionId, isStreaming: promptBusy, messageCount: 0 };
     },
-    prompt: async ({ text }) => {
+    prompt: async ({ text, images }) => {
       await ready;
       assistantText = "";
       turnOpen = false;
       promptBusy = true;
       // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
       emit({ type: "turn_waiting" });
-      activePrompt = request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+      activePrompt = request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
       let result;
       try {
         result = await activePrompt;
@@ -360,13 +373,13 @@ export function createAcpWorker({
       settleTurn(stopReason);
       return "started";
     },
-    steer: async ({ text }) => {
+    steer: async ({ text, images }) => {
       await ready;
       if (!promptBusy) {
-        await request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(text ?? "") }] }, 0);
+        await request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
         return "started";
       }
-      const prompt = [{ type: "text", text: String(text ?? "") }];
+      const prompt = contentOf(text, images);
       if (steering) {
         // Non-standard extension opencode advertises in `_meta.steering`: the text
         // joins the running turn at the next step boundary. No cancel, no loss.
