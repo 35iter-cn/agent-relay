@@ -668,7 +668,7 @@ test("TC-SV1 serve refuses to start when the database is missing but the JSON sn
   }
   assert.deepEqual(exits, [1]);
   assert.deepEqual(started, [], "a daemon that would start on an empty database never starts");
-  assert.match(err.join(""), /state database missing: .*relay-slack\.db\nrun: bun scripts\/migrate-state-sqlite\.mjs/);
+  assert.match(err.join(""), /state database missing: .*relay-slack\.db\nrun: bun .*migrate-state-sqlite\.mjs/);
 });
 
 test("TC-SV2 serve refuses a second instance instead of racing it", async () => {
@@ -1050,11 +1050,11 @@ function noneService() {
   };
 }
 
-function lifecycleService({ installed = true, active = false, calls = [], startOk = true, stopOk = true } = {}) {
+function lifecycleService({ installed = true, active = false, calls = [], startOk = true, stopOk = true, legacy = [] } = {}) {
   return {
     kind: "systemd",
     async status() {
-      return { kind: "systemd", installed, active };
+      return { kind: "systemd", installed, active, legacy };
     },
     async start() {
       calls.push("start");
@@ -1215,4 +1215,17 @@ test("TC-ST3 status names the supervisor and whether it is active", async () => 
   const { code, out } = await runLifecycle(statusCommand, config, { service: lifecycleService({ installed: true, active: true }) });
   assert.equal(code, 0);
   assert.equal(out, `running (pid ${process.pid})\nservice: systemd, installed, active\n`);
+});
+
+test("TC-ST4 a legacy template instance is named by status and by up, so it is not mistaken for the daemon", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const service = lifecycleService({ installed: true, active: true, legacy: ["agent-relay@slack.service"] });
+  const status = await runLifecycle(statusCommand, config, { service });
+  assert.equal(status.code, 0);
+  assert.match(status.out, /service: systemd, installed, active\nlegacy unit still enabled: agent-relay@slack\.service — retire it with `systemctl --user disable --now agent-relay@slack\.service`/);
+
+  const up = await runLifecycle(upCommand, config, { service });
+  assert.equal(up.code, 0);
+  assert.match(up.out, new RegExp(`^already running \\(pid ${process.pid}\\)\\nlegacy unit still enabled: agent-relay@slack\\.service`));
 });

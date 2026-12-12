@@ -182,6 +182,19 @@ test("TC-SVC6 install writes the unit, reloads and enables it", async () => {
   assert.ok(calls.includes(`systemctl --user enable ${UNIT_NAME}`));
 });
 
+test("TC-SVC6b install and status report a legacy template instance still enabled", async () => {
+  const legacyReaddir = (dir) => (dir.endsWith("default.target.wants") ? ["agent-relay@slack.service"] : ["agent-relay@slack.service", "other.service"]);
+  const install = await systemdHarness({ readdir: legacyReaddir }).adapter.install();
+  assert.equal(install.ok, true);
+  assert.deepEqual(install.legacy, ["agent-relay@slack.service"]);
+
+  const { deps, adapter } = systemdHarness({ exists: (p) => p.endsWith(`/${UNIT_NAME}`), readdir: legacyReaddir });
+  const status = await adapter.status();
+  assert.equal(status.installed, true);
+  assert.deepEqual(status.legacy, ["agent-relay@slack.service"], "the legacy unit is named by status, never silently ignored");
+  assert.equal(deps.unitDir, "/home/x/.config/systemd/user");
+});
+
 test("TC-SVC7 install refuses when a drop-in already overrides ExecStart, and names it", async () => {
   const { deps, adapter } = systemdHarness({
     readdir: () => ["override.conf"],
@@ -228,6 +241,20 @@ test("TC-SVC10 service install, uninstall and status report the adapter's result
   const status = await invoke(handleServiceCommand, ["status"], config, { service: fake });
   assert.equal(status.code, 0);
   assert.match(status.out, /service: fake, installed, active/);
+});
+
+test("TC-SVC10b service install names a legacy template instance the adapter found", async () => {
+  const config = configFor("/tmp");
+  const legacy = await invoke(handleServiceCommand, ["install"], config, {
+    service: { kind: "systemd", install: async () => ({ ok: true, legacy: ["agent-relay@slack.service"] }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+  });
+  assert.equal(legacy.code, 0);
+  assert.match(legacy.out, /installed \(systemd\)\nlegacy unit still enabled: agent-relay@slack\.service — retire it with `systemctl --user disable --now agent-relay@slack\.service`/);
+
+  const clean = await invoke(handleServiceCommand, ["install"], config, {
+    service: { kind: "systemd", install: async () => ({ ok: true, legacy: [] }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+  });
+  assert.equal(clean.out, "installed (systemd)\n");
 });
 
 test("TC-SVC11 a drop-in refusal exits 3 and prints the drop-in path; no-supervisor exits 3", async () => {

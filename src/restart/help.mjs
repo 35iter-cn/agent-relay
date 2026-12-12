@@ -3,7 +3,7 @@ import { renderHelp } from "../help.mjs";
 export const RESTART_VERBS = [
   {
     verb: "restart",
-    usage: "restart [--wait <dur>|0] [--reason <text>]",
+    usage: "restart [--wait <dur>|0] [--reason <text>] [--no-trigger]",
     detail: [
       "every platform, no flag needed: one request per daemon",
       "returns as soon as the request is queued; the waiting happens in the daemon",
@@ -11,6 +11,8 @@ export const RESTART_VERBS = [
       "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d; 0 waits with no deadline; default 0",
       "a second request replaces the first: one slot, seq grows, a positive deadline restarts",
       "the new instance posts N1002 to the system group when the requested restart finishes",
+      "refuses no-supervisor: without a trigger the daemon exits 75 and nothing comes back",
+      "--no-trigger sends the request anyway, for a process something else supervises",
     ],
     example: "restart --wait 30m --reason \"after the release build\"",
   },
@@ -27,7 +29,7 @@ const SECTIONS = [
       "without a deadline the slot ends when idle, a newer request replaces it, or someone cancels",
     ],
   },
-  { heading: "exit", lines: ["0 queued on every platform | 1 no daemon was running: the service was started, or there is nothing to start | 3 a platform refused"] },
+  { heading: "exit", lines: ["0 queued on every platform | 1 no daemon was running: the service was started, or there is nothing to start | 3 a platform refused, or no-supervisor"] },
 ];
 
 const SUMMARY = [

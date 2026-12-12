@@ -9,6 +9,7 @@ export const SERVICE_VERBS = [
       "Linux: a systemd user unit; macOS: a LaunchAgent plist; Windows: a logon scheduled task",
       "ExecStart is [bun, the package's cli.mjs, serve] — never a checkout path, never a PATH guess",
       "refuses when a drop-in already overrides ExecStart, or when there is no supervisor (no-supervisor)",
+      "reports a legacy `agent-relay@<platform>.service` still enabled — both triggers would race for the pid lock",
     ],
     example: "service install",
   },

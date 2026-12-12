@@ -76,6 +76,7 @@ export const FAMILIES = {
     options: [
       ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
       ["--reason <text>", "the reason, carried into the notice"],
+      ["--no-trigger", "restart even without an installed trigger: something else must pull the daemon back"],
     ],
   },
   service: {
@@ -210,6 +211,10 @@ export function flagsFromOpts(opts = {}) {
     // `--no-thread` arrives as thread=false; the bodies still speak dashed flag names.
     if (key === "thread" && value === false) {
       flags["no-thread"] = true;
+      continue;
+    }
+    if (value === false) {
+      flags[`no-${key}`] = true;
       continue;
     }
     flags[key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)] = value;

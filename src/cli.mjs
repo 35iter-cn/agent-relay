@@ -4,7 +4,7 @@ import { spawn as spawnProcess } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Database } from "bun:sqlite";
-import { createConfig, PLATFORM } from "./config.mjs";
+import { createConfig, MIGRATE_STATE_COMMAND, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
 import { createCore } from "./runtime/core.mjs";
@@ -367,6 +367,18 @@ export async function requestRestartAll(config, flags, deps = {}) {
   const by = process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "";
   const lines = [];
   let code = 0;
+  if (!flags["no-trigger"]) {
+    const svc = deps.service ?? serviceFor(config, deps);
+    const status = await svc.status();
+    if (!status.installed) {
+      const line = "refused: no-supervisor — nothing would pull the daemon back after it exits 75";
+      lines.push(`${PLATFORM}: ${line}`);
+      process.stdout.write(`${lines.join("\n")}\n`);
+      process.stderr.write("run: agent-relay service install, or `agent-relay up` to start one without a trigger; --no-trigger when something else supervises this process\n");
+      process.exitCode = 3;
+      return { lines, refused: "no-supervisor" };
+    }
+  }
   let sent = null;
   try {
     sent = await dispatch(config, { op: "restart", waitMs: ask, reason: String(flags.reason ?? ""), by });
@@ -500,7 +512,10 @@ const KILL_WAIT_MS = 5_000;
 function serviceLine(status) {
   if (status.kind === "none") return "service: none installed";
   const installed = status.installed ? "installed" : "not installed";
-  return `service: ${status.kind}, ${installed}${status.installed ? `, ${status.active ? "active" : "inactive"}` : ""}`;
+  const line = `service: ${status.kind}, ${installed}${status.installed ? `, ${status.active ? "active" : "inactive"}` : ""}`;
+  const legacy = Array.isArray(status.legacy) ? status.legacy : [];
+  if (!legacy.length) return line;
+  return `${line}\nlegacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\``;
 }
 
 /**
@@ -516,7 +531,10 @@ export async function upCommand(config, deps = {}) {
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
   if (holder && alive(holder)) {
-    process.stdout.write(`already running (pid ${holder})\n`);
+    const status = await svc.status();
+    const legacy = Array.isArray(status.legacy) ? status.legacy : [];
+    const tail = legacy.length ? `\nlegacy unit still enabled: ${legacy.join(", ")} — the running daemon may not be this package` : "";
+    process.stdout.write(`already running (pid ${holder})${tail}\n`);
     process.exitCode = 0;
     return;
   }
@@ -624,6 +642,10 @@ async function serviceCommand({ verb }, config, log, deps = {}) {
       return refuse(result.error);
     }
     process.stdout.write(`installed (${svc.kind})\n`);
+    const legacy = Array.isArray(result.legacy) ? result.legacy : [];
+    if (legacy.length) {
+      process.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);
+    }
     process.exitCode = 0;
     return;
   }
@@ -761,7 +783,7 @@ export async function serve(config, log, deps = {}) {
   // 库是真相：第一次启动前必须先把 JSON 导入，否则会从空库重新开始
   if (config.stateDb && !existsSync(config.stateDb())) {
     if (existsSync(config.stateFile())) {
-      process.stderr.write(`state database missing: ${config.stateDb()}\nrun: bun scripts/migrate-state-sqlite.mjs\n`);
+      process.stderr.write(`state database missing: ${config.stateDb()}\nrun: ${MIGRATE_STATE_COMMAND}\n`);
       exit(1);
       return;
     }

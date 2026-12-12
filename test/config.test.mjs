@@ -121,7 +121,8 @@ test("TC-CFG19 relay.restart.unit is retired: the reason names the generated uni
   assert.equal(problems.length, 1);
   assert.match(problems[0], /^relay\.restart\.unit: 已移除/);
   assert.match(problems[0], /service install/);
-  assert.match(problems[0], /bun scripts\/migrate-config\.mjs/);
+  assert.match(problems[0], /migrate-config\.mjs/);
+  assert.match(problems[0], /bun \/\S*migrate-config\.mjs/, "the command is a path that works from any cwd");
 });
 
 test("TC-CFG14 platform sections are read whole, credentials included", () => {
@@ -222,7 +223,7 @@ test("TC-CFG17 a live-shaped config fails with the command, then starts clean af
   const dir = configDirWith(live);
   const before = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: dir } });
   assert.match(before.configProblem, /^bad-config: relay\.pool\.enabled: 已移除/);
-  assert.match(before.configProblem, /bun scripts\/migrate-config\.mjs/);
+  assert.match(before.configProblem, /migrate-config\.mjs/);
   assert.doesNotMatch(before.configProblem, /未定义的键/);
 
   const migrated = migrateRelayConfig(join(dir, "config.json"));

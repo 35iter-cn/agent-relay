@@ -67,6 +67,23 @@ export function systemdAdapter(config, deps = {}) {
   const hasSystemd = deps.hasSystemd ?? (() => exists("/run/systemd/system"));
   const systemctl = (...args) => run(["systemctl", "--user", ...args]);
 
+  // The template-unit deployment this package replaced: `agent-relay@<platform>.service`.
+  // It stays enabled on an upgraded machine unless someone retires it, and then both
+  // triggers race for the pid lock.
+  const legacyUnits = () => {
+    const names = new Set();
+    for (const dir of [unitDir, join(unitDir, "default.target.wants")]) {
+      let entries;
+      try {
+        entries = readdir(dir);
+      } catch {
+        continue;
+      }
+      for (const name of entries) if (/^agent-relay@[^/]+\.service$/.test(name)) names.add(name);
+    }
+    return [...names].sort();
+  };
+
   return {
     kind: "systemd",
     async status() {
@@ -76,7 +93,7 @@ export function systemdAdapter(config, deps = {}) {
         const res = await systemctl("is-active", UNIT_NAME);
         active = res.code === 0;
       }
-      return { kind: "systemd", installed, active };
+      return { kind: "systemd", installed, active, legacy: legacyUnits() };
     },
     async start() {
       const res = await systemctl("start", UNIT_NAME);
@@ -103,7 +120,7 @@ export function systemdAdapter(config, deps = {}) {
       if (reload.code !== 0) return { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
       const enable = await systemctl("enable", UNIT_NAME);
       if (enable.code !== 0) return { ok: false, error: `enable: ${enable.stderr.trim() || enable.code}` };
-      return { ok: true };
+      return { ok: true, legacy: legacyUnits() };
     },
     async uninstall() {
       if (!exists(unitPath)) return { ok: true };

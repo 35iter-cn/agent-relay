@@ -325,6 +325,7 @@ test("TC-RS13 a daemon that predates the verb is restarted through the service, 
 
   const refused = await runCli([], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "already-stopping" } }),
+    service: fakeService({ calls }),
   });
   assert.equal(refused.code, 3);
   assert.match(refused.out, /slack: refused: already-stopping/);
@@ -413,7 +414,7 @@ test("TC-RS16 the help says the command returns before the restart happens", () 
   assert.doesNotMatch(text, /[\u4e00-\u9fff]/);
 });
 
-test("TC-RS18 a request that never reached the daemon starts the service, or says there is nothing to start", async () => {
+test("TC-RS18 a request that never reached the daemon starts the service, or refuses without a trigger", async () => {
   const { config } = harness();
   const calls = [];
   const withService = await runCli([], config, {
@@ -424,9 +425,22 @@ test("TC-RS18 a request that never reached the daemon starts the service, or say
   assert.match(withService.out, /slack: daemon not running; service started/);
   assert.deepEqual(calls, ["start"], "no daemon means start, never a transient unit");
 
-  const without = await runCli([], config, { sendCommand: async () => ({ delivered: false }) });
-  assert.equal(without.code, 1);
-  assert.match(without.out, /slack: daemon not running; no service installed — run `agent-relay up`/);
+  const sent = [];
+  const without = await runCli([], config, {
+    sendCommand: async (c, command) => (sent.push(command), { delivered: false }),
+    service: fakeService({ installed: false }),
+  });
+  assert.equal(without.code, 3);
+  assert.match(without.out, /slack: refused: no-supervisor — nothing would pull the daemon back/);
+  assert.match(without.err, /agent-relay service install/);
+  assert.deepEqual(sent, [], "a daemon that would not come back is never asked to exit 75");
+
+  const forced = await runCli(["--no-trigger"], config, {
+    sendCommand: async () => ({ delivered: false }),
+    service: fakeService({ installed: false }),
+  });
+  assert.equal(forced.code, 1);
+  assert.match(forced.out, /slack: daemon not running; no service installed — run `agent-relay up`/);
 });
 
 test("TC-RS19 an answer without a request id is a refusal, not 'queued (request undefined)'", async () => {
@@ -434,12 +448,36 @@ test("TC-RS19 an answer without a request id is a refusal, not 'queued (request 
   const seen = [];
   const ok = await runCli([], config, {
     sendCommand: async (c, command) => (seen.push(command), { delivered: true, result: { ok: true, request: 2, superseded: 1 } }),
+    service: fakeService(),
   });
   assert.equal(ok.code, 0);
   assert.match(ok.out, /slack: superseded \(request 2 replaced 1\)/);
-  const broken = await runCli([], config, { sendCommand: async () => ({ delivered: true, result: { ok: false } }) });
+  const broken = await runCli([], config, {
+    sendCommand: async () => ({ delivered: true, result: { ok: false } }),
+    service: fakeService(),
+  });
   assert.equal(broken.code, 3);
   assert.match(broken.out, /slack: refused: failed/);
+});
+
+test("TC-RS22 without a trigger the request is refused before the daemon ever sees it", async () => {
+  const { config } = harness();
+  const sent = [];
+  const result = await runCli([], config, {
+    sendCommand: async (c, command) => (sent.push(command), { delivered: true, result: { ok: true, request: 1 } }),
+    service: fakeService({ installed: false }),
+  });
+  assert.equal(result.code, 3);
+  assert.match(result.out, /slack: refused: no-supervisor/);
+  assert.deepEqual(sent, [], "the daemon is not asked to exit 75 when nothing would pull it back");
+
+  const forced = await runCli(["--no-trigger"], config, {
+    sendCommand: async (c, command) => (sent.push(command), { delivered: true, result: { ok: true, request: 2 } }),
+    service: fakeService({ installed: false }),
+  });
+  assert.equal(forced.code, 0);
+  assert.match(forced.out, /slack: queued \(request 2\)/);
+  assert.equal(sent.length, 1, "--no-trigger is the escape hatch for a foreign supervisor");
 });
 
 test("TC-RS20 the internal executor flags are gone: --execute is an unknown option", async () => {

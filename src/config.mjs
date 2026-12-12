@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "./shared/log.mjs";
 import { DEFAULT_WORKER_BIN } from "./shared/limits.mjs";
@@ -8,7 +8,8 @@ import { configureTimeZone } from "./shared/time.mjs";
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_FILE = "config.json";
-export const MIGRATE_CONFIG_COMMAND = "bun scripts/migrate-config.mjs";
+export const MIGRATE_CONFIG_COMMAND = `bun ${resolve(SRC_DIR, "..", "scripts", "migrate-config.mjs")}`;
+export const MIGRATE_STATE_COMMAND = `bun ${resolve(SRC_DIR, "..", "scripts", "migrate-state-sqlite.mjs")}`;
 
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
 export const PLATFORM = "slack";

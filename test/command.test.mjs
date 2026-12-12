@@ -73,6 +73,7 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const config = { options: {}, stateFile: () => box.state, commandDir: () => join(box.configDir, "cmd") };
   await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
     sendCommand: async (cfg, command) => (sent.push({ command }), { delivered: true, result: { request: 1 } }),
+    service: { kind: "systemd", status: async () => ({ kind: "systemd", installed: true, active: true }) },
   });
   assert.equal(process.exitCode, 0);
   process.exitCode = 0;
