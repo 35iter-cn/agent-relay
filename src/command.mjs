@@ -203,12 +203,13 @@ function addFamily(program, name, { run, capture } = {}) {
   return command;
 }
 
-export function createProgram({ run = {}, capture = null, stdout = process.stdout, stderr = process.stderr } = {}) {
+export function createProgram({ run = {}, capture = null, stdout = process.stdout, stderr = process.stderr, version = "" } = {}) {
   const program = new Command("agent-relay")
     .helpCommand(false)
     .showHelpAfterError(HELP_HINT)
     .configureOutput({ writeOut: (text) => stdout.write(text), writeErr: (text) => stderr.write(text) })
     .configureHelp({ formatHelp: () => indexHelp() });
+  if (version) program.version(version);
   program.exitOverride();
   // A bare `agent-relay` asks a question, it does not fail: the index page, exit 0.
   // A word that is not a command reads as an unknown verb, which is what it is.

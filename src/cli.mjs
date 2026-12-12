@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Database } from "bun:sqlite";
 import { createConfig, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
@@ -1117,10 +1118,20 @@ export function commandTable(config, log, deps = {}) {
   };
 }
 
+/** The version the package landed with: package.json sits next to src/, read from disk, never guessed. */
+export function readPackageVersion() {
+  try {
+    const file = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+    return String(JSON.parse(readFileSync(file, "utf8")).version ?? "");
+  } catch {
+    return "";
+  }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const log = createLog();
   const config = createConfig();
-  await runMain(argv, commandTable(config, log));
+  await runMain(argv, commandTable(config, log), { version: readPackageVersion() });
 }
 
 if (import.meta.main) {
