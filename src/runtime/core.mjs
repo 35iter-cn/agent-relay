@@ -1816,7 +1816,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function workerEnv(key, chain, botId, inbound, identity = {}) {
     const env = {
       ...process.env,
-      PATH: pathWith(ensureRelayShim({ configDir: config.configDir, cliPath: process.argv[1], execPath: process.execPath }), process.env.PATH),
+      PATH: pathWith(ensureRelayShim({ configDir: config.configDir }), process.env.PATH),
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
       ...(inbound?.channel ? { AGENT_RELAY_CHANNEL: String(inbound.channel) } : {}),
