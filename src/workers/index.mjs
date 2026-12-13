@@ -1,6 +1,7 @@
 import { createPiWorker, expandAttachments } from "./pi.mjs";
 import { createGrokWorker } from "./grok.mjs";
 import { createOmpWorker } from "./omp.mjs";
+import { createClaudeWorker } from "./claude.mjs";
 import { createOpencodeServerWorker } from "./opencode-server.mjs";
 import { createGrokPool } from "./acp-pool.mjs";
 
@@ -20,6 +21,9 @@ export function createWorkerFactory({ kind = "pi" } = {}) {
   if (kind === "opencode") {
     return (opts) => createOpencodeServerWorker(opts);
   }
+  if (kind === "claude") {
+    return (opts) => createClaudeWorker(opts);
+  }
   throw new Error(`worker kind not registered: ${kind}`);
 }
 
@@ -38,5 +42,6 @@ export function workerKindFromBin(bin) {
   if (name === "opencode" || name.startsWith("opencode")) return "opencode";
   if (name === "omp" || name.startsWith("omp")) return "omp";
   if (name === "grok" || name.startsWith("grok")) return "grok";
+  if (name === "claude" || name.startsWith("claude")) return "claude";
   return "pi";
 }

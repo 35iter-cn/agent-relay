@@ -45,6 +45,18 @@ Event subscriptions in the template match what `src/platforms/slack.mjs` listens
 8. **Restart.** `agent-relay restart` — the daemon exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
 
+## Icon and custom emoji
+
+Every bot gets an avatar and a matching custom emoji; both are part of provisioning, not optional.
+
+1. **Choose the icon.** Keep the canonical source as a 128×128 RGBA PNG with a transparent rounded
+   background at `docs/slack-bot/assets/<bot>.png`. The existing bots' icons live in that directory.
+2. **Set the avatar** from it (Slack app UI → *Basic Information* → *Edit image*, or `apps.icon.set`).
+3. **Create the custom emoji** from the same image: workspace `/customize/emoji` → add an emoji named
+   `<bot>`. Upload through the logged-in page session (`emoji.add`); the relay cookies in `config.json`
+   are not sufficient for this.
+4. **Record it.** Put the emoji name in `config.json` → `slack.bots.<id>.emoji` so reactions use it.
+
 ## Updating an existing app
 
 If an older install is missing a scope (for example `channels:join`):
@@ -56,4 +68,4 @@ If an older install is missing a scope (for example `channels:join`):
 ## Out of scope here
 
 - Harness install (`pi` / `grok` / `omp` / `opencode`) and PATH — see the README deploy section and your systemd user environment.
-- Avatars — optional; set in the Slack app UI or via `apps.icon.set` with a local image. Do not commit workspace-specific asset pipelines that embed account ids.
+- Avatars and custom emoji are provisioned per *Icon and custom emoji* above; the source PNGs live in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.
