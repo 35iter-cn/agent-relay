@@ -37,7 +37,7 @@ import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
 import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
 import { readProcStartTicks } from "../jobs/lease.mjs";
 import { DELIVERY_RETRY_INTERVAL_MS, DELIVERY_RETRY_WINDOW_MS, MEDIA_RETRY_INTERVAL_MS, MEDIA_RETRY_WINDOW_MS, deliveryError, hashOf, isRetryable, planParts } from "../jobs/delivery.mjs";
-import { extractMedia } from "../jobs/media.mjs";
+import { extractMedia, mediaHash } from "../jobs/media.mjs";
 import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from "../jobs/signals.mjs";
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
@@ -2014,10 +2014,17 @@ export function createCore({ adapter, config, deps = {} }) {
           const reason = record.message.stopReason ?? null;
           const text = content.filter((part) => part && part.type === "text").map((part) => part.text).join("");
           if (reason === "toolUse") {
-            // Narration before a tool call: keep only substantial text and merge it ahead of
-            // the turn's closing message, so a turn still posts one message. Short narration
-            // is dropped and stays inside the session.
-            if (String(text ?? "").trim().length >= NARRATION_MIN_CHARS) run.narration.push(text);
+            const substantial = String(text ?? "").trim().length >= NARRATION_MIN_CHARS;
+            if (!substantial || kindOf(job) === "loop") return;
+            if (deliverSegments) {
+              run.index += 1;
+              const segment = { index: run.index, text, stopReason: reason };
+              run.segments.push(segment);
+              appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
+              run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
+            } else {
+              run.narration.push(text);
+            }
             return;
           }
           if (!isAnswerSegment(reason, text)) {
@@ -3203,8 +3210,11 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function deliverRound(job) {
-    const text = String(job.answer ?? "").trim();
-    if (isQuietBody(text)) {
+    const answer = String(job.answer ?? "");
+    const media = extractMedia(answer);
+    const text = media.text.trim();
+    const files = media.files;
+    if (isQuietBody(text) && !files.length) {
       job.status = "done";
       job.noop = true;
       job.answer = undefined;
@@ -3214,30 +3224,16 @@ export function createCore({ adapter, config, deps = {} }) {
       appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
       return job.status;
     }
+    let notice = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
-        const notice = await notices.emit({
+        notice = await notices.emit({
           head: roundTitle(job.loop, job.loop.round),
           text,
           group: LOOP_GROUP,
           botId: botIdOfJob(job),
         });
-        job.noticeId = notice.id;
-        job.parts = [{ i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
-        const entry = state.convs[job.key];
-        if (entry) {
-          if (notice.messageId) entry.messageId = String(notice.messageId);
-          if (notice.channel) entry.channel = String(notice.channel);
-        }
-        if (db && notice.messageId && job.loop) {
-          attachRoundThread(db, { loopId: job.loop.id, round: job.loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
-        }
-        job.status = "done";
-        job.answer = undefined;
-        job.updatedAt = isoNow();
-        persistJob(job);
-        save();
-        return job.status;
+        break;
       } catch (error) {
         log("warn", "round-deliver", `attempt=${attempt}`, String(error?.message ?? error));
         job.deliveryAttempts = attempt;
@@ -3245,8 +3241,41 @@ export function createCore({ adapter, config, deps = {} }) {
         if (attempt < MAX_DELIVERY_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0));
       }
     }
-    job.status = "failed";
-    job.error = job.error ?? "reply-failed";
+    if (!notice) {
+      job.status = "failed";
+      job.error = job.error ?? "reply-failed";
+      job.updatedAt = isoNow();
+      persistJob(job);
+      save();
+      return job.status;
+    }
+    job.noticeId = notice.id;
+    job.parts = [{ i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
+    const entry = state.convs[job.key];
+    if (entry) {
+      if (notice.messageId) entry.messageId = String(notice.messageId);
+      if (notice.channel) entry.channel = String(notice.channel);
+    }
+    if (db && notice.messageId && job.loop) {
+      attachRoundThread(db, { loopId: job.loop.id, round: job.loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
+    }
+    if (files.length) {
+      const ctx = { channel: notice.channel ?? null, replyTo: notice.messageId ?? null, botId: botIdOfJob(job) };
+      try {
+        const posted = await adapter.postMedia(ctx, files);
+        job.parts = [...job.parts, { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: isoNow() }];
+        if (posted?.degraded) {
+          job.code = "E4001";
+          appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
+        }
+      } catch (error) {
+        log("warn", "round-media", job.id, String(error?.message ?? error));
+        job.code = "E4001";
+        appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
+      }
+    }
+    job.status = "done";
+    job.answer = undefined;
     job.updatedAt = isoNow();
     persistJob(job);
     save();

@@ -630,6 +630,41 @@ test("TC-LR29 a round accepted before a bot switch never lands its failure on th
   assert.equal(round.bot, "pi", "the history names the bot that actually ran the round");
 });
 
+test("TC-LR30 a round answer's image reference is uploaded and stripped from the notice", async () => {
+  const notices = [];
+  const posted = [];
+  let shot = null;
+  const { core, dir } = harness({
+    state: { loops: { "loop-slack-1": seededLoop() } },
+    spawn: () => fakeChild({ stdout: `报告结论\n![](${shot})` }),
+    adapterOverrides: {
+      postNotice: async (text, options = {}) => {
+        notices.push({ text, group: options.group });
+        return { messageId: "n-1", channel: "CLOOP" };
+      },
+      postMedia: async (ctx, files) => {
+        posted.push({ files, replyTo: ctx.replyTo, channel: ctx.channel });
+        return { messageId: null, degraded: false };
+      },
+    },
+  });
+  shot = join(dir, "shot.png");
+  writeFileSync(shot, "png");
+  assert.equal(await core.startDueLoops(), 1);
+  await settle();
+  assert.equal(notices.length, 1);
+  assert.doesNotMatch(notices[0].text, /!\[\]\(/, "the image reference is stripped from the notice body");
+  assert.match(notices[0].text, /报告结论/, "the report body is delivered");
+  assert.equal(notices[0].group, "loop", "the notice goes to the loop group");
+  assert.equal(posted.length, 1, "the image is uploaded");
+  assert.deepEqual(posted[0].files.map((file) => file.path), [shot]);
+  assert.equal(posted[0].files[0].mime, "image/png");
+  assert.equal(posted[0].replyTo, "n-1", "the image lands in the notice's thread");
+  assert.equal(posted[0].channel, "CLOOP");
+  const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
+  assert.deepEqual(job.parts.map((part) => part.kind ?? "text"), ["text", "media"]);
+});
+
 test("TC-LR16 a cron loop catches up exactly once after a long stop and does not fire while busy", async () => {
   const hanging = () => {
     const child = new EventEmitter();
