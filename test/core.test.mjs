@@ -2069,15 +2069,37 @@ test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () =>
   assert.deepEqual(replies.map((reply) => reply.text), ["查完了"]);
 });
 
-test("TC-RPC22b a substantial toolUse narration is merged ahead of the closing message", async () => {
+test("TC-RPC22b a substantial toolUse narration is delivered as its own message ahead of the closing message", async () => {
   const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
   const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "收尾说明", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
   await core.handle(inbound({ text: "跑批量" }));
   await tick();
-  assert.equal(replies.length, 1, "one turn posts one message");
-  assert.equal(replies[0].text, `${narration}\n\n收尾说明`, "the narration is merged ahead of the closing message");
+  assert.deepEqual(replies.map((reply) => reply.text), [narration, "收尾说明"], "the narration is its own message and the closing message stands alone");
+});
+
+test("TC-RPC22d a loop round delivers only its closing message, never narration", async () => {
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "轮次报告", stopReason: "stop" }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  core.state.loops["loop-slack-1"] = {
+    id: "loop-slack-1",
+    prompt: "扫一轮",
+    cron: "*/10 * * * *",
+    state: "armed",
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+    lastRound: 0,
+    failStreak: 0,
+  };
+  assert.equal(await core.startDueLoops(), 1);
+  await tick();
+  await tick();
+  const notice = replies.find((reply) => reply.key === "notice");
+  assert.ok(notice, "the round posted its notice");
+  assert.equal(notice.text, "loop-slack-1 · 第 1 轮\n轮次报告", "the notice carries the closing message only");
+  assert.doesNotMatch(notice.text, /批量已经跑完/, "the narration is not delivered");
 });
 
 test("TC-RPC22c a turn that ends without a closing message still delivers its narration", async () => {
