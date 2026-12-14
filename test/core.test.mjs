@@ -2045,12 +2045,15 @@ test("TC-RPC30 a quiet word the model dressed up is quiet in a conversation too"
   assert.equal(replies.length, 0);
 });
 
-test("TC-RPC31 a NOOP line after a body is content, so the body still posts", async () => {
+test("TC-RPC31 a NOOP inside a body makes the whole answer quiet", async () => {
   const child = fakeRpcChild({ frames: [{ text: "今天有 2 个 PR 挂了\nNOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["今天有 2 个 PR 挂了\nNOOP"]);
+  assert.equal(replies.length, 0, "a body containing the quiet word posts nothing");
+  const job = core.state.jobs[core.state.seen.m1];
+  assert.equal(job.status, "done");
+  assert.equal(job.noop, true);
 });
 
 test("TC-RPC32 a run that produced nothing still reaches a conversation as a receipt", async () => {
