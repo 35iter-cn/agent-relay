@@ -98,7 +98,7 @@ const SECTIONS = [
       "entry prompt: one sentence of intent, plus the skill that does the work; logic lives in the skill",
       "the skill says when to stay silent: nothing new, nothing to do, same as last time",
       "it also says how a report reads, and the loop sends whatever the round ends with",
-      "a round whose whole text is NOOP, or empty, sends nothing; any other text is sent as a message",
+      "a round whose text contains NOOP, or is empty, sends nothing; any other text is sent as a message",
       "read, judge, report: no irreversible action inside a loop, send a notice and wait for the operator",
     ],
   },

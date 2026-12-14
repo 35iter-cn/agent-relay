@@ -3200,13 +3200,13 @@ export function createCore({ adapter, config, deps = {} }) {
     return isQuietAnswer(body);
   }
 
-  // The quiet word on its own is not a message, wherever it is written: a loop
-  // round, a scheduled turn, or a reply in a conversation. A blank body is not
-  // "quiet" here; an empty answer is a failed round with its own code.
+  // The quiet word anywhere in the body makes the whole message quiet, wherever it is
+  // written: a loop round, a scheduled turn, or a reply in a conversation. A blank body
+  // is not "quiet" here; an empty answer is a failed round with its own code.
   function isQuietAnswer(text) {
     const body = String(text ?? "").trim();
     if (!body) return false;
-    return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
+    return body.replace(QUIET_DECORATION, "").toUpperCase().includes(QUIET_WORD);
   }
 
   async function deliverRound(job) {
