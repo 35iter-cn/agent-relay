@@ -2797,6 +2797,41 @@ test("TC-ST27 the round budget warns with N3002 and terminates with E5001", asyn
   assert.ok(job.budgetEndedAt);
 });
 
+test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking the note to the next round", async () => {
+  const budgetWorker = promptRejectingWorker();
+  const reportWorker = settledWorker("进展汇报");
+  const workers = [budgetWorker, reportWorker];
+  const clock = { now: Date.parse("2026-12-15T02:00:00.000Z") };
+  const { core, replies } = harness({
+    sessions: ["fs-th-abc"],
+    adapterOverrides: { worker: "grok" },
+    deps: {
+      now: () => clock.now,
+      stallGraceMs: 5,
+      workerFactory: () => workers.shift(),
+      kill: () => budgetWorker.kill(),
+    },
+  });
+  await core.handle(inbound({ text: "实施 spec 03" }));
+  await tick();
+  const first = core.state.jobs[core.state.seen.m1];
+  assert.equal(first.status, "running");
+  clock.now = first.lease.startedAt + 90 * 60_000 + 1;
+  await core.checkBudget(first);
+  await tick();
+  assert.equal(first.status, "cancelled");
+  assert.equal(first.code, "E5001");
+  assert.equal(replies.filter((reply) => /^E5001:/.test(reply.text)).length, 1);
+
+  await core.handle(inbound({ dedupeId: "m2", text: "汇报一下进展吧" }));
+  await tick();
+  const second = core.state.jobs[core.state.seen.m2];
+  assert.equal(second.status, "done");
+  assert.equal(second.code, undefined);
+  assert.equal(replies.at(-1).text, "进展汇报");
+  assert.equal(replies.filter((reply) => /E5001:/.test(reply.text)).length, 1);
+});
+
 test("TC-ST28 a conversation round keeps the 90-minute budget; a loop round has none", async () => {
   const { core, job } = await runningJob();
   assert.equal(core.budgetOf(job), 90 * 60_000);
@@ -3243,6 +3278,74 @@ test("TC-54 a later turn carries the sender context, not the full common", async
  * A worker that can ask and can take a steer, without a child process: the test fires
  * `interaction_request` events itself, which is exactly what the harness adapters emit.
  */
+function promptRejectingWorker() {
+  const listeners = new Set();
+  let rejectPrompt = null;
+  let exited = false;
+  const worker = {
+    mode: "acp",
+    steerMode: "none",
+    kind: "grok",
+    pid: 454545,
+    prompts: [],
+    exited: () => exited,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses-budget" }),
+    command: async () => ({}),
+    prompt: ({ text }) => {
+      worker.prompts.push(text);
+      return new Promise((_resolve, reject) => (rejectPrompt = reject));
+    },
+    steer: async () => "queued",
+    abort: async () => {
+      rejectPrompt?.(new Error("aborted"));
+      return { ok: true };
+    },
+    kill() {
+      exited = true;
+      rejectPrompt?.(new Error("worker exited"));
+    },
+    stderrTail: () => "",
+  };
+  return worker;
+}
+
+function settledWorker(answer) {
+  const listeners = new Set();
+  const worker = {
+    mode: "acp",
+    steerMode: "none",
+    kind: "grok",
+    pid: 454546,
+    prompts: [],
+    exited: () => false,
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onExit: () => () => {},
+    state: async () => ({ sessionId: "ses-budget" }),
+    command: async () => ({}),
+    prompt: ({ text }) => {
+      worker.prompts.push(text);
+      setImmediate(() => {
+        for (const listener of [...listeners]) listener({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: answer }], stopReason: "stop" } });
+        for (const listener of [...listeners]) listener({ type: "agent_settled", aborted: false, stopReason: "stop" });
+      });
+      return Promise.resolve("started");
+    },
+    steer: async () => "queued",
+    abort: async () => ({ ok: true }),
+    kill() {},
+    stderrTail: () => "",
+  };
+  return worker;
+}
+
 function askableWorker({ steerMode = "native" } = {}) {
   const listeners = new Set();
   let resolvePrompt = null;

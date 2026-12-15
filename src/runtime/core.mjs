@@ -198,6 +198,13 @@ export function createCore({ adapter, config, deps = {} }) {
   const poolByKey = new Map();
   const idleTimers = new Map();
   const notes = new Map();
+
+  function takeNote(job) {
+    const note = notes.get(job.id);
+    notes.delete(job.id);
+    return note;
+  }
+
   const runtimeInbounds = new Map();
   const running = new Set();
   /** Per-slot job event handler while a user (or synthetic) job owns the session fanout. */
@@ -453,7 +460,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.cutoffAt = isoAt(lastAt);
     save();
     appendLog({ event: "loop-parked", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, minutes: billedMinutes });
-    await terminate(job.key, "E5002");
+    await terminate(job.key, "E5002", job);
     return "parked";
   }
 
@@ -502,7 +509,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job.cutoffAt = isoAt(now());
     save();
     appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
-    await terminate(job.key, "E5001");
+    await terminate(job.key, "E5001", job);
     return "terminated";
   }
 
@@ -588,7 +595,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";
       save();
-      outcome = await terminate(key, terminationCode(job));
+      outcome = await terminate(key, terminationCode(job), job);
       job.updatedAt = isoNow();
       save();
       appendLog({ event: "action", action, key, job: job.id, outcome });
@@ -1125,7 +1132,7 @@ export function createCore({ adapter, config, deps = {} }) {
     save();
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
-      notes.set(key, "E3002");
+      notes.set(job.id, "E3002");
       appendLog({ event: "ask-limit", job: job.id, key, n });
       try {
         await worker?.abort?.();
@@ -1298,6 +1305,7 @@ export function createCore({ adapter, config, deps = {} }) {
   ) {
     disarmStallTimer(inbound.key);
     mapDelete(children, inbound.key);
+    notes.delete(job.id);
     // A turn that was stopped on purpose still settles: its unfinished text must not be
     // posted as an answer, and the interrupted status must not be overwritten. Keep the
     // text for the record only.
@@ -2076,6 +2084,8 @@ export function createCore({ adapter, config, deps = {} }) {
         sessionJobHandlers.delete(key);
         offExit();
         scheduleIdleClose(key);
+        const note = takeNote(job);
+        if (note) return applyWorkerResult(job, entry, inbound, { code: note, status: "cancelled", started, mode: "rpc" });
         return applyWorkerResult(job, entry, inbound, {
           code: "E3001",
           raw: String(error?.message ?? error),
@@ -2164,8 +2174,7 @@ export function createCore({ adapter, config, deps = {} }) {
       sessionJobHandlers.delete(key);
       offExit();
       scheduleIdleClose(key);
-      const note = notes.get(key);
-      notes.delete(key);
+      const note = takeNote(job);
       await drainUnconsumedSteers(job, worker);
       // Why the harness stopped lives on the settled record, not always on a frame: a
       // turn that died before its first frame never wrote a stopReason into the run.
@@ -3855,10 +3864,10 @@ export function createCore({ adapter, config, deps = {} }) {
     return "hard";
   }
 
-  function terminate(key, code, { graceMs = stallGraceMs } = {}) {
+  function terminate(key, code, job, { graceMs = stallGraceMs } = {}) {
     const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
-    notes.set(key, code);
+    if (job?.id) notes.set(job.id, code);
     // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
     // kill the shared process only when no sibling turn is running.
     if (child.poolId) {
@@ -3923,7 +3932,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (!mapHas(children, key)) return false;
     const activeId = state.convs?.[key]?.activeJob;
     const job = activeId ? state.jobs[activeId] : latestJobFor(key);
-    terminate(key, terminationCode(job)).catch((error) => log("warn", "cancel-stop", String(error?.message ?? error)));
+    terminate(key, terminationCode(job), job).catch((error) => log("warn", "cancel-stop", String(error?.message ?? error)));
     return true;
   }
 
