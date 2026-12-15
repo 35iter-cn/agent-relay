@@ -20,6 +20,15 @@ Do not put tokens, workspace names, channel ids, or host paths in this repositor
 
 Event subscriptions in the template match what `src/platforms/slack.mjs` listens for. Keep `socket_mode_enabled: true`.
 
+## Direct messages
+
+The relay wakes a bot for DM events (`message.im`, already in the template's subscriptions). Scopes
+alone do not make a DM possible: in *Features → App Home* turn on the Messages tab **and** check
+*Allow users to send Slash commands and messages from the messages tab*. Without that check the client
+disables the DM composer ("sending messages to this app is turned off") even with `im:history`
+granted. The setting is UI-only — it is not in the manifest. Desktop clients cache it: quit and reopen
+the client after changing it.
+
 ## Steps
 
 1. **Manifest.** Copy `manifest.template.json`. Set `name`, `description`, `background_color`, and `bot_user.display_name` to the bot id you will use in `config.json` (e.g. `omp`, `opencode`).
