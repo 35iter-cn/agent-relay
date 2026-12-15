@@ -1068,6 +1068,75 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   assert.deepEqual(messages[0].mentioned, ["pi"]);
 });
 
+test("TC-MB54 a direct message wakes the bot it is with, without a mention", async () => {
+  const messages = [];
+  const controller = new AbortController();
+  class DmSocket {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      const dm = String(url).includes("/pi");
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+        });
+        if (dm) {
+          this.#emit("message", {
+            data: JSON.stringify({
+              envelope_id: "e-dm",
+              type: "events_api",
+              payload: {
+                event: { type: "message", channel: "DTEST", channel_type: "im", ts: "1792558472.808939", text: "你好", user: "UTEST" },
+              },
+            }),
+          });
+        }
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() { this.#emit("close"); }
+    terminate() { this.#emit("close"); }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) {
+      const auth = init?.headers?.Authorization ?? "";
+      const bot = auth.includes("xapp-pi") ? "pi" : "grok";
+      return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    if (String(url).includes("conversations.members")) {
+      return { ok: true, json: async () => ({ ok: false, error: "channel_not_found" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: DmSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+  });
+  const deadline = Date.now() + 2_000;
+  while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  assert.equal(messages.length, 1, "a bare DM wakes the bot it is with even though the roster call fails");
+  assert.equal(messages[0].botId, "pi");
+  assert.equal(messages[0].channel, "DTEST");
+  assert.equal(messages[0].authorType, "human");
+});
+
 test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting bot", async () => {
   const controller = new AbortController();
   let posted = 0;

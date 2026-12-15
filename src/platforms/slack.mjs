@@ -882,7 +882,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
         if (!verdict.relayed) resetRelayHops(verdict.thread);
-        const members = await membership.presentOrRefresh(verdict.channel);
+        const members = event.channel_type === "im" ? new Set([botId]) : await membership.presentOrRefresh(verdict.channel);
         const targets = routeInbound(event, {
           bots,
           members,
