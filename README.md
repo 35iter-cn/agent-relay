@@ -29,7 +29,7 @@ notices you can reply to.
 Follow [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md). It creates a Slack
 app from the bundled manifest, installs it to your workspace, and hands you the two tokens
 (`xapp-…` and `xoxb-…`) plus the bot's user id. That document also covers creating the
-default channel and reading its `C…` channel id for `slack.groups`.
+default channel and reading its `C…` channel id for `groups`.
 
 ### 2. Install
 
@@ -46,31 +46,62 @@ Create `~/.config/agent-relay/config.json`:
 
 ```json
 {
-  "slack": {
-    "bots": {
-      "pi": {
-        "appToken": "xapp-…",
-        "botToken": "xoxb-…",
-        "botUser": "U…",
-        "worker": { "bin": "pi" }
-      }
-    },
-    "groups": { "system": "C…" },
-    "allowedUser": "U…"
-  }
+  "bots": [
+    {
+      "name": "pi",
+      "icon": "pi",
+      "appToken": "xapp-…",
+      "botToken": "xoxb-…",
+      "botUser": "U…",
+      "agent": "pi"
+    }
+  ],
+  "groups": [
+    { "name": "system", "channel": "C…" }
+  ]
 }
 ```
 
-- `bots.<id>` — one entry per bot. `appToken` and `botToken` come from the Slack app,
-  `botUser` is the bot's user id. `worker.bin` is the agent binary that bot runs (`pi`,
-  `grok`, `omp`, `opencode`, `claude-code-acp`) and must already be configured and on
-  PATH; it defaults to `pi`. Add more entries for more bots. Optional `emoji` names a
-  custom emoji for progress reactions (defaults to `thinking_face`).
-- `groups.system` — required `C…` channel id for the default group. The relay posts
-  notices and defaults scheduled/loop output to this channel; other named groups go in
-  the same `groups` object, and `defaultGroup` can select one other than `system`.
-- `allowedUser` — required Slack user id whose messages the daemon accepts. Only that
-  user can talk to the bots.
+Only two top-level keys exist: `bots` and `groups`. Unknown keys (including old shapes such as
+`slack`, `relay`, `allowedUser`, `worker`, `defaultGroup`, `listen`, or `emoji`) are refused at
+startup rather than ignored.
+
+**`bots`** — a non-empty array, one object per Slack bot. Array order matters: the first entry is
+the default bot used for notices and fallback work.
+
+- `name` — required. The bot id used by `agent-relay --bot`, prompts, logs, and session keys.
+  Lowercase letters, digits, and `-`, starting with a letter, at most 16 characters
+  (`^[a-z][a-z0-9-]{0,15}$`); unique across the array.
+- `appToken` — required. The Slack app-level token (`xapp-…`) with `connections:write` used for
+  Socket Mode; from *Basic Information → App-Level Tokens*.
+- `botToken` — required. The Slack bot token (`xoxb-…`) used for replies, history, files, and
+  reactions; from *Install App*.
+- `botUser` — required. The bot's Slack user id (`U…`) from `auth.test`'s `user_id`, not the id
+  of the person who installed the app.
+- `agent` — optional, defaults to `pi`. The coding agent CLI this bot runs: `pi`, `grok`, `omp`,
+  `opencode`, or `claude-code-acp`, or an absolute path/wrapper script. It must already be
+  installed, logged in, configured with a working model, and on `PATH` (see *What you need*).
+- `icon` — optional. The name of a custom emoji in your Slack workspace (colons around the name
+  are optional and stripped). The relay uses it as this bot's progress-reaction emoji; the same
+  name/image is the bot's avatar/icon in Slack. If omitted, or if Slack rejects the emoji, the
+  relay falls back to `thinking_face`. The relay only stores the name — creating the workspace
+  emoji and setting the app image is workspace provisioning; see
+  [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#icon-and-custom-emoji).
+
+**`groups`** — a non-empty array of `{ name, channel }` objects. Array order matters: the first
+group is the default destination for notices and fallback output.
+
+- `name` — required. Lowercase group name (`^[a-z][a-z0-9-]{0,15}$`; e.g. `system`, `loop`);
+  unique. The names `system` and `loop` have conventional roles: relay status/error notices use
+  `system`, loop-round results use `loop`; if a named group is absent, delivery falls back to
+  the first group and logs a warning.
+- `channel` — required. Slack channel id (`C…` public channel, `G…` private channel/group, or
+  `D…` DM) matching `^[CGD][A-Z0-9]{6,}$`. Private channels require inviting the bot.
+
+There is no `allowedUser` key: any human Slack user in a channel where the bot is present can
+message it with the same logic. Unconfigured bots are ignored; configured bots can hand a thread
+to each other by `@`-mention. There is also no time-zone key; timestamps use the machine's local
+time zone.
 
 Never commit these tokens; they stay in this file and your password manager.
 

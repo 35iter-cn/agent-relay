@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMemberCache } from "../src/platforms/slack-membership.mjs";
-import { MAX_RELAY_HOPS, acceptsAuthor, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
+import { MAX_RELAY_HOPS, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/platforms/slack-route.mjs";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },
@@ -11,19 +11,19 @@ const bots = {
 const base = { channel: "CTEST", ts: "1792558469.808939", text: "hello", user: "UTEST" };
 
 test("TC-MB7 single present bot wakes without a mention", () => {
-  const targets = routeInbound(base, { bots, members: new Set(["pi"]), allowedUser: "UTEST" });
+  const targets = routeInbound(base, { bots, members: new Set(["pi"]) });
   assert.deepEqual(targets, [{ botId: "pi", thread: base.ts }]);
 });
 
 test("TC-MB7b two present bots ignore a bare message", () => {
-  const targets = routeInbound(base, { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST" });
+  const targets = routeInbound(base, { bots, members: new Set(["pi", "grok"]) });
   assert.deepEqual(targets, []);
 });
 
 test("TC-MB7c two present bots wake only the mentioned ones", () => {
   const both = routeInbound(
     { ...base, text: "hi <@UPI> and <@UGROK|grok>" },
-    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST" },
+    { bots, members: new Set(["pi", "grok"]) },
   );
   assert.deepEqual(
     both.map((t) => t.botId).sort(),
@@ -32,7 +32,7 @@ test("TC-MB7c two present bots wake only the mentioned ones", () => {
 
   const onlyGrok = routeInbound(
     { ...base, text: "only <@UGROK>" },
-    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST" },
+    { bots, members: new Set(["pi", "grok"]) },
   );
   assert.deepEqual(onlyGrok, [{ botId: "grok", thread: base.ts }]);
 });
@@ -44,7 +44,6 @@ test("TC-MB7d a bare thread reply wakes only the exclusive speaker", () => {
     {
       bots,
       members: new Set(["pi", "grok"]),
-      allowedUser: "UTEST",
       threadOwner: (thread, botId) => thread === "1792558000.000100" && owned.has(botId),
     },
   );
@@ -58,7 +57,6 @@ test("TC-MB7g @another bot in a owned thread wakes only the mentioned bot", () =
     {
       bots,
       members: new Set(["pi", "grok"]),
-      allowedUser: "UTEST",
       threadOwner: (thread, botId) => thread === "1792558000.000100" && owned.has(botId),
     },
   );
@@ -73,18 +71,16 @@ test("TC-MB7h Slack App bot_id mentions count as a wake", () => {
     {
       bots,
       members: new Set(["pi", "grok"]),
-      allowedUser: "UTEST",
       threadOwner: () => true,
     },
   );
   assert.deepEqual(targets, [{ botId: "pi", thread: "1792558000.000100" }]);
 });
 
-test("TC-MB7e author gate still refuses strangers", () => {
-  assert.equal(acceptsAuthor({ ...base, user: "USTRANGER" }, "UTEST"), false);
+test("TC-MB7e any human author wakes a bot; there is no single-user allowlist", () => {
   assert.deepEqual(
-    routeInbound({ ...base, user: "USTRANGER", text: "<@UPI>" }, { bots, members: new Set(["pi"]), allowedUser: "UTEST" }),
-    [],
+    routeInbound({ ...base, user: "USTRANGER", text: "<@UPI>" }, { bots, members: new Set(["pi"]) }),
+    [{ botId: "pi", thread: base.ts }],
   );
 });
 
@@ -100,7 +96,6 @@ test("TC-MB7i bare reply after a switch follows the new exclusive speaker only",
   const opts = {
     bots,
     members: new Set(["pi", "grok"]),
-    allowedUser: "UTEST",
     threadOwner: (_thread, botId) => botId === speaker,
   };
   const switched = routeInbound(
@@ -141,7 +136,7 @@ test("TC-MB8b membership API failure treats every configured bot as present", as
   const present = await cache.refresh("CTEST");
   assert.deepEqual([...present].sort(), ["grok", "pi"]);
   assert.equal(cache.status("CTEST"), "unknown");
-  const routed = routeInbound(base, { bots, members: present, allowedUser: "UTEST" });
+  const routed = routeInbound(base, { bots, members: present });
   assert.deepEqual(routed, [], "unknown roster behaves as multi-bot: bare text wakes nobody");
 });
 
@@ -163,7 +158,7 @@ test("TC-MB8c join and leave events update the cache without a refresh", async (
 test("TC-MB9b dual @ fans out to two route targets with the same thread", () => {
   const targets = routeInbound(
     { ...base, text: "<@UPI> <@UGROK> 一起看" },
-    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST" },
+    { bots, members: new Set(["pi", "grok"]) },
   );
   assert.equal(targets.length, 2);
   assert.equal(targets[0].thread, targets[1].thread);
@@ -173,13 +168,13 @@ test("TC-MB9b dual @ fans out to two route targets with the same thread", () => 
 test("TC-MB33 @ of a bot that is not in the channel wakes nobody", () => {
   const one = routeInbound(
     { ...base, text: "<@UGROK> 你看下这个" },
-    { bots, members: new Set(["pi"]), allowedUser: "UTEST" },
+    { bots, members: new Set(["pi"]) },
   );
   assert.deepEqual(one, [], "an absent bot's name is not a licence for the present one");
 
   const two = routeInbound(
     { ...base, text: "<@UGROK> 你看下这个", thread_ts: "1792558000.000100" },
-    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", threadOwner: () => true },
+    { bots, members: new Set(["pi", "grok"]), threadOwner: () => true },
   );
   assert.deepEqual(two, [{ botId: "grok", thread: "1792558000.000100" }]);
 });
@@ -188,7 +183,7 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
   const relayed = (text) =>
     routeInbound(
       { ...base, user: "UPI", text, thread_ts: "1792558000.000100" },
-      { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", relayed: true, threadOwner: () => true },
+      { bots, members: new Set(["pi", "grok"]), relayed: true, threadOwner: () => true },
     );
 
   assert.deepEqual(relayed("<@UGROK> 你接着看"), [{ botId: "grok", thread: "1792558000.000100" }]);
@@ -197,7 +192,7 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
   assert.deepEqual(
     routeInbound(
       { ...base, user: "UPI", text: "<@UGROK> 继续" },
-      { bots, members: new Set(["grok"]), allowedUser: "UTEST", relayed: true },
+      { bots, members: new Set(["grok"]), relayed: true },
     ),
     [{ botId: "grok", thread: base.ts }],
   );
@@ -206,13 +201,13 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
 test("TC-MB35 a bot author never inherits a speaker or the single-bot fallback", () => {
   const bare = routeInbound(
     { ...base, user: "UPI", text: "继续", thread_ts: "1792558000.000100" },
-    { bots, members: new Set(["pi", "grok"]), allowedUser: "UTEST", relayed: true, threadOwner: () => true },
+    { bots, members: new Set(["pi", "grok"]), relayed: true, threadOwner: () => true },
   );
   assert.deepEqual(bare, []);
 
   const alone = routeInbound(
     { ...base, user: "UPI", text: "继续" },
-    { bots, members: new Set(["grok"]), allowedUser: "UTEST", relayed: true },
+    { bots, members: new Set(["grok"]), relayed: true },
   );
   assert.deepEqual(alone, [], "the single present bot must not answer another bot's idle chat");
 });

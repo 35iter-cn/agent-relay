@@ -2,7 +2,7 @@
 //
 // These were `relay.*` keys in config.json. They are not tuning knobs any more:
 // changing one is a code change with a test, not a config edit. Deployment
-// identity (timeZone, restart.unit, tokens, channels) stays in config.json.
+// identity (tokens, bots, groups) stays in config.json.
 
 /** A worker with no active job is closed after this long. */
 export const WORKER_IDLE_MS = 3 * 3_600_000;
@@ -23,7 +23,7 @@ export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
 export const NARRATION_MIN_CHARS = 120;
 /** Wall-clock budget of a conversation turn. */
 export const ROUND_MAX_MS = 90 * 60_000;
-/** Default harness binary; a bot may name its own under bots.<id>.worker.bin. */
+/** Default harness binary; a bot may name its own under bots[].agent. */
 export const DEFAULT_WORKER_BIN = "pi";
 
 /** Parallel workers. Messages always queue; the backlog breaker is separate. */

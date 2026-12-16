@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chunkText } from "../shared/chunk.mjs";
 import { deliveryError } from "../jobs/delivery.mjs";
-import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
+import { groupChannel } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { unquoteMentions } from "./shared/mentions.mjs";
@@ -14,7 +14,7 @@ import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThre
 import { createIdentityResolver } from "../threads/identity.mjs";
 import { replyText } from "../runtime/replies.mjs";
 
-export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
+export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.mjs";
 export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
 
 const PING_MS = 10_000;
@@ -310,21 +310,8 @@ export function parseSessionKey(key) {
   return { tsDigits: match[1], botId: match[2] };
 }
 
-export const CHANNEL_ID = /^[A-Z0-9]{8,}$/;
-
-// `slack.listen.deny` is the only channel-level refusal left, so a typo in it
-// silently leaves a channel the person meant to mute wide open: refuse to start.
-export function denyProblem(list) {
-  if (list === undefined || list === null) return null;
-  if (!Array.isArray(list)) return "expected an array of channel ids";
-  const bad = list.find((id) => typeof id !== "string" || !CHANNEL_ID.test(id));
-  return bad === undefined ? null : `not a channel id: ${JSON.stringify(bad)}`;
-}
-
-export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null, botId = null, botUsers = null, botIds = null } = {}) {
+export function acceptsEvent(event, { botUser = null, botId = null, botUsers = null, botIds = null } = {}) {
   if (!event) return { ok: false, why: "empty" };
-  if (!allowedUser) return { ok: false, why: "unconfigured" };
-  if (denied?.has(event.channel)) return { ok: false, why: "deny" };
   if (event.subtype && !PASSING_SUBTYPES.includes(event.subtype)) return { ok: false, why: "subtype" };
 
   const ours = botUsers instanceof Set ? botUsers : new Set(botUser ? [botUser] : []);
@@ -339,8 +326,7 @@ export function acceptsEvent(event, { denied = null, allowedUser = null, botUser
     if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
     return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel, relayed: true };
   }
-  if (event.bot_id && event.user !== allowedUser) return { ok: false, why: "bot" };
-  if (event.user !== allowedUser) return { ok: false, why: "author" };
+  if (event.bot_id) return { ok: false, why: "bot" };
   if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
   return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel };
 }
@@ -442,19 +428,13 @@ export function pruneThreads(threads, now = Date.now(), retentionMs = THREAD_RET
 }
 
 export function createPlatform({ config, log: baseLog, deps = {} }) {
-  const sectionRaw = config.slack;
-  const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: DEFAULT_WORKER_BIN });
-  const section = normalized.section;
-  const bots = normalized.bots;
+  const bots = config.bots ?? {};
   const botIds = Object.keys(bots);
-  const primaryId = botIds.includes("pi") ? "pi" : botIds[0] ?? null;
+  const primaryId = botIds[0] ?? null;
   const primary = primaryId ? bots[primaryId] : null;
-  const defaultTarget = groupChannel(section, "");
-  const defaultChannel = defaultTarget.channel ?? null;
-  const allowedUser = section?.allowedUser ?? null;
+  const defaultChannel = groupChannel(config, "").channel ?? null;
   const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
   const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
-  const denied = new Set(section?.listen?.deny ?? []);
   const log = baseLog;
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
   const identity = createIdentityResolver({ bots, configDir: config.configDir ?? null, fetchFn, log });
@@ -783,7 +763,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       api: bot.botToken ? apiFor(bot.botToken) : null,
       log,
       defaultChannel,
-      emoji: bot.emoji ?? PROGRESS_EMOJI,
+      emoji: bot.icon ?? PROGRESS_EMOJI,
     }));
     mediaUploaders.set(id, createMediaUploader({
       defaultChannel,
@@ -819,10 +799,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const adapter = {
     name: "slack",
     surface: "本 thread",
-    allowedUser,
     chunkLimit: CHUNK_LIMIT,
     maxWorkers: MAX_WORKERS,
-    piBin: primary?.worker?.bin ?? DEFAULT_WORKER_BIN,
+    piBin: primary?.agent ?? DEFAULT_WORKER_BIN,
     bots,
     sessionFor,
 
@@ -852,25 +831,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         log("error", config.configProblem.split(":")[0], config.configFile, config.configProblem);
         process.exit(1);
       }
-      if (!section) {
-        log("error", "missing-config", config.configFile, "slack section");
+      if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel) {
+        log("error", "missing-config", config.configFile, !botIds.length ? "bots" : !primary?.appToken ? "bots[0].appToken" : !primary?.botToken ? "bots[0].botToken" : "groups[0].channel");
         process.exit(1);
       }
-      for (const warning of normalized.warnings) log("warn", "config-migrate", warning);
-      if (normalized.problems.length) {
-        log("error", "bad-config", config.configFile, normalized.problems.join("; "));
-        process.exit(1);
-      }
-      if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel || !allowedUser) {
-        log("error", "missing-config", config.configFile, !botIds.length ? "slack.bots" : !primary?.appToken ? "slack.bots.*.appToken" : !primary?.botToken ? "slack.bots.*.botToken" : !defaultChannel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
-        process.exit(1);
-      }
-      const denyProblemText = denyProblem(section.listen?.deny);
-      if (denyProblemText) {
-        log("error", "bad-listen", config.configFile, `slack.listen.deny: ${denyProblemText}`);
-        process.exit(1);
-      }
-      if (section?.cookies) log("warn", "cookies-ignored", "slack.cookies is no longer used; reply lookup reads with the bot token");
       const handle = async (event, botId) => {
         if (isMembershipEvent(event)) {
           membership.apply(event);
@@ -879,14 +843,13 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         if (!firstDelivery(event, botId)) return log("ignore", "duplicate-event", event?.ts ?? "", botId);
         const bot = botOf(botId);
         const allBotIds = new Set(Object.values(bots).map((item) => item?.botId).filter(Boolean));
-        const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
+        const verdict = acceptsEvent(event, { botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
         if (!verdict.relayed) resetRelayHops(verdict.thread);
         const members = event.channel_type === "im" ? new Set([botId]) : await membership.presentOrRefresh(verdict.channel);
         const targets = routeInbound(event, {
           bots,
           members,
-          allowedUser,
           relayed: Boolean(verdict.relayed),
           threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
         });
@@ -934,7 +897,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         });
       };
 
-      log("info", "start", `channel=${defaultChannel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
+      log("info", "start", `channel=${defaultChannel}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
       await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
@@ -1071,9 +1034,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
     async postNotice(text, { channel = null, group = "", botId = primaryId, thread = null } = {}) {
       const bot = botOf(botId ?? primaryId);
-      if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
+      if (!bot?.botToken) throw new Error("postNotice: bots[].botToken missing");
       const explicit = String(channel ?? "").trim();
-      const target = explicit ? null : groupChannel(section, group);
+      const target = explicit ? null : groupChannel(config, group);
       if (target?.refused) throw new Error(`postNotice ${target.refused}`);
       if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);

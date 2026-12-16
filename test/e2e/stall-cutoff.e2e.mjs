@@ -54,7 +54,6 @@ let workerPid = null;
 const adapter = {
   ...adapterSurface(),
   name: "e2e",
-  allowedUser: "u-1",
   chunkLimit: 4000,
   timeoutMs: 120_000,
   maxWorkers: 1,

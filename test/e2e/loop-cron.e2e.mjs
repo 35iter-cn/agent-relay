@@ -48,7 +48,6 @@ const config = {
 const adapter = {
   ...adapterSurface(),
   name: "slack",
-  allowedUser: "u-1",
   chunkLimit: 4000,
   timeoutMs: 120_000,
   maxWorkers: 1,

@@ -116,7 +116,6 @@ function coreHarness() {
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 4000,
     timeoutMs: 1_000,
     maxWorkers: 1,

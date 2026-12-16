@@ -34,21 +34,9 @@ import {
   unknownNoticeFlag,
 } from "../src/cli.mjs";
 import { COMMANDS, parseFamily, runMain } from "../src/command.mjs";
-import { readEnvFile } from "../src/config.mjs";
 import { openStateDb } from "../src/state/db.mjs";
 import { selfCommand } from "../src/shared/self.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
-
-test("readEnv parses KEY=value lines and ignores comments", () => {
-  const dir = mkdtempSync(join(tmpdir(), "relay-env-"));
-  const file = join(dir, "slack-app.env");
-  writeFileSync(file, "# comment\nSLACK_APP_TOKEN=xapp-1\nSLACK_BOT_TOKEN=spaced \ninvalid line\n FOO=  indented\nBAR=\n");
-  assert.deepEqual(readEnvFile(file), { SLACK_APP_TOKEN: "xapp-1", SLACK_BOT_TOKEN: "spaced", BAR: "" });
-});
-
-test("readEnv returns an empty object for a missing file", () => {
-  assert.deepEqual(readEnvFile("/nonexistent/slack-app.env"), {});
-});
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);
@@ -257,8 +245,8 @@ function makeConfig(overrides = {}) {
     stateFile: () => join(configDir, "relay-fake.json"),
     stateDb: () => join(configDir, "relay-slack.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
-    slack: { defaultGroup: "system", groups: { system: "C0SYSTEM" }, bots: { pi: { botToken: "x", botUser: "UPI" } } },
-    options: {},
+    bots: { pi: { name: "pi", botToken: "x", botUser: "UPI", agent: "pi" } },
+    groups: [{ name: "system", channel: "C0SYSTEM" }],
     ...overrides,
   };
 }

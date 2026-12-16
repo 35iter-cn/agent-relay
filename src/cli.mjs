@@ -267,8 +267,7 @@ export async function emitNotice(config, text, { title = "", group = "", channel
  * to start on that anyway.
  */
 export function unknownBotProblem(config, botId) {
-  const section = config?.slack;
-  const table = section && typeof section === "object" ? section.bots : null;
+  const table = config?.bots;
   if (!table || typeof table !== "object") return null;
   const ids = Object.keys(table);
   if (!ids.length) return null;

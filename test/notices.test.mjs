@@ -171,7 +171,7 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
 
 test("TC-NT14 a notice target is a configured group, a channel id, or the thread's own channel", () => {
   const configDir = mkdtempSync(join(tmpdir(), "relay-target-"));
-  const config = { configDir, slack: { groups: { system: "CCHANSYS", hours: "CCHANHOURS" }, defaultGroup: "system" } };
+  const config = { configDir, groups: [{ name: "system", channel: "CCHANSYS" }, { name: "hours", channel: "CCHANHOURS" }] };
 
   assert.deepEqual(resolveNoticeTarget(config, { channel: "hours" }), { group: "hours" }, "a configured group name stays a group");
   assert.deepEqual(resolveNoticeTarget(config, { channel: "CCHANMAIN" }), { channel: "CCHANMAIN" }, "a channel id is the channel");

@@ -566,7 +566,6 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 2000,
     timeoutMs: 1000,
     maxWorkers: 2,

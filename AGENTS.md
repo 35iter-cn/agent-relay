@@ -23,7 +23,7 @@ changes. The code is the source of truth: this file points at it, it does not re
 | Path | What |
 | --- | --- |
 | `src/cli.mjs` · `src/command.mjs` · `src/help.mjs` | the CLI: entry, command tree, help pages |
-| `src/config.mjs` | config schema, paths, the config-file defaults |
+| `src/config.mjs` | config schema and paths |
 | `src/runtime/` | the core loop: job lifecycle, stall, termination, delivery, reload, restart, prompts, replies |
 | `src/jobs/` | job model, leases, delivery planning, media, signals |
 | `src/loops/` | loop model, cron schedule, rounds, history |

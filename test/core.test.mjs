@@ -100,7 +100,6 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 20,
     timeoutMs: 1000,
     maxWorkers: 2,
@@ -190,12 +189,13 @@ test("TC-3 duplicate delivery is dropped without touching state or spawning", as
   assert.deepEqual(Object.keys(core.state.convs), ["th-abc"]);
 });
 
-test("author outside the allow list is ignored", async () => {
+test("a second human author is accepted with the same turn handling", async () => {
   const { core, replies } = harness();
-  assert.equal(await core.handle(inbound({ authorId: "u-stranger", dedupeId: "m2" })), "ignored");
+  assert.equal(await core.handle(inbound({ authorId: "u-stranger", authorUsername: "Ross", dedupeId: "m2" })), "accepted");
   await tick();
-  assert.equal(replies.length, 0);
-  assert.deepEqual(core.state.convs, {});
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].text, "ok");
+  assert.deepEqual(Object.keys(core.state.convs), ["th-abc"]);
 });
 
 test("TC-4 more messages than workers plus backlog still queue instead of being refused", async () => {

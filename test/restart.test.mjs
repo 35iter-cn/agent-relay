@@ -38,7 +38,6 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 3500,
     maxWorkers: 2,
     queueDepth: 1,

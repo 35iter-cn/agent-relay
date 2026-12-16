@@ -84,7 +84,6 @@ const core = createCore({
   adapter: {
     ...adapterSurface(),
     name: "e2e-reload",
-    allowedUser: "u-1",
     chunkLimit: 4000,
     timeoutMs: 60_000,
     maxWorkers: 1,

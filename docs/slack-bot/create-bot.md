@@ -29,7 +29,7 @@ agent-relay does not create Slack workspaces or channels for you; prepare them f
   ```
 
   (private channels appear only after the bot has been invited). Put the id in
-  `slack.groups.system` in step 6 below.
+  `groups` in step 6 below (first entry is the default group used for relay notices).
 
 ## Why these scopes
 
@@ -63,26 +63,27 @@ the client after changing it.
 3. **Install.** *Install to Workspace*. Copy the **Bot User OAuth Token** (`xoxb-…`).
 4. **Socket Mode.** *Socket Mode* is already on in the template. *Basic Information* → *App-Level Tokens* → generate a token with `connections:write` (`xapp-…`).
 5. **Ids.** Call `auth.test` with the bot token; record `user_id` (the bot user `U…`) and, if present, `bot_id` (`B…`). Put that `user_id` in `botUser` — it is not the id of the person who installed the app. Both mention shapes wake the bot.
-6. **Config (local only).** Create `~/.config/agent-relay/config.json` (`%USERPROFILE%\.config\agent-relay\config.json` on Windows) with the bot entry, default channel, and allowed user:
+6. **Config (local only).** Create `~/.config/agent-relay/config.json` (`%USERPROFILE%\.config\agent-relay\config.json` on Windows) with the bot entry and at least one group:
 
    ```json
    {
-     "slack": {
-       "bots": {
-         "<id>": {
-           "appToken": "xapp-…",
-           "botToken": "xoxb-…",
-           "botUser": "U…",
-           "worker": { "bin": "pi" }
-         }
-       },
-       "groups": { "system": "C…" },
-       "allowedUser": "U…"
-     }
+     "bots": [
+       {
+         "name": "<id>",
+         "icon": "<id>",
+         "appToken": "xapp-…",
+         "botToken": "xoxb-…",
+         "botUser": "U…",
+         "agent": "pi"
+       }
+     ],
+     "groups": [
+       { "name": "system", "channel": "C…" }
+     ]
    }
    ```
 
-   `groups.system` is the required default channel id (for notices and default targets) and `allowedUser` is the one Slack user allowed to talk to the bots. If you are adding this bot to an existing config, merge only the `slack.bots.<id>` entry. Store the same secrets in your password manager. Never commit them.
+   `bots` is an array; `name` is the bot id (same pattern as above), `icon` is optional (the workspace custom emoji name — see *Icon and custom emoji*), and `agent` is optional (default `pi`). `groups` is an array; the first group is the default channel for notices, and a group named `system` is the conventional destination for relay status notices (add a `loop` group for loop-round output). There is no `allowedUser` key: any human user in a channel where the bot is present can talk to it. If you are adding this bot to an existing config, append to both arrays. Store the same secrets in your password manager. Never commit them.
 7. **Add the bot to the channel.** For a public channel the bot is not in yet, either:
    - post `@bot` and confirm Slackbot’s “Add them”, or
    - `conversations.join` with the bot token (needs `channels:join` from the template):
@@ -99,16 +100,30 @@ the client after changing it.
 
 ## Icon and custom emoji
 
-An avatar and a matching custom emoji make each bot recognizable and are recommended, but
-the relay works without them (progress reactions fall back to `thinking_face`).
+`icon` is the bot's identity in Slack: its avatar and its per-bot progress reaction. The relay
+only stores the **name** of a Slack workspace custom emoji; creating that emoji and uploading the
+avatar are workspace provisioning steps done by a workspace admin (the bot token and manifest do
+not include workspace emoji administration scopes).
 
-1. **Choose the icon.** Keep the canonical source as a 128×128 RGBA PNG with a transparent rounded
-   background at `docs/slack-bot/assets/<bot>.png`. The existing bots' icons live in that directory.
-2. **Set the avatar** from it (Slack app UI → *Basic Information* → *Edit image*, or `apps.icon.set`).
-3. **Create the custom emoji** from the same image: workspace `/customize/emoji` → add an emoji named
-   `<bot>`. Upload through a logged-in Slack workspace page session (`emoji.add`); agent-relay does
-   not use Slack cookies.
-4. **Record it.** Put the emoji name in `config.json` → `slack.bots.<id>.emoji` so reactions use it.
+1. **Choose the image.** Keep a canonical 128×128 RGBA PNG with a transparent rounded background
+   at `docs/slack-bot/assets/<bot>.png` if you contribute bot assets (the existing bots' icons
+   live there); your own bot can use any image.
+2. **Create the workspace custom emoji.** In Slack open workspace settings → *Settings &
+   administration → Customize → Emoji* (or visit `/customize/emoji` in the workspace), add a
+   custom emoji named for the bot (e.g. `relay-test`, the same as the bot's `name`) and upload the
+   image. This is a workspace-level setting shared by everyone in the workspace; an emoji name
+   must be unique in the workspace. It cannot be created with the bot token — use a logged-in
+   workspace admin session/UI (or an admin API call such as `admin.emoji.add`/`emoji.add` with
+   admin rights).
+3. **Set the avatar (recommended).** Upload the same image as the Slack app's icon: in
+   [api.slack.com/apps](https://api.slack.com/apps) → your app → *Basic Information* → *Edit
+   image*, or `apps.icon.set` with the app configuration token. The avatar and custom emoji
+   then match.
+4. **Record the name in config.** Set `bots[].icon` to the workspace emoji name (without or with
+   surrounding colons; colons are stripped), e.g. `"icon": "relay-test"`. When a turn starts the
+   relay calls `reactions.add` with that name. If `icon` is omitted, or Slack rejects the emoji
+   (missing/renamed in the workspace), the relay logs a warning (`emoji-fallback`) and uses
+   `thinking_face` instead.
 
 ## Updating an existing app
 

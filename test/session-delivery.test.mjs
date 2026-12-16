@@ -105,7 +105,6 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 2000,
     timeoutMs: 1000,
     maxWorkers: 2,

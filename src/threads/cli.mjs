@@ -11,8 +11,7 @@ function flagText(flags, name) {
 }
 
 export function slackBotsOf(config) {
-  const slack = config.slack;
-  const bots = slack?.bots;
+  const bots = config?.bots;
   return bots && typeof bots === "object" ? bots : {};
 }
 
