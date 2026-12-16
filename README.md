@@ -1,9 +1,32 @@
 # agent-relay
 
-agent-relay is a daemon that connects Slack to your coding agents. You message a bot in
-Slack, it runs the agent (`pi`, `grok`, `omp`, `opencode`, or `claude-code-acp`) and posts
-the answer back in the thread. It can also run agents on a schedule and post status
-notices you can reply to.
+agent-relay puts the coding agents already running on your machines behind Slack. Message a
+bot in Slack and the relay runs the agent where your code lives, keeps each thread's conversation
+separate, and posts the answer back in the thread. It can also run agents on schedules and loops
+and post status notices you can reply to.
+
+## Why agent-relay
+
+- **One Slack workspace for all your local agents.** Give each agent the Slack bot its own
+  entry and pick its harness in config: `pi` over RPC, `grok`, `omp`, and `claude` over ACP,
+  or `opencode` over its local HTTP/SSE server. You keep the agents and their model setup you
+  already use, and talk to them without leaving Slack or moving your code to a hosted service.
+- **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or
+  Windows — and connect its bots to the same Slack workspace. Agents stay next to your
+  repositories, files, and local tools; the startup trigger keeps the daemon alive across logins
+  and restarts. (Slack is the only chat adapter today; the platform boundary is isolated in
+  `src/platforms/`.)
+- **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop`
+  rounds run agents on a timetable, keep round history, pause on repeated failures, and post
+  results back to the right Slack channel. An agent can also schedule its own next check from
+  inside a conversation.
+- **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread:
+  bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)`
+  keeps its own resumable session, and agents can read the thread incrementally with
+  `agent-relay thread read`.
+- **Built for long-running work.** SQLite state with restart recovery, queued turns, stall and
+  budget watchdogs, cancellation and steering, chunked retrying replies with media, and
+  replyable status notices — so a run survives restarts and stuck tools instead of vanishing.
 
 ## What you need
 
