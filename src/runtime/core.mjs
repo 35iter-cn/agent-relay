@@ -2703,6 +2703,12 @@ export function createCore({ adapter, config, deps = {} }) {
     await clearProgress(job);
     clearTurnWaiting(job);
     clearSyntheticBuffer(job.key);
+    if (job.ephemeral) {
+      running.delete(job.id);
+      mapGet(workers, job.key)?.setWakeBusy?.(false);
+      const entry = state.convs[job.key];
+      if (entry?.activeJob === job.id) entry.activeJob = null;
+    }
     await dropReceipts(job);
     job.status = isScheduled(job) ? "cancelled" : "interrupted";
     job.error = isScheduled(job) ? "interrupted" : job.error;

@@ -27,7 +27,7 @@ export const ROUND_MAX_MS = 90 * 60_000;
 export const DEFAULT_WORKER_BIN = "pi";
 
 /** Parallel workers. Messages always queue; the backlog breaker is separate. */
-export const MAX_WORKERS = 5;
+export const MAX_WORKERS = 10;
 
 /** Stall watchdog: silence, open tool, and how often the watchdog looks. */
 export const STALL_SILENCE_MS = 10 * 60_000;
