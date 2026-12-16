@@ -1134,8 +1134,8 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
     const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
     assert.equal(posted, 2, "the body is split at the chunk limit");
     assert.equal(notice.messageId, "1792559000.000102");
-    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["grok"], "each root message belongs to the poster");
-    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["grok"]);
+    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["UGROK"], "each root message belongs to the poster");
+    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["UGROK"]);
   } finally {
     controller.abort();
     await started;
@@ -1309,4 +1309,194 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
     controller.abort();
     await started;
   }
+});
+
+function crossHostFetch({ usersFailure = false } = {}) {
+  return async (url) => {
+    const target = String(url);
+    if (target.includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/host" }) };
+    if (target.includes("users.list")) {
+      if (usersFailure) return { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) };
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true, profile: { display_name: "pi" } },
+            { id: "UREMOTE", is_bot: true, profile: { display_name: "remote" } },
+            { id: "UTEST", is_bot: false },
+          ],
+        }),
+      };
+    }
+    if (target.includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UREMOTE", "UTEST"] }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+}
+
+async function runHostEvents({ section, events, fetchFn = crossHostFetch(), state = { convs: {}, alerts: {}, threadSpeak: {} }, gap = 80 } = {}) {
+  const messages = [];
+  const controller = new AbortController();
+  class HostSocket {
+    constructor() {
+      this.listeners = new Map();
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+        });
+        events.forEach((event, index) => {
+          setTimeout(() => {
+            this.#emit("message", {
+              data: JSON.stringify({ envelope_id: `e-${index}`, type: "events_api", payload: { event } }),
+            });
+          }, index * gap);
+        });
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() { this.#emit("close"); }
+    terminate() { this.#emit("close"); }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const adapter = createPlatform({
+    config: slackConfig(section),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {}, core: { state, save: () => {} } });
+  await new Promise((resolve) => setTimeout(resolve, 200 + events.length * gap + 100));
+  controller.abort();
+  await started;
+  return { messages, state };
+}
+
+const HOST_PI = { bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] };
+const HOST_REMOTE = { bots: [{ name: "remote", appToken: "xapp-remote", botToken: "xoxb-remote", botUser: "UREMOTE" }] };
+
+test("TC-MB57 cross-host bare channel message wakes neither host", async () => {
+  const event = { type: "message", channel: "CTEST", ts: "1792559000.100001", text: "hello", user: "UTEST" };
+  const pi = await runHostEvents({ section: HOST_PI, events: [event] });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
+  assert.equal(pi.messages.length, 0);
+  assert.equal(remote.messages.length, 0);
+});
+
+test("TC-MB58 cross-host @mention wakes only the addressed host", async () => {
+  const events = [
+    { type: "message", channel: "CTEST", ts: "1792559000.110001", text: "<@UPI> pi 你看", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.110002", text: "<@UREMOTE> remote 你看", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.110001"]);
+  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.110002"]);
+});
+
+test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and switches on @remote", async () => {
+  const root = "1792559000.200001";
+  const events = [
+    { type: "message", channel: "CTEST", ts: root, text: "<@UPI> 开始", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200002", thread_ts: root, text: "<@UREMOTE> 换你", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200003", thread_ts: root, text: "继续", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), [root], "pi must stop after @remote takes over");
+  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.200002", "1792559000.200003"]);
+  assert.deepEqual(pi.state.threadSpeak[root], ["UREMOTE"]);
+  assert.deepEqual(remote.state.threadSpeak[root], ["UREMOTE"]);
+});
+
+test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot", async () => {
+  const event = { type: "message", channel: "CTEST", ts: "1792559000.210001", text: "<@UPI> 接着做", user: "UREMOTE", bot_id: "BREMO" };
+  const pi = await runHostEvents({ section: HOST_PI, events: [event] });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
+  assert.equal(pi.messages.length, 0);
+  assert.equal(remote.messages.length, 0);
+});
+
+test("TC-MB63 directory failure requires an explicit @ and still allows it", async () => {
+  const events = [
+    { type: "message", channel: "CTEST", ts: "1792559000.220001", text: "hello", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.220002", text: "<@UPI> 你好", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events, fetchFn: crossHostFetch({ usersFailure: true }) });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.220002"]);
+});
+
+test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echoes the mention", async () => {
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("users.list")) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true, profile: { display_name: "pi" } },
+            { id: "UREMOTE", is_bot: true, profile: { display_name: "remote" } },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: `1792559000.3000${posts.length}` }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(HOST_PI),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
+  const ctx = { botId: "pi", channel: "CTEST", replyTo: "1792559000.300001", messageId: "1792559000.300001" };
+  await adapter.reply(ctx, "请 <@UREMOTE> 看一下");
+  assert.equal(posts.length, 2);
+  const notice = posts[1];
+  assert.equal(notice.thread_ts, "1792559000.300001");
+  assert.match(notice.markdown_text, /^N5001:.* 当前版本不支持跨主机 bot 交接$/);
+  assert.equal(JSON.stringify(notice).includes("<@UREMOTE>"), false, "the notice carries no active mention");
+
+  await adapter.reply(ctx, "再交一次 <@UREMOTE>");
+  assert.equal(posts.length, 3, "the notice is posted once per thread episode");
+});
+
+test("TC-MB65 mentioning another local bot does not post N5001", async () => {
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("users.list")) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true },
+            { id: "UGROK", is_bot: true },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.400001" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
+  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" }, "请 <@UGROK> 接着");
+  assert.equal(posts.length, 1);
 });

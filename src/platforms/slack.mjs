@@ -8,14 +8,14 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { unquoteMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
-import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.mjs";
 import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../shared/limits.mjs";
-import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.mjs";
+import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.mjs";
 import { createIdentityResolver } from "../threads/identity.mjs";
 import { replyText } from "../runtime/replies.mjs";
 
-export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.mjs";
-export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+export { routeInbound, classifyMentions, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.mjs";
+export { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -495,8 +495,18 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     };
   }
 
+  const botDirectory = deps.botDirectory ?? createBotDirectory({
+    listUsers: async () => {
+      const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
+      if (!token) throw new Error("no bot token for users.list");
+      return listWorkspaceUsers(apiFormFor(token));
+    },
+    log,
+  });
+
   const membership = createMemberCache({
     bots,
+    directory: botDirectory,
     listMembers: async (channel) => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
       if (!token) throw new Error("no bot token for conversations.members");
@@ -505,24 +515,30 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     log,
   });
 
-  /** Exclusive speaker set for a Slack thread (`thread_ts` / root ts). */
+  const speakerIdForBot = (botId) => bots[botId]?.botUser ?? botId;
+  const normalizeSpeakerId = (value) => {
+    const id = String(value ?? "").trim();
+    if (!id) return "";
+    return bots[id] ? speakerIdForBot(id) : id;
+  };
+
+  /** Exclusive speaker bot user ids for a Slack thread (`thread_ts` / root ts). */
   function threadSpeakers(thread) {
     const listed = state?.threadSpeak?.[thread];
-    if (Array.isArray(listed) && listed.length) return listed.filter((id) => botIds.includes(id));
-    // Notices posted before this field existed (or through the CLI fallback)
-    // still name their owner: the notice records the bot that posted it.
+    if (Array.isArray(listed) && listed.length) {
+      return new Set(listed.map(normalizeSpeakerId).filter(Boolean));
+    }
     const notice = Object.values(state?.notices ?? {}).find(
       (item) => item?.botId && String(item.messageId ?? "") === String(thread),
     );
-    if (notice) return botIds.includes(notice.botId) ? [notice.botId] : [];
-    // Pre-field threads: only auto-claim when exactly one bot already has a conv.
+    if (notice) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
     const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
-    return owners.length === 1 ? owners : [];
+    return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
   }
 
   function setThreadSpeakers(thread, ids) {
     if (!state || !thread) return;
-    const next = [...new Set(ids.filter((id) => botIds.includes(id)))];
+    const next = [...new Set(ids.map(normalizeSpeakerId).filter(Boolean))];
     if (!next.length) return;
     if (!state.threadSpeak) state.threadSpeak = {};
     state.threadSpeak[thread] = next;
@@ -551,6 +567,49 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!(thread in state.meta.threadRelayHops)) return;
     delete state.meta.threadRelayHops[thread];
     coreRef?.save?.();
+  }
+
+  const crossHostNoticeMemory = new Map();
+
+  function crossHostNotices() {
+    if (!state) return crossHostNoticeMemory;
+    if (!state.meta) state.meta = {};
+    if (!state.meta.crossHostNotices) state.meta.crossHostNotices = {};
+    return state.meta.crossHostNotices;
+  }
+
+  function clearCrossHostNotices(thread) {
+    if (!thread) return;
+    const notices = state?.meta?.crossHostNotices;
+    if (!notices || !(thread in notices)) return;
+    delete notices[thread];
+    coreRef?.save?.();
+  }
+
+  async function notifyCrossHostHandoff(ctx, text, sent) {
+    const mentioned = [...mentionedUserIds(text)];
+    if (!mentioned.length) return;
+    await botDirectory.ensure();
+    if (!botDirectory.known()) return;
+    const foreign = mentioned.filter((id) => {
+      if (botIds.some((botId) => bots[botId]?.botUser === id || bots[botId]?.botId === id)) return false;
+      return botDirectory.isBot(id) || /^B[A-Z0-9]+$/.test(id);
+    });
+    if (!foreign.length) return;
+    const thread = ctx?.replyTo ?? ctx?.thread ?? sent?.messageId ?? ctx?.messageId ?? null;
+    const channel = ctx?.channel ?? defaultChannel;
+    if (!channel) return;
+    const notices = crossHostNotices();
+    const key = String(thread ?? channel);
+    if (notices[key]) return;
+    notices[key] = Date.now();
+    coreRef?.save?.();
+    log("warn", "cross-host-handoff", String(thread ?? ""), foreign.join(","));
+    try {
+      await runtimeFor(ctx).reply({ ...ctx, channel, replyTo: thread }, replyText("N5001", Date.now()));
+    } catch (error) {
+      log("warn", "cross-host-handoff-notice", String(error?.message ?? error));
+    }
   }
 
   /** Tell the thread once that the bots stopped talking to each other. */
@@ -846,26 +905,51 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const verdict = acceptsEvent(event, { botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
         if (!verdict.relayed) resetRelayHops(verdict.thread);
-        const members = event.channel_type === "im" ? new Set([botId]) : await membership.presentOrRefresh(verdict.channel);
+        const isIm = event.channel_type === "im";
+        let roster;
+        if (isIm) {
+          roster = { local: new Set([botId]), other: new Set(), status: "ok" };
+        } else {
+          await botDirectory.ensure();
+          roster = await membership.rosterOrRefresh(verdict.channel);
+        }
+        const directoryKnown = isIm ? true : botDirectory.known();
+        const mentions = isIm
+          ? { mentioned: [...mentionedUserIds(event.text)], local: botIds.filter((id) => mentionsBot(event, bots[id])), foreign: [], other: [] }
+          : classifyMentions(event, { bots, isBot: (id) => botDirectory.isBot(id), directoryKnown });
+        if (!verdict.relayed) {
+          clearCrossHostNotices(verdict.thread);
+          const speakers = [];
+          for (const id of mentions.local) {
+            if (roster.local.has(id)) speakers.push(speakerIdForBot(id));
+          }
+          for (const id of mentions.foreign) {
+            if (!directoryKnown || roster.other.has(id)) speakers.push(id);
+          }
+          if (speakers.length) setThreadSpeakers(verdict.thread, speakers);
+        }
         const targets = routeInbound(event, {
           bots,
-          members,
+          members: roster.local,
           relayed: Boolean(verdict.relayed),
-          threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
+          otherBotsPresent: roster.other.size > 0,
+          rosterKnown: roster.status === "ok" && directoryKnown,
+          foreignMention: mentions.foreign.length > 0,
+          threadOwner: (thread, id) => threadSpeakers(thread).has(speakerIdForBot(id)),
         });
         if (!targets.some((target) => target.botId === botId)) {
           return log("ignore", "route", event?.ts ?? "", botId);
         }
         const thread = verdict.thread;
+        const mentioned = botIds.filter((id) => roster.local.has(id) && mentionsBot(event, bots[id]));
         if (verdict.relayed) {
           const hop = relayHopAllowed(thread, event.ts);
           if (!hop.allowed) {
             if (hop.firstBlock) await postHopNotice(botId, verdict.channel, thread, event.ts);
             return log("ignore", "relay-hop", event?.ts ?? "", botId);
           }
+          if (mentioned.length) setThreadSpeakers(thread, mentioned.map(speakerIdForBot));
         }
-        const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
-        if (mentioned.length) setThreadSpeakers(thread, mentioned);
         const key = sessionFor(thread, botId);
         const downloadAttachments = downloadAttachmentsFor(botId);
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
@@ -999,7 +1083,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     },
 
     async reply(ctx, text) {
-      return runtimeFor(ctx).reply(ctx, text);
+      const sent = await runtimeFor(ctx).reply(ctx, text);
+      await notifyCrossHostHandoff(ctx, text, sent);
+      return sent;
     },
 
     postMedia,
