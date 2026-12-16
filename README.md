@@ -148,8 +148,11 @@ remote authenticated resources. On macOS, installing as your user writes a Launc
 starts at login; installing with `sudo` writes a system LaunchDaemon under
 `/Library/LaunchDaemons` that runs at boot as the invoking user (`$SUDO_USER`, never root).
 FileVault still keeps the data volume locked until the first unlock, and a login keychain stays
-locked before login, so credentials stored there are unavailable until then. Linux systemd user
-units can be enabled at boot without login with `loginctl enable-linger <user>`.
+locked before login, so credentials stored there are unavailable until then. A LaunchDaemon also
+gets launchd's minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`); if the harness lives in
+`~/.bun/bin`, `~/.volta/bin`, `/opt/homebrew/bin` or similar, set `agent` to an absolute path or a
+wrapper script that exports `PATH` before `exec`. Linux systemd user units can be enabled at boot
+without login with `loginctl enable-linger <user>`.
 
 ### 5. Talk to it
 
