@@ -291,3 +291,34 @@ test("TC-MB16 a server request id that collides with ours does not resolve our o
   );
   await worker.close();
 });
+
+test("TC-MB17 a permission request is answered with the offered option and journaled", async () => {
+  const child = fakeAcpChild();
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const events = [];
+  worker.onEvent((record) => events.push(record));
+  await worker.state();
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "session/request_permission",
+      params: {
+        sessionId: "sess-grok-1",
+        toolCall: { toolCallId: "call-1", kind: "execute" },
+        options: [
+          { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+          { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
+          { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+        ],
+      },
+    })}\n`,
+  );
+  const answer = child.written.find((m) => m.id === 1 && !m.method);
+  assert.deepEqual(answer?.result, { outcome: { outcome: "selected", optionId: "always-allow" } });
+  const wire = events.find((record) => record.type === "acp_wire" && record.method === "session/request_permission");
+  assert.equal(wire?.selectedOptionId, "always-allow");
+  assert.equal(wire?.options.length, 3);
+  await worker.close();
+});

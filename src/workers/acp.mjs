@@ -1,5 +1,6 @@
 import { spawn as spawnProcess } from "node:child_process";
 import {
+  choosePermissionOption,
   isContentUpdate,
   isTextOpenUpdate,
   sessionUpdateKind,
@@ -135,7 +136,7 @@ export function createAcpWorker({
   function handleMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     // Server-initiated path: journal vendor/terminal frames only (not every chunk).
-    if (!activePrompt && shouldJournalAcpWire(msg)) {
+    if (!activePrompt && shouldJournalAcpWire(msg) && msg.method !== "session/request_permission") {
       emit({ type: "acp_wire", promptBusy: false, ...summarizeAcpWire(msg, { completeMethods }) });
     }
     // A message carrying `method` is a request or a notification, never one of our
@@ -173,16 +174,29 @@ export function createAcpWorker({
   /**
    * Answer every server→client request. An unanswered request is a round that never
    * ends: that is how job-7010 sat silent for ten minutes on a question nobody could see.
-   * - permission: the relay runs its harnesses unattended, so the answer stays allow-always.
+   * - permission: choose an allow option from the harness's own list, never a hardcoded id.
    * - ask: nothing in an IM thread can operate the dialog; close it and tell the model so.
    * - anything else: refuse loudly, so the harness degrades instead of waiting on us.
    */
   function handleServerRequest(msg) {
     if (msg.method === "session/request_permission") {
+      const choice = choosePermissionOption(msg.params?.options);
+      const selectedOptionId = choice?.optionId ?? null;
+      emit({
+        type: "acp_wire",
+        promptBusy,
+        ...summarizeAcpWire(msg, {
+          completeMethods,
+          selectedOptionId,
+          selectedOptionKind: choice?.kind ?? null,
+        }),
+      });
       write({
         jsonrpc: "2.0",
         id: msg.id,
-        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
+        result: choice
+          ? { outcome: { outcome: "selected", optionId: selectedOptionId } }
+          : { outcome: { outcome: "cancelled" } },
       });
       return;
     }

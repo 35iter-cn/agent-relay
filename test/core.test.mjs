@@ -3410,6 +3410,32 @@ test("TC-ASK1 an ask with no UI to answer it gets the kernel's own note, and pos
   assert.equal(replies.length, 0, "the ask is a note to the model, not a message to the thread");
 });
 
+test("TC-ACP1 a permission wire frame is appended during an active prompt", async () => {
+  const worker = askableWorker();
+  const { core, dir } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "做点什么" }));
+  await tick();
+  worker.emit({
+    type: "acp_wire",
+    promptBusy: true,
+    method: "session/request_permission",
+    id: 9,
+    sessionId: "ses_ask",
+    toolCallId: "call-1",
+    toolKind: "execute",
+    options: [{ optionId: "always-allow", kind: "allow_always" }],
+    selectedOptionId: "always-allow",
+    selectedOptionKind: "allow_always",
+    outcome: "selected",
+  });
+  await tick();
+  const wire = logEvents(dir).find((event) => event.event === "acp-wire" && event.method === "session/request_permission");
+  assert.ok(wire, "permission frames are journaled even while a prompt owns the session");
+  assert.equal(wire.promptBusy, true);
+  assert.equal(wire.selectedOptionId, "always-allow");
+  assert.deepEqual(wire.options, [{ optionId: "always-allow", kind: "allow_always" }]);
+});
+
 test("TC-ASK2 the third ask in one round stops the round and bills E3002", async () => {
   const worker = askableWorker();
   const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });

@@ -409,3 +409,84 @@ test("TC-AP24 a pooled steer carries image blocks into _session/steering", async
   await worker.abort();
   await running;
 });
+
+const GROK_PERMISSION_OPTIONS = [
+  { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+  { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
+  { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+  { optionId: "reject-always", name: "No, and don't ask again for this command", kind: "reject_always" },
+];
+
+test("TC-AP25 a pooled permission request selects an offered option and journals the frame while busy", async () => {
+  const child = fakePoolChild({ hold: true });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey: new Map(),
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-perm" });
+  const events = [];
+  pool.onEvent(sessionId, (record) => events.push(record));
+  const worker = pool.sessionWorker(sessionId, "k-perm");
+  const running = worker.prompt({ text: "跑一下" });
+  await new Promise((r) => setTimeout(r, 20));
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "session/request_permission",
+      params: {
+        sessionId,
+        toolCall: { toolCallId: "call-1", kind: "execute" },
+        options: GROK_PERMISSION_OPTIONS,
+      },
+    })}\n`,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+
+  const answer = child.written.find((m) => m.id === 9 && !m.method);
+  assert.deepEqual(answer?.result, { outcome: { outcome: "selected", optionId: "always-allow" } });
+  const wire = events.find((r) => r.type === "acp_wire" && r.method === "session/request_permission");
+  assert.ok(wire, "the permission frame lands in the ACP wire journal");
+  assert.equal(wire.promptBusy, true);
+  assert.equal(wire.toolCallId, "call-1");
+  assert.equal(wire.selectedOptionId, "always-allow");
+  assert.equal(wire.selectedOptionKind, "allow_always");
+  assert.equal(wire.options.length, 4);
+  await worker.abort();
+  await running;
+});
+
+test("TC-AP26 a permission request with no allow option answers cancelled instead of an unknown id", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    byKey: new Map(),
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-perm-reject" });
+  const events = [];
+  pool.onEvent(sessionId, (record) => events.push(record));
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "session/request_permission",
+      params: {
+        sessionId,
+        toolCall: { toolCallId: "call-2", kind: "execute" },
+        options: [{ optionId: "reject-once", kind: "reject_once" }],
+      },
+    })}\n`,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  const answer = child.written.find((m) => m.id === 10 && !m.method);
+  assert.deepEqual(answer?.result, { outcome: { outcome: "cancelled" } });
+  const wire = events.find((r) => r.type === "acp_wire" && r.method === "session/request_permission");
+  assert.equal(wire?.outcome, "cancelled");
+  assert.equal(wire?.selectedOptionId, null);
+});

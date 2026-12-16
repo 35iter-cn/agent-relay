@@ -11,6 +11,8 @@ import {
   pickAcpWireFields,
   turnCompletedFromWire,
   shouldJournalAcpWire,
+  choosePermissionOption,
+  summarizePermissionOptions,
 } from "../src/workers/acp-frames.mjs";
 
 test("TC-AP3a user_message_chunk is not content and does not open text", () => {
@@ -123,4 +125,73 @@ test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape
     }),
     true,
   );
+});
+
+const GROK_PERMISSION_OPTIONS = [
+  { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+  { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
+  { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+  { optionId: "reject-always", name: "No, and don't ask again for this command", kind: "reject_always" },
+];
+
+test("TC-AP3g choosePermissionOption picks an offered allow option by kind, never an invented id", () => {
+  assert.equal(choosePermissionOption(GROK_PERMISSION_OPTIONS)?.optionId, "always-allow");
+  assert.equal(
+    choosePermissionOption([
+      { optionId: "allow-once", kind: "allow_once" },
+      { optionId: "reject-once", kind: "reject_once" },
+    ])?.optionId,
+    "allow-once",
+  );
+  assert.equal(choosePermissionOption([{ optionId: "reject-once", kind: "reject_once" }]), null);
+  assert.equal(choosePermissionOption([]), null);
+  assert.equal(choosePermissionOption(null), null);
+  assert.deepEqual(summarizePermissionOptions(GROK_PERMISSION_OPTIONS), [
+    { optionId: "always-allow", kind: "allow_always" },
+    { optionId: "allow-once", kind: "allow_once" },
+    { optionId: "reject-once", kind: "reject_once" },
+    { optionId: "reject-always", kind: "reject_always" },
+  ]);
+});
+
+test("TC-AP3h permission requests are journaled with offered options and the selected option", () => {
+  const msg = {
+    jsonrpc: "2.0",
+    id: 7,
+    method: "session/request_permission",
+    params: {
+      sessionId: "ses-1",
+      toolCall: {
+        toolCallId: "call-1",
+        kind: "execute",
+        title: "Execute a command",
+        _meta: { "x.ai/tool": { name: "run_terminal_command" } },
+      },
+      options: GROK_PERMISSION_OPTIONS,
+    },
+  };
+  assert.equal(shouldJournalAcpWire(msg), true);
+  const summary = summarizeAcpWire(msg, {
+    selectedOptionId: "always-allow",
+    selectedOptionKind: "allow_always",
+  });
+  assert.equal(summary.method, "session/request_permission");
+  assert.equal(summary.sessionId, "ses-1");
+  assert.equal(summary.toolCallId, "call-1");
+  assert.equal(summary.toolKind, "execute");
+  assert.equal(summary.toolName, "run_terminal_command");
+  assert.deepEqual(summary.options, [
+    { optionId: "always-allow", kind: "allow_always" },
+    { optionId: "allow-once", kind: "allow_once" },
+    { optionId: "reject-once", kind: "reject_once" },
+    { optionId: "reject-always", kind: "reject_always" },
+  ]);
+  assert.equal(summary.selectedOptionId, "always-allow");
+  assert.equal(summary.selectedOptionKind, "allow_always");
+  assert.equal(summary.outcome, "selected");
+  assert.equal(Object.values(summary).includes("Yes, proceed"), false, "option labels are not copied into the journal");
+
+  const cancelled = summarizeAcpWire(msg);
+  assert.equal(cancelled.selectedOptionId, null);
+  assert.equal(cancelled.outcome, "cancelled");
 });
