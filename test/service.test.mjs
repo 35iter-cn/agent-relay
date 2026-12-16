@@ -149,6 +149,15 @@ test("TC-SVC3 the task XML binds a logon trigger to the current user at least pr
   );
 });
 
+test("TC-SVC3b the boot task XML uses an AtStartup S4U principal bound to the resolved user", () => {
+  const xml = taskXml({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\cli.mjs", user: "MACBOOK\\alice", boot: true });
+  assert.match(xml, /<BootTrigger>\s*<Enabled>true<\/Enabled>\s*<\/BootTrigger>/);
+  assert.match(xml, /<Principal id="Author">\s*<UserId>MACBOOK\\alice<\/UserId>\s*<LogonType>S4U<\/LogonType>\s*<RunLevel>LeastPrivilege<\/RunLevel>\s*<\/Principal>/);
+  assert.doesNotMatch(xml, /<LogonTrigger>/);
+  assert.doesNotMatch(xml, /InteractiveToken/);
+  assert.doesNotMatch(xml, /WIN-DESKTOP|\\hao\b/);
+});
+
 test("TC-SVC4 the task XML is written UTF-16LE behind a BOM, as its declaration promises", () => {
   const bytes = taskXmlBytes(taskXml({ execPath: EXEC, cliPath: CLI, user: "hao" }));
   assert.equal(bytes[0], 0xff);
@@ -404,4 +413,134 @@ test("TC-SVC16 Windows task status reads the localized-safe Running state", asyn
   const status = await adapter.status();
   assert.deepEqual(status, { kind: "task-scheduler", installed: true, active: true });
   assert.ok(calls.some((line) => line.includes("Get-ScheduledTask -TaskName 'agent-relay'")));
+});
+
+test("TC-SVC17 Windows elevated install registers a boot S4U task for the dynamically resolved user", async () => {
+  const calls = [];
+  const written = new Map();
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    xmlPath: "C:/Users/alice/agent-relay-task.xml",
+    env: { USERDOMAIN: "WORKGROUP", USERNAME: "alice", COMPUTERNAME: "LAPTOP-ALICE" },
+    selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\cli.mjs"],
+    exists: (p) => written.has(p),
+    write: (p, content) => written.set(p, content),
+    mkdir: () => {},
+    remove: (p) => written.delete(p),
+    run: async (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "powershell") return { code: 0, stdout: "True\r\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const install = await adapter.install();
+  assert.equal(install.ok, true);
+  assert.equal(install.boot, true);
+  assert.equal(install.user, "LAPTOP-ALICE\\alice");
+  assert.match(install.startup, /boot \(S4U\) as LAPTOP-ALICE\\alice/);
+  const xml = written.get("C:/Users/alice/agent-relay-task.xml").subarray(2).toString("utf16le");
+  assert.match(xml, /<BootTrigger>/);
+  assert.match(xml, /<LogonType>S4U<\/LogonType>/);
+  assert.match(xml, /<UserId>LAPTOP-ALICE\\alice<\/UserId>/);
+  assert.doesNotMatch(xml, /WIN-DESKTOP|\\hao\b/);
+  assert.ok(calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML C:/Users/alice/agent-relay-task.xml /F`));
+});
+
+test("TC-SVC17b Windows non-elevated install falls back to the logon task", async () => {
+  const written = new Map();
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    xmlPath: "C:/Users/alice/agent-relay-task.xml",
+    env: { USERDOMAIN: "WORKGROUP", USERNAME: "alice", COMPUTERNAME: "LAPTOP-ALICE" },
+    selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\cli.mjs"],
+    exists: (p) => written.has(p),
+    write: (p, content) => written.set(p, content),
+    mkdir: () => {},
+    remove: (p) => written.delete(p),
+    run: async (args) => (args[0] === "powershell" ? { code: 0, stdout: "False\r\n", stderr: "" } : { code: 0, stdout: "", stderr: "" }),
+  });
+  const install = await adapter.install();
+  assert.equal(install.ok, true);
+  assert.equal(install.boot, false);
+  assert.match(install.startup, /logon as LAPTOP-ALICE\\alice/);
+  const xml = written.get("C:/Users/alice/agent-relay-task.xml").subarray(2).toString("utf16le");
+  assert.match(xml, /<LogonTrigger>/);
+  assert.match(xml, /<LogonType>InteractiveToken<\/LogonType>/);
+  assert.match(xml, /<UserId>LAPTOP-ALICE\\alice<\/UserId>/);
+});
+
+test("TC-SVC18 macOS sudo install writes a LaunchDaemon for the invoking $SUDO_USER, not root", async () => {
+  const calls = [];
+  const written = new Map();
+  const systemPlistPath = "/Library/LaunchDaemons/agent-relay.plist";
+  const adapter = launchdAdapter(configFor("/var/root"), {
+    home: "/var/root",
+    uid: 0,
+    env: { SUDO_USER: "alice" },
+    userInfo: () => ({ username: "root" }),
+    systemPlistPath,
+    selfCommand: () => [EXEC, CLI],
+    exists: (p) => written.has(p),
+    write: (p, content) => written.set(p, content),
+    mkdir: () => {},
+    remove: (p) => written.delete(p),
+    run: async (args) => {
+      calls.push(args.join(" "));
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const install = await adapter.install();
+  assert.equal(install.ok, true);
+  assert.equal(install.boot, true);
+  assert.equal(install.user, "alice");
+  assert.match(install.startup, /boot \(LaunchDaemon\) as alice/);
+  assert.ok(calls.includes(`launchctl bootstrap system ${systemPlistPath}`));
+  const plist = written.get(systemPlistPath);
+  assert.match(plist, /<key>UserName<\/key>\n\t<string>alice<\/string>/);
+  assert.doesNotMatch(plist, /<string>root<\/string>/);
+  const uninstall = await adapter.uninstall();
+  assert.equal(uninstall.ok, true);
+  assert.ok(calls.includes("launchctl bootout system/agent-relay"));
+  assert.equal(written.has(systemPlistPath), false);
+});
+
+test("TC-SVC18b macOS user install names the resolved current user and stays a LaunchAgent", async () => {
+  const calls = [];
+  const written = new Map();
+  const agentDir = "/Users/alice/Library/LaunchAgents";
+  const plistPath = join(agentDir, "agent-relay.plist");
+  const adapter = launchdAdapter(configFor("/Users/alice"), {
+    home: "/Users/alice",
+    agentDir,
+    uid: 502,
+    env: {},
+    userInfo: () => ({ username: "alice" }),
+    systemPlistPath: "/Library/LaunchDaemons/agent-relay.plist",
+    selfCommand: () => [EXEC, CLI],
+    exists: (p) => written.has(p),
+    write: (p, content) => written.set(p, content),
+    mkdir: () => {},
+    remove: (p) => written.delete(p),
+    run: async (args) => {
+      calls.push(args.join(" "));
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const install = await adapter.install();
+  assert.equal(install.ok, true);
+  assert.equal(install.boot, false);
+  assert.equal(install.user, "alice");
+  assert.match(install.startup, /login \(LaunchAgent\) as alice/);
+  assert.ok(calls.includes(`launchctl bootstrap gui/502 ${plistPath}`));
+  assert.doesNotMatch(written.get(plistPath), /<key>UserName<\/key>/);
+});
+
+test("TC-SVC19 service install reports the resolved startup trigger and user", async () => {
+  const config = configFor("/tmp");
+  const install = await invoke(handleServiceCommand, ["install"], config, {
+    service: {
+      kind: "task-scheduler",
+      install: async () => ({ ok: true, boot: true, user: "LAPTOP-ALICE\\alice", startup: "boot (S4U) as LAPTOP-ALICE\\alice" }),
+    },
+  });
+  assert.equal(install.code, 0);
+  assert.equal(install.out, "installed (task-scheduler)\nstartup: boot (S4U) as LAPTOP-ALICE\\alice\n");
 });

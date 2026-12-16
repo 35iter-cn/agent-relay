@@ -95,7 +95,7 @@ the client after changing it.
 
    For a private channel, invite the bot from the channel’s member list / *Add people* (the
    `channels:join` scope does not apply to private channels).
-8. **Start or restart.** On a fresh host run `agent-relay service install` once, then `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running, `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot. On Windows the trigger is a logon scheduled task, so over SSH-only sessions run `serve` in the foreground.
+8. **Start or restart.** On a fresh host run `agent-relay service install` once, then `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running, `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot. Install as an administrator/elevated user to register a boot trigger (Windows S4U boot task; macOS `sudo` LaunchDaemon); without privilege the trigger starts at login. See the README start section for boot-time limitations.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
 
 ## Icon and custom emoji

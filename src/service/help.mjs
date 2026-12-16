@@ -6,7 +6,10 @@ export const SERVICE_VERBS = [
     usage: "service install",
     detail: [
       "write this platform's trigger so the supervisor runs the daemon and pulls it back after a restart",
-      "Linux: a systemd user unit; macOS: a LaunchAgent plist; Windows: a logon scheduled task",
+      "Linux: a systemd user unit; macOS: a LaunchAgent as your user or a LaunchDaemon when run with sudo; Windows: a logon task, or a boot S4U task when run elevated",
+      "the user the trigger runs as is resolved from the installing environment (macOS sudo uses $SUDO_USER), never hardcoded",
+      "Windows boot tasks use S4U: they start at boot without storing a password, with the current user's local profile but no network credentials for remote Windows-auth resources",
+      "macOS LaunchDaemons run as the installing user, but FileVault and a locked login keychain can still prevent ~/.config and stored credentials from being read before first unlock",
       "Linux runs the daemon through your login shell ($SHELL -lc 'exec …'), so workers get the PATH your shell configures",
       "no usable $SHELL (unknown shell or a path with whitespace): ExecStart is the direct [bun, cli.mjs, serve]",
       "a login shell reads ~/.profile, not ~/.bashrc: bash keeps PATH in ~/.profile, fish in config.fish",

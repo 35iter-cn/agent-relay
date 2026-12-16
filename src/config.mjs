@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "./shared/log.mjs";
@@ -141,7 +142,7 @@ export function readConfigFile(file) {
 }
 
 export function createConfig({ env = process.env } = {}) {
-  const home = env.HOME;
+  const home = env.HOME || env.USERPROFILE || homedir();
   const configDir = env.AGENT_RELAY_CONFIG_DIR ?? join(home, ".config/agent-relay");
   const cwd = env.AGENT_RELAY_WORKDIR ?? join(home, "code");
   const file = join(configDir, CONFIG_FILE);

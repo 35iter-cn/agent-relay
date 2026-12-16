@@ -138,10 +138,18 @@ agent-relay up                # start the daemon
 `up` starts the service when a trigger is installed, and runs the daemon directly when there
 is none. `serve` runs it in the foreground. `status` tells you whether it is running.
 
-The trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and a logon scheduled
-task on Windows. On Windows the task starts when that user has an interactive logon; on a
-machine reached only over SSH, run `agent-relay serve` in the foreground (or from a logon
-session) instead of relying on `up`.
+The trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and a scheduled task on
+Windows. On Windows, installing without administrator rights registers a logon task that starts
+with an interactive login; installing from an elevated terminal registers a boot task as you (the
+dynamically resolved current user, no hardcoded account) using S4U, so it starts at boot without
+storing your password and works over SSH-only sessions. S4U tasks have the user's local profile
+(including `USERPROFILE`) and outbound network access, but no Windows network credentials for
+remote authenticated resources. On macOS, installing as your user writes a LaunchAgent that
+starts at login; installing with `sudo` writes a system LaunchDaemon under
+`/Library/LaunchDaemons` that runs at boot as the invoking user (`$SUDO_USER`, never root).
+FileVault still keeps the data volume locked until the first unlock, and a login keychain stays
+locked before login, so credentials stored there are unavailable until then. Linux systemd user
+units can be enabled at boot without login with `loginctl enable-linger <user>`.
 
 ### 5. Talk to it
 

@@ -49,6 +49,14 @@ test("config paths default under ~/.config/agent-relay and stay overridable", ()
   assert.equal(custom.stateFile(), join(customDir, "relay-slack.json"));
 });
 
+test("TC-CFG18 config home falls back to USERPROFILE when HOME is empty", () => {
+  const windows = createConfig({ env: { HOME: "", USERPROFILE: "C:\\Users\\alice" } });
+  assert.equal(windows.home, "C:\\Users\\alice");
+  assert.equal(windows.configDir, join("C:\\Users\\alice", ".config", "agent-relay"));
+  const explicit = createConfig({ env: { HOME: "/home/alice", USERPROFILE: "C:\\Users\\other" } });
+  assert.equal(explicit.home, "/home/alice");
+});
+
 test("TC-CFG9 bots are an array with name, icon, agent and credentials", () => {
   const { bots, groups, problems } = normalizeConfig({
     bots: [
