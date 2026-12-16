@@ -1428,8 +1428,8 @@ export function createCore({ adapter, config, deps = {} }) {
       if (!current || current.worker !== worker) return; // stale process
       // Wire traces for host auto-wake / orphan turns (no owning prompt job).
       if (record?.type === "acp_wire") {
-        if (!sessionJobHandlers.get(key) || syntheticBuffers.has(key)) {
-          const { type: _t, ...fields } = record;
+        const { type: _t, ...fields } = record;
+        if (!sessionJobHandlers.get(key) || syntheticBuffers.has(key) || fields.method === "session/request_permission") {
           appendLog({ event: "acp-wire", key, ...fields });
         }
         return;

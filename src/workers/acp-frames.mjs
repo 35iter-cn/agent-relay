@@ -79,9 +79,34 @@ export function shouldJournalAcpWire(msg) {
   if (!msg || typeof msg !== "object" || !msg.method) return false;
   if (turnCompletedFromWire(msg)) return true;
   const method = String(msg.method);
+  if (method === "session/request_permission") return true;
   if (method.startsWith("_x.ai/") || method.startsWith("x.ai/")) return true;
   if (method.includes("prompt_complete")) return true;
   return false;
+}
+
+export function summarizePermissionOptions(options) {
+  if (!Array.isArray(options)) return [];
+  return options
+    .filter((option) => option && typeof option === "object")
+    .map((option) => {
+      const item = {};
+      if (typeof option.optionId === "string") item.optionId = option.optionId;
+      if (typeof option.kind === "string") item.kind = option.kind;
+      return item;
+    })
+    .filter((item) => Object.keys(item).length);
+}
+
+export function choosePermissionOption(options) {
+  if (!Array.isArray(options)) return null;
+  const usable = options.filter((option) => option && typeof option === "object" && typeof option.optionId === "string" && option.optionId.length > 0);
+  const byKind = (kind) => usable.find((option) => String(option.kind ?? "").toLowerCase() === kind);
+  const always = byKind("allow_always");
+  if (always) return always;
+  const once = byKind("allow_once");
+  if (once) return once;
+  return usable.find((option) => String(option.kind ?? "").toLowerCase().startsWith("allow")) ?? null;
 }
 
 /** Pick scalar/diagnostic fields from a vendor/update object; never copy free text bodies. */
@@ -124,14 +149,28 @@ export function pickAcpWireFields(obj) {
  * @param {object} msg
  * @param {{ completeMethods?: Set<string> }} [opts]
  */
-export function summarizeAcpWire(msg, { completeMethods = CONTROL_METHODS } = {}) {
+export function summarizeAcpWire(msg, { completeMethods = CONTROL_METHODS, selectedOptionId = null, selectedOptionKind = null } = {}) {
   if (!msg || typeof msg !== "object") return { method: null };
   const summary = {
     method: msg.method ?? null,
     id: msg.id ?? null,
     hasError: Boolean(msg.error),
   };
-  if (msg.method === "session/update") {
+  if (msg.method === "session/request_permission") {
+    const params = msg.params ?? {};
+    summary.sessionId = params.sessionId ?? params._meta?.requestingSessionId ?? null;
+    const toolId = params.toolCall?.toolCallId ?? params.toolCallId ?? null;
+    if (toolId != null) summary.toolCallId = String(toolId);
+    const toolKind = params.toolCall?.kind ?? null;
+    if (toolKind != null) summary.toolKind = String(toolKind);
+    const toolName = params.toolCall?._meta?.["x.ai/tool"]?.name ?? null;
+    if (toolName != null) summary.toolName = String(toolName);
+    summary.options = summarizePermissionOptions(params.options);
+    summary.selectedOptionId = selectedOptionId ?? null;
+    summary.selectedOptionKind = selectedOptionKind ?? null;
+    summary.outcome = selectedOptionId ? "selected" : "cancelled";
+    summary.paramKeys = Object.keys(params).slice(0, 24);
+  } else if (msg.method === "session/update") {
     const update = msg.params?.update ?? msg.params;
     const kind = sessionUpdateKind(update);
     summary.updateKind = kind;

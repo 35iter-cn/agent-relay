@@ -1,6 +1,7 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  choosePermissionOption,
   isContentUpdate,
   isTextOpenUpdate,
   sessionUpdateKind,
@@ -286,7 +287,7 @@ export function createAcpPool({
     const parentHint = resolveParentSessionId(sidHint) ?? sidHint;
     const slotHint = parentHint ? pool.slots.get(parentHint) : null;
     // No in-flight prompt ⇒ auto-wake / idle. Journal vendor+terminal frames only.
-    if (!slotHint?.promptBusy && shouldJournalAcpWire(msg)) {
+    if (!slotHint?.promptBusy && shouldJournalAcpWire(msg) && msg.method !== "session/request_permission") {
       const target = parentHint && pool.slots.has(parentHint) ? parentHint : [...pool.slots.keys()][0] ?? null;
       if (target) {
         emitFor(target, {
@@ -342,16 +343,31 @@ export function createAcpPool({
   }
 
   /**
-   * Every server→client request gets an answer. Permission stays allow-always (the pool
-   * runs harnesses unattended); an ask is closed with a terminal outcome and reported so
-   * the kernel can put the question in its own words; anything else is refused by name.
+   * Every server→client request gets an answer. Permission chooses an allow option from
+   * the harness's own list, never a hardcoded id; an ask is closed with a terminal outcome
+   * and reported so the kernel can put the question in its own words; anything else is
+   * refused by name.
    */
   function handleServerRequest(msg, sidHint) {
     if (msg.method === "session/request_permission") {
+      const choice = choosePermissionOption(msg.params?.options);
+      const selectedOptionId = choice?.optionId ?? null;
+      const summary = summarizeAcpWire(msg, {
+        completeMethods,
+        selectedOptionId,
+        selectedOptionKind: choice?.kind ?? null,
+      });
+      const rawSid = msg.params?.sessionId ?? msg.params?._meta?.requestingSessionId ?? sidHint ?? null;
+      const sid = resolveParentSessionId(rawSid) ?? rawSid;
+      const slot = sid ? pool.slots.get(sid) : null;
+      if (slot) emitFor(sid, { type: "acp_wire", promptBusy: Boolean(slot.promptBusy), ...summary });
+      else log("info", "acp-wire-unmapped", JSON.stringify(summary));
       write({
         jsonrpc: "2.0",
         id: msg.id,
-        result: { outcome: { outcome: "selected", optionId: "allow-always" } },
+        result: choice
+          ? { outcome: { outcome: "selected", optionId: selectedOptionId } }
+          : { outcome: { outcome: "cancelled" } },
       });
       return;
     }
