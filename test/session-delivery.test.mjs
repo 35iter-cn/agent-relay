@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/core.mjs";
+import { MAX_WORKERS } from "../src/shared/limits.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
@@ -250,6 +251,32 @@ test("TC-AP12d orphan streaming frames open a synthetic job and hold the next us
   assert.ok(replies.slice(before).some((r) => r.text === "wake-body"), "wake text is delivered from streaming frames");
   await tick(60);
   assert.ok(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), "user turn starts after the wake settles");
+});
+
+test("TC-AP12j interrupting a synthetic wake releases its worker slot", async () => {
+  const worker = controllableWorker();
+  worker.steerMode = "none";
+  worker.abort = async () => {};
+  const { core } = harness({ worker, syntheticSettleMs: 500 });
+  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  await core.handle({ ...base, dedupeId: "j1", messageId: "M1", text: "hello" });
+  await tick(30);
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  assert.equal(core.stats().running, 0);
+
+  worker.emit({ type: "turn_start" });
+  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake" }] } });
+  assert.equal(core.stats().running, 1, "the wake opens a synthetic job");
+  await core.handle({ ...base, dedupeId: "j2", messageId: "M2", text: "second" });
+  assert.equal(core.stats().running, 1, "the interrupted wake releases its slot");
+  await tick(20);
+  assert.equal(worker.prompts.length, 2, "the follow-up turn starts after the interruption");
+  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "second-answer" }], stopReason: "stop" } });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  assert.equal(core.stats().running, 0);
 });
 
 test("TC-AP12g a wake whose body repeats the last delivery is still posted, and logged as a duplicate", async () => {
