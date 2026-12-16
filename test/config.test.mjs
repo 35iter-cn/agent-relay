@@ -37,11 +37,13 @@ test("the built-in prompts directory is the one that ships with the sources", ()
 });
 
 test("config paths default under ~/.config/agent-relay and stay overridable", () => {
-  assert.equal(config.configDir, "/home/tester/.config/agent-relay");
-  assert.equal(config.stateFile(), "/home/tester/.config/agent-relay/relay-slack.json");
-  assert.equal(config.commandDir(), "/home/tester/.config/agent-relay/relay-slack.cmd");
-  const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: "/srv/relay" } });
-  assert.equal(custom.stateFile(), "/srv/relay/relay-slack.json");
+  const defaultDir = join("/home/tester", ".config", "agent-relay");
+  assert.equal(config.configDir, defaultDir);
+  assert.equal(config.stateFile(), join(defaultDir, "relay-slack.json"));
+  assert.equal(config.commandDir(), join(defaultDir, "relay-slack.cmd"));
+  const customDir = join("/srv", "relay");
+  const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: customDir } });
+  assert.equal(custom.stateFile(), join(customDir, "relay-slack.json"));
 });
 
 test("TC-CFG9 the worker binary is per bot; relay.worker.bin is retired", () => {
@@ -122,7 +124,7 @@ test("TC-CFG19 relay.restart.unit is retired: the reason names the generated uni
   assert.match(problems[0], /^relay\.restart\.unit: 已移除/);
   assert.match(problems[0], /service install/);
   assert.match(problems[0], /migrate-config\.mjs/);
-  assert.match(problems[0], /bun \/\S*migrate-config\.mjs/, "the command is a path that works from any cwd");
+  assert.match(problems[0], /bun \S*migrate-config\.mjs/, "the command is a path that works from any cwd");
 });
 
 test("TC-CFG14 platform sections are read whole, credentials included", () => {

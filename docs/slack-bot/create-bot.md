@@ -4,6 +4,11 @@ Default App Manifest: [`manifest.template.json`](./manifest.template.json).
 Copy it, rename `display_information` / `bot_user.display_name`, then create the app from that JSON.
 Do not put tokens, workspace names, channel ids, or host paths in this repository.
 
+Prerequisite: the coding agent this bot will run (default `pi`) must already be installed,
+logged in, and configured with a working model on the relay host — see
+[`README.md`](../../README.md#what-you-need). agent-relay does not install or configure the
+agent; a missing or unconfigured harness will not answer.
+
 ## Why these scopes
 
 | Scope | Why the relay needs it |
@@ -31,39 +36,48 @@ the client after changing it.
 
 ## Steps
 
-1. **Manifest.** Copy `manifest.template.json`. Set `name`, `description`, `background_color`, and `bot_user.display_name` to the bot id you will use in `config.json` (e.g. `omp`, `opencode`).
+1. **Manifest.** Copy `manifest.template.json`. Set `name`, `description`, `background_color`, and `bot_user.display_name` to the bot id you will use in `config.json` (e.g. `omp`, `opencode`). The bot id must match `^[a-z][a-z0-9-]{0,15}$` (for example `relay-test`).
 2. **Create the app.** [api.slack.com/apps](https://api.slack.com/apps) → *Create New App* → *From an app manifest* → paste the JSON → create.
 3. **Install.** *Install to Workspace*. Copy the **Bot User OAuth Token** (`xoxb-…`).
 4. **Socket Mode.** *Socket Mode* is already on in the template. *Basic Information* → *App-Level Tokens* → generate a token with `connections:write` (`xapp-…`).
-5. **Ids.** Call `auth.test` with the bot token; record `user_id` (bot user `U…`) and, if present, `bot_id` (`B…`). Both mention shapes wake the bot.
-6. **Config (local only).** Under `~/.config/agent-relay/config.json` → `slack.bots.<id>`:
+5. **Ids.** Call `auth.test` with the bot token; record `user_id` (the bot user `U…`) and, if present, `bot_id` (`B…`). Put that `user_id` in `botUser` — it is not the id of the person who installed the app. Both mention shapes wake the bot.
+6. **Config (local only).** Create `~/.config/agent-relay/config.json` (`%USERPROFILE%\.config\agent-relay\config.json` on Windows) with the bot entry, default channel, and allowed user:
 
    ```json
-   "<id>": {
-     "appToken": "xapp-…",
-     "botToken": "xoxb-…",
-     "botUser": "U…",
-     "worker": { "bin": "<harness>" }
+   {
+     "slack": {
+       "bots": {
+         "<id>": {
+           "appToken": "xapp-…",
+           "botToken": "xoxb-…",
+           "botUser": "U…",
+           "worker": { "bin": "pi" }
+         }
+       },
+       "groups": { "system": "C…" },
+       "allowedUser": "U…"
+     }
    }
    ```
 
-   Store the same secrets in your password manager. Never commit them.
+   `groups.system` is the required default channel id (for notices and default targets) and `allowedUser` is the one Slack user allowed to talk to the bots. If you are adding this bot to an existing config, merge only the `slack.bots.<id>` entry. Store the same secrets in your password manager. Never commit them.
 7. **Channel.** For a public channel the bot is not in yet, either:
    - post `@bot` and confirm Slackbot’s “Add them”, or
    - `conversations.join` with the bot token (needs `channels:join` from the template).
-8. **Restart.** `agent-relay restart` — the daemon exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot.
+8. **Start or restart.** On a fresh host run `agent-relay service install` once, then `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running, `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot. On Windows the trigger is a logon scheduled task, so over SSH-only sessions run `serve` in the foreground.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
 
 ## Icon and custom emoji
 
-Every bot gets an avatar and a matching custom emoji; both are part of provisioning, not optional.
+An avatar and a matching custom emoji make each bot recognizable and are recommended, but
+the relay works without them (progress reactions fall back to `thinking_face`).
 
 1. **Choose the icon.** Keep the canonical source as a 128×128 RGBA PNG with a transparent rounded
    background at `docs/slack-bot/assets/<bot>.png`. The existing bots' icons live in that directory.
 2. **Set the avatar** from it (Slack app UI → *Basic Information* → *Edit image*, or `apps.icon.set`).
 3. **Create the custom emoji** from the same image: workspace `/customize/emoji` → add an emoji named
-   `<bot>`. Upload through the logged-in page session (`emoji.add`); the relay cookies in `config.json`
-   are not sufficient for this.
+   `<bot>`. Upload through a logged-in Slack workspace page session (`emoji.add`); agent-relay does
+   not use Slack cookies.
 4. **Record it.** Put the emoji name in `config.json` → `slack.bots.<id>.emoji` so reactions use it.
 
 ## Updating an existing app
@@ -76,5 +90,9 @@ If an older install is missing a scope (for example `channels:join`):
 
 ## Out of scope here
 
-- Harness install (`pi` / `grok` / `omp` / `opencode`) and PATH — see the README deploy section and your systemd user environment.
+- Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `opencode` /
+  `claude-code-acp`) — this is a prerequisite, not something the relay sets up; see the
+  [README prerequisite](../../README.md#what-you-need). On Windows, `pi`'s shell tool also needs Git
+  Bash (`shellPath` in pi's settings), or `pi` can answer but cannot run commands such as
+  `agent-relay thread read`.
 - Avatars and custom emoji are provisioned per *Icon and custom emoji* above; the source PNGs live in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.

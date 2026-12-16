@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** The one state file; sits next to relay-slack.json in the config dir. */
 export const DB_FILE = "relay-slack.db";
 
-export const MIGRATIONS_DIR = new URL("./migrations/", import.meta.url).pathname;
+export const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta.url));
 
 /**
  * PRAGMAs belong to the connection, not to a migration: `journal_mode` cannot be set

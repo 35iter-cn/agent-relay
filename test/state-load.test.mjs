@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
 import { loadState } from "../src/state/load.mjs";
@@ -13,7 +14,7 @@ import { ensureConversation, ensureThread, saveJob } from "../src/state/write.mj
 const freshDb = () => openStateDb(":memory:");
 import { openStateDb } from "../src/state/db.mjs";
 
-const SCRIPT = new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url));
 
 const STATE = {
   meta: { schemaVersion: 6, jobSeq: 3 },
@@ -35,7 +36,7 @@ test("TC-DB33 the in-memory state can be rebuilt from the rows", () => {
   const statePath = join(dir, "relay-slack.json");
   const dbPath = join(dir, "relay-slack.db");
   writeFileSync(statePath, JSON.stringify(STATE));
-  execFileSync("bun", [SCRIPT, "--state", statePath, "--db", dbPath], { encoding: "utf8" });
+  execFileSync(process.execPath, [SCRIPT, "--state", statePath, "--db", dbPath], { encoding: "utf8" });
 
   const db = new Database(dbPath, { readonly: true });
   const state = loadState(db);

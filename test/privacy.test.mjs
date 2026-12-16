@@ -42,22 +42,24 @@ test("the state file is written 0600 inside a 0700 directory", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "relay-private-")), "nested");
   const file = join(dir, "relay-slack.json");
   writeJsonAtomic(file, { a: 1 });
-  assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    if (process.platform !== "win32") assert.equal(statSync(dir).mode & 0o777, 0o700);
+  }
 });
 
 test("ensurePrivateDir tightens an existing loose directory", () => {
   const dir = join(mkdtempSync(join(tmpdir(), "relay-private-")), "loose");
   mkdirSync(dir, { recursive: true, mode: 0o755 });
   ensurePrivateDir(dir);
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  if (process.platform !== "win32") assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
 
 test("jsonl event logs are created 0600", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-private-"));
   appendDailyJsonl(dir, { event: "x" }, { now: () => Date.parse("2026-10-26T12:00:00Z") });
   const [name] = readdirSync(dir);
-  assert.equal(statSync(join(dir, name)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(statSync(join(dir, name)).mode & 0o777, 0o600);
 });
 
 test("user prompt sections override the built-in ones without touching the repo", () => {

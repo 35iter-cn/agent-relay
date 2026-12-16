@@ -1808,8 +1808,12 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function workerEnv(key, chain, botId, inbound, identity = {}) {
+    const inherited = { ...process.env };
+    for (const name of Object.keys(inherited)) {
+      if (name.toLowerCase() === "path") delete inherited[name];
+    }
     const env = {
-      ...process.env,
+      ...inherited,
       PATH: pathWith(ensureRelayShim({ configDir: config.configDir }), process.env.PATH),
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,

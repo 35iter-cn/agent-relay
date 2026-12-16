@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
 
-const SCRIPT = new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url));
 
 function fixture(state) {
   const dir = mkdtempSync(join(tmpdir(), "relay-import-"));
@@ -37,7 +38,7 @@ const STATE = {
 
 test("TC-DB8 import lands every shape and keeps the indexes honest", () => {
   const { statePath, dbPath } = fixture(STATE);
-  execFileSync("bun", [SCRIPT, "--state", statePath, "--db", dbPath], { encoding: "utf8" });
+  execFileSync(process.execPath, [SCRIPT, "--state", statePath, "--db", dbPath], { encoding: "utf8" });
   const db = new Database(dbPath, { readonly: true });
   assert.equal(db.query("SELECT count(*) c FROM threads").get().c, 3, "the thread, the old dotted one, and the loop result");
   const convs = db.query("SELECT bot_id, agent_session_id FROM conversations ORDER BY bot_id").all();
@@ -58,7 +59,7 @@ test("TC-DB8 import lands every shape and keeps the indexes honest", () => {
 
 test("TC-DB9 dry run writes nothing", () => {
   const { statePath, dbPath } = fixture(STATE);
-  const out = execFileSync("bun", [SCRIPT, "--state", statePath, "--db", dbPath, "--dry-run"], { encoding: "utf8" });
+  const out = execFileSync(process.execPath, [SCRIPT, "--state", statePath, "--db", dbPath, "--dry-run"], { encoding: "utf8" });
   assert.match(out, /"dryRun": true/);
   assert.throws(() => new Database(dbPath, { readonly: true }).query("SELECT 1").get(), /(unable to open|no such table)/);
 });

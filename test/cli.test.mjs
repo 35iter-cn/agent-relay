@@ -115,7 +115,7 @@ test("the command directory is private so other users cannot inject commands", a
   const dir = mkdtempSync(join(tmpdir(), "relay-cmd-mode-"));
   const config = { commandDir: () => join(dir, "slack") };
   await sendCommand(config, { op: "action" }, { waitMs: 0 });
-  assert.equal(statSync(join(dir, "slack")).mode & 0o777, 0o700);
+  if (process.platform !== "win32") assert.equal(statSync(join(dir, "slack")).mode & 0o777, 0o700);
 });
 
 test("TC-NT11 --text reads @file and stdin, trims both", async () => {
@@ -1093,6 +1093,7 @@ test("TC-UP2 without a supervisor, up detaches a serve of its own and waits for 
   const config = makeConfig();
   const spawned = [];
   const { code, out } = await runLifecycle(upCommand, config, {
+    service: noneService(),
     spawn: (bin, args, options) => (spawned.push({ bin, args, options }), { unref() {} }),
     waitForLock: async () => 4242,
   });
@@ -1131,6 +1132,7 @@ test("TC-UP4 a service that will not start is reported, not waited out", async (
 test("TC-UP5 nothing came up: the lock never appeared, and up says so", async () => {
   const config = makeConfig();
   const { code, out } = await runLifecycle(upCommand, config, {
+    service: noneService(),
     spawn: () => ({ unref() {} }),
     waitForLock: async () => null,
   });
@@ -1150,6 +1152,7 @@ test("TC-DOWN2 without a supervisor, down asks the daemon to flush and exit", as
   withLiveLock(config);
   const seen = [];
   const { code, out } = await runLifecycle(downCommand, config, {
+    service: noneService(),
     sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true } }),
     waitLockGone: async () => true,
   });
@@ -1177,6 +1180,7 @@ test("TC-DOWN4 a daemon that ignores the request gets SIGTERM, and one that igno
   const killed = [];
   let calls = 0;
   const recovered = await runLifecycle(downCommand, config, {
+    service: noneService(),
     sendCommand: async () => ({ delivered: false }),
     waitLockGone: async () => (calls += 1) > 1,
     kill: (pid) => killed.push(pid),
@@ -1186,6 +1190,7 @@ test("TC-DOWN4 a daemon that ignores the request gets SIGTERM, and one that igno
   assert.deepEqual(killed, [process.pid], "the timeout ends in SIGTERM, which the daemon flushes on");
 
   const stubborn = await runLifecycle(downCommand, config, {
+    service: noneService(),
     sendCommand: async () => ({ delivered: false }),
     waitLockGone: async () => false,
     kill: () => {},

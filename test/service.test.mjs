@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { serviceFor } from "../src/service/index.mjs";
 import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/service/systemd.mjs";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/service/launchd.mjs";
@@ -132,7 +133,7 @@ test("TC-SVC3 the task XML binds a logon trigger to the current user at least pr
       "      <Count>999</Count>",
       "    </RestartOnFailure>",
       "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
-      "    <AllowStartIfOnBatteries>true</AllowStartIfOnBatteries>",
+      "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
       "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
       "    <StartWhenAvailable>true</StartWhenAvailable>",
       "  </Settings>",
@@ -172,7 +173,7 @@ function systemdHarness(overrides = {}) {
   const calls = [];
   const deps = {
     home: "/home/x",
-    unitDir: "/home/x/.config/systemd/user",
+    unitDir: join("/home/x", ".config", "systemd", "user"),
     selfCommand: () => [EXEC, CLI],
     hasSystemd: () => true,
     exists: (p) => written.has(p),
@@ -194,7 +195,7 @@ test("TC-SVC6 install writes the unit, reloads and enables it", async () => {
   const { deps, written, calls, adapter } = systemdHarness();
   const result = await adapter.install();
   assert.equal(result.ok, true);
-  const unitPath = `${deps.unitDir}/${UNIT_NAME}`;
+  const unitPath = join(deps.unitDir, UNIT_NAME);
   assert.match(written.get(unitPath), new RegExp(`ExecStart=${EXEC} ${CLI} serve`));
   assert.ok(calls.includes("systemctl --user daemon-reload"));
   assert.ok(calls.includes(`systemctl --user enable ${UNIT_NAME}`));
@@ -206,11 +207,11 @@ test("TC-SVC6b install and status report a legacy template instance still enable
   assert.equal(install.ok, true);
   assert.deepEqual(install.legacy, ["agent-relay@slack.service"]);
 
-  const { deps, adapter } = systemdHarness({ exists: (p) => p.endsWith(`/${UNIT_NAME}`), readdir: legacyReaddir });
+  const { deps, adapter } = systemdHarness({ exists: (p) => p.endsWith(UNIT_NAME), readdir: legacyReaddir });
   const status = await adapter.status();
   assert.equal(status.installed, true);
   assert.deepEqual(status.legacy, ["agent-relay@slack.service"], "the legacy unit is named by status, never silently ignored");
-  assert.equal(deps.unitDir, "/home/x/.config/systemd/user");
+  assert.equal(deps.unitDir, join("/home/x", ".config", "systemd", "user"));
 });
 
 test("TC-SVC6c install uses $SHELL when it names a shell that exists, and reports it", async () => {
@@ -221,7 +222,7 @@ test("TC-SVC6c install uses $SHELL when it names a shell that exists, and report
   const result = await adapter.install();
   assert.equal(result.ok, true);
   assert.equal(result.shell, "/usr/bin/fish");
-  assert.match(written.get(`${deps.unitDir}/${UNIT_NAME}`), /^ExecStart=\/usr\/bin\/fish -lc 'exec /m);
+  assert.match(written.get(join(deps.unitDir, UNIT_NAME)), /^ExecStart=\/usr\/bin\/fish -lc 'exec /m);
 
   const missing = await systemdHarness({ env: { SHELL: "/usr/bin/fish" }, exists: () => false }).adapter.install();
   assert.equal(missing.shell, null, "a $SHELL that is not on disk is not written into the unit");
@@ -246,7 +247,7 @@ test("TC-SVC8 install refuses no-supervisor where systemd is not the init system
 
 test("TC-SVC9 install copies an existing unit aside before replacing it", async () => {
   const { deps, written, adapter } = systemdHarness();
-  const unitPath = `${deps.unitDir}/${UNIT_NAME}`;
+  const unitPath = join(deps.unitDir, UNIT_NAME);
   written.set(unitPath, "old unit");
   const result = await adapter.install();
   assert.equal(result.ok, true);
@@ -325,8 +326,10 @@ test("TC-SVC12 an unknown service verb is refused, and a bare service answers wi
 test("TC-SVC13 launchd install bootstraps the plist and uninstall boots it out", async () => {
   const calls = [];
   const written = new Map();
+  const agentDir = join("/home/x", "Library", "LaunchAgents");
+  const plistPath = join(agentDir, "agent-relay.plist");
   const adapter = launchdAdapter(configFor("/home/x"), {
-    agentDir: "/home/x/Library/LaunchAgents",
+    agentDir,
     uid: 501,
     selfCommand: () => [EXEC, CLI],
     exists: (p) => written.has(p),
@@ -340,8 +343,8 @@ test("TC-SVC13 launchd install bootstraps the plist and uninstall boots it out",
   });
   const install = await adapter.install();
   assert.equal(install.ok, true);
-  assert.ok(calls.includes("launchctl bootstrap gui/501 /home/x/Library/LaunchAgents/agent-relay.plist"));
-  assert.match(written.get("/home/x/Library/LaunchAgents/agent-relay.plist"), /<key>KeepAlive<\/key>/);
+  assert.ok(calls.includes(`launchctl bootstrap gui/501 ${plistPath}`));
+  assert.match(written.get(plistPath), /<key>KeepAlive<\/key>/);
   const uninstall = await adapter.uninstall();
   assert.equal(uninstall.ok, true);
   assert.ok(calls.includes("launchctl bootout gui/501/agent-relay"));
@@ -370,4 +373,35 @@ test("TC-SVC14 the task adapter registers a logon task and writes the XML UTF-16
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xfe);
   assert.match(bytes.subarray(2).toString("utf16le"), /<LogonTrigger>/);
+});
+test("TC-SVC15 a WORKGROUP ssh session names the local machine, not WORKGROUP\\user", async () => {
+  const written = new Map();
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    xmlPath: "C:/Users/hao/agent-relay-task.xml",
+    env: { USERDOMAIN: "WORKGROUP", USERNAME: "hao", COMPUTERNAME: "WIN-DESKTOP" },
+    selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\cli.mjs"],
+    exists: (p) => written.has(p),
+    write: (p, content) => written.set(p, content),
+    mkdir: () => {},
+    remove: (p) => written.delete(p),
+    run: async () => ({ code: 0, stdout: "", stderr: "" }),
+  });
+  await adapter.install();
+  const xml = written.get("C:/Users/hao/agent-relay-task.xml").subarray(2).toString("utf16le");
+  assert.match(xml, /<UserId>WIN-DESKTOP\\hao<\/UserId>/);
+  assert.doesNotMatch(xml, /WORKGROUP/);
+});
+
+test("TC-SVC16 Windows task status reads the localized-safe Running state", async () => {
+  const calls = [];
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    run: async (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "schtasks") return { code: 0, stdout: "TaskName: agent-relay", stderr: "" };
+      return { code: 0, stdout: "Running\r\n", stderr: "" };
+    },
+  });
+  const status = await adapter.status();
+  assert.deepEqual(status, { kind: "task-scheduler", installed: true, active: true });
+  assert.ok(calls.some((line) => line.includes("Get-ScheduledTask -TaskName 'agent-relay'")));
 });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { MAX_BYTES } from "../platforms/shared/uploads.mjs";
 import { mimeForExt } from "../shared/mime.mjs";
 
@@ -48,7 +48,7 @@ export function mediaHash(files) {
 }
 
 function acceptImage(ref, maxBytes) {
-  if (!ref.startsWith("/")) return null;
+  if (!isAbsolute(ref)) return null;
   const mime = mimeForExt(ref.split(".").pop());
   if (!mime) return null;
   try {

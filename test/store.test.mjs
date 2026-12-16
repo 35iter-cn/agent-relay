@@ -57,7 +57,7 @@ test("TC-CO2 flush writes at once (no waiting for the window) and is a no-op whe
   assert.equal(store.isDirty(), false);
 });
 
-test("TC-CO6 a failed flush arms a retry, so the state is not stranded in memory", async () => {
+test("TC-CO6 a failed flush arms a retry, so the state is not stranded in memory", { skip: process.platform === "win32" }, async () => {
   const { dir, file, store, flushes } = tempStore();
   chmodSync(dir, 0o500);
   try {

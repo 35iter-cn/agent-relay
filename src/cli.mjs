@@ -288,6 +288,7 @@ export function listLoopRows(config, { all = false, nowMs = Date.now(), loops = 
       overMs: loop.state === "armed" && Number.isFinite(due) ? Math.max(0, nowMs - due) : 0,
       lastOutcome: loop.lastOutcome ?? "-",
       prompt: String(loop.promptFile ?? loop.prompt ?? ""),
+      promptFile: Boolean(loop.promptFile),
     });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -297,7 +298,8 @@ export function formatLoopRows(rows) {
   return rows.map((row) => {
     const due = Number.isFinite(row.due) ? localStamp(row.due) : "-";
     const late = row.overMs > 60_000 ? ` overdue ${Math.round(row.overMs / 60_000)}m` : "";
-    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${firstLine(row.prompt)}`;
+    const prompt = row.promptFile ? row.prompt : firstLine(row.prompt);
+    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${prompt}`;
   });
 }
 

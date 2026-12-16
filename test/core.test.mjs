@@ -3927,7 +3927,7 @@ test("TC-CMD5 an op that throws is refused as failed, and an unknown op as unkno
   assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
 });
 
-test("TC-CMD6 a missing command directory is zero commands, a broken envelope is skipped, and a result that cannot be written is logged", async () => {
+test("TC-CMD6 a missing command directory is zero commands, a broken envelope is skipped, and a result that cannot be written is logged", { skip: process.platform === "win32" }, async () => {
   const built = harness();
   const commandDir = built.config.commandDir();
   rmSync(commandDir, { recursive: true, force: true });

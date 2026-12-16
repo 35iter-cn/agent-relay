@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeServerManagers } from "../src/workers/opencode-server.mjs";
 import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/workers/index.mjs";
 import { createCore } from "../src/runtime/core.mjs";
@@ -271,19 +271,21 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
   const facade = manager.sessionWorker("ses_test_21", "th-abc");
   try {
     await facade.state();
-    const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
+    const imagePath = join(tmpdir(), "relay", "a.png");
+    const imageUri = pathToFileURL(imagePath).href;
+    const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: imagePath }];
     await facade.prompt({ text: "看图", images });
-    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "看图", files: [{ uri: "file:///tmp/relay/a.png" }] });
+    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "看图", files: [{ uri: imageUri }] });
     // No execution frame has settled, so promptBusy is still true: steer takes the steer path.
     await facade.steer({ text: "补一句", images });
-    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "补一句", files: [{ uri: "file:///tmp/relay/a.png" }], delivery: "steer" });
+    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "补一句", files: [{ uri: imageUri }], delivery: "steer" });
     // An image without a path falls back to its data: URI — nothing is dropped.
     await facade.prompt({ text: "无路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
     assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "无路径", files: [{ uri: "data:image/png;base64,aGk=" }] });
     // Without images the body shape is unchanged — no files key.
     await facade.prompt({ text: "plain" });
     assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
-    const tricky = "/tmp/relay/my image #100%.png";
+    const tricky = join(tmpdir(), "relay", "my image #100%.png");
     await facade.prompt({ text: "特殊路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
     assert.equal(fileURLToPath(server.state.prompts[4].files[0].uri), tricky);
   } finally {
