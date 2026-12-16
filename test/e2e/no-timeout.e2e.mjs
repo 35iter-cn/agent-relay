@@ -38,7 +38,6 @@ const repliesPath = join(dir, "replies.jsonl");
 const adapter = {
   ...adapterSurface(),
   name: "e2e-nt",
-  allowedUser: "u-1",
   chunkLimit: 4000,
   timeoutMs: 0,
   maxWorkers: 1,

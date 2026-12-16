@@ -8,11 +8,10 @@ export function looksLikeChannelId(value) {
   return CHANNEL_ID.test(String(value ?? "").trim());
 }
 
-/** The configured group table; a config without a slack section has none. */
+/** The configured groups as a name → channel table. */
 export function noticeGroups(config) {
-  const slack = config?.slack;
-  const groups = slack?.groups;
-  return groups && typeof groups === "object" ? groups : {};
+  const groups = Array.isArray(config?.groups) ? config.groups : [];
+  return Object.fromEntries(groups.map((group) => [group.name, group.channel]));
 }
 
 /**

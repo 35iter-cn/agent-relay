@@ -7,6 +7,33 @@ export function mentionedUserIds(text) {
   return ids;
 }
 
+/**
+ * Classify every mention in one message against the local bot catalog and the cached
+ * workspace bot directory. `local` are local bot ids, `foreign` are other bots (or any
+ * non-local mention when the directory is unknown), `other` are verified non-bot users.
+ */
+export function classifyMentions(event, { bots, isBot = () => false, directoryKnown = true } = {}) {
+  const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
+  const mentioned = [...mentionedUserIds(event?.text)];
+  const local = [];
+  const foreign = [];
+  const other = [];
+  for (const id of mentioned) {
+    const hit = [...catalog.entries()].find(([, bot]) => bot?.botUser === id || bot?.botId === id);
+    if (hit) {
+      if (!local.includes(hit[0])) local.push(hit[0]);
+      continue;
+    }
+    if (!directoryKnown) {
+      foreign.push(id);
+      continue;
+    }
+    if (isBot(id) || /^B[A-Z0-9]+$/.test(id)) foreign.push(id);
+    else other.push(id);
+  }
+  return { mentioned, local, foreign, other };
+}
+
 /** True when the text @-mentions this bot's user id (`U…`) or Slack bot id (`B…`). */
 export function mentionsBot(event, bot) {
   const ids = mentionedUserIds(event?.text);
@@ -14,12 +41,6 @@ export function mentionsBot(event, bot) {
   if (bot?.botUser && ids.has(bot.botUser)) return true;
   if (bot?.botId && ids.has(bot.botId)) return true;
   return false;
-}
-
-export function acceptsAuthor(event, allowedUser) {
-  if (!event || !allowedUser) return false;
-  if (event.user !== allowedUser) return false;
-  return true;
 }
 
 /**
@@ -72,7 +93,7 @@ export function relayHopVerdict(held, { ts, max = MAX_RELAY_HOPS } = {}) {
  * A bot author may only use the first rule: it never inherits a speaker and never
  * gets the single-bot fallback, so two bots cannot keep a thread alive by chatting.
  */
-export function routeInbound(event, { bots, members, allowedUser, threadOwner, relayed = false } = {}) {
+export function routeInbound(event, { bots, members, threadOwner, relayed = false, otherBotsPresent = false, rosterKnown = true, foreignMention = false } = {}) {
   if (!event) return [];
 
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
@@ -92,17 +113,17 @@ export function routeInbound(event, { bots, members, allowedUser, threadOwner, r
     return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
   }
 
-  if (!acceptsAuthor(event, allowedUser)) return [];
-
   const aimed = [...catalog.entries()]
     .filter(([, bot]) => mentionsBot(event, bot))
     .map(([id]) => id);
   if (aimed.length) return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
 
+  if (foreignMention) return [];
+
   const owned = present.filter((id) => repliesToBotMessage(event, id, { threadOwner }));
   if (owned.length) return owned.map((botId) => ({ botId, thread }));
 
-  if (present.length === 1) return [{ botId: present[0], thread }];
+  if (rosterKnown && !otherBotsPresent && present.length === 1) return [{ botId: present[0], thread }];
   return [];
 }
 

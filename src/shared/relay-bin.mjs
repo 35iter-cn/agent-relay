@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { selfCommand } from "./self.mjs";
 
 /**
@@ -12,27 +12,35 @@ export function relayBinDir(configDir) {
   return join(configDir, "bin");
 }
 
-export function ensureRelayShim({ configDir, cliPath, execPath = process.execPath, binName = "agent-relay" } = {}) {
+export function shimBody({ execPath = process.execPath, cliPath, platform = process.platform } = {}) {
+  const [exec, script] = selfCommand({ execPath, cliPath });
+  if (platform === "win32") return `@echo off\r\n"${exec}" "${script}" %*\r\n`;
+  return `#!/bin/sh\nexec ${exec} ${script} "$@"\n`;
+}
+
+export function ensureRelayShim({ configDir, cliPath, execPath = process.execPath, binName = "agent-relay", platform = process.platform } = {}) {
   const dir = relayBinDir(configDir);
   if (!configDir) return null;
-  const [exec, script] = selfCommand({ execPath, cliPath });
   const file = join(dir, binName);
-  const body = `#!/bin/sh\nexec ${exec} ${script} "$@"\n`;
+  const target = platform === "win32" ? `${file}.cmd` : file;
+  const body = shimBody({ execPath, cliPath, platform });
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   let current = null;
   try {
-    current = readFileSync(file, "utf8");
+    current = readFileSync(target, "utf8");
   } catch {}
   if (current !== body) {
-    writeFileSync(file, body, { mode: 0o700 });
-    try {
-      chmodSync(file, 0o700);
-    } catch {}
+    writeFileSync(target, body, { mode: 0o700 });
+    if (platform !== "win32") {
+      try {
+        chmodSync(target, 0o700);
+      } catch {}
+    }
   }
   return dir;
 }
 
-export function pathWith(dir, path = process.env.PATH ?? "") {
+export function pathWith(dir, path = process.env.PATH ?? "", sep = delimiter) {
   if (!dir) return path;
-  return path ? `${dir}:${path}` : dir;
+  return path ? `${dir}${sep}${path}` : dir;
 }

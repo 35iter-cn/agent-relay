@@ -6,26 +6,56 @@ import { runCommand } from "./exec.mjs";
 export const TASK_NAME = "agent-relay";
 
 /**
- * The logon scheduled task. `LogonTrigger` is bound to the current user with
- * `InteractiveToken` + `LeastPrivilege` — a bare `/sc ONLOGON` is a machine-level trigger
- * and a non-admin registration gets `Access is denied`. `RestartOnFailure` is what pulls
- * the daemon back after it exits 75 (a plain exit 0 is not pulled up). The file is written
- * UTF-16LE + BOM to match the declaration schtasks expects.
+ * The scheduled task. Without admin rights the only trigger a standard user may register is
+ * `LogonTrigger` + `InteractiveToken` (`LeastPrivilege`) — a bare `/sc ONLOGON` is a
+ * machine-level trigger and gets `Access is denied`. Elevated installation registers a
+ * `BootTrigger` with the dynamically resolved user and `S4U`: Windows creates a token for
+ * that user at boot without storing a password and without an interactive logon, at the
+ * cost of no network credentials for remote Windows-auth resources. `RestartOnFailure`
+ * pulls the daemon back after it exits 75 (a plain exit 0 is not pulled up). The file is
+ * written UTF-16LE + BOM to match the declaration schtasks expects.
  */
-export function taskXml({ execPath, cliPath, user }) {
+function xmlEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function taskXml({ execPath, cliPath, user, boot = false }) {
+  const userXml = xmlEscape(user);
+  const execXml = xmlEscape(execPath);
+  const argsXml = xmlEscape(`${cliPath} serve`);
+  const triggers = boot
+    ? [
+        "    <BootTrigger>",
+        "      <Enabled>true</Enabled>",
+        "    </BootTrigger>",
+      ]
+    : [
+        "    <LogonTrigger>",
+        `      <UserId>${userXml}</UserId>`,
+        "    </LogonTrigger>",
+      ];
+  const principal = boot
+    ? [
+        '    <Principal id="Author">',
+        `      <UserId>${userXml}</UserId>`,
+        "      <LogonType>S4U</LogonType>",
+        "      <RunLevel>LeastPrivilege</RunLevel>",
+        "    </Principal>",
+      ]
+    : [
+        "    <Principal>",
+        "      <LogonType>InteractiveToken</LogonType>",
+        "      <RunLevel>LeastPrivilege</RunLevel>",
+        "    </Principal>",
+      ];
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
     "  <Triggers>",
-    "    <LogonTrigger>",
-    `      <UserId>${user}</UserId>`,
-    "    </LogonTrigger>",
+    ...triggers,
     "  </Triggers>",
     "  <Principals>",
-    "    <Principal>",
-    "      <LogonType>InteractiveToken</LogonType>",
-    "      <RunLevel>LeastPrivilege</RunLevel>",
-    "    </Principal>",
+    ...principal,
     "  </Principals>",
     "  <Settings>",
     "    <RestartOnFailure>",
@@ -33,14 +63,14 @@ export function taskXml({ execPath, cliPath, user }) {
     "      <Count>999</Count>",
     "    </RestartOnFailure>",
     "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
-    "    <AllowStartIfOnBatteries>true</AllowStartIfOnBatteries>",
+    "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
     "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
     "    <StartWhenAvailable>true</StartWhenAvailable>",
     "  </Settings>",
     "  <Actions>",
     "    <Exec>",
-    `      <Command>${execPath}</Command>`,
-    `      <Arguments>${cliPath} serve</Arguments>`,
+    `      <Command>${execXml}</Command>`,
+    `      <Arguments>${argsXml}</Arguments>`,
     "    </Exec>",
     "  </Actions>",
     "</Task>",
@@ -54,10 +84,23 @@ export function taskXmlBytes(xml) {
 }
 
 function currentUser(env) {
+  const name = env.USERNAME ?? "";
+  if (!name) return "";
   const domain = env.USERDOMAIN;
-  const name = env.USERNAME;
-  if (domain && name) return `${domain}\\${name}`;
-  return name ?? "";
+  if (domain && !/^WORKGROUP$/i.test(domain)) return `${domain}\\${name}`;
+  const machine = env.COMPUTERNAME;
+  return machine ? `${machine}\\${name}` : name;
+}
+
+async function isElevated(run) {
+  const res = await run([
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+  ]);
+  return res.code === 0 && /^\s*true\s*$/i.test(res.stdout);
 }
 
 export function taskSchedulerAdapter(config, deps = {}) {
@@ -69,6 +112,7 @@ export function taskSchedulerAdapter(config, deps = {}) {
   const write = deps.write ?? writeFileSync;
   const mkdir = deps.mkdir ?? mkdirSync;
   const remove = deps.remove ?? rmSync;
+  const elevated = deps.elevated;
   const schtasks = (...args) => run(["schtasks", ...args]);
 
   return {
@@ -76,7 +120,12 @@ export function taskSchedulerAdapter(config, deps = {}) {
     async status() {
       const res = await schtasks("/Query", "/TN", TASK_NAME);
       const installed = res.code === 0;
-      return { kind: "task-scheduler", installed, active: installed && /Running/i.test(res.stdout) };
+      let active = false;
+      if (installed) {
+        const state = await run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`]);
+        active = state.code === 0 && /^Running$/i.test(state.stdout.trim());
+      }
+      return { kind: "task-scheduler", installed, active };
     },
     async start() {
       const res = await schtasks("/Run", "/TN", TASK_NAME);
@@ -88,10 +137,12 @@ export function taskSchedulerAdapter(config, deps = {}) {
     },
     async install() {
       const [execPath, cliPath] = self();
+      const admin = typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
       mkdir(config.configDir, { recursive: true });
-      write(xmlPath, taskXmlBytes(taskXml({ execPath, cliPath, user })));
+      write(xmlPath, taskXmlBytes(taskXml({ execPath, cliPath, user, boot: admin })));
       const res = await schtasks("/Create", "/TN", TASK_NAME, "/XML", xmlPath, "/F");
-      return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
+      if (res.code !== 0) return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
+      return { ok: true, boot: Boolean(admin), user, startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}` };
     },
     async uninstall() {
       const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");

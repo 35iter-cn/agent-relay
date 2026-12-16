@@ -1808,8 +1808,12 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function workerEnv(key, chain, botId, inbound, identity = {}) {
+    const inherited = { ...process.env };
+    for (const name of Object.keys(inherited)) {
+      if (name.toLowerCase() === "path") delete inherited[name];
+    }
     const env = {
-      ...process.env,
+      ...inherited,
       PATH: pathWith(ensureRelayShim({ configDir: config.configDir }), process.env.PATH),
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
@@ -1882,7 +1886,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (worker) mapDelete(workers, key, job);
     const botId = inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi";
     const bot = adapter.bots?.[botId];
-    const bin = bot?.worker?.bin ?? adapter.piBin;
+    const bin = bot?.agent ?? adapter.piBin;
     const kind = workerKindFromBin(bin);
     // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
     // let the agent create one, then recordHarnessSession writes it back.
@@ -3807,10 +3811,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function handle(inbound) {
-    if (adapter.allowedUser && inbound.authorId && inbound.authorId !== adapter.allowedUser && !inbound.relayed) {
-      log("ignore", "author", inbound.authorId);
-      return "ignored";
-    }
     const known = state.seen[inbound.dedupeId];
     // A root notice's owner is already in threadSpeak (the adapter writes it when
     // posting). An explicit @ or a bot handoff must not inherit an older round key.

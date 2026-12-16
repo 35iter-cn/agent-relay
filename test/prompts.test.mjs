@@ -376,3 +376,30 @@ test("TC-P5c the first prompt's budget holds on top of a full-size soul", () => 
   assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET + 4 * 1024 + 400, `rendered ${text.length}`);
   assert.equal((text.match(/<soul name=/g) ?? []).length, 1, "the shell is opened once");
 });
+
+test("TC-P26 sender identity is filled from each real author, never hardcoded", () => {
+  const prompts = builtin();
+  const renderSender = (username, userId) =>
+    prompts.conversation({
+      platform: "slack",
+      adapter: addressAdapter,
+      inbound: {
+        key: "slack-multi-pi",
+        channel: "C1",
+        replyTo: "T1",
+        botId: "pi",
+        messageId: "T2",
+        text: "hello",
+        authorId: userId,
+        authorUsername: username,
+        authorType: "human",
+      },
+    });
+  const alice = renderSender("Alice", "U-ALICE");
+  const bob = renderSender("Bob", "U-BOB");
+  assert.match(alice, /<sender>\nusername: Alice\nuser_id: U-ALICE\nuser_type: human\n {2}<\/sender>/);
+  assert.match(bob, /<sender>\nusername: Bob\nuser_id: U-BOB\nuser_type: human\n {2}<\/sender>/);
+  assert.doesNotMatch(alice, /Bob|U-BOB/);
+  assert.doesNotMatch(bob, /Alice|U-ALICE/);
+  assert.doesNotMatch(alice + bob, /Hao|U-HAO/);
+});

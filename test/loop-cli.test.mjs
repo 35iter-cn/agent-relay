@@ -363,7 +363,7 @@ test("TC-LC13 --title rides along on create and update, and an oversized one is 
 
 test("TC-LC15 --bot moves a scheduled loop in place, and a bot the platform did not configure is refused", async () => {
   const config = makeConfig();
-  config.slack = { bots: { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } } };
+  config.bots = { pi: { name: "pi", botUser: "UPI" }, opencode: { name: "opencode", botUser: "UOC" } };
   seed(config, { "loop-slack-1": loopOf({ botId: "pi" }) });
   const sent = [];
   const moved = await run(["update", "loop-slack-1", "--bot", "opencode"], config, sent);

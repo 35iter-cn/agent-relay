@@ -15,8 +15,10 @@ test("the first instance takes the lock and writes its pid", () => {
   assert.ok(lock);
   assert.equal(lock.file, join(base, "serve-slack.pid"));
   assert.equal(readFileSync(lock.file, "utf8"), "4242\n");
-  assert.equal(statSync(lock.file).mode & 0o777, 0o600);
-  assert.equal(statSync(base).mode & 0o777, 0o700);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(lock.file).mode & 0o777, 0o600);
+    assert.equal(statSync(base).mode & 0o777, 0o700);
+  }
 });
 
 test("a live holder blocks a second instance", () => {

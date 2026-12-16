@@ -91,7 +91,7 @@ test("TC-18 a lease lives or dies on pid identity alone, never on elapsed time",
   assert.equal(isLeaseAlive({ pid: 42, startTicks: null }, { readStartTicks: () => "9", probeAlive: () => true }), true);
 });
 
-test("readProcStartTicks survives a comm containing spaces and parens", () => {
+test("readProcStartTicks survives a comm containing spaces and parens", { skip: process.platform !== "linux" }, () => {
   const ticks = readProcStartTicks(process.pid);
   assert.match(String(ticks), /^\d+$/);
 });

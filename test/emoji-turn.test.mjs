@@ -101,7 +101,6 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 2000,
     timeoutMs: 1000,
     maxWorkers,

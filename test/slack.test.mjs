@@ -3,14 +3,14 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { stripMentions, sessionFor, acceptsEvent, denyProblem, heartbeatVerdict, refreshDelayMs, alertAllowed, pruneThreads, decideProgressMode, createRuntime, createPlatform, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/platforms/slack.mjs";
+import { stripMentions, sessionFor, acceptsEvent, heartbeatVerdict, refreshDelayMs, alertAllowed, pruneThreads, decideProgressMode, createRuntime, createPlatform, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/platforms/slack.mjs";
 import { uploadDirFor } from "../src/platforms/shared/uploads.mjs";
-import { DEFAULTS } from "../src/config.mjs";
+import { normalizeConfig } from "../src/config.mjs";
 import { planParts } from "../src/jobs/delivery.mjs";
 
-const TEST_SCOPE = { denied: new Set(["CDENY0001"]), allowedUser: "UTEST", botUser: "UBOT" };
+const TEST_SCOPE = { botUser: "UBOT" };
 
-const base = { channel: "CTEST", ts: "1792558469.808939", text: "帮我扫一下 <@UTEST>", user: TEST_SCOPE.allowedUser };
+const base = { channel: "CTEST", ts: "1792558469.808939", text: "帮我扫一下 <@UTEST>", user: "UTEST" };
 
 test("mentions are stripped together with their surrounding space", () => {
   assert.equal(stripMentions("<@U1> 帮我看下"), "帮我看下");
@@ -37,43 +37,25 @@ test("TC-MB3b sibling bot user ids are ignored as bots", () => {
   assert.deepEqual(acceptsEvent(base, scope), { ok: true, thread: base.ts, channel: "CTEST" });
 });
 
-test("TC-10 the bot's own messages are ignored", () => {
+test("TC-10 the bot's own messages and unconfigured bots are ignored", () => {
   assert.deepEqual(acceptsEvent({ ...base, user: "U-other-bot", bot_id: "B123" }, TEST_SCOPE), { ok: false, why: "bot" });
   assert.deepEqual(acceptsEvent({ ...base, user: TEST_SCOPE.botUser }, TEST_SCOPE), { ok: false, why: "bot" });
 });
 
-test("TC-10c a message the user sent through an app's user token keeps its author", () => {
-  // Slack tags chat.postMessage calls made with an OAuth app's user token with
-  // that app's bot_id, while leaving user on the human who authorised it.
-  assert.deepEqual(acceptsEvent({ ...base, bot_id: "B123" }, TEST_SCOPE), { ok: true, thread: base.ts, channel: "CTEST" });
-});
-
-test("TC-10 every refusal has its own reason, and a channel nobody listed is accepted", () => {
+test("TC-10 every human author is accepted; refusals carry their own reason", () => {
   const cases = [
     [null, TEST_SCOPE, "empty"],
-    [base, {}, "unconfigured"],
-    [base, { denied: TEST_SCOPE.denied }, "unconfigured"],
     [{ ...base, user: TEST_SCOPE.botUser }, TEST_SCOPE, "bot"],
-    [{ ...base, user: "U-stranger" }, TEST_SCOPE, "author"],
-    [{ ...base, channel: "CDENY0001" }, TEST_SCOPE, "deny"],
     [{ ...base, subtype: "channel_join" }, TEST_SCOPE, "subtype"],
     [{ ...base, text: "   " }, TEST_SCOPE, "empty-text"],
   ];
   for (const [event, scope, why] of cases) {
     assert.deepEqual(acceptsEvent(event, scope), { ok: false, why }, `expected ${why}`);
   }
-  // A channel that appears in no configuration is accepted: the deny list is the
-  // only channel-level refusal, and it names the channel that has to be there.
+  for (const user of ["UTEST", "U-other-human"]) {
+    assert.deepEqual(acceptsEvent({ ...base, user }, TEST_SCOPE), { ok: true, thread: base.ts, channel: "CTEST" });
+  }
   assert.deepEqual(acceptsEvent({ ...base, channel: "CNEVERSEEN" }, TEST_SCOPE), { ok: true, thread: base.ts, channel: "CNEVERSEEN" });
-});
-
-test("TC-10d a deny entry that is not a channel id is refused at startup", () => {
-  assert.equal(denyProblem(undefined), null);
-  assert.equal(denyProblem([]), null);
-  assert.equal(denyProblem(["CGROUP0001"]), null);
-  assert.match(denyProblem("CGROUP0001"), /array/);
-  assert.match(denyProblem(["nope"]), /nope/);
-  assert.match(denyProblem([42]), /42/);
 });
 
 test("thread replies join the parent thread, top-level messages start one", () => {
@@ -425,7 +407,7 @@ test("decideProgressMode maps slack errors onto the degradation ladder", () => {
   assert.equal(decideProgressMode("ratelimited"), "none");
 });
 
-test("slack refuses to start without a channel or an allowed user", async () => {
+test("slack refuses to start with a bad config", async () => {
   const exits = [];
   const logs = [];
   const originalExit = process.exit;
@@ -434,23 +416,16 @@ test("slack refuses to start without a channel or an allowed user", async () => 
     throw new Error(`exit ${code}`);
   };
   try {
-    const missingUser = createPlatform({
-      config: slackConfig({ allowedUser: "" }),
-      log: (...parts) => logs.push(parts.map(String).join(" ")),
-    });
-    await assert.rejects(() => missingUser.start({ onMessage: async () => {}, core: { state: { convs: {} }, save: () => {} } }), /exit 1/);
-
     const missingChannel = createPlatform({
-      config: slackConfig({ groups: {} }),
+      config: slackConfig({ groups: [] }),
       log: (...parts) => logs.push(parts.map(String).join(" ")),
     });
     await assert.rejects(() => missingChannel.start({ onMessage: async () => {}, core: { state: { convs: {} }, save: () => {} } }), /exit 1/);
   } finally {
     process.exit = originalExit;
   }
-  assert.deepEqual(exits, [1, 1]);
-  assert.ok(logs.some((line) => line.includes("slack.allowedUser")));
-  assert.ok(logs.some((line) => line.includes("slack.groups.system")));
+  assert.deepEqual(exits, [1]);
+  assert.ok(logs.some((line) => line.includes("bad-config")));
 });
 
 function attachmentHarness({ files, response, info } = {}) {
@@ -590,7 +565,7 @@ test("AC-9 messages without files never download anything", () => {
   assert.match(source, /event\.files\?\.length \? await downloadAttachments\(event\.files, verdict\.channel\)/);
   assert.match(source, /downloadAttachmentsFor\(botId\)/);
   assert.equal(acceptsEvent({ ...base, text: "   " }, TEST_SCOPE).ok, false);
-  assert.equal(acceptsEvent({ ...base, user: "U-stranger", files: [slackFile()] }, TEST_SCOPE).ok, false);
+  assert.equal(acceptsEvent({ ...base, user: "U-stranger", files: [slackFile()] }, TEST_SCOPE).ok, true, "any human author is accepted");
   assert.equal(acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE).ok, false);
 });
 
@@ -608,23 +583,21 @@ test("TC-12 the slack reply rules in developer blocks ask for a labelled link an
   assert.doesNotMatch(rules, /行首/);
 });
 
-export function slackConfig(section = {}) {
-  const slack = {
-    appToken: "xapp",
-    botToken: "xoxb",
-    allowedUser: "UTEST",
-    botUser: "UBOT",
-    cookies: { xoxc: "xoxc", xoxd: "xoxd" },
-    defaultGroup: "system",
-    groups: { system: "CTEST" },
-    ...section,
+export function slackConfig(overrides = {}) {
+  const raw = {
+    bots: overrides.bots ?? [
+      { name: "pi", appToken: "xapp", botToken: "xoxb", botUser: "UBOT" },
+    ],
+    groups: overrides.groups ?? [{ name: "system", channel: "CTESTCHANNEL" }],
   };
+  const normalized = normalizeConfig(raw);
   return {
     configDir: "/tmp",
     configFile: "/tmp/config.json",
-    configProblem: null,
-    options: DEFAULTS,
-    slack,
+    config: raw,
+    configProblem: normalized.problems.length ? `bad-config: ${normalized.problems.join("; ")}` : null,
+    bots: normalized.bots,
+    groups: normalized.groups,
     stateFile: () => "/tmp/relay-slack.json",
     uploadsDir: "/tmp/uploads",
     log: () => {},
@@ -755,10 +728,10 @@ test("TC-17 a markdown table travels untouched inside the one markdown_text stri
 
 function dualBotSection() {
   return {
-    bots: {
-      pi: { appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" },
-      grok: { appToken: "xapp-grok", botToken: "xoxb-grok", botUser: "UGROK" },
-    },
+    bots: [
+      { name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" },
+      { name: "grok", appToken: "xapp-grok", botToken: "xoxb-grok", botUser: "UGROK" },
+    ],
   };
 }
 
@@ -866,9 +839,9 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const section = dualBotSection();
-  section.bots.pi.emoji = ":pi:";
-  section.bots.grok.emoji = "grok";
-  section.bots.omp = { appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" };
+  section.bots[0].icon = ":pi:";
+  section.bots[1].icon = "grok";
+  section.bots.push({ name: "omp", appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" });
   const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
 
   const pi = await adapter.onProgress({ botId: "pi", channel: "CTEST", messageId: "1.1" });
@@ -892,7 +865,7 @@ test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const section = dualBotSection();
-  section.bots.grok.emoji = "grok";
+  section.bots[1].icon = "grok";
   const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
 
   const receipt = await adapter.addReceipt({ key: "slack-123-grok", messageId: "1.1", channel: "CTEST" });
@@ -1161,8 +1134,8 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
     const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
     assert.equal(posted, 2, "the body is split at the chunk limit");
     assert.equal(notice.messageId, "1792559000.000102");
-    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["grok"], "each root message belongs to the poster");
-    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["grok"]);
+    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["UGROK"], "each root message belongs to the poster");
+    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["UGROK"]);
   } finally {
     controller.abort();
     await started;
@@ -1257,7 +1230,7 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
   const messages = [];
   const controller = new AbortController();
   const adapter = createPlatform({
-    config: slackConfig({ ...dualBotSection(), bots: { pi: { appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" } } }),
+    config: slackConfig({ ...dualBotSection(), bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] }),
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: dupSocketFactory(events), abortSignal: controller.signal },
   });
@@ -1319,7 +1292,7 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
   };
   const state = { convs: {}, alerts: {}, threadSpeak: {} };
   const adapter = createPlatform({
-    config: slackConfig({ ...dualBotSection(), groups: { system: "CCHANSYS", hours: "CCHANHOURS" } }),
+    config: slackConfig({ ...dualBotSection(), groups: [{ name: "system", channel: "CCHANSYS" }, { name: "hours", channel: "CCHANHOURS" }] }),
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
@@ -1336,4 +1309,194 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
     controller.abort();
     await started;
   }
+});
+
+function crossHostFetch({ usersFailure = false } = {}) {
+  return async (url) => {
+    const target = String(url);
+    if (target.includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/host" }) };
+    if (target.includes("users.list")) {
+      if (usersFailure) return { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) };
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true, profile: { display_name: "pi" } },
+            { id: "UREMOTE", is_bot: true, profile: { display_name: "remote" } },
+            { id: "UTEST", is_bot: false },
+          ],
+        }),
+      };
+    }
+    if (target.includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UREMOTE", "UTEST"] }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+}
+
+async function runHostEvents({ section, events, fetchFn = crossHostFetch(), state = { convs: {}, alerts: {}, threadSpeak: {} }, gap = 80 } = {}) {
+  const messages = [];
+  const controller = new AbortController();
+  class HostSocket {
+    constructor() {
+      this.listeners = new Map();
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+        });
+        events.forEach((event, index) => {
+          setTimeout(() => {
+            this.#emit("message", {
+              data: JSON.stringify({ envelope_id: `e-${index}`, type: "events_api", payload: { event } }),
+            });
+          }, index * gap);
+        });
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() { this.#emit("close"); }
+    terminate() { this.#emit("close"); }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const adapter = createPlatform({
+    config: slackConfig(section),
+    log: () => {},
+    deps: { fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
+  });
+  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {}, core: { state, save: () => {} } });
+  await new Promise((resolve) => setTimeout(resolve, 200 + events.length * gap + 100));
+  controller.abort();
+  await started;
+  return { messages, state };
+}
+
+const HOST_PI = { bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] };
+const HOST_REMOTE = { bots: [{ name: "remote", appToken: "xapp-remote", botToken: "xoxb-remote", botUser: "UREMOTE" }] };
+
+test("TC-MB57 cross-host bare channel message wakes neither host", async () => {
+  const event = { type: "message", channel: "CTEST", ts: "1792559000.100001", text: "hello", user: "UTEST" };
+  const pi = await runHostEvents({ section: HOST_PI, events: [event] });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
+  assert.equal(pi.messages.length, 0);
+  assert.equal(remote.messages.length, 0);
+});
+
+test("TC-MB58 cross-host @mention wakes only the addressed host", async () => {
+  const events = [
+    { type: "message", channel: "CTEST", ts: "1792559000.110001", text: "<@UPI> pi 你看", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.110002", text: "<@UREMOTE> remote 你看", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.110001"]);
+  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.110002"]);
+});
+
+test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and switches on @remote", async () => {
+  const root = "1792559000.200001";
+  const events = [
+    { type: "message", channel: "CTEST", ts: root, text: "<@UPI> 开始", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200002", thread_ts: root, text: "<@UREMOTE> 换你", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200003", thread_ts: root, text: "继续", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), [root], "pi must stop after @remote takes over");
+  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.200002", "1792559000.200003"]);
+  assert.deepEqual(pi.state.threadSpeak[root], ["UREMOTE"]);
+  assert.deepEqual(remote.state.threadSpeak[root], ["UREMOTE"]);
+});
+
+test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot", async () => {
+  const event = { type: "message", channel: "CTEST", ts: "1792559000.210001", text: "<@UPI> 接着做", user: "UREMOTE", bot_id: "BREMO" };
+  const pi = await runHostEvents({ section: HOST_PI, events: [event] });
+  const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
+  assert.equal(pi.messages.length, 0);
+  assert.equal(remote.messages.length, 0);
+});
+
+test("TC-MB63 directory failure requires an explicit @ and still allows it", async () => {
+  const events = [
+    { type: "message", channel: "CTEST", ts: "1792559000.220001", text: "hello", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.220002", text: "<@UPI> 你好", user: "UTEST" },
+  ];
+  const pi = await runHostEvents({ section: HOST_PI, events, fetchFn: crossHostFetch({ usersFailure: true }) });
+  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.220002"]);
+});
+
+test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echoes the mention", async () => {
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("users.list")) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true, profile: { display_name: "pi" } },
+            { id: "UREMOTE", is_bot: true, profile: { display_name: "remote" } },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: `1792559000.3000${posts.length}` }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(HOST_PI),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
+  const ctx = { botId: "pi", channel: "CTEST", replyTo: "1792559000.300001", messageId: "1792559000.300001" };
+  await adapter.reply(ctx, "请 <@UREMOTE> 看一下");
+  assert.equal(posts.length, 2);
+  const notice = posts[1];
+  assert.equal(notice.thread_ts, "1792559000.300001");
+  assert.match(notice.markdown_text, /^N5001:.* 当前版本不支持跨主机 bot 交接$/);
+  assert.equal(JSON.stringify(notice).includes("<@UREMOTE>"), false, "the notice carries no active mention");
+
+  await adapter.reply(ctx, "再交一次 <@UREMOTE>");
+  assert.equal(posts.length, 3, "the notice is posted once per thread episode");
+});
+
+test("TC-MB65 mentioning another local bot does not post N5001", async () => {
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("users.list")) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          members: [
+            { id: "UPI", is_bot: true },
+            { id: "UGROK", is_bot: true },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes("chat.postMessage")) {
+      posts.push(JSON.parse(String(init.body)));
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.400001" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
+  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" }, "请 <@UGROK> 接着");
+  assert.equal(posts.length, 1);
 });

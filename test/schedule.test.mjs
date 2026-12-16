@@ -12,7 +12,7 @@ import { createPrompts } from "../src/runtime/prompts.mjs";
 import { emptyState } from "../src/state/schema.mjs";
 import { pruneState } from "../src/state/prune.mjs";
 import { createJob } from "../src/jobs/model.mjs";
-import { DEFAULTS } from "../src/config.mjs";
+import { normalizeConfig } from "../src/config.mjs";
 import { createPlatform as createSlack } from "../src/platforms/slack.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
@@ -77,7 +77,6 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 2000,
     timeoutMs: 60_000,
     maxWorkers: 2,
@@ -313,8 +312,8 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
       configDir: tmpdir(),
       configFile: "/tmp/config.json",
       configProblem: null,
-      options: DEFAULTS,
-      slack: { appToken: "xapp", botToken: "xoxb", allowedUser: "U1", defaultGroup: "system", groups: { system: "C1" } },
+      bots: { pi: { name: "pi", appToken: "xapp", botToken: "xoxb", botUser: "UPI", agent: "pi" } },
+      groups: [{ name: "system", channel: "C1" }],
     },
     log: () => {},
   });

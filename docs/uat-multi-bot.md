@@ -30,15 +30,15 @@ cat ~/.config/agent-relay/bin/agent-relay        # 第一行 shebang，第二行
 
 ```bash
 CFG=~/.config/agent-relay/config.json
-CHANNEL=$(python3 -c "import json;print(json.load(open('$CFG'))['slack']['groups']['system'])")
-TEAM=$(python3 -c "import json;print(json.load(open('$CFG'))['slack'].get('team',''))")   # 没有就打开 Slack 后从地址栏取
-BOTS=$(python3 -c "import json;print(' '.join(f\"{k}={v['botUser']}\" for k,v in json.load(open('$CFG'))['slack']['bots'].items()))")
+CHANNEL=$(python3 -c "import json;print(next(g['channel'] for g in json.load(open('$CFG'))['groups'] if g['name']=='system'))")
+TEAM=$(python3 -c "import json;print(json.load(open('$CFG')).get('team',''))")   # 没有就打开 Slack 后从地址栏取
+BOTS=$(python3 -c "import json;print(' '.join(f\"{b['name']}={b['botUser']}\" for b in json.load(open('$CFG'))['bots']))")
 echo "channel=$CHANNEL bots=$BOTS"
 ```
 
 ### 0.3 浏览器
 
-用 `chrome-win`（见 `using-agent-browser` 技能）以 `allowedUser` 的身份操作 Slack Web。
+用 `chrome-win`（见 `using-agent-browser` 技能）以你自己的 Slack 账号操作 Slack Web。
 
 - **地址只走** `https://app.slack.com/client/<team>/<channel>` 和 `…/thread/<channel>-<ts>`。
   不要用 `https://<workspace>.slack.com/archives/…`：它会跳到「正在启动桌面应用」，把人挡在门外。
@@ -49,7 +49,7 @@ echo "channel=$CHANNEL bots=$BOTS"
 slack() { python3 - "$@" <<'PY'
 import json,sys,urllib.request,urllib.parse,os
 cfg=json.load(open(os.path.expanduser('~/.config/agent-relay/config.json')))
-tok=cfg['slack']['bots'][sys.argv[1]]['botToken']
+tok=next(b['botToken'] for b in cfg['bots'] if b['name']==sys.argv[1])
 method=sys.argv[2]; params=dict(a.split('=',1) for a in sys.argv[3:])
 data=urllib.parse.urlencode(params).encode()
 req=urllib.request.Request(f'https://slack.com/api/{method}',data=data,

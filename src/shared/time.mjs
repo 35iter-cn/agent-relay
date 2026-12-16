@@ -1,6 +1,5 @@
-// The relay talks wall-clock time in one zone: `relay.timeZone` when config.json
-// names one, the machine's zone otherwise. Nothing else in the sources carries a
-// zone constant.
+// The relay talks wall-clock time in the machine's zone. `configureTimeZone` exists
+// for deterministic tests; production never sets it from config.
 
 const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 

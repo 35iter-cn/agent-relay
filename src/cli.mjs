@@ -267,8 +267,7 @@ export async function emitNotice(config, text, { title = "", group = "", channel
  * to start on that anyway.
  */
 export function unknownBotProblem(config, botId) {
-  const section = config?.slack;
-  const table = section && typeof section === "object" ? section.bots : null;
+  const table = config?.bots;
   if (!table || typeof table !== "object") return null;
   const ids = Object.keys(table);
   if (!ids.length) return null;
@@ -288,6 +287,7 @@ export function listLoopRows(config, { all = false, nowMs = Date.now(), loops = 
       overMs: loop.state === "armed" && Number.isFinite(due) ? Math.max(0, nowMs - due) : 0,
       lastOutcome: loop.lastOutcome ?? "-",
       prompt: String(loop.promptFile ?? loop.prompt ?? ""),
+      promptFile: Boolean(loop.promptFile),
     });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -297,7 +297,8 @@ export function formatLoopRows(rows) {
   return rows.map((row) => {
     const due = Number.isFinite(row.due) ? localStamp(row.due) : "-";
     const late = row.overMs > 60_000 ? ` overdue ${Math.round(row.overMs / 60_000)}m` : "";
-    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${firstLine(row.prompt)}`;
+    const prompt = row.promptFile ? row.prompt : firstLine(row.prompt);
+    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${prompt}`;
   });
 }
 
@@ -642,6 +643,7 @@ async function serviceCommand({ verb }, config, log, deps = {}) {
       return refuse(result.error);
     }
     process.stdout.write(`installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`);
+    if (result.startup) process.stdout.write(`startup: ${result.startup}\n`);
     const legacy = Array.isArray(result.legacy) ? result.legacy : [];
     if (legacy.length) {
       process.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);

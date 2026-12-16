@@ -62,7 +62,6 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
   const adapter = {
     ...adapterSurface(),
     name: "fake",
-    allowedUser: "u-ok",
     chunkLimit: 4000,
     timeoutMs: 1000,
     maxWorkers: 2,

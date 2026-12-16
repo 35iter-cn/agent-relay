@@ -7,7 +7,7 @@ import { uploadDirFor, pruneUploads, extFor } from "../src/platforms/shared/uplo
 
 test("TC-34 uploads land under chat/date with a content-type extension", () => {
   const dir = uploadDirFor("/cfg", "oc_1", new Date("2026-10-25T04:00:00Z"));
-  assert.equal(dir, "/cfg/uploads/oc_1/20261025");
+  assert.equal(dir, join("/cfg", "uploads", "oc_1", "20261025"));
 });
 
 test("TC-35 pruneUploads removes files older than the ttl", () => {

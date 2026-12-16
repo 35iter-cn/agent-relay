@@ -3,19 +3,19 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chunkText } from "../shared/chunk.mjs";
 import { deliveryError } from "../jobs/delivery.mjs";
-import { GROUP_PATTERN, groupChannel, normalizeSlackSection } from "../config.mjs";
+import { groupChannel } from "../config.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 import { normalizeSlackMarkdown } from "../shared/markdown.mjs";
 import { unquoteMentions } from "./shared/mentions.mjs";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.mjs";
-import { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.mjs";
 import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../shared/limits.mjs";
-import { routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.mjs";
+import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.mjs";
 import { createIdentityResolver } from "../threads/identity.mjs";
 import { replyText } from "../runtime/replies.mjs";
 
-export { routeInbound, mentionsBot, mentionedUserIds, repliesToBotMessage, acceptsAuthor } from "./slack-route.mjs";
-export { createMemberCache, isMembershipEvent, listConversationMembers } from "./slack-membership.mjs";
+export { routeInbound, classifyMentions, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.mjs";
+export { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.mjs";
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
@@ -310,21 +310,8 @@ export function parseSessionKey(key) {
   return { tsDigits: match[1], botId: match[2] };
 }
 
-export const CHANNEL_ID = /^[A-Z0-9]{8,}$/;
-
-// `slack.listen.deny` is the only channel-level refusal left, so a typo in it
-// silently leaves a channel the person meant to mute wide open: refuse to start.
-export function denyProblem(list) {
-  if (list === undefined || list === null) return null;
-  if (!Array.isArray(list)) return "expected an array of channel ids";
-  const bad = list.find((id) => typeof id !== "string" || !CHANNEL_ID.test(id));
-  return bad === undefined ? null : `not a channel id: ${JSON.stringify(bad)}`;
-}
-
-export function acceptsEvent(event, { denied = null, allowedUser = null, botUser = null, botId = null, botUsers = null, botIds = null } = {}) {
+export function acceptsEvent(event, { botUser = null, botId = null, botUsers = null, botIds = null } = {}) {
   if (!event) return { ok: false, why: "empty" };
-  if (!allowedUser) return { ok: false, why: "unconfigured" };
-  if (denied?.has(event.channel)) return { ok: false, why: "deny" };
   if (event.subtype && !PASSING_SUBTYPES.includes(event.subtype)) return { ok: false, why: "subtype" };
 
   const ours = botUsers instanceof Set ? botUsers : new Set(botUser ? [botUser] : []);
@@ -339,8 +326,7 @@ export function acceptsEvent(event, { denied = null, allowedUser = null, botUser
     if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
     return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel, relayed: true };
   }
-  if (event.bot_id && event.user !== allowedUser) return { ok: false, why: "bot" };
-  if (event.user !== allowedUser) return { ok: false, why: "author" };
+  if (event.bot_id) return { ok: false, why: "bot" };
   if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
   return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel };
 }
@@ -442,19 +428,13 @@ export function pruneThreads(threads, now = Date.now(), retentionMs = THREAD_RET
 }
 
 export function createPlatform({ config, log: baseLog, deps = {} }) {
-  const sectionRaw = config.slack;
-  const normalized = normalizeSlackSection(sectionRaw, { defaultWorkerBin: DEFAULT_WORKER_BIN });
-  const section = normalized.section;
-  const bots = normalized.bots;
+  const bots = config.bots ?? {};
   const botIds = Object.keys(bots);
-  const primaryId = botIds.includes("pi") ? "pi" : botIds[0] ?? null;
+  const primaryId = botIds[0] ?? null;
   const primary = primaryId ? bots[primaryId] : null;
-  const defaultTarget = groupChannel(section, "");
-  const defaultChannel = defaultTarget.channel ?? null;
-  const allowedUser = section?.allowedUser ?? null;
+  const defaultChannel = groupChannel(config, "").channel ?? null;
   const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
   const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
-  const denied = new Set(section?.listen?.deny ?? []);
   const log = baseLog;
   const fetchFn = deps.fetch ?? ((...args) => fetch(...args));
   const identity = createIdentityResolver({ bots, configDir: config.configDir ?? null, fetchFn, log });
@@ -515,8 +495,18 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     };
   }
 
+  const botDirectory = deps.botDirectory ?? createBotDirectory({
+    listUsers: async () => {
+      const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
+      if (!token) throw new Error("no bot token for users.list");
+      return listWorkspaceUsers(apiFormFor(token));
+    },
+    log,
+  });
+
   const membership = createMemberCache({
     bots,
+    directory: botDirectory,
     listMembers: async (channel) => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
       if (!token) throw new Error("no bot token for conversations.members");
@@ -525,24 +515,30 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     log,
   });
 
-  /** Exclusive speaker set for a Slack thread (`thread_ts` / root ts). */
+  const speakerIdForBot = (botId) => bots[botId]?.botUser ?? botId;
+  const normalizeSpeakerId = (value) => {
+    const id = String(value ?? "").trim();
+    if (!id) return "";
+    return bots[id] ? speakerIdForBot(id) : id;
+  };
+
+  /** Exclusive speaker bot user ids for a Slack thread (`thread_ts` / root ts). */
   function threadSpeakers(thread) {
     const listed = state?.threadSpeak?.[thread];
-    if (Array.isArray(listed) && listed.length) return listed.filter((id) => botIds.includes(id));
-    // Notices posted before this field existed (or through the CLI fallback)
-    // still name their owner: the notice records the bot that posted it.
+    if (Array.isArray(listed) && listed.length) {
+      return new Set(listed.map(normalizeSpeakerId).filter(Boolean));
+    }
     const notice = Object.values(state?.notices ?? {}).find(
       (item) => item?.botId && String(item.messageId ?? "") === String(thread),
     );
-    if (notice) return botIds.includes(notice.botId) ? [notice.botId] : [];
-    // Pre-field threads: only auto-claim when exactly one bot already has a conv.
+    if (notice) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
     const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
-    return owners.length === 1 ? owners : [];
+    return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
   }
 
   function setThreadSpeakers(thread, ids) {
     if (!state || !thread) return;
-    const next = [...new Set(ids.filter((id) => botIds.includes(id)))];
+    const next = [...new Set(ids.map(normalizeSpeakerId).filter(Boolean))];
     if (!next.length) return;
     if (!state.threadSpeak) state.threadSpeak = {};
     state.threadSpeak[thread] = next;
@@ -571,6 +567,49 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     if (!(thread in state.meta.threadRelayHops)) return;
     delete state.meta.threadRelayHops[thread];
     coreRef?.save?.();
+  }
+
+  const crossHostNoticeMemory = new Map();
+
+  function crossHostNotices() {
+    if (!state) return crossHostNoticeMemory;
+    if (!state.meta) state.meta = {};
+    if (!state.meta.crossHostNotices) state.meta.crossHostNotices = {};
+    return state.meta.crossHostNotices;
+  }
+
+  function clearCrossHostNotices(thread) {
+    if (!thread) return;
+    const notices = state?.meta?.crossHostNotices;
+    if (!notices || !(thread in notices)) return;
+    delete notices[thread];
+    coreRef?.save?.();
+  }
+
+  async function notifyCrossHostHandoff(ctx, text, sent) {
+    const mentioned = [...mentionedUserIds(text)];
+    if (!mentioned.length) return;
+    await botDirectory.ensure();
+    if (!botDirectory.known()) return;
+    const foreign = mentioned.filter((id) => {
+      if (botIds.some((botId) => bots[botId]?.botUser === id || bots[botId]?.botId === id)) return false;
+      return botDirectory.isBot(id) || /^B[A-Z0-9]+$/.test(id);
+    });
+    if (!foreign.length) return;
+    const thread = ctx?.replyTo ?? ctx?.thread ?? sent?.messageId ?? ctx?.messageId ?? null;
+    const channel = ctx?.channel ?? defaultChannel;
+    if (!channel) return;
+    const notices = crossHostNotices();
+    const key = String(thread ?? channel);
+    if (notices[key]) return;
+    notices[key] = Date.now();
+    coreRef?.save?.();
+    log("warn", "cross-host-handoff", String(thread ?? ""), foreign.join(","));
+    try {
+      await runtimeFor(ctx).reply({ ...ctx, channel, replyTo: thread }, replyText("N5001", Date.now()));
+    } catch (error) {
+      log("warn", "cross-host-handoff-notice", String(error?.message ?? error));
+    }
   }
 
   /** Tell the thread once that the bots stopped talking to each other. */
@@ -783,7 +822,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
       api: bot.botToken ? apiFor(bot.botToken) : null,
       log,
       defaultChannel,
-      emoji: bot.emoji ?? PROGRESS_EMOJI,
+      emoji: bot.icon ?? PROGRESS_EMOJI,
     }));
     mediaUploaders.set(id, createMediaUploader({
       defaultChannel,
@@ -819,10 +858,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
   const adapter = {
     name: "slack",
     surface: "本 thread",
-    allowedUser,
     chunkLimit: CHUNK_LIMIT,
     maxWorkers: MAX_WORKERS,
-    piBin: primary?.worker?.bin ?? DEFAULT_WORKER_BIN,
+    piBin: primary?.agent ?? DEFAULT_WORKER_BIN,
     bots,
     sessionFor,
 
@@ -852,25 +890,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         log("error", config.configProblem.split(":")[0], config.configFile, config.configProblem);
         process.exit(1);
       }
-      if (!section) {
-        log("error", "missing-config", config.configFile, "slack section");
+      if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel) {
+        log("error", "missing-config", config.configFile, !botIds.length ? "bots" : !primary?.appToken ? "bots[0].appToken" : !primary?.botToken ? "bots[0].botToken" : "groups[0].channel");
         process.exit(1);
       }
-      for (const warning of normalized.warnings) log("warn", "config-migrate", warning);
-      if (normalized.problems.length) {
-        log("error", "bad-config", config.configFile, normalized.problems.join("; "));
-        process.exit(1);
-      }
-      if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel || !allowedUser) {
-        log("error", "missing-config", config.configFile, !botIds.length ? "slack.bots" : !primary?.appToken ? "slack.bots.*.appToken" : !primary?.botToken ? "slack.bots.*.botToken" : !defaultChannel ? `slack.groups.${section.defaultGroup ?? "system"}` : "slack.allowedUser");
-        process.exit(1);
-      }
-      const denyProblemText = denyProblem(section.listen?.deny);
-      if (denyProblemText) {
-        log("error", "bad-listen", config.configFile, `slack.listen.deny: ${denyProblemText}`);
-        process.exit(1);
-      }
-      if (section?.cookies) log("warn", "cookies-ignored", "slack.cookies is no longer used; reply lookup reads with the bot token");
       const handle = async (event, botId) => {
         if (isMembershipEvent(event)) {
           membership.apply(event);
@@ -879,30 +902,54 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         if (!firstDelivery(event, botId)) return log("ignore", "duplicate-event", event?.ts ?? "", botId);
         const bot = botOf(botId);
         const allBotIds = new Set(Object.values(bots).map((item) => item?.botId).filter(Boolean));
-        const verdict = acceptsEvent(event, { denied, allowedUser, botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
+        const verdict = acceptsEvent(event, { botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
         if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
         if (!verdict.relayed) resetRelayHops(verdict.thread);
-        const members = event.channel_type === "im" ? new Set([botId]) : await membership.presentOrRefresh(verdict.channel);
+        const isIm = event.channel_type === "im";
+        let roster;
+        if (isIm) {
+          roster = { local: new Set([botId]), other: new Set(), status: "ok" };
+        } else {
+          await botDirectory.ensure();
+          roster = await membership.rosterOrRefresh(verdict.channel);
+        }
+        const directoryKnown = isIm ? true : botDirectory.known();
+        const mentions = isIm
+          ? { mentioned: [...mentionedUserIds(event.text)], local: botIds.filter((id) => mentionsBot(event, bots[id])), foreign: [], other: [] }
+          : classifyMentions(event, { bots, isBot: (id) => botDirectory.isBot(id), directoryKnown });
+        if (!verdict.relayed) {
+          clearCrossHostNotices(verdict.thread);
+          const speakers = [];
+          for (const id of mentions.local) {
+            if (roster.local.has(id)) speakers.push(speakerIdForBot(id));
+          }
+          for (const id of mentions.foreign) {
+            if (!directoryKnown || roster.other.has(id)) speakers.push(id);
+          }
+          if (speakers.length) setThreadSpeakers(verdict.thread, speakers);
+        }
         const targets = routeInbound(event, {
           bots,
-          members,
-          allowedUser,
+          members: roster.local,
           relayed: Boolean(verdict.relayed),
-          threadOwner: (thread, id) => threadSpeakers(thread).includes(id),
+          otherBotsPresent: roster.other.size > 0,
+          rosterKnown: roster.status === "ok" && directoryKnown,
+          foreignMention: mentions.foreign.length > 0,
+          threadOwner: (thread, id) => threadSpeakers(thread).has(speakerIdForBot(id)),
         });
         if (!targets.some((target) => target.botId === botId)) {
           return log("ignore", "route", event?.ts ?? "", botId);
         }
         const thread = verdict.thread;
+        const mentioned = botIds.filter((id) => roster.local.has(id) && mentionsBot(event, bots[id]));
         if (verdict.relayed) {
           const hop = relayHopAllowed(thread, event.ts);
           if (!hop.allowed) {
             if (hop.firstBlock) await postHopNotice(botId, verdict.channel, thread, event.ts);
             return log("ignore", "relay-hop", event?.ts ?? "", botId);
           }
+          if (mentioned.length) setThreadSpeakers(thread, mentioned.map(speakerIdForBot));
         }
-        const mentioned = botIds.filter((id) => members.has(id) && mentionsBot(event, bots[id]));
-        if (mentioned.length) setThreadSpeakers(thread, mentioned);
         const key = sessionFor(thread, botId);
         const downloadAttachments = downloadAttachmentsFor(botId);
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
@@ -934,7 +981,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         });
       };
 
-      log("info", "start", `channel=${defaultChannel}`, `allowed=${allowedUser}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
+      log("info", "start", `channel=${defaultChannel}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
       await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
@@ -1036,7 +1083,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     },
 
     async reply(ctx, text) {
-      return runtimeFor(ctx).reply(ctx, text);
+      const sent = await runtimeFor(ctx).reply(ctx, text);
+      await notifyCrossHostHandoff(ctx, text, sent);
+      return sent;
     },
 
     postMedia,
@@ -1071,9 +1120,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
     async postNotice(text, { channel = null, group = "", botId = primaryId, thread = null } = {}) {
       const bot = botOf(botId ?? primaryId);
-      if (!bot?.botToken) throw new Error("postNotice: slack.bots.*.botToken missing");
+      if (!bot?.botToken) throw new Error("postNotice: bots[].botToken missing");
       const explicit = String(channel ?? "").trim();
-      const target = explicit ? null : groupChannel(section, group);
+      const target = explicit ? null : groupChannel(config, group);
       if (target?.refused) throw new Error(`postNotice ${target.refused}`);
       if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);
