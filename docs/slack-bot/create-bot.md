@@ -9,6 +9,28 @@ logged in, and configured with a working model on the relay host — see
 [`README.md`](../../README.md#what-you-need). agent-relay does not install or configure the
 agent; a missing or unconfigured harness will not answer.
 
+## Workspace and channel
+
+agent-relay does not create Slack workspaces or channels for you; prepare them first.
+
+- **Workspace.** If you do not have one, create one at
+  [slack.com/create](https://slack.com/create). Your Slack account must be able to install
+  apps in that workspace (owner/admin, or an admin must approve the app). Install the app
+  to this workspace in step 3 below.
+- **Channel.** Create a channel in Slack (the `+` next to *Channels* → *Create a channel*).
+  For the first smoke test, use a dedicated **public** channel containing only this bot;
+  private channels also work, but need a manual invite of the bot. Get the channel's `C…`
+  id from the Slack web URL (`.../client/<team-id>/<channel-id>`) or with the bot token
+  after step 3:
+
+  ```bash
+  curl -s -H "Authorization: Bearer $BOT_TOKEN" \
+    "https://slack.com/api/conversations.list?types=public_channel,private_channel&limit=200"
+  ```
+
+  (private channels appear only after the bot has been invited). Put the id in
+  `slack.groups.system` in step 6 below.
+
 ## Why these scopes
 
 | Scope | Why the relay needs it |
@@ -61,9 +83,17 @@ the client after changing it.
    ```
 
    `groups.system` is the required default channel id (for notices and default targets) and `allowedUser` is the one Slack user allowed to talk to the bots. If you are adding this bot to an existing config, merge only the `slack.bots.<id>` entry. Store the same secrets in your password manager. Never commit them.
-7. **Channel.** For a public channel the bot is not in yet, either:
+7. **Add the bot to the channel.** For a public channel the bot is not in yet, either:
    - post `@bot` and confirm Slackbot’s “Add them”, or
-   - `conversations.join` with the bot token (needs `channels:join` from the template).
+   - `conversations.join` with the bot token (needs `channels:join` from the template):
+
+     ```bash
+     curl -s -H "Authorization: Bearer $BOT_TOKEN" \
+       -d channel=<channel-id> https://slack.com/api/conversations.join
+     ```
+
+   For a private channel, invite the bot from the channel’s member list / *Add people* (the
+   `channels:join` scope does not apply to private channels).
 8. **Start or restart.** On a fresh host run `agent-relay service install` once, then `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running, `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show `socket-hello <id>` for every configured bot. On Windows the trigger is a logon scheduled task, so over SSH-only sessions run `serve` in the foreground.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
 

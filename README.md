@@ -8,7 +8,9 @@ notices you can reply to.
 ## What you need
 
 - [bun](https://bun.sh) 1.1 or newer
-- A Slack workspace where you can install a bot
+- A Slack workspace where you can install a bot — if you do not have one, create it at
+  [slack.com/create](https://slack.com/create); you need permission to install apps in that
+  workspace (usually owner/admin, or an admin's approval)
 - A coding agent harness already installed, logged in, and configured with a working model
   on your PATH — the relay only starts the agent and talks to it. Installing the harness,
   configuring its model provider, and authenticating it are outside agent-relay's scope;
@@ -26,7 +28,8 @@ notices you can reply to.
 
 Follow [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md). It creates a Slack
 app from the bundled manifest, installs it to your workspace, and hands you the two tokens
-(`xapp-…` and `xoxb-…`) plus the bot's user id.
+(`xapp-…` and `xoxb-…`) plus the bot's user id. That document also covers creating the
+default channel and reading its `C…` channel id for `slack.groups`.
 
 ### 2. Install
 
