@@ -17,6 +17,7 @@ configureTimeZone("Asia/Shanghai");
 test("TC-AP15a WORKER_IDLE_MS is hard-coded to 3h", () => {
   assert.equal(WORKER_IDLE_MS, 3 * 60 * 60 * 1000);
   assert.equal(SYNTHETIC_SETTLE_MS, 10 * 60 * 1000);
+  assert.equal(MAX_WORKERS, 10);
 });
 
 function controllableWorker() {
