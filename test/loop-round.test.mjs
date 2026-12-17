@@ -664,6 +664,44 @@ test("TC-LR30 a round answer's image reference is uploaded and stripped from the
   assert.deepEqual(job.parts.map((part) => part.kind ?? "text"), ["text", "media"]);
 });
 
+test("TC-LR31 a round answer's video and PDF references upload with their mime", async () => {
+  const notices = [];
+  const posted = [];
+  let clip = null;
+  let report = null;
+  const { core, dir } = harness({
+    state: { loops: { "loop-slack-1": seededLoop() } },
+    spawn: () => fakeChild({ stdout: `报告结论\n![](${clip})\n![](${report})` }),
+    adapterOverrides: {
+      postNotice: async (text, options = {}) => {
+        notices.push({ text, group: options.group });
+        return { messageId: "n-1", channel: "CLOOP" };
+      },
+      postMedia: async (ctx, files) => {
+        posted.push({ files, replyTo: ctx.replyTo, channel: ctx.channel });
+        return { messageId: null, degraded: false };
+      },
+    },
+  });
+  clip = join(dir, "clip.mp4");
+  report = join(dir, "report.pdf");
+  writeFileSync(clip, "mp4");
+  writeFileSync(report, "pdf");
+  assert.equal(await core.startDueLoops(), 1);
+  await settle();
+  assert.equal(notices.length, 1);
+  assert.doesNotMatch(notices[0].text, /!\[\]\(/);
+  assert.match(notices[0].text, /报告结论/);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].files.map((file) => [file.name, file.mime]), [
+    ["clip.mp4", "video/mp4"],
+    ["report.pdf", "application/pdf"],
+  ]);
+  assert.equal(posted[0].replyTo, "n-1");
+  const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
+  assert.deepEqual(job.parts.map((part) => part.kind ?? "text"), ["text", "media"]);
+});
+
 test("TC-LR16 a cron loop catches up exactly once after a long stop and does not fire while busy", async () => {
   const hanging = () => {
     const child = new EventEmitter();
