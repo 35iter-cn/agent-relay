@@ -61,7 +61,7 @@ export function decideProgressMode(error) {
   return "none";
 }
 
-export const MEDIA_ALERT = "relay: Slack 图片回帖没发出去，检查 app 是否有 files:write 且已 Reinstall";
+export const MEDIA_ALERT = "relay: Slack 附件没发出去，检查 app 是否有 files:write 且已 Reinstall";
 
 function slackFailure(message, slackError) {
   return Object.assign(new Error(message), { slackError });
@@ -96,7 +96,7 @@ export function createMediaUploader({ defaultChannel, token, log = () => {}, rep
 
   async function degrade(ctx, files, reason) {
     alertOnce("media", MEDIA_ALERT);
-    log("warn", "postMedia-degrade", ` file(s): `);
+    log("warn", "postMedia-degrade", `files=${files.length}`, reason);
     await reply(ctx, replyText("E4001", Date.now()));
     return { messageId: null, degraded: true };
   }

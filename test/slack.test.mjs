@@ -576,8 +576,8 @@ test("TC-12 the slack reply rules in developer blocks ask for a labelled link an
   assert.match(rules, /\[文字\]\(https:\/\/…\)/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /表格/);
-  assert.match(rules, /一行一个图片地址引用/);
-  assert.match(rules, /`!\[\]\(\/绝对路径\.png\)`/);
+  assert.match(rules, /附件（图片\/视频\/PDF\/Office 等）放回复末尾，一行一个/);
+  assert.match(rules, /`!\[说明\]\(\/绝对路径\.ext\)`/);
   assert.match(rules, /<@U…>/);
   assert.doesNotMatch(rules, /发给谁就用 `@`/);
   assert.doesNotMatch(rules, /行首/);
@@ -673,6 +673,30 @@ test("TC-MEDIA1 media is uploaded in three steps and shared into the reply threa
   assert.equal(posts[4].init.body.get("channel_id"), "CTEST");
   assert.equal(posts[4].init.body.get("thread_ts"), "1792.0001");
   assert.deepEqual(JSON.parse(posts[4].init.body.get("files")), [{ id: "F1" }, { id: "F2" }]);
+  assert.deepEqual(result, { messageId: null, degraded: false });
+});
+
+test("TC-MEDIA6 video and PDF files use the same upload flow with their own names and bytes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-slack-media-"));
+  const clipPath = join(dir, "clip.mp4");
+  const pdfPath = join(dir, "report.pdf");
+  writeFileSync(clipPath, "mp4-bytes");
+  writeFileSync(pdfPath, "pdf-bytes");
+  const files = [
+    { path: clipPath, name: "clip.mp4", mime: "video/mp4" },
+    { path: pdfPath, name: "report.pdf", mime: "application/pdf" },
+  ];
+  const { postMedia, posts } = mediaRig();
+  const result = await postMedia({ replyTo: "1792.0001" }, files);
+
+  assert.equal(posts[0].init.body.get("filename"), "clip.mp4");
+  assert.equal(posts[0].init.body.get("length"), "9");
+  assert.equal(String(posts[1].init.body), "mp4-bytes");
+  assert.equal(posts[2].init.body.get("filename"), "report.pdf");
+  assert.equal(posts[2].init.body.get("length"), "9");
+  assert.equal(String(posts[3].init.body), "pdf-bytes");
+  assert.deepEqual(JSON.parse(posts[4].init.body.get("files")), [{ id: "F1" }, { id: "F2" }]);
+  assert.equal(posts[4].init.body.get("thread_ts"), "1792.0001");
   assert.deepEqual(result, { messageId: null, degraded: false });
 });
 

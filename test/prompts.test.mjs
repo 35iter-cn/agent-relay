@@ -84,7 +84,8 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
   assert.match(identityText, /^- workspace：\{\{workspace\}\}/m);
   assert.match(delivery, /不要自己调 Slack API \/ Slack MCP/);
   assert.match(delivery, /Slack MCP 连的是别的工作区/);
-  assert.match(delivery, /!\[\]\(\/绝对路径\.png\)/);
+  assert.match(delivery, /附件（图片\/视频\/PDF\/Office 等）放回复末尾/);
+  assert.match(delivery, /!\[说明\]\(\/绝对路径\.ext\)/);
   assert.match(conversation, /开始前先通过 `thread read`/);
   assert.match(conversation, /写 <@U…>/);
   assert.doesNotMatch(identityText + delivery + conversation, /NOOP/);
