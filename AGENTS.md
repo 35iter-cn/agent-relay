@@ -88,3 +88,10 @@ command.
 
 **`restart` tears down the worker cgroup.** An agent upgrading from inside its own relay turn
 is in that cgroup, so send the reply first and request the restart last.
+
+## Live verification
+
+Real Slack/daemon checks default to the dedicated Windows test relay, never the local daemon
+that serves your own session: install the pushed commit there, exercise the test bot, and leave
+the local install alone. Restarting or reinstalling the local relay tears down the worker
+running you. Unit tests and `bun run e2e` stay local.

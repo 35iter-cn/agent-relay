@@ -3,12 +3,11 @@ import { statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { mimeForExt } from "../shared/mime.mjs";
 
-export const MAX_MEDIA = 8;
 export const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 const LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
 const REMOTE = /^https?:\/\//;
 
-export function extractMedia(answer, { limit = MAX_MEDIA, maxBytes = MAX_MEDIA_BYTES } = {}) {
+export function extractMedia(answer, { maxBytes = MAX_MEDIA_BYTES } = {}) {
   const source = String(answer ?? "");
   const files = [];
   const invalid = [];
@@ -32,14 +31,11 @@ export function extractMedia(answer, { limit = MAX_MEDIA, maxBytes = MAX_MEDIA_B
     if (file) files.push(file);
     else invalid.push(ref);
   }
-  if (!stripped && !linked) return { text: source, files: [], invalid: [], dropped: 0 };
-  const picked = files.slice(0, limit);
-  const dropped = files.length - picked.length;
+  if (!stripped && !linked) return { text: source, files: [], invalid: [] };
   const notes = [];
-  if (dropped) notes.push(`（还有 ${dropped} 个附件未发送，单条回复最多 ${limit} 个）`);
   if (invalid.length) notes.push(`（${invalid.length} 个附件引用无法读取，未发送）`);
   const text = [...kept, ...notes].join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { text, files: picked, invalid, dropped };
+  return { text, files, invalid };
 }
 
 export function mediaHash(files) {
