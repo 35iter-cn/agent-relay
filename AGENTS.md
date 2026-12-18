@@ -58,6 +58,11 @@ documenting their commands.
   prompt.** `NOOP` is a loop-round rule only: a round body either contains the word or does
   not, and one that does is dropped whole. Conversation-category replies are never filtered
   on it.
+- **Delivery has two categories, decided by `isConversationCategory` (`src/jobs/model.mjs`).**
+  Conversation, scheduled, wake, and auto-wake turns share one policy: every answer segment and
+  every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
+  once, and a restart resumes the turn. A loop round posts once at settle, drops narration,
+  and an empty round is quiet. Kinds still differ in prompts, reload, and notices.
 
 ## Tests
 

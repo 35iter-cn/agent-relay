@@ -977,6 +977,24 @@ function jobState({ status = "running", lease = null, parts = [], answer = null 
   return state;
 }
 
+test("TC-RS24 a restart resumes an interrupted scheduled, wake, or auto-wake turn like a conversation", async () => {
+  for (const shape of [{ kind: "scheduled" }, { kind: "wake" }, { ephemeral: true }]) {
+    const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
+    Object.assign(state.jobs["job-1"], shape);
+    const { core, replies } = harness({
+      state,
+      spawn: () => fakeChild({ stdout: "x" }),
+      deps: { readStartTicks: () => null, probeAlive: () => false },
+    });
+    assert.equal(await core.recover(), 2, `${JSON.stringify(shape)}: interrupt + one boot-resume successor`);
+    assert.equal(replies.filter((reply) => /^E500/.test(reply.text)).length, 0, "no interrupt notice — the resume is the signal");
+    const resumed = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
+    assert.ok(resumed, `${JSON.stringify(shape)} gets a boot-resume successor`);
+    assert.equal(resumed.key, "th-abc");
+    assert.match(resumed.inbound.text, /The previous round was terminated/);
+  }
+});
+
 test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
   let spawned = 0;
   const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
@@ -2128,13 +2146,26 @@ test("TC-RPC23 an error frame is never delivered as an answer segment", async ()
   assert.match(job.raw, /供应商拒答/);
 });
 
-test("TC-RPC24 a scheduled job keeps one message per run", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "第一段", stopReason: "stop" }, { text: "第二段", stopReason: "stop" }] });
-  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "两个问题", kind: "scheduled" }));
-  await tick();
-  assert.equal(replies.length, 1);
-  assert.equal(replies[0].text, "第二段");
+test("TC-RPC24 a scheduled or wake turn delivers every answer segment, in order", async () => {
+  for (const kind of ["scheduled", "wake"]) {
+    const child = fakeRpcChild({ frames: [{ text: "第一段", stopReason: "stop" }, { text: "第二段", stopReason: "stop" }] });
+    const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+    await core.handle(inbound({ text: "两个问题", kind }));
+    await tick();
+    assert.deepEqual(replies.map((reply) => reply.text), ["第一段", "第二段"], `${kind} streams like a conversation`);
+  }
+});
+
+test("TC-RPC47 a scheduled or wake turn posts substantial narration on its own, and drops short narration", async () => {
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  for (const kind of ["scheduled", "wake"]) {
+    const child = fakeRpcChild({ frames: [{ text: "我先查一下", stopReason: "toolUse" }, { text: narration, stopReason: "toolUse" }, { text: "收尾说明", stopReason: "stop" }] });
+    const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+    await core.handle(inbound({ text: "做点事", kind }));
+    await tick();
+    assert.deepEqual(replies.map((reply) => reply.text), [narration, "收尾说明"], `${kind} uses the same 120-character narration rule as a conversation`);
+  }
 });
 
 test("TC-RPC25 a segment that fails on its own is delivered by the settle fallback", async () => {
@@ -2280,6 +2311,32 @@ test("TC-ST18 an aborted round and a loop round are not retried when they end wi
   await second.core.handle(inbound({ text: "空轮", kind: "loop", dedupeId: "loop-1" }));
   await tick();
   assert.equal(quiet.prompted, 1, "a loop round with nothing to say stays quiet");
+});
+
+test("TC-ST36 a scheduled or wake turn with zero content frames is retried once, like a conversation", async () => {
+  for (const kind of ["scheduled", "wake"]) {
+    const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
+    const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+    await core.handle(inbound({ text: "做点事", kind }));
+    await tick();
+    assert.equal(child.prompted, 2, `${kind} asks once more instead of ending E3001`);
+    const job = Object.values(core.state.jobs).at(-1);
+    assert.equal(replies.at(-1).text, "补上的答案");
+    assert.equal(job.status, "done");
+    assert.ok(job.emptyRetryAt);
+  }
+});
+
+test("TC-ST37 a scheduled or wake retry that also ends empty ends E3001, and only once", async () => {
+  for (const kind of ["scheduled", "wake"]) {
+    const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
+    const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
+    await core.handle(inbound({ text: "做点事", kind }));
+    await tick();
+    assert.equal(child.prompted, 2, `${kind}: exactly one retry`);
+    assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+    assert.equal(Object.values(core.state.jobs).at(-1).code, "E3001");
+  }
 });
 
 test("TC-ST19 a retry that also ends empty still ends E3001, and only once", async () => {
