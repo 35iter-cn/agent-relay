@@ -173,7 +173,7 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   assert.equal(wake.channel, "C1");
 });
 
-test("TC-AP12b orphan NOOP after settle is not posted", async () => {
+test("TC-AP12b orphan quiet-word answer after settle is posted", async () => {
   const { core, replies, worker } = harness();
   await core.handle({
     key: "th-abc",
@@ -198,7 +198,8 @@ test("TC-AP12b orphan NOOP after settle is not posted", async () => {
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
-  assert.equal(replies.length, before);
+  assert.equal(replies.length, before + 1, "conversation-category replies are never filtered on the quiet word");
+  assert.match(replies.at(-1).text, /NOOP/);
 });
 
 test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", async () => {
@@ -379,7 +380,7 @@ test("TC-AP12f a tool boundary drops the narration and a later closing message i
   assert.deepEqual(replies.slice(after).map((r) => r.text), []);
 });
 
-test("TC-AP12h a substantial toolUse narration is merged into the closing message", async () => {
+test("TC-AP12h a substantial toolUse narration posts on its own ahead of the closing message", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
   const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
   await core.handle({ ...base, dedupeId: "h1", messageId: "M1", text: "hello" });
@@ -398,7 +399,7 @@ test("TC-AP12h a substantial toolUse narration is merged into the closing messag
   worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] } });
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }], stopReason: "stop" } });
   await tick(80);
-  assert.deepEqual(replies.slice(before).map((r) => r.text), [`${narration}\n\nclosing-answer`], "the narration is merged ahead of the closing message");
+  assert.deepEqual(replies.slice(before).map((r) => r.text), [narration, "closing-answer"], "auto-wake streams like a conversation: narration, then the closing message");
 });
 
 test("TC-AP12i a synthetic turn that ends on a tool boundary delivers its narration", async () => {

@@ -5,6 +5,10 @@ export function kindOf(job) {
   return kind && KINDS.has(kind) ? kind : "conversation";
 }
 
+export function isConversationCategory(job) {
+  return kindOf(job) !== "loop";
+}
+
 export const FINISHED_STATUSES = new Set(["done", "failed", "cancelled", "interrupted"]);
 
 export function isFinished(job) {

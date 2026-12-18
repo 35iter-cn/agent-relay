@@ -151,8 +151,10 @@ seedSession(core3);
 await core3.recover();
 await wait(600);
 const interrupted = jobNamed(core3, "d-slow");
-check("a restart drops the scheduled turn instead of interrupting it visibly", interrupted?.status === "cancelled", interrupted?.status);
+check("a restart cancels the scheduled turn without interrupting it visibly", interrupted?.status === "cancelled", interrupted?.status);
 check("no interrupt notice is posted for a scheduled turn", readReplies().filter((item) => item.key === "notice").length === noticesBefore);
+const resumed = readEvents().find((event) => event.event === "boot-resume" && event.from === interrupted?.id && event.key === KEY);
+check("a restart resumes the scheduled turn on its thread", Boolean(resumed));
 
 if (failures.length) {
   process.stderr.write(`\n${failures.length} failure(s):\n${failures.map((item) => ` - ${item}`).join("\n")}\n`);

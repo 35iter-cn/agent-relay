@@ -247,15 +247,15 @@ test("TC-SJ8 a scheduled turn with no output ends as E3001 instead of a silent r
   assert.equal(core.state.jobs[job.job].code, "E3001");
 });
 
-test("TC-SJ15 a scheduled turn that answers the quiet word posts nothing and finishes", async () => {
+test("TC-SJ15 a scheduled turn that answers the quiet word posts it and finishes", async () => {
   for (const raw of ["NOOP", "`NOOP`"]) {
     const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
     const { core, replies } = harness({ clock, spawn: () => fakeChild({ stdout: raw, code: 0 }) });
     const job = await core.scheduleJob({ ...brief({ name: "quiet-word" }), dueAt: null });
     await tick();
-    assert.deepEqual(replies, [], `${JSON.stringify(raw)} is not a message: ${JSON.stringify(replies)}`);
+    assert.equal(replies.length, 1, `scheduled replies are never filtered on the quiet word: ${JSON.stringify(replies)}`);
+    assert.match(replies[0].text, /noop/i);
     assert.equal(core.state.jobs[job.job].status, "done");
-    assert.equal(core.state.jobs[job.job].answer, null);
   }
 });
 

@@ -34,7 +34,7 @@ import { ensurePrivateDir } from "../shared/fs.mjs";
 import { ensureRelayShim, pathWith } from "../shared/relay-bin.mjs";
 import { pruneState, pruneStateDb } from "../state/prune.mjs";
 import { readBootId, shouldAnnounceBoot } from "../shared/boot.mjs";
-import { createJob, ctxOf, isFinished, kindOf } from "../jobs/model.mjs";
+import { createJob, ctxOf, isConversationCategory, isFinished, kindOf } from "../jobs/model.mjs";
 import { readProcStartTicks } from "../jobs/lease.mjs";
 import { DELIVERY_RETRY_INTERVAL_MS, DELIVERY_RETRY_WINDOW_MS, MEDIA_RETRY_INTERVAL_MS, MEDIA_RETRY_WINDOW_MS, deliveryError, hashOf, isRetryable, planParts } from "../jobs/delivery.mjs";
 import { extractMedia, mediaHash } from "../jobs/media.mjs";
@@ -616,6 +616,8 @@ export function createCore({ adapter, config, deps = {} }) {
       key,
       session: base.session,
       noticeId: null,
+      name: null,
+      promptFile: null,
       dedupeId: `stall-restart-${now()}`,
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,
@@ -1254,11 +1256,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function sendAnswerSegment(job, segment, run) {
-    if (isQuietAnswer(segment.text)) {
-      segment.quiet = true;
-      appendLog({ event: "answer-quiet", job: job.id, key: job.key, index: segment.index, chars: segment.text.length });
-      return;
-    }
     const media = mediaFor({ answer: segment.text });
     const plan = planParts({ answer: media ? media.text : segment.text, parts: [], chunkLimit: adapter.chunkLimit, canEdit: false, media });
     try {
@@ -1301,7 +1298,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job,
     entry,
     inbound,
-    { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false, handled = false },
+    { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, delivered = false, handled = false },
   ) {
     disarmStallTimer(inbound.key);
     mapDelete(children, inbound.key);
@@ -1340,20 +1337,6 @@ export function createCore({ adapter, config, deps = {} }) {
       persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
-      runtimeInbounds.delete(job.id);
-      return;
-    }
-    const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
-    if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
-      await clearProgress(job);
-      job.answer = null;
-      job.status = "done";
-      job.lease = null;
-      if (quiet) job.noop = true;
-      job.updatedAt = isoNow();
-      persistJob(job);
-      save();
-      appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet });
       runtimeInbounds.delete(job.id);
       return;
     }
@@ -1398,8 +1381,8 @@ export function createCore({ adapter, config, deps = {} }) {
       job.loopRoundStatus = status;
     }
     save();
-    if (kindOf(job) === "loop") await deliverRound(job);
-    else await deliver(job);
+    if (isConversationCategory(job)) await deliver(job);
+    else await deliverRound(job);
     await dropReceipts(job);
     if (kindOf(job) === "loop") await finishRound(job);
     runtimeInbounds.delete(job.id);
@@ -1541,33 +1524,29 @@ export function createCore({ adapter, config, deps = {} }) {
     const job = buf.jobId ? state.jobs[buf.jobId] : null;
     if (!job) return;
     const entry = state.convs[key];
-    let text = String(buf.text ?? "").trim();
-    if (!text && buf.narration?.length) {
-      // A turn that ended on a tool boundary with no closing message: deliver the collected
-      // narration as the round's answer instead of dropping it.
-      text = buf.narration.join("\n\n").trim();
-      buf.narration = [];
-    }
-    const run = { undelivered: [], sending: Promise.resolve() };
+    const text = String(buf.text ?? "").trim();
+    const run = buf.run ?? { undelivered: [], sending: Promise.resolve(), index: 0 };
     try {
-      if (!text || isQuietAnswer(text)) {
+      await run.sending;
+      if (!text && !run.index) {
         appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
         job.status = "done";
         job.noop = true;
       } else {
-        if (text === lastDeliveredText.get(key)) {
-          appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
+        if (text) {
+          if (text === lastDeliveredText.get(key)) {
+            appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
+          }
+          run.index += 1;
+          await sendAnswerSegment(job, { index: run.index, text, stopReason: "stop" }, run);
         }
-        const segment = { index: 1, text, stopReason: "stop" };
-        await sendAnswerSegment(job, segment, run);
-        await run.sending;
         if (run.undelivered.length) {
           job.answer = run.undelivered.join("\n\n");
           job.status = "failed";
           job.error = "synthetic-delivery";
         } else {
           job.status = "done";
-          job.answer = text;
+          job.answer = text || null;
         }
       }
     } catch (error) {
@@ -1659,22 +1638,33 @@ export function createCore({ adapter, config, deps = {} }) {
       const reason = record.message?.stopReason ?? null;
       const body = assistantTextOf(record);
       if (!isAnswerSegment(reason, body)) {
-        // A tool boundary ends a message but not the turn. Collect substantial narration
-        // and merge it into the closing message; short narration is dropped.
+        // A tool boundary ends a message but not the turn. Substantial narration posts now
+        // as its own message; short narration is dropped.
         if (reason === "toolUse") {
-          const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
-          if (String(body ?? "").trim().length >= NARRATION_MIN_CHARS) buf.narration.push(body);
+          const held = syntheticBuffers.get(key);
+          if (held) held.text = "";
+          if (String(body ?? "").trim().length < NARRATION_MIN_CHARS) return;
+          const job = openSyntheticJob(key);
+          if (!job) return;
+          const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+          buf.jobId = job.id;
           buf.text = "";
+          buf.run = buf.run ?? { undelivered: [], sending: Promise.resolve(), index: 0 };
           syntheticBuffers.set(key, buf);
+          const run = buf.run;
+          run.index += 1;
+          const segment = { index: run.index, text: body, stopReason: reason };
+          appendLog({ event: "answer-segment", job: job.id, key, index: segment.index, chars: body.length, stopReason: reason });
+          run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
+          armSyntheticSettle(key);
         }
         return;
       }
       const job = openSyntheticJob(key);
       if (!job) return;
-      const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
+      const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
       buf.jobId = job.id;
-      buf.text = buf.narration.length ? `${buf.narration.join("\n\n")}\n\n${body}` : body;
-      buf.narration = [];
+      buf.text = body;
       buf.openTool = false;
       syntheticBuffers.set(key, buf);
       await finishSyntheticJob(key);
@@ -1687,7 +1677,7 @@ export function createCore({ adapter, config, deps = {} }) {
     // First assistant text frame of an unowned turn: this is the synthetic job's start.
     const job = openSyntheticJob(key);
     if (!job) return;
-    const buf = syntheticBuffers.get(key) ?? { text: "", narration: [], timer: null, openTool: false };
+    const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
     buf.jobId = job.id;
     buf.text = text;
     buf.openTool = false;
@@ -1961,8 +1951,8 @@ export function createCore({ adapter, config, deps = {} }) {
           mode: "rpc",
         });
       }
-      const run = { text: "", stopReason: null, segments: [], narration: [], undelivered: [], sending: Promise.resolve(), index: 0 };
-      const deliverSegments = kindOf(job) === "conversation";
+      const run = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+      const deliverSegments = isConversationCategory(job);
       let settle;
       let settled = new Promise((resolve) => (settle = resolve));
       clearSyntheticBuffer(key);
@@ -2027,16 +2017,12 @@ export function createCore({ adapter, config, deps = {} }) {
           const text = content.filter((part) => part && part.type === "text").map((part) => part.text).join("");
           if (reason === "toolUse") {
             const substantial = String(text ?? "").trim().length >= NARRATION_MIN_CHARS;
-            if (!substantial || kindOf(job) === "loop") return;
-            if (deliverSegments) {
-              run.index += 1;
-              const segment = { index: run.index, text, stopReason: reason };
-              run.segments.push(segment);
-              appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
-              run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
-            } else {
-              run.narration.push(text);
-            }
+            if (!substantial || !deliverSegments) return;
+            run.index += 1;
+            const segment = { index: run.index, text, stopReason: reason };
+            run.segments.push(segment);
+            appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
+            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
             return;
           }
           if (!isAnswerSegment(reason, text)) {
@@ -2046,15 +2032,12 @@ export function createCore({ adapter, config, deps = {} }) {
             }
             return;
           }
-          // A closing message (stop/length): merge any collected narration ahead of it.
-          const merged = run.narration.length ? `${run.narration.join("\n\n")}\n\n${text}` : text;
-          run.narration = [];
-          run.text = merged;
+          run.text = text;
           run.stopReason = reason;
           run.index += 1;
-          const segment = { index: run.index, text: merged, stopReason: reason };
+          const segment = { index: run.index, text, stopReason: reason };
           run.segments.push(segment);
-          appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: merged.length, stopReason: reason });
+          appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
           if (reason === "length") appendLog({ event: "answer-truncated", job: job.id, key: job.key, index: segment.index });
           if (!deliverSegments) return;
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
@@ -2113,7 +2096,6 @@ export function createCore({ adapter, config, deps = {} }) {
         run.segments = [];
         run.index = 0;
         run.undelivered = [];
-        run.narration = [];
         settled = new Promise((resolve) => (settle = resolve));
         try {
           await worker.prompt({ text: prompts.message("ask-unavailable.md") });
@@ -2123,13 +2105,6 @@ export function createCore({ adapter, config, deps = {} }) {
           log("warn", "ask-restart", String(error?.message ?? error));
           break;
         }
-      }
-      // Narration that never found a closing message (the turn ended without one) becomes
-      // the round's answer, so it is not lost and does not count as an empty turn.
-      if (run.narration.length) {
-        const narration = run.narration.join("\n\n");
-        run.narration = [];
-        run.text = run.text ? `${run.text}\n\n${narration}` : narration;
       }
       // A terminal that arrives with zero content frames means the harness finished the
       // round without putting a single character on the wire. That is not a model choosing
@@ -2163,7 +2138,6 @@ export function createCore({ adapter, config, deps = {} }) {
           run.segments = [];
           run.index = 0;
           run.undelivered = [];
-          run.narration = [];
           settled = new Promise((resolve) => (settle = resolve));
           try {
             await worker.prompt({ text: prompts.message("empty-retry.md") });
@@ -2191,7 +2165,6 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
-      const quietSegments = deliveredSegments && run.segments.every((segment) => segment.quiet);
       if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
           return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
@@ -2199,7 +2172,7 @@ export function createCore({ adapter, config, deps = {} }) {
         // What was already delivered is not followed by a code; a turn that produced
         // nothing at all ends with E3001 and keeps the reason in job.raw.
         if (deliveredSegments) {
-          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true, quietBody: quietSegments });
+          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true });
         }
         return applyWorkerResult(job, entry, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
@@ -2210,7 +2183,7 @@ export function createCore({ adapter, config, deps = {} }) {
         });
       }
       if (pendingAnswer) return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "answered", started, mode: "rpc" });
-      if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true, quietBody: quietSegments });
+      if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true });
       if (!run.text) {
         // A loop round with nothing to say is a quiet round, not a failure. A harness that
         // spent its quota is not quiet though: it is a failed round, and three of them pause
@@ -2253,11 +2226,11 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * Only a conversation is retried, and only once per job. A loop round with nothing to
+   * Every conversation-category turn is retried, once per job. A loop round with nothing to
    * say is a quiet round by contract; an aborted round is a person pressing stop.
    */
   function mayRetryEmpty(job) {
-    return kindOf(job) === "conversation" && !job.emptyRetryAt;
+    return isConversationCategory(job) && !job.emptyRetryAt;
   }
 
   // A harness that says "still processing" never costs the message: the job goes back
@@ -2764,21 +2737,20 @@ export function createCore({ adapter, config, deps = {} }) {
           // Do not kill shared pid per job; collect once for orphan SIGTERM.
           if (action.pid) orphanPoolPids.add(action.pid);
           await interrupt(job, { notice: false });
-          // Conversation / loop keep going after boot; scheduled/wake still drop silently.
-          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
+          resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "reap-then-interrupt") {
           await reapWorker(action.pid);
           await interrupt(job, { notice: false });
-          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
+          resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "interrupt") {
           await interrupt(job, { notice: false });
-          if (!job.ephemeral && !isScheduledLike(job)) resumeAfter.push(job);
+          resumeAfter.push(job);
           touched += 1;
           continue;
         }
@@ -3219,9 +3191,9 @@ export function createCore({ adapter, config, deps = {} }) {
     return isQuietAnswer(body);
   }
 
-  // The quiet word anywhere in the body makes the whole message quiet, wherever it is
-  // written: a loop round, a scheduled turn, or a reply in a conversation. A blank body
-  // is not "quiet" here; an empty answer is a failed round with its own code.
+  // The quiet word is a loop-round rule only: a round body containing it anywhere is
+  // quiet in full. Conversation-category replies are never filtered on it. A blank body
+  // is not "quiet" here; isQuietBody's blank check drops empty rounds.
   function isQuietAnswer(text) {
     const body = String(text ?? "").trim();
     if (!body) return false;

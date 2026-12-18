@@ -110,7 +110,7 @@ grep -c 'agent-relay thread read' <该 bot 的 session 文件>   # 必须 ≥1�
 
 **UAT-9（AC-10）grok 只投结论，不投过程句。**
 让 grok 做一件要调工具的事（例如「现在几点了，用一句话说」）。预期：Slack 里只有最终那句话，
-没有「先查一下…再核对…」这类过程句；ACP 侧这些文本以 `stopReason: toolUse` 收尾，短的过程句不进 Slack（达到 `NARRATION_MIN_CHARS` 的实质叙事会并入本轮收尾消息，仍是一条）。
+没有「先查一下…再核对…」这类过程句；ACP 侧这些文本以 `stopReason: toolUse` 收尾，短的过程句不进 Slack（达到 `NARRATION_MIN_CHARS` 的实质叙事在 conversation / scheduled / wake / auto-wake 里当场单独投一条，loop 轮一律不投）。
 
 ## 3. 复杂场景
 
@@ -229,7 +229,7 @@ systemctl --user restart agent-relay.service
 - **UAT-25（AC-10）重启孤儿池**：`KillMode=process` 下 SIGKILL daemon（不是 graceful restart），
   让 worker 活过 daemon；新 daemon `recover()` 后旧池 10s 内消失、相关 conversation/loop job
   `interrupted` 且同 session 拉起 `boot-resume`（`<relay_note kind="restart">`），无 E5001/E5002
-  打断通知；scheduled/wake 仍静默丢掉。
+  打断通知；scheduled / wake / auto-wake 同样续跑。
 - **UAT-26（AC-6）首帧**：`firstFrameMs` 调小，让一轮长时间不出首帧；stall 应在预算后触发，
   首帧到了切回 silence。造不出慢首帧就记「未验」，不要拿单测冒充。
 
@@ -252,7 +252,7 @@ systemctl --user restart agent-relay.service
 | `session/close` 看不到回包 | 看 `pool-slot-close` 的 `closed` 字段；没有该事件时先升级分支 |
 | `session/load` 后日志刷 `acp-pool-orphan-update` | 历史帧在 slot 注册前到达；不影响路由，可降级为 trace |
 | 线程内发消息静默失败 | 主/线程两个 composer；按 `aria-label` 选编辑器，再在同一个父容器里点 send |
-| wake 只有 NOOP | NOOP 抑制是对的；但 AC-14 要的是非 NOOP 正文，NOOP 不能算 PASS |
+| wake 只有 NOOP | wake 不过滤静默词，NOOP 会照投；AC-14 要的是实际正文，只回 NOOP 不能算 PASS |
 
 ### 6.5 执行记录
 
