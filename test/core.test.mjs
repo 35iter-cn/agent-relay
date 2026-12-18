@@ -2018,42 +2018,42 @@ test("TC-RPC21 two answer segments are both delivered, in order", async () => {
   assert.deepEqual(replies.map((reply) => reply.text), ["第一段", "第二段"]);
 });
 
-test("TC-RPC28 a trailing NOOP segment is not a message in a conversation", async () => {
+test("TC-RPC28 a trailing quiet-word segment is posted in a conversation", async () => {
   const child = fakeRpcChild({ frames: [{ text: "说完的话", stopReason: "stop" }, { text: "NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["说完的话"], "the quiet word is not a message of its own");
+  assert.deepEqual(replies.map((reply) => reply.text), ["说完的话", "NOOP"], "conversation replies are never filtered on the quiet word");
 });
 
-test("TC-RPC29 a conversation answered only NOOP posts nothing at all", async () => {
+test("TC-RPC29 a conversation answered only the quiet word posts it as a message", async () => {
   const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.equal(replies.length, 0, "no empty bubble, and no emptyRunReply either");
+  assert.deepEqual(replies.map((reply) => reply.text), ["NOOP"], "the quiet word is text in a conversation, not silence");
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(job.status, "done", "a quiet turn is a healthy turn");
-  assert.equal(job.noop, true);
+  assert.equal(job.status, "done", "a delivered turn is a healthy turn");
 });
 
-test("TC-RPC30 a quiet word the model dressed up is quiet in a conversation too", async () => {
+test("TC-RPC30 a dressed-up quiet word in a conversation is posted as written", async () => {
   const child = fakeRpcChild({ frames: [{ text: "  `noop`  ", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.equal(replies.length, 0);
+  assert.equal(replies.length, 1, "conversation replies are never filtered on the quiet word");
+  assert.match(replies[0].text, /noop/i);
 });
 
-test("TC-RPC31 a NOOP inside a body makes the whole answer quiet", async () => {
+test("TC-RPC31 a quiet word inside a conversation body does not swallow the body", async () => {
   const child = fakeRpcChild({ frames: [{ text: "今天有 2 个 PR 挂了\nNOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "一个问题" }));
   await tick();
-  assert.equal(replies.length, 0, "a body containing the quiet word posts nothing");
+  assert.equal(replies.length, 1, "a body mentioning the quiet word posts in full");
+  assert.match(replies[0].text, /今天有 2 个 PR 挂了/);
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
-  assert.equal(job.noop, true);
 });
 
 test("TC-RPC32 a run that produced nothing still reaches a conversation as a receipt", async () => {
@@ -2373,13 +2373,13 @@ test("TC-EQ4 a harness that fails for any other reason still ends E3001", async 
   assert.equal(job.status, "failed");
 });
 
-test("TC-ST20 NOOP is text, so a quiet answer is never retried", async () => {
+test("TC-ST20 the quiet word is text: a conversation answer of it posts and is never retried", async () => {
   const child = fakeRpcChild({ answer: "NOOP" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "做点事" }));
   await tick();
-  assert.equal(child.prompted, 1);
-  assert.equal(replies.length, 0, "NOOP still posts nothing");
+  assert.equal(child.prompted, 1, "a text answer is not an empty turn");
+  assert.equal(replies.length, 1, "the conversation answer posts");
 });
 
 test("TC-ST21 a core-interrupted ACP turn ends without the empty-retry prompt", async () => {

@@ -1254,11 +1254,6 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   async function sendAnswerSegment(job, segment, run) {
-    if (isQuietAnswer(segment.text)) {
-      segment.quiet = true;
-      appendLog({ event: "answer-quiet", job: job.id, key: job.key, index: segment.index, chars: segment.text.length });
-      return;
-    }
     const media = mediaFor({ answer: segment.text });
     const plan = planParts({ answer: media ? media.text : segment.text, parts: [], chunkLimit: adapter.chunkLimit, canEdit: false, media });
     try {
@@ -1301,7 +1296,7 @@ export function createCore({ adapter, config, deps = {} }) {
     job,
     entry,
     inbound,
-    { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, empty = false, delivered = false, quietBody = false, handled = false },
+    { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, delivered = false, handled = false },
   ) {
     disarmStallTimer(inbound.key);
     mapDelete(children, inbound.key);
@@ -1340,20 +1335,6 @@ export function createCore({ adapter, config, deps = {} }) {
       persistJob(job);
       save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
-      runtimeInbounds.delete(job.id);
-      return;
-    }
-    const quiet = kindOf(job) !== "loop" && status === "answered" && (quietBody || isQuietAnswer(text));
-    if (quiet || (isScheduled(job) && (empty || (status === "answered" && isQuietBody(text))))) {
-      await clearProgress(job);
-      job.answer = null;
-      job.status = "done";
-      job.lease = null;
-      if (quiet) job.noop = true;
-      job.updatedAt = isoNow();
-      persistJob(job);
-      save();
-      appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet });
       runtimeInbounds.delete(job.id);
       return;
     }
@@ -1550,7 +1531,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const run = { undelivered: [], sending: Promise.resolve() };
     try {
-      if (!text || isQuietAnswer(text)) {
+      if (!text) {
         appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
         job.status = "done";
         job.noop = true;
@@ -2191,7 +2172,6 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
-      const quietSegments = deliveredSegments && run.segments.every((segment) => segment.quiet);
       if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
           return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
@@ -2199,7 +2179,7 @@ export function createCore({ adapter, config, deps = {} }) {
         // What was already delivered is not followed by a code; a turn that produced
         // nothing at all ends with E3001 and keeps the reason in job.raw.
         if (deliveredSegments) {
-          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true, quietBody: quietSegments });
+          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true });
         }
         return applyWorkerResult(job, entry, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
@@ -2210,7 +2190,7 @@ export function createCore({ adapter, config, deps = {} }) {
         });
       }
       if (pendingAnswer) return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "answered", started, mode: "rpc" });
-      if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true, quietBody: quietSegments });
+      if (deliveredSegments) return applyWorkerResult(job, entry, inbound, { text: null, status: "answered", started, mode: "rpc", delivered: true });
       if (!run.text) {
         // A loop round with nothing to say is a quiet round, not a failure. A harness that
         // spent its quota is not quiet though: it is a failed round, and three of them pause
@@ -3219,9 +3199,9 @@ export function createCore({ adapter, config, deps = {} }) {
     return isQuietAnswer(body);
   }
 
-  // The quiet word anywhere in the body makes the whole message quiet, wherever it is
-  // written: a loop round, a scheduled turn, or a reply in a conversation. A blank body
-  // is not "quiet" here; an empty answer is a failed round with its own code.
+  // The quiet word is a loop-round rule only: a round body containing it anywhere is
+  // quiet in full. Conversation-category replies are never filtered on it. A blank body
+  // is not "quiet" here; isQuietBody's blank check drops empty rounds.
   function isQuietAnswer(text) {
     const body = String(text ?? "").trim();
     if (!body) return false;

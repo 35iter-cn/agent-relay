@@ -55,7 +55,9 @@ documenting their commands.
 - **One prompt, one file.** `src/runtime/prompts.mjs` only assembles; a template used by more
   than one prompt lives in its own file.
 - **A rule the kernel can enforce belongs in code; a rule that needs a guess belongs in the
-  prompt.** `NOOP` is enforced because a body either contains the word or does not.
+  prompt.** `NOOP` is a loop-round rule only: a round body either contains the word or does
+  not, and one that does is dropped whole. Conversation-category replies are never filtered
+  on it.
 
 ## Tests
 

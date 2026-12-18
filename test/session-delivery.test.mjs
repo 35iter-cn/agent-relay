@@ -173,7 +173,7 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   assert.equal(wake.channel, "C1");
 });
 
-test("TC-AP12b orphan NOOP after settle is not posted", async () => {
+test("TC-AP12b orphan quiet-word answer after settle is posted", async () => {
   const { core, replies, worker } = harness();
   await core.handle({
     key: "th-abc",
@@ -198,7 +198,8 @@ test("TC-AP12b orphan NOOP after settle is not posted", async () => {
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
-  assert.equal(replies.length, before);
+  assert.equal(replies.length, before + 1, "conversation-category replies are never filtered on the quiet word");
+  assert.match(replies.at(-1).text, /NOOP/);
 });
 
 test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", async () => {
