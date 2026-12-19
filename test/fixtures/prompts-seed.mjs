@@ -4,14 +4,14 @@ import { join } from "node:path";
 /** Minimal prompt tree matching src/prompts after the XML rename. */
 export function seedPromptTree(promptsDir, {
   message = "<message>\n  <sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n  </sender>\n  <ts>{{message_ts}}</ts>\n  <content>\n{{text}}\n  </content>\n</message>\n\nCONV platform={{platform}}",
-  identity = "IDENTITY user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}",
+  identity = "IDENTITY user={{text}} surface={{surface}} cli={{cli}}",
   delivery = "DELIVERY",
   conversation = "CONVERSATION",
   notice = "NOTICE id={{notice_id}} user={{text}}",
   loopDelivery = "LOOP-DELIVERY NOOP",
   relayLoop = "RELAY-LOOP {{loop_label}} r={{loop_round}}",
   relayTask = "<relay_task kind=\"{{task_kind}}\">\n{{task_body}}\n</relay_task>",
-  scheduled = "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
+  scheduled = "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
   loopPromptBody = null,
   soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
   steer = "<relay_note kind=\"steer\">\nSTEER-NOTE text={{text}}\n</relay_note>",

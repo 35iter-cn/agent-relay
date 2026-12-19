@@ -56,12 +56,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return title && title !== id ? `${id} · ${title}` : id;
   }
 
-  function loopRoundLine(loop) {
-    const round = Number(loop?.round ?? 0);
-    const trigger = String(loop?.trigger ?? "").trim();
-    return `${round}${trigger ? `（${trigger}）` : ""}`;
-  }
-
   function threadRead(inbound) {
     const channel = String(inbound?.channel ?? "").trim();
     const thread = String(inbound?.replyTo ?? inbound?.thread ?? "").trim();
@@ -85,7 +79,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       platform: adapter.name,
       cli,
       config_dir: configDir,
-      surface: adapter?.surface ?? "本会话",
+      surface: adapter?.surface ?? "",
       self_username: inbound?.botId ?? "unknown",
       self_user_id: selfUserId,
       username,
@@ -103,19 +97,17 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       notice_id: noticeIdForPrompt(notice?.id),
       loop_prompt: String(loop?.prompt ?? "").trim(),
       loop_label: loopLabel(loop),
-      loop_round: loopRoundLine(loop),
+      loop_round: String(Number(loop?.round ?? 0)),
+      loop_trigger: String(loop?.trigger ?? "").trim(),
       loop_last: String(loop?.last ?? "").trim() || "-",
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
-      // The sentence names the policy's own number: one constant, one text.
-      reload_why: String(reload?.reason ?? "") === "idle" ? `这个会话空闲超过 ${Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)} 分钟，` : "",
+      reload_idle_minutes: String(reload?.reason ?? "") === "idle" ? String(Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)) : "",
       reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
-      round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（已在环境里，schedule 无需再传目标）` : "",
       thread_read: threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),
       ...(extra ?? {}),
@@ -161,6 +153,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   function reloadBlock(v) {
     if (!String(v.reload_reason ?? "").trim()) return "";
     let template = read(join(MESSAGES_DIR, "reload.md"));
+    if (!String(v.reload_idle_minutes ?? "").trim()) template = template.replace(/<idle>[\s\S]*?<\/idle>/, "");
     if (!String(v.reload_previous ?? "").trim()) template = dropInner(template, "previous");
     return render(template, v, "reload").trim();
   }
@@ -169,12 +162,25 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return parts.filter(Boolean).join("\n\n");
   }
 
+  function identityBlock(v) {
+    let template = read(DEVELOPER_IDENTITY);
+    if (!String(v.conversation_id ?? "").trim()) template = dropInner(template, "conversation_id");
+    return render(template, v, "developer-identity").trim();
+  }
+
   function conversationBlocks(v) {
     return joinBlocks([
-      block(DEVELOPER_IDENTITY, v, "developer-identity"),
+      identityBlock(v),
       block(DEVELOPER_DELIVERY, v, "developer-delivery"),
       block(DEVELOPER_CONVERSATION, v, "developer-conversation"),
     ]);
+  }
+
+  function relayLoopBlock(v) {
+    let template = read(RELAY_LOOP);
+    if (!String(v.loop_trigger ?? "").trim()) template = dropInner(template, "trigger");
+    if (!String(v.loop_round_id ?? "").trim()) template = dropInner(template, "loop_round_id");
+    return render(template, v, "relay-loop").trim();
   }
 
   function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }) {
@@ -182,7 +188,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     if (entry === "loop") {
       const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
       return joinBlocks([
-        block(RELAY_LOOP, v, "relay-loop"),
+        relayLoopBlock(v),
         block(DEVELOPER_LOOP_DELIVERY, v, "developer-loop-delivery"),
         block(DEVELOPER_DELIVERY, v, "developer-delivery"),
         task,
@@ -211,11 +217,18 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
-  function scheduled({ adapter, inbound, head = "", brief, full: _full = false }) {
+  function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }) {
     const v = values({ adapter, inbound });
-    v.head = String(head ?? "").trim();
+    v.task_kind = String(task_kind ?? "").trim();
+    v.schedule_name = String(schedule_name ?? "").trim();
+    v.schedule_at = String(schedule_at ?? "").trim();
+    v.schedule_late_seconds = String(schedule_late_seconds ?? "").trim();
     v.brief = String(brief ?? "").trim();
-    return render(read(SCHEDULED_FILE), v, "scheduled").trim();
+    let template = read(SCHEDULED_FILE);
+    if (!v.schedule_name) template = dropInner(template, "name");
+    if (!v.schedule_at) template = dropInner(template, "at");
+    if (!v.schedule_late_seconds) template = dropInner(template, "late");
+    return render(template, v, "scheduled").trim();
   }
 
   function restartPrompt() {

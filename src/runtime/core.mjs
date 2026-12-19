@@ -980,12 +980,13 @@ export function createCore({ adapter, config, deps = {} }) {
     return String(job.inbound?.text ?? "").trim();
   }
 
-  function relayHead(job) {
-    const fields = [`kind=${kindOf(job)}`];
-    if (job.inbound?.name) fields.push(`name=${job.inbound.name}`);
-    if (job.dueAt) fields.push(`at=${job.dueAt}`);
-    if (Number(job.lateMs) > 0) fields.push(`late=${Math.round(Number(job.lateMs) / 1000)}s`);
-    return `[relay] ${fields.join(" ")}`;
+  function scheduledFields(job) {
+    return {
+      task_kind: kindOf(job),
+      schedule_name: String(job.inbound?.name ?? "").trim(),
+      schedule_at: String(job.dueAt ?? "").trim(),
+      schedule_late_seconds: Number(job.lateMs) > 0 ? String(Math.round(Number(job.lateMs) / 1000)) : "",
+    };
   }
 
   function isScheduledLike(job) {
@@ -1006,7 +1007,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (job.loop.resume && !full) return prompts.turnMessage({ adapter, inbound });
       return prompts.loopRound({ ...base, loop: job.loop });
     }
-    if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
+    if (isScheduledLike(job)) return prompts.scheduled({ ...base, ...scheduledFields(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
       const notice = notices.get(job.noticeId);
       if (notice) return prompts.noticeReply({ ...base, notice });

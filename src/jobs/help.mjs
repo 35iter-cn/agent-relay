@@ -20,7 +20,7 @@ export const JOB_VERBS = [
     usage: "job restart <job-id> [what to change]",
     detail: [
       "stops the round, then starts a new one in the same agent session",
-      "default prompt: `The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.`, your words appended",
+      "default prompt: the built-in restart note (continue where it stopped, don't redo finished work, don't retry what failed), your words ahead of it when given",
       "only a running round; a finished one is refused (not-running). The reply lands in the original thread",
     ],
   },

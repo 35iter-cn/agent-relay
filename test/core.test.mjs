@@ -59,7 +59,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(promptsDir, { recursive: true });
   seedPromptTree(promptsDir, {
     message: "<message>\n  <sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n  </sender>\n  <ts>{{message_ts}}</ts>\n  <content>\n{{text}}\n  </content>\n  <attachments>\n{{attachments}}\n  </attachments>\n</message>\n\nCONV platform={{platform}}",
-    identity: "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}",
+    identity: "COMMON user={{text}} surface={{surface}} cli={{cli}}",
     notice: "NOTICE id={{notice_id}} user={{text}}",
     loopPromptBody: "LOOP {{loop_prompt}}",
   });
@@ -67,7 +67,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
-  writeFileSync(join(messagesDir, "reload.md"), '<relay_note kind="reload">RELOAD why={{reload_why}}previous={{reload_previous}}</relay_note>');
+  writeFileSync(join(messagesDir, "reload.md"), '<relay_note kind="reload">RELOAD idle={{reload_idle_minutes}}previous={{reload_previous}}</relay_note>');
   writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
   writeFileSync(join(messagesDir, "ask-unavailable.md"), '<relay_note kind="ask-unavailable">ASK-UNAVAILABLE</relay_note>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
@@ -4181,7 +4181,7 @@ test("TC-CV11 idle past the threshold reloads instead of resuming, and the first
   const prompt = sent()[0];
   assert.match(prompt, /COMMON/, "冷启动拿的是完整首轮 prompt");
   assert.match(prompt, /<relay_note kind="reload">/);
-  assert.match(prompt, /RELOAD why=这个会话空闲超过 30 分钟，previous=ses-old/, "note 说出为什么冷启动、丢掉的是哪个会话");
+  assert.match(prompt, /RELOAD idle=30previous=ses-old/, "note 带上 idle 分钟数与丢掉的会话句柄");
   assert.match(prompt, /半个多小时后回来了/);
   assert.notEqual(db.query("SELECT agent_session_id s FROM conversations").get().s, "ses-old", "库里换成了新会话的句柄");
 });
