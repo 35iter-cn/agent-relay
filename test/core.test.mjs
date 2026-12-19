@@ -3236,7 +3236,9 @@ test("TC-WK4 a wake aimed at a silent round becomes the round's main message in 
   const loopJobId = db.query("SELECT id FROM jobs").get().id;
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now());
   const roundId = db.query("SELECT id FROM loop_rounds").get().id;
-  const child = fakeRpcChild({ frames: [{ text: "补上的报告", stopReason: "stop" }] });
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "补上的报告", stopReason: "stop" }] });
   const seen = [];
   const { core } = harness({
     spawn: () => child,
