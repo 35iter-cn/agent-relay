@@ -206,7 +206,7 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
   }
 });
 
-test("TC-OS2 a prompt maps execution frames to one message_end carrying every text block", async () => {
+test("TC-OS2 a prompt maps each step to one message_end with the step's finish", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_2", "th-abc");
@@ -219,26 +219,30 @@ test("TC-OS2 a prompt maps execution frames to one message_end carrying every te
 
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_2" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", ordinal: 0, text: "partial" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", ordinal: 1, text: "final answer" } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", finish: "tool-calls" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", ordinal: 0, text: "final answer" } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", finish: "stop" } });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_2" } });
     await tick(40);
 
     const types = events.map((record) => record.type);
     assert.equal(types[0], "turn_waiting");
     assert.ok(types.includes("turn_start"));
-    assert.equal(types.filter((type) => type === "message_end").length, 1);
     assert.equal(types.at(-1), "agent_settled");
-    const end = events.find((record) => record.type === "message_end");
-    assert.equal(end.message.role, "assistant");
-    assert.equal(end.message.content[0].text, "partial\n\nfinal answer", "both blocks survive, joined in arrival order");
-    assert.equal(end.message.stopReason, "stop");
+    const ends = events.filter((record) => record.type === "message_end");
+    assert.equal(ends.length, 2, "one message_end per step, not one per execution");
+    assert.equal(ends[0].message.role, "assistant");
+    assert.equal(ends[0].message.content[0].text, "partial");
+    assert.equal(ends[0].message.stopReason, "toolUse", "tool-calls maps to toolUse");
+    assert.equal(ends[1].message.content[0].text, "final answer");
+    assert.equal(ends[1].message.stopReason, "stop");
   } finally {
     await manager.close();
     server.stop();
   }
 });
 
-test("TC-OS3 a replayed assistantMessageID emits no second message_end", async () => {
+test("TC-OS3 a replayed assistantMessageID emits no second message_end and no second agent_settled", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_3", "th-abc");
@@ -250,6 +254,7 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
     const replay = () => {
       server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_3" } });
       server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", ordinal: 0, text: "once" } });
+      server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", finish: "stop" } });
       server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_3" } });
     };
     replay();
@@ -259,6 +264,8 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
     const ends = events.filter((record) => record.type === "message_end");
     assert.equal(ends.length, 1, "the replay is dropped by assistantMessageID");
     assert.equal(ends[0].message.content[0].text, "once");
+    const settles = events.filter((record) => record.type === "agent_settled");
+    assert.equal(settles.length, 1, "the replay must not settle the turn a second time");
   } finally {
     await manager.close();
     server.stop();
@@ -294,7 +301,7 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
   }
 });
 
-test("TC-OS22 an answer, a background-result continuation and a confirmation all survive one execution", async () => {
+test("TC-OS22 an answer step and a background-result confirmation step each survive as their own message", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_22", "th-abc");
@@ -307,17 +314,20 @@ test("TC-OS22 an answer, a background-result continuation and a confirmation all
     await facade.prompt({ text: "回归范围是什么？" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_22" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", ordinal: 0, text: answer } });
-    // A tool call lands between the two blocks; it must not clear what accumulated.
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", finish: "stop" } });
     server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_22", id: "toolu_1", name: "bash" } });
     server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_22", id: "toolu_1" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", ordinal: 1, text: confirmation } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", ordinal: 0, text: confirmation } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", finish: "stop" } });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_22" } });
     await tick(40);
 
     const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 1, "one execution still posts one message");
-    assert.equal(ends[0].message.content[0].text, `${answer}\n\n${confirmation}`, "the answer and the confirmation both arrive");
+    assert.equal(ends.length, 2, "the answer and the confirmation are separate messages");
+    assert.equal(ends[0].message.content[0].text, answer, "the answer survives whole");
     assert.equal(ends[0].message.stopReason, "stop");
+    assert.equal(ends[1].message.content[0].text, confirmation);
+    assert.equal(ends[1].message.stopReason, "stop");
   } finally {
     await manager.close();
     server.stop();
@@ -335,14 +345,17 @@ test("TC-OS23 a replayed text block does not join twice into the answer", async 
     await facade.prompt({ text: "hello" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_23" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", ordinal: 0, text: "second block" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", finish: "stop" } });
+    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", ordinal: 0, text: "second block" } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", finish: "stop" } });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_23" } });
     await tick(40);
 
     const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 1);
-    assert.equal(ends[0].message.content[0].text, "first block\n\nsecond block", "the replayed block keeps its place, once");
+    assert.equal(ends.length, 2);
+    assert.equal(ends[0].message.content[0].text, "first block", "the replayed block keeps its place, once");
+    assert.equal(ends[1].message.content[0].text, "second block");
   } finally {
     await manager.close();
     server.stop();
@@ -361,6 +374,7 @@ test("TC-OS24 two text parts of one assistant message both survive", async () =>
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_24" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 0, text: "part one" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 1, text: "part two" } });
+    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", finish: "stop" } });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_24" } });
     await tick(40);
 

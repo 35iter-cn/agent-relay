@@ -55,15 +55,19 @@ documenting their commands.
 - **One prompt, one file.** `src/runtime/prompts.mjs` only assembles; a template used by more
   than one prompt lives in its own file.
 - **A rule the kernel can enforce belongs in code; a rule that needs a guess belongs in the
-  prompt.** `NOOP` is a loop-round rule only: a round body either contains the word or does
-  not, and one that does is dropped whole. Conversation-category replies are never filtered
-  on it.
+  prompt.** `NOOP` is a loop-round rule only: a round whose message is exactly `NOOP` after
+  trimming is dropped whole; the word anywhere else in a body is text. Conversation-category
+  replies are never filtered on it.
 - **Delivery has two categories, decided by `isConversationCategory` (`src/jobs/model.mjs`).**
   Conversation, scheduled, wake, and auto-wake turns share one policy: every answer segment and
   every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
-  once, and a restart resumes the turn. A loop round posts once at settle, drops narration,
-  and an empty round is quiet; the successor that resumes or restarts a loop round is a loop
-  round too. Kinds still differ in prompts, reload, and notices.
+  once, and a restart resumes the turn. A loop round drops narration and posts its first settle
+  message at once, to the loop group under the round title; later settle messages of the same
+  round reply into that message's thread; an empty or all-quiet round is quiet. A wake or
+  schedule aimed at a loop round follows the round's rules: it threads under the round's
+  message, or becomes the round's message when the round posted none, and never falls back to
+  the default channel. The successor that resumes or restarts a loop round is a loop round too.
+  Kinds still differ in prompts, reload, and notices.
 
 ## Tests
 

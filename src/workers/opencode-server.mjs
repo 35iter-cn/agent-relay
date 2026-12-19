@@ -54,6 +54,17 @@ const ACTIVITY_TYPES = new Set([
   "session.shell.ended",
 ]);
 
+const STEP_FINISH_REASONS = new Map([
+  ["tool-calls", "toolUse"],
+  ["stop", "stop"],
+  ["length", "length"],
+]);
+
+function stepStopReason(finish) {
+  const value = String(finish ?? "");
+  return STEP_FINISH_REASONS.get(value) ?? value;
+}
+
 /** `bin + cwd + bot` → one server. A daemon may run several bots on one binary. */
 const managers = new Map();
 
@@ -222,7 +233,7 @@ export function createOpencodeServerManager({
 
   function beginTurn(state, emitStart) {
     if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, texts: new Map(), messageId: null, seq: 0 };
+    if (!state.turn) state.turn = { started: false, settled: false, replayed: false, texts: new Map(), messageId: null, seq: 0 };
     state.executing = true;
     touch(state);
     if (!state.turn.started) {
@@ -232,13 +243,25 @@ export function createOpencodeServerManager({
   }
 
   /**
-   * One message_end per execution, carrying every non-empty `session.text.ended` block,
-   * joined in arrival order: an execution that answers first and confirms after a
-   * background result loses neither. Blocks accumulate under their own identity
+   * One message_end per assistant message: the step's non-empty `session.text.ended`
+   * blocks joined in arrival order, emitted when `session.step.ended` closes the step, or
+   * at execution end for whatever is still held. Blocks accumulate under their own identity
    * (assistantMessageID + ordinal — the block key in OpenCode's event schema), so a
    * replayed block updates in place instead of joining a second copy. The last block's
    * assistantMessageID remains the delivery dedupe key: a replay never emits a second frame.
    */
+  function flushMessages(state, turn, reason) {
+    const text = [...turn.texts.values()].join("\n\n");
+    turn.texts.clear();
+    if (!text) return true;
+    if (!remember(state, turn.messageId)) return false;
+    emitFor(state, {
+      type: "message_end",
+      message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
+    });
+    return true;
+  }
+
   function finishTurn(state, reason) {
     const turn = state.turn;
     state.turn = null;
@@ -251,18 +274,11 @@ export function createOpencodeServerManager({
       return;
     }
     turn.settled = true;
-    const text = [...turn.texts.values()].join("\n\n");
-    if (text) {
-      if (!remember(state, turn.messageId)) {
-        // A replay of an already-emitted message must not settle a newer turn either.
-        settleWaiters(state);
-        armIdle();
-        return;
-      }
-      emitFor(state, {
-        type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
-      });
+    if (turn.replayed || !flushMessages(state, turn, reason)) {
+      // A replay of an already-emitted message must not settle a newer turn either.
+      settleWaiters(state);
+      armIdle();
+      return;
     }
     emitFor(state, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
     settleWaiters(state);
@@ -293,6 +309,12 @@ export function createOpencodeServerManager({
         state.turn.texts.set(key, text);
         if (messageId) state.turn.messageId = messageId;
       }
+      touch(state, { activity: true });
+      return;
+    }
+    if (type === "session.step.ended") {
+      const turn = state.turn;
+      if (turn && !turn.settled && !flushMessages(state, turn, stepStopReason(data.finish))) turn.replayed = true;
       touch(state, { activity: true });
       return;
     }

@@ -1093,7 +1093,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function runTurn(job, entry) {
-    if (kindOf(job) === "loop" && !job.loop && job.targetRoundId != null) {
+    if (!job.loop && job.targetRoundId != null) {
       const loop = loopOfRound(job);
       if (loop) job.loop = { ...loop, resume: true };
     }
@@ -1290,6 +1290,85 @@ export function createCore({ adapter, config, deps = {} }) {
     }
   }
 
+  async function deliverRoundMessage(job, segment, run, roundState) {
+    const media = extractMedia(segment.text);
+    const text = media.text.trim();
+    const files = media.files;
+    if (isQuietBody(text) && !files.length) {
+      appendLog({ event: "answer-quiet", job: job.id, key: job.key, index: segment.index, chars: text.length });
+      return;
+    }
+    if (roundState.posted) {
+      const ctx = { channel: roundState.channel, replyTo: roundState.messageId, botId: botIdOfJob(job) };
+      try {
+        const sent = await adapter.reply(ctx, text);
+        roundState.sent = true;
+        if (files.length) await adapter.postMedia(ctx, files);
+        job.parts = [...(job.parts ?? []), { i: (job.parts ?? []).length, messageId: sent?.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
+        appendLog({ event: "answer-sent", job: job.id, key: job.key, index: segment.index, chars: text.length, parts: 1 });
+      } catch (error) {
+        run.undelivered.push(segment.text);
+        appendLog({ event: "answer-failed", job: job.id, key: job.key, index: segment.index, error: String(error?.message ?? error) });
+      }
+      return;
+    }
+    const loop = roundState.loop;
+    let notice = null;
+    for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
+      try {
+        notice = await notices.emit({
+          head: roundTitle(loop, loop.round),
+          text,
+          group: LOOP_GROUP,
+          botId: botIdOfJob(job),
+        });
+        break;
+      } catch (error) {
+        log("warn", "round-deliver", `attempt=${attempt}`, String(error?.message ?? error));
+        job.deliveryAttempts = attempt;
+        job.deliveryFailedAt = isoNow();
+        if (attempt < MAX_DELIVERY_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0));
+      }
+    }
+    if (!notice) {
+      run.undelivered.push(segment.text);
+      appendLog({ event: "answer-failed", job: job.id, key: job.key, index: segment.index, error: "notice-failed" });
+      return;
+    }
+    roundState.posted = true;
+    roundState.sent = true;
+    roundState.messageId = notice.messageId ? String(notice.messageId) : null;
+    roundState.channel = notice.channel ? String(notice.channel) : null;
+    job.noticeId = notice.id;
+    job.parts = [{ i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
+    const entry = state.convs[job.key];
+    if (entry) {
+      if (notice.messageId) entry.messageId = String(notice.messageId);
+      if (notice.channel) entry.channel = String(notice.channel);
+    }
+    if (db && notice.messageId && loop) {
+      attachRoundThread(db, { loopId: loop.id, round: loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
+    }
+    persistJob(job);
+    save();
+    if (files.length) {
+      const ctx = { channel: notice.channel ?? null, replyTo: notice.messageId ?? null, botId: botIdOfJob(job) };
+      try {
+        const posted = await adapter.postMedia(ctx, files);
+        job.parts = [...job.parts, { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: isoNow() }];
+        if (posted?.degraded) {
+          job.code = "E4001";
+          appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
+        }
+      } catch (error) {
+        log("warn", "round-media", job.id, String(error?.message ?? error));
+        job.code = "E4001";
+        appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
+      }
+    }
+    appendLog({ event: "answer-sent", job: job.id, key: job.key, index: segment.index, chars: text.length, parts: 1 });
+  }
+
   async function replyNow(job, text) {
     let failure = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
@@ -1394,7 +1473,8 @@ export function createCore({ adapter, config, deps = {} }) {
       job.loopRoundStatus = status;
     }
     save();
-    if (isConversationCategory(job)) await deliver(job);
+    if (roundTargetOf(job)) await settleRoundDelivery(job, delivered);
+    else if (isConversationCategory(job)) await deliver(job);
     else await deliverRound(job);
     await dropReceipts(job);
     if (kindOf(job) === "loop") await finishRound(job);
@@ -1965,7 +2045,14 @@ export function createCore({ adapter, config, deps = {} }) {
         });
       }
       const run = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
-      const deliverSegments = isConversationCategory(job);
+      const roundState = { loop: roundTargetOf(job), posted: false, sent: false, messageId: null, channel: null };
+      if (roundState.loop) {
+        const recorded = state.convs[key];
+        roundState.posted = Boolean(recorded?.messageId);
+        roundState.messageId = recorded?.messageId ? String(recorded.messageId) : null;
+        roundState.channel = recorded?.channel ? String(recorded.channel) : null;
+      }
+      const deliverSegments = isConversationCategory(job) && !roundState.loop;
       let settle;
       let settled = new Promise((resolve) => (settle = resolve));
       clearSyntheticBuffer(key);
@@ -2052,8 +2139,13 @@ export function createCore({ adapter, config, deps = {} }) {
           run.segments.push(segment);
           appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
           if (reason === "length") appendLog({ event: "answer-truncated", job: job.id, key: job.key, index: segment.index });
-          if (!deliverSegments) return;
-          run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
+          if (deliverSegments) {
+            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
+            return;
+          }
+          if (roundState.loop) {
+            run.sending = run.sending.then(() => deliverRoundMessage(job, segment, run, roundState));
+          }
         }
       };
       sessionJobHandlers.set(key, onJobEvent);
@@ -2178,14 +2270,16 @@ export function createCore({ adapter, config, deps = {} }) {
       }
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
+      const roundPosted = roundState.posted;
+      const roundSent = roundState.sent;
       if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
           return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
         }
         // What was already delivered is not followed by a code; a turn that produced
         // nothing at all ends with E3001 and keeps the reason in job.raw.
-        if (deliveredSegments) {
-          return applyWorkerResult(job, entry, inbound, { text: null, status: "failed", started, mode: "rpc", delivered: true });
+        if (deliveredSegments || roundSent) {
+          return applyWorkerResult(job, entry, inbound, { text: roundSent ? run.text : null, status: "failed", started, mode: "rpc", delivered: true });
         }
         return applyWorkerResult(job, entry, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
@@ -2210,6 +2304,7 @@ export function createCore({ adapter, config, deps = {} }) {
           mode: "rpc",
         });
       }
+      if (roundPosted) return applyWorkerResult(job, entry, inbound, { text: run.text, status: "answered", started, mode: "rpc", delivered: true });
       return applyWorkerResult(job, entry, inbound, { text: run.text, status: "answered", started, mode: "rpc" });
     })();
   }
@@ -2931,6 +3026,15 @@ export function createCore({ adapter, config, deps = {} }) {
   function scheduledTarget(job) {
     const entry = state.convs?.[job.key];
     const botId = job.inbound?.botId;
+    if (job.targetRoundId != null) {
+      return {
+        round: true,
+        key: job.key,
+        session: entry?.session ?? adapter.sessionFor(job.key, botId),
+        channel: entry?.channel ?? null,
+        thread: entry?.messageId ?? null,
+      };
+    }
     // The key maps to the very session the state recorded: this round continues that
     // conversation. A loop round's key maps elsewhere, so it opens its own thread.
     const sameSession = entry && (job.key === entry.session || adapter.sessionFor(job.key, botId) === entry.session);
@@ -3005,7 +3109,7 @@ export function createCore({ adapter, config, deps = {} }) {
         ...job.inbound,
         key: target.key,
         session: target.session,
-        channel: target.channel ?? job.inbound?.channel ?? null,
+        channel: target.round ? target.channel : target.channel ?? job.inbound?.channel ?? null,
         replyTo: target.thread,
       };
     }
@@ -3145,6 +3249,12 @@ export function createCore({ adapter, config, deps = {} }) {
     };
   }
 
+  function roundTargetOf(job) {
+    if (kindOf(job) === "loop") return job.loop ?? loopOfRound(job);
+    if (job.targetRoundId != null) return loopOfRound(job);
+    return null;
+  }
+
   function openRoundJob(loop) {
     const jobId = state.seen?.[loop.lastRunId];
     if (!jobId || jobId === "legacy") return null;
@@ -3222,13 +3332,51 @@ export function createCore({ adapter, config, deps = {} }) {
     return isQuietAnswer(body);
   }
 
-  // The quiet word is a loop-round rule only: a round body containing it anywhere is
-  // quiet in full. Conversation-category replies are never filtered on it. A blank body
-  // is not "quiet" here; isQuietBody's blank check drops empty rounds.
+  // The quiet word is a loop-round rule only: one message that is exactly this word,
+  // whitespace and markdown decoration aside, is quiet in full; the word anywhere else
+  // in a body is text. Conversation-category replies are never filtered on it. A blank
+  // body is not "quiet" here; isQuietBody's blank check drops empty rounds.
   function isQuietAnswer(text) {
     const body = String(text ?? "").trim();
     if (!body) return false;
-    return body.replace(QUIET_DECORATION, "").toUpperCase().includes(QUIET_WORD);
+    return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
+  }
+
+  async function settleRoundDelivery(job, delivered) {
+    if (delivered) {
+      if (job.status !== "failed") job.status = "done";
+      job.answer = undefined;
+      job.updatedAt = isoNow();
+      persistJob(job);
+      save();
+      return job.status;
+    }
+    const entry = state.convs[job.key];
+    const mainId = entry?.messageId ?? null;
+    if (!mainId) return deliverRound(job);
+    const answer = String(job.answer ?? "");
+    const media = extractMedia(answer);
+    const text = media.text.trim();
+    const files = media.files;
+    if (!text && !files.length) return deliverRound(job);
+    const ctx = { channel: entry.channel ?? null, replyTo: mainId, botId: botIdOfJob(job) };
+    let sent = null;
+    try {
+      if (text) sent = await adapter.reply(ctx, text);
+      if (files.length) await adapter.postMedia(ctx, files);
+      job.parts = [...(job.parts ?? []), { i: (job.parts ?? []).length, messageId: sent?.messageId ?? null, hash: hashOf(text || ""), sentAt: isoNow() }];
+      appendLog({ event: "answer-sent", job: job.id, key: job.key, index: job.parts.length, chars: text.length, parts: 1 });
+    } catch (error) {
+      log("warn", "round-thread", job.id, String(error?.message ?? error));
+      job.code = job.code ?? "E4001";
+      appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "thread", landed: sent ? "thread" : "none" });
+    }
+    if (job.status !== "failed") job.status = "done";
+    job.answer = undefined;
+    job.updatedAt = isoNow();
+    persistJob(job);
+    save();
+    return job.status;
   }
 
   async function deliverRound(job) {
@@ -3307,7 +3455,7 @@ export function createCore({ adapter, config, deps = {} }) {
   async function finishRound(job) {
     const loop = state.loops?.[job.loop?.id];
     const runId = roundKeyFor(job.loop.id, job.loop.round);
-    const messageId = job.parts?.[0]?.messageId ?? null;
+    const messageId = state.convs?.[job.key]?.messageId ?? job.parts?.[0]?.messageId ?? null;
     const roundOk = job.loopRoundStatus !== "failed";
     const noop = Boolean(job.noop);
     const delivered = job.status === "done" && !noop;
