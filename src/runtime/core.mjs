@@ -624,6 +624,12 @@ export function createCore({ adapter, config, deps = {} }) {
     };
     const next = createJob(state, inbound, isoNow);
     next.auto = "stall-restart";
+    const loop = kindOf(base) === "loop" ? loopOfRound(base) : null;
+    if (loop) {
+      next.kind = "loop";
+      next.loop = { ...loop, resume: true };
+      next.targetRoundId = base.targetRoundId ?? (db ? roundFor(db, loop.id, loop.round)?.id ?? null : null);
+    }
     state.jobs[next.id] = next;
     state.inbox.push(next.id);
     state.seen[inbound.dedupeId] = next.id;
@@ -996,7 +1002,10 @@ export function createCore({ adapter, config, deps = {} }) {
     // 冷启动的来由只活这一轮：说完就没了，不落在库的任何一列上。
     const reload = takeReload(entry);
     const base = { adapter, inbound, extra, soul, reload };
-    if (kindOf(job) === "loop" && job.loop) return prompts.loopRound({ ...base, loop: job.loop });
+    if (kindOf(job) === "loop" && job.loop) {
+      if (job.loop.resume && !full) return prompts.turnMessage({ adapter, inbound });
+      return prompts.loopRound({ ...base, loop: job.loop });
+    }
     if (isScheduledLike(job)) return prompts.scheduled({ ...base, head: relayHead(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
       const notice = notices.get(job.noticeId);
@@ -1084,6 +1093,10 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function runTurn(job, entry) {
+    if (kindOf(job) === "loop" && !job.loop && job.targetRoundId != null) {
+      const loop = loopOfRound(job);
+      if (loop) job.loop = { ...loop, resume: true };
+    }
     const inbound = runtimeInbound(job);
     const full = !sessionBound(entry);
     if (isScheduledLike(job) || kindOf(job) === "loop") {
@@ -3112,6 +3125,24 @@ export function createCore({ adapter, config, deps = {} }) {
     const at = Date.parse(loop.lastRunAt ?? "");
     if (!Number.isFinite(at)) return "这是第一轮。";
     return `${localStamp(at)} ${loop.lastOutcome ?? "-"}（${loop.lastRunId ?? "-"}）`;
+  }
+
+  function loopOfRound(job) {
+    if (job?.loop?.id) return job.loop;
+    const parsed = parseRoundKey(job?.key);
+    const loop = parsed ? state.loops?.[parsed.loopId] : null;
+    if (!loop) return null;
+    return {
+      id: loop.id,
+      title: loop.title ?? null,
+      round: parsed.round,
+      prompt: resolveLoopPrompt(loop).text ?? "",
+      promptFile: loop.promptFile ?? null,
+      last: loopLastLine(loop),
+      trigger: "resume",
+      lateMs: 0,
+      botId: job.inbound?.botId ?? loopBotId(loop),
+    };
   }
 
   function openRoundJob(loop) {
