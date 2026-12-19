@@ -56,12 +56,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return title && title !== id ? `${id} · ${title}` : id;
   }
 
-  function loopRoundLine(loop) {
-    const round = Number(loop?.round ?? 0);
-    const trigger = String(loop?.trigger ?? "").trim();
-    return `${round}${trigger ? `（${trigger}）` : ""}`;
-  }
-
   function threadRead(inbound) {
     const channel = String(inbound?.channel ?? "").trim();
     const thread = String(inbound?.replyTo ?? inbound?.thread ?? "").trim();
@@ -103,7 +97,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       notice_id: noticeIdForPrompt(notice?.id),
       loop_prompt: String(loop?.prompt ?? "").trim(),
       loop_label: loopLabel(loop),
-      loop_round: loopRoundLine(loop),
+      loop_round: String(Number(loop?.round ?? 0)),
+      loop_trigger: String(loop?.trigger ?? "").trim(),
       loop_last: String(loop?.last ?? "").trim() || "-",
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
       soul_name: String(soul?.name ?? "").trim(),
@@ -113,7 +108,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（已在环境里，schedule 无需再传目标）` : "",
       thread_read: threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),
       ...(extra ?? {}),
@@ -182,12 +176,19 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     ]);
   }
 
+  function relayLoopBlock(v) {
+    let template = read(RELAY_LOOP);
+    if (!String(v.loop_trigger ?? "").trim()) template = dropInner(template, "trigger");
+    if (!String(v.loop_round_id ?? "").trim()) template = dropInner(template, "loop_round_id");
+    return render(template, v, "relay-loop").trim();
+  }
+
   function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }) {
     const v = values({ adapter, inbound, notice, loop, soul, extra, reload });
     if (entry === "loop") {
       const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
       return joinBlocks([
-        block(RELAY_LOOP, v, "relay-loop"),
+        relayLoopBlock(v),
         block(DEVELOPER_LOOP_DELIVERY, v, "developer-loop-delivery"),
         block(DEVELOPER_DELIVERY, v, "developer-delivery"),
         task,
