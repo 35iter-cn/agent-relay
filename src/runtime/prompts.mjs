@@ -79,7 +79,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       platform: adapter.name,
       cli,
       config_dir: configDir,
-      surface: adapter?.surface ?? "本会话",
+      surface: adapter?.surface ?? "",
       self_username: inbound?.botId ?? "unknown",
       self_user_id: selfUserId,
       username,
