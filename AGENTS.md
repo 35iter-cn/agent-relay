@@ -61,9 +61,11 @@ documenting their commands.
 - **Delivery has two categories, decided by `isConversationCategory` (`src/jobs/model.mjs`).**
   Conversation, scheduled, wake, and auto-wake turns share one policy: every answer segment and
   every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
-  once, and a restart resumes the turn. A loop round posts once at settle, drops narration,
-  and an empty round is quiet; the successor that resumes or restarts a loop round is a loop
-  round too. Kinds still differ in prompts, reload, and notices.
+  once, and a restart resumes the turn. A loop round drops narration and posts its first settle
+  message at once, to the loop group under the round title; later settle messages of the same
+  round reply into that message's thread; an empty or all-quiet round is quiet. The successor
+  that resumes or restarts a loop round is a loop round too. Kinds still differ in prompts,
+  reload, and notices.
 
 ## Tests
 

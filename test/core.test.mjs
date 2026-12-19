@@ -1051,6 +1051,136 @@ test("TC-RS26 a resumed loop round whose closing message holds the quiet word po
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
+test("TC-LR32 a loop round posts its first settle message while the turn is still open", async () => {
+  const child = fakeRpcChild({ hold: true, answer: null });
+  const seen = [];
+  const { core } = harness({
+    state: loopRoundState(),
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text, options = {}) => {
+        seen.push({ kind: "notice", text, group: options.group ?? null });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  const job = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
+  assert.ok(job, "the round got its boot-resume successor");
+  child.stdout.emit("data", `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "第一条结论" }], stopReason: "stop" } })}\n`);
+  await tick();
+  assert.equal(job.status, "running", "the message posts before agent_settled: the turn is still open");
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.group]), [["notice", "loop-slack-1 · 第 1 轮\n第一条结论", "loop"]]);
+  child.settle();
+  await tick();
+  await tick();
+  assert.equal(job.status, "done");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+});
+
+test("TC-LR33 later settle messages of a loop round reply into the first message's thread", async () => {
+  const child = fakeRpcChild({ frames: [{ text: "主报告", stopReason: "stop" }, { text: "补充一句", stopReason: "stop" }] });
+  const seen = [];
+  const { core } = harness({
+    state: loopRoundState(),
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · 第 1 轮\n主报告"], ["reply", "补充一句"]]);
+  const reply = seen.find((item) => item.kind === "reply");
+  assert.equal(reply.replyTo, "n-1", "the reply threads under the round's first message");
+  assert.equal(reply.channel, "CLOOP");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+});
+
+test("TC-LR34 a quiet first message posts nothing; the next one becomes the round's main message", async () => {
+  const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }, { text: "轮次报告", stopReason: "stop" }] });
+  const { core, replies } = harness({
+    state: loopRoundState(),
+    spawn: () => child,
+    adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(replies.map((reply) => [reply.key, reply.text]), [["notice", "loop-slack-1 · 第 1 轮\n轮次报告"]], "only the non-quiet message posts, as the round's main message");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+});
+
+test("TC-LR35 a loop round whose every settle message is exactly NOOP stays quiet", async () => {
+  const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }, { text: "  `noop`  ", stopReason: "stop" }] });
+  const { core, replies } = harness({
+    state: loopRoundState(),
+    spawn: () => child,
+    adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(replies, [], "every message quiet: the round posts nothing");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "noop");
+});
+
+test("TC-LR36 a round that already has its main message threads new settle messages into it", async () => {
+  const state = loopRoundState();
+  state.convs["loop-slack-1-r1"].messageId = "n-old";
+  state.convs["loop-slack-1-r1"].channel = "CLOOP";
+  const child = fakeRpcChild({ frames: [{ text: "补充", stopReason: "stop" }] });
+  const seen = [];
+  const { core } = harness({
+    state,
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo]), [["reply", "补充", "n-old"]], "no new main message: the round already posted one");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+  assert.equal(core.state.loops["loop-slack-1"].lastMessageId, "n-old");
+});
+
 test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
   let spawned = 0;
   const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
