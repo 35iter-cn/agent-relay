@@ -152,7 +152,7 @@ test("TC-LC4 the loop ceiling is enforced before dispatch", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("TC-LC5 list sorts by id, marks overdue loops and hides deleted ones unless --all", () => {
+test("TC-LC5 list sorts by id, marks overdue loops and hides a leftover deleted row", () => {
   const config = makeConfig();
   const stale = new Date(Date.now() - 40 * 60_000).toISOString();
   seed(config, {
@@ -167,7 +167,6 @@ test("TC-LC5 list sorts by id, marks overdue loops and hides deleted ones unless
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^loop-slack-1\tarmed\tcron \*\/30 \* \* \* \*\t.*overdue \d+m\tok\t\S+\/prompts\/loops\/loop-slack-1\/prompt\.md$/);
   assert.match(lines[1], /cron 0 13 \* \* \*/);
-  assert.equal(listLoopRows(config, { all: true, loops: DAEMON.get(config) }).length, 3);
 });
 
 test("TC-LC6 log and show-run read the round history, and show prints the definition", async () => {
@@ -406,7 +405,9 @@ test("TC-LC16 loop list prints the daemon's loops, and no daemon is pending — 
   assert.equal(listed.code, 0);
   assert.match(listed.out, /^loop-slack-1\tarmed\t/);
   assert.doesNotMatch(listed.out, /loop-slack-2/);
-  assert.match((await run(["list", "--all"], config)).out, /loop-slack-2/);
+  const all = await run(["list", "--all"], config);
+  assert.equal(all.code, 3);
+  assert.match(all.out, /refused: all-flag-removed/);
 
   const pending = await run(["list"], config, [], {}, { answer: async () => ({ delivered: false }) });
   assert.equal(pending.code, 1);
