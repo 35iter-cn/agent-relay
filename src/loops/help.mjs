@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { LOOP_DOC, configDirOf } from "../config.mjs";
 import { renderHelp } from "../help.mjs";
 
-const PROMPT_DIR = "~/.config/agent-relay/prompts/loops/<id>/prompt.md";
+const PROMPT_DIR = "<configDir>/prompts/loops/<id>/prompt.md";
 
 export const LOOP_VERBS = [
   {
@@ -31,8 +31,8 @@ export const LOOP_VERBS = [
   },
   {
     verb: "list",
-    usage: "loop list [--all]",
-    detail: ["--all keeps the deleted and paused ones too"],
+    usage: "loop list",
+    detail: ["every loop, armed and paused"],
     example: "agent-relay loop list",
   },
   { verb: "show", usage: "loop show <id>", detail: ["definition, state, next due point and the last round"], example: "agent-relay loop show intake-slack" },
@@ -81,8 +81,8 @@ const SECTIONS = [
   {
     heading: "flow",
     lines: [
-      "mkdir -p ~/.config/agent-relay/prompts/loops/intake-slack",
-      "$EDITOR ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md    # read prompt: first",
+      "mkdir -p <configDir>/prompts/loops/intake-slack",
+      "$EDITOR <configDir>/prompts/loops/intake-slack/prompt.md    # read prompt: first",
       'agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5"',
       "agent-relay loop run intake-slack        # prove one round before trusting the schedule",
       "agent-relay loop log intake-slack        # then read what it actually said",
@@ -129,5 +129,5 @@ const SUMMARY = [
 
 export function loopHelp() {
   const sections = SECTIONS.map((section) => (typeof section.lines === "function" ? { ...section, lines: section.lines() } : section));
-  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections });
+  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections }).replaceAll("<configDir>", configDirOf());
 }

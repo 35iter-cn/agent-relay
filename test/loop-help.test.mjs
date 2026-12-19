@@ -136,3 +136,20 @@ test("TC-LH9 the prompt section points at the shipped loop doc and says whether 
     else process.env.AGENT_RELAY_CONFIG_DIR = env;
   }
 });
+
+test("TC-LH10 every path on the page is the real config dir, and --all is gone", async () => {
+  const config = makeConfig();
+  const env = process.env.AGENT_RELAY_CONFIG_DIR;
+  process.env.AGENT_RELAY_CONFIG_DIR = config.configDir;
+  try {
+    const { out } = await run(["--help"], config);
+    assert.doesNotMatch(out, /~\/\.config\/agent-relay|<configDir>/);
+    assert.ok(out.includes(`the prompt is ${config.configDir}/prompts/loops/<id>/prompt.md`));
+    assert.ok(out.includes(`mkdir -p ${config.configDir}/prompts/loops/intake-slack`));
+    assert.ok(out.includes(`local rules: ${config.configDir}/prompts/loops/README.md`));
+    assert.doesNotMatch(out, /loop list \[--all\]|--all keeps/);
+  } finally {
+    if (env === undefined) delete process.env.AGENT_RELAY_CONFIG_DIR;
+    else process.env.AGENT_RELAY_CONFIG_DIR = env;
+  }
+});

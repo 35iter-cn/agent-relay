@@ -58,7 +58,6 @@ export const FAMILIES = {
       ["--bot <id>", "the bot that runs and posts this loop"],
       ["--cron <expr>", "five fields: min hour dom mon dow"],
       ["--title <text>", "the name in each message header"],
-      ["--all", "keep the deleted loops in the list too"],
       ["--limit <n>", "how many rounds to print"],
       ["--every <dur>", "removed: a loop needs a cron expression"],
       ["--at <iso>", "removed: a loop needs a cron expression"],
@@ -67,6 +66,7 @@ export const FAMILIES = {
       ["--prompt-file <path>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
       ["--prompt <text>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
       ["--allow-inline", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
+      ["--all", "removed: list already shows every loop; a deleted loop is gone"],
     ],
   },
   restart: {

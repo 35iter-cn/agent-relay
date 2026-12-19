@@ -261,10 +261,10 @@ export function unknownBotProblem(config, botId) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config, { all = false, nowMs = Date.now(), loops = {} } = {}) {
+export function listLoopRows(config, { nowMs = Date.now(), loops = {} } = {}) {
   const rows = [];
   for (const loop of Object.values(loops ?? {})) {
-    if (!all && loop.state === "deleted") continue;
+    if (loop.state === "deleted") continue;
     const due = loopDueAt(loop);
     rows.push({
       id: loop.id,
@@ -900,7 +900,11 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
   const loops = await requireLoops(config, dispatch);
   if (!loops) return;
   if (verb === "list") {
-    const rows = listLoopRows(config, { all: Boolean(flags.all), loops });
+    if (flags.all !== undefined) {
+      refuse("all-flag-removed");
+      return;
+    }
+    const rows = listLoopRows(config, { loops });
     const lines = formatLoopRows(rows);
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
