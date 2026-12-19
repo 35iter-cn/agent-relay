@@ -1036,7 +1036,7 @@ test("TC-RS25 a restart resumes an interrupted loop round as a loop round: closi
   }
 });
 
-test("TC-RS26 a resumed loop round whose closing message holds the quiet word posts nothing", async () => {
+test("TC-RS26 a resumed loop round whose closing message holds the quiet word posts it as text", async () => {
   const child = fakeRpcChild({ frames: [{ text: "没有新版本。NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({
     state: loopRoundState(),
@@ -1047,8 +1047,8 @@ test("TC-RS26 a resumed loop round whose closing message holds the quiet word po
   assert.equal(await core.recover(), 2);
   await tick();
   await tick();
-  assert.deepEqual(replies, [], "the quiet word silences the resumed round like any loop round");
-  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "noop");
+  assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · 第 1 轮\n没有新版本。NOOP"], "only an exact NOOP is quiet; the word inside a body is text");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
 test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
