@@ -59,7 +59,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(promptsDir, { recursive: true });
   seedPromptTree(promptsDir, {
     message: "<message>\n  <sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n  </sender>\n  <ts>{{message_ts}}</ts>\n  <content>\n{{text}}\n  </content>\n  <attachments>\n{{attachments}}\n  </attachments>\n</message>\n\nCONV platform={{platform}}",
-    identity: "COMMON user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}",
+    identity: "COMMON user={{text}} surface={{surface}} cli={{cli}}",
     notice: "NOTICE id={{notice_id}} user={{text}}",
     loopPromptBody: "LOOP {{loop_prompt}}",
   });

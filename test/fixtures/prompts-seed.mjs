@@ -4,7 +4,7 @@ import { join } from "node:path";
 /** Minimal prompt tree matching src/prompts after the XML rename. */
 export function seedPromptTree(promptsDir, {
   message = "<message>\n  <sender>\nusername: {{username}}\nuser_id: {{user_id}}\nuser_type: {{user_type}}\n  </sender>\n  <ts>{{message_ts}}</ts>\n  <content>\n{{text}}\n  </content>\n</message>\n\nCONV platform={{platform}}",
-  identity = "IDENTITY user={{text}} surface={{surface}} cli={{cli}}{{schedule_hint}}",
+  identity = "IDENTITY user={{text}} surface={{surface}} cli={{cli}}",
   delivery = "DELIVERY",
   conversation = "CONVERSATION",
   notice = "NOTICE id={{notice_id}} user={{text}}",

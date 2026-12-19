@@ -113,7 +113,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
-      schedule_hint: extra?.conversation_id ? `\n- conversation id：${extra.conversation_id}（已在环境里，schedule 无需再传目标）` : "",
       round_hint: extra?.loop_round_id ? `\nloop round id: ${extra.loop_round_id}（已在环境里，schedule 无需再传目标）` : "",
       thread_read: threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),
@@ -169,9 +168,15 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     return parts.filter(Boolean).join("\n\n");
   }
 
+  function identityBlock(v) {
+    let template = read(DEVELOPER_IDENTITY);
+    if (!String(v.conversation_id ?? "").trim()) template = dropInner(template, "conversation_id");
+    return render(template, v, "developer-identity").trim();
+  }
+
   function conversationBlocks(v) {
     return joinBlocks([
-      block(DEVELOPER_IDENTITY, v, "developer-identity"),
+      identityBlock(v),
       block(DEVELOPER_DELIVERY, v, "developer-delivery"),
       block(DEVELOPER_CONVERSATION, v, "developer-conversation"),
     ]);

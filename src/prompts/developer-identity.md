@@ -4,7 +4,8 @@
 本轮所属：
 - workspace：{{workspace}}
 - channel：{{channel}}
-- thread：{{thread}}{{schedule_hint}}
+- thread：{{thread}}
+<conversation_id>- conversation id：{{conversation_id}}（已在环境里，schedule 无需再传目标）</conversation_id>
 
 你在平台的身份（这是你自己，不是本条消息的发送者）：
 - username：{{self_username}}
