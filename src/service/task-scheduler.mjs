@@ -1,9 +1,29 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { RESTART_EXIT_CODE } from "../shared/limits.mjs";
 import { selfCommand } from "../shared/self.mjs";
 import { runCommand } from "./exec.mjs";
 
 export const TASK_NAME = "agent-relay";
+const DEFAULT_COMSPEC = "C:\\Windows\\System32\\cmd.exe";
+
+export const WRAPPER_NAME = "agent-relay-task.cmd";
+
+function batchQuote(value) {
+  return `"${String(value ?? "").replace(/%/g, "%%")}"`;
+}
+
+export function wrapperScript({ execPath, cliPath }) {
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    ":serve",
+    `${batchQuote(execPath)} ${batchQuote(cliPath)} serve`,
+    `if %ERRORLEVEL%==${RESTART_EXIT_CODE} goto serve`,
+    "exit /b %ERRORLEVEL%",
+    "",
+  ].join("\r\n");
+}
 
 /**
  * The scheduled task. Without admin rights the only trigger a standard user may register is
@@ -12,17 +32,19 @@ export const TASK_NAME = "agent-relay";
  * `BootTrigger` with the dynamically resolved user and `S4U`: Windows creates a token for
  * that user at boot without storing a password and without an interactive logon, at the
  * cost of no network credentials for remote Windows-auth resources. `RestartOnFailure`
- * pulls the daemon back after it exits 75 (a plain exit 0 is not pulled up). The file is
- * written UTF-16LE + BOM to match the declaration schtasks expects.
+ * only covers a task that fails to launch, never a process exit code, so the action runs
+ * `wrapperScript`: it starts `serve` again whenever the daemon exits 75. `schtasks /End`
+ * ends only the wrapper and leaves the daemon running, so `stop` kills the wrapper's whole
+ * tree first. The file is written UTF-16LE + BOM to match the declaration schtasks expects.
  */
 function xmlEscape(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function taskXml({ execPath, cliPath, user, boot = false }) {
+export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = false }) {
   const userXml = xmlEscape(user);
-  const execXml = xmlEscape(execPath);
-  const argsXml = xmlEscape(`${cliPath} serve`);
+  const execXml = xmlEscape(comspec);
+  const argsXml = xmlEscape(`/d /c "${wrapperPath}"`);
   const triggers = boot
     ? [
         "    <BootTrigger>",
@@ -105,7 +127,10 @@ async function isElevated(run) {
 
 export function taskSchedulerAdapter(config, deps = {}) {
   const xmlPath = deps.xmlPath ?? join(config.configDir, "agent-relay-task.xml");
-  const user = deps.user ?? currentUser(deps.env ?? process.env);
+  const wrapperPath = deps.wrapperPath ?? join(config.configDir, WRAPPER_NAME);
+  const env = deps.env ?? process.env;
+  const user = deps.user ?? currentUser(env);
+  const comspec = env.ComSpec || env.COMSPEC || DEFAULT_COMSPEC;
   const self = deps.selfCommand ?? selfCommand;
   const run = deps.run ?? runCommand;
   const exists = deps.exists ?? existsSync;
@@ -132,6 +157,13 @@ export function taskSchedulerAdapter(config, deps = {}) {
       return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /Run: ${res.stderr.trim() || res.code}` };
     },
     async stop() {
+      await run([
+        "powershell",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*${WRAPPER_NAME}*' } | ForEach-Object { taskkill /F /T /PID $_.ProcessId }`,
+      ]);
       const res = await schtasks("/End", "/TN", TASK_NAME);
       return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /End: ${res.stderr.trim() || res.code}` };
     },
@@ -139,7 +171,8 @@ export function taskSchedulerAdapter(config, deps = {}) {
       const [execPath, cliPath] = self();
       const admin = typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
       mkdir(config.configDir, { recursive: true });
-      write(xmlPath, taskXmlBytes(taskXml({ execPath, cliPath, user, boot: admin })));
+      write(wrapperPath, wrapperScript({ execPath, cliPath }));
+      write(xmlPath, taskXmlBytes(taskXml({ wrapperPath, comspec, user, boot: admin })));
       const res = await schtasks("/Create", "/TN", TASK_NAME, "/XML", xmlPath, "/F");
       if (res.code !== 0) return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
       return { ok: true, boot: Boolean(admin), user, startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}` };
@@ -147,6 +180,7 @@ export function taskSchedulerAdapter(config, deps = {}) {
     async uninstall() {
       const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");
       remove(xmlPath, { force: true });
+      remove(wrapperPath, { force: true });
       // /Delete on a task that was never registered is not an error worth reporting.
       return res.code === 0 || /cannot find/i.test(res.stderr) ? { ok: true } : { ok: false, error: `schtasks /Delete: ${res.stderr.trim() || res.code}` };
     },

@@ -52,8 +52,8 @@ export const RESTART_SETTLE_MS = 15_000;
 /**
  * The one cross-platform restart contract: a daemon that was asked to restart exits
  * with this code once it has flushed. systemd's Restart=always, launchd's KeepAlive
- * and Task Scheduler's restart-on-failure all pull it back up; a plain exit 0 is not
- * pulled up by Task Scheduler, which is why `down` without a supervisor exits 0.
+ * and the Windows task's wrapper loop all pull it back up; the wrapper ends on any
+ * other code, which is why `down` without a supervisor exits 0.
  */
 export const RESTART_EXIT_CODE = 75;
 /** The stopping daemon waits this long before exiting, so the request's receipt lands. */
