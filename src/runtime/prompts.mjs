@@ -153,7 +153,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   function reloadBlock(v) {
     if (!String(v.reload_reason ?? "").trim()) return "";
     let template = read(join(MESSAGES_DIR, "reload.md"));
-    if (!String(v.reload_idle_minutes ?? "").trim()) template = dropInner(template, "idle");
+    if (!String(v.reload_idle_minutes ?? "").trim()) template = template.replace(/<idle>[\s\S]*?<\/idle>/, "");
     if (!String(v.reload_previous ?? "").trim()) template = dropInner(template, "previous");
     return render(template, v, "reload").trim();
   }

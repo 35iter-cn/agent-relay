@@ -417,7 +417,7 @@ test("TC-P27 conversation keeps the conversation-id line and the reload note bra
   assert.match(idle, /<relay_note kind="reload">\n<idle>这个会话空闲超过 30 分钟，<\/idle>旧上下文已经丢弃，你现在是一个新建的会话。\n<previous>上一个 harness 会话是 ses-old，它不在这份上下文里。<\/previous>/);
 
   const manual = render("slack", "conversation", { reload: { reason: "reset", previous: "ses-old" } });
-  assert.match(manual, /<relay_note kind="reload">旧上下文已经丢弃，你现在是一个新建的会话。\n<previous>上一个 harness 会话是 ses-old/);
+  assert.match(manual, /<relay_note kind="reload">\n旧上下文已经丢弃，你现在是一个新建的会话。\n<previous>上一个 harness 会话是 ses-old/);
   assert.doesNotMatch(manual, /<idle>/);
 
   const noPrev = render("slack", "conversation", { reload: { reason: "idle", previous: null } });
