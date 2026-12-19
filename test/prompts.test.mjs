@@ -404,3 +404,52 @@ test("TC-P26 sender identity is filled from each real author, never hardcoded", 
   assert.doesNotMatch(bob, /Alice|U-ALICE/);
   assert.doesNotMatch(alice + bob, /Hao|U-HAO/);
 });
+
+test("TC-P27 conversation keeps the conversation-id line and the reload note branches", () => {
+  const withId = render("slack", "conversation", { extra: { conversation_id: "conv-7" } });
+  assert.match(withId, /- thread：\n<conversation_id>- conversation id：conv-7（已在环境里，schedule 无需再传目标）<\/conversation_id>/);
+
+  const withoutId = render("slack", "conversation");
+  assert.match(withoutId, /- thread：\n\n你在平台的身份/);
+  assert.doesNotMatch(withoutId, /conversation id/);
+
+  const idle = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
+  assert.match(idle, /<relay_note kind="reload">\n<idle>这个会话空闲超过 30 分钟，<\/idle>旧上下文已经丢弃，你现在是一个新建的会话。\n<previous>上一个 harness 会话是 ses-old，它不在这份上下文里。<\/previous>/);
+
+  const manual = render("slack", "conversation", { reload: { reason: "reset", previous: "ses-old" } });
+  assert.match(manual, /<relay_note kind="reload">旧上下文已经丢弃，你现在是一个新建的会话。\n<previous>上一个 harness 会话是 ses-old/);
+  assert.doesNotMatch(manual, /<idle>/);
+
+  const noPrev = render("slack", "conversation", { reload: { reason: "idle", previous: null } });
+  assert.match(noPrev, /<relay_note kind="reload">\n<idle>这个会话空闲超过 30 分钟，<\/idle>旧上下文已经丢弃/);
+  assert.doesNotMatch(noPrev, /<previous>/);
+  assert.match(noPrev, /不要假设你记得之前的讨论/);
+});
+
+test("TC-P28 loop round line keeps trigger and round id as tags, dropped when empty", () => {
+  const plain = render("slack", "loop");
+  assert.match(plain, /round: 3\nlast: -/);
+  assert.doesNotMatch(plain, /<trigger>|<loop_round_id>/);
+
+  const triggered = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", trigger: "tick" } });
+  assert.match(triggered, /round: 3<trigger>（tick）<\/trigger>/);
+
+  const withRoundId = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY" }, extra: { loop_round_id: "9" } });
+  assert.match(withRoundId, /round: 3\n<loop_round_id>loop round id: 9（已在环境里，schedule 无需再传目标）<\/loop_round_id>\nlast: -/);
+
+  const both = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", trigger: "manual" }, extra: { loop_round_id: "9" } });
+  assert.match(both, /round: 3<trigger>（manual）<\/trigger>\n<loop_round_id>loop round id: 9（已在环境里，schedule 无需再传目标）<\/loop_round_id>/);
+});
+
+test("TC-P29 scheduled and wake render the relay_task with kind, name, at, late", () => {
+  const prompts = builtin();
+  const base = { platform: "slack", adapter, inbound: { ...inbound, text: "查一下" } };
+  const full = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", schedule_at: "2026-12-20T09:00:00+08:00", schedule_late_seconds: "3", brief: "查一下" });
+  assert.equal(full, `<relay_task kind="scheduled">\n<name>vps</name>\n<at>2026-12-20T09:00:00+08:00</at>\n<late>3s</late>\n\n查一下\n</relay_task>`);
+
+  const bare = prompts.scheduled({ ...base, task_kind: "scheduled", brief: "查一下" });
+  assert.equal(bare, `<relay_task kind="scheduled">\n\n查一下\n</relay_task>`);
+
+  const wake = prompts.scheduled({ ...base, task_kind: "wake", schedule_name: "watcher", brief: "醒一下" });
+  assert.equal(wake, `<relay_task kind="wake">\n<name>watcher</name>\n\n醒一下\n</relay_task>`);
+});
