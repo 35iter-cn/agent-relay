@@ -42,7 +42,7 @@ import { declaredTimeoutMs, headOfArgs, readSessionSignal, TOOL_GRACE_MS } from 
 import { nextAction } from "../jobs/next-action.mjs";
 import { createStateStore } from "../state/store.mjs";
 import { openStateDb } from "../state/db.mjs";
-import { attachRoundThread, consumeSteers, ensureLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
+import { attachRoundThread, consumeSteers, ensureLoop, purgeLoop, rememberConversation, rememberRound, saveJob, saveLoop, setAgentSession, setRoundAgentSession, touchLoop } from "../state/write.mjs";
 import { addressKey, addressOfJob } from "../state/address.mjs";
 import { addressBusy, conversationById, conversationIdForKey, lastTurnEndedAt, parseRoundKey, pendingSteers, queuedJobs, roundById, roundFor } from "../state/queries.mjs";
 import {
@@ -65,11 +65,11 @@ import { createNoticeService } from "../notices/service.mjs";
 import { resolveNoticeTarget } from "../notices/target.mjs";
 import { messageText, replyText } from "./replies.mjs";
 import { createPrompts } from "./prompts.mjs";
-import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
+import { activeLoopCount, canonicalPromptPath, createLoop, isLoopId, loopBotId, loopDir, normalizeLoopTitle, validateBotId, validateLoopPrompt, validateLoopTitle, validateSchedule } from "../loops/model.mjs";
 import { resolveLoopPrompt } from "../loops/prompt.mjs";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../loops/schedule.mjs";
 import { roundKeyFor, roundTitle, truncateOutput } from "../loops/round.mjs";
-import { appendRound, findRound, listRounds, pruneHistory } from "../loops/history.mjs";
+import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory } from "../loops/history.mjs";
 
 const RUNAWAY_PER_HOUR = 12;
 /** Re-exported for the tests that pin the worker idle policy; the values live in limits. */
@@ -2810,6 +2810,10 @@ export function createCore({ adapter, config, deps = {} }) {
   async function recover() {
     migrateScheduledPrompts();
     let touched = 0;
+    for (const loop of Object.values(state.loops ?? {})) {
+      if (loop?.state !== "deleted" || loopBusy(loop.id)) continue;
+      purgeLoopEverywhere(loop.id);
+    }
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set();
     /** Jobs cut down by this boot: resume with `<relay_note kind="restart">`, no interrupt notice. */
@@ -3241,8 +3245,9 @@ export function createCore({ adapter, config, deps = {} }) {
       id: loop.id,
       title: loop.title ?? null,
       round: parsed.round,
-      prompt: resolveLoopPrompt(loop).text ?? "",
-      promptFile: loop.promptFile ?? null,
+      prompt: resolveLoopPrompt(canonicalPromptPath(config.configDir, loop.id)).text ?? "",
+      promptFile: canonicalPromptPath(config.configDir, loop.id),
+      dir: loopDir(config.configDir, loop.id),
       last: loopLastLine(loop),
       trigger: "resume",
       lateMs: 0,
@@ -3263,13 +3268,43 @@ export function createCore({ adapter, config, deps = {} }) {
     return job && !isFinished(job) ? job : null;
   }
 
+  function roundJobIdsOf(loopId) {
+    const pattern = new RegExp(`^${loopId}-r\\d+$`);
+    return Object.keys(state.jobs ?? {}).filter((id) => pattern.test(String(state.jobs[id]?.key ?? "")));
+  }
+
+  function loopBusy(loopId) {
+    return roundJobIdsOf(loopId).some((id) => !isFinished(state.jobs[id]));
+  }
+
+  function purgeLoopEverywhere(loopId) {
+    const pattern = new RegExp(`^${loopId}-r\\d+$`);
+    const jobIds = new Set(roundJobIdsOf(loopId));
+    for (const id of jobIds) delete state.jobs[id];
+    for (const [key, value] of Object.entries(state.seen ?? {})) {
+      if (pattern.test(key) || jobIds.has(value)) delete state.seen[key];
+    }
+    for (const key of Object.keys(state.convs ?? {})) {
+      if (pattern.test(key)) delete state.convs[key];
+    }
+    state.inbox = (state.inbox ?? []).filter((id) => !jobIds.has(id));
+    delete state.loops[loopId];
+    if (db) purgeLoop(db, loopId, [...jobIds]);
+    try {
+      unlinkSync(loopHistoryFile(loopHistoryDir, loopId));
+    } catch {}
+    save();
+    appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.size });
+  }
+
   async function runLoopRound(loop, { trigger = "tick" } = {}) {
     const at = now();
     const round = Number(loop.lastRound ?? 0) + 1;
     const runId = roundKeyFor(loop.id, round);
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, at);
-    const source = resolveLoopPrompt(loop);
+    const promptFile = canonicalPromptPath(config.configDir, loop.id);
+    const source = resolveLoopPrompt(promptFile);
     const ownerBot = loopBotId(loop);
     const job = acceptJob({
       key: runId,
@@ -3293,7 +3328,8 @@ export function createCore({ adapter, config, deps = {} }) {
       title: loop.title ?? null,
       round,
       prompt: source.text ?? "",
-      promptFile: loop.promptFile ?? null,
+      promptFile,
+      dir: loopDir(config.configDir, loop.id),
       last: loopLastLine(loop),
       trigger,
       lateMs,
@@ -3319,7 +3355,7 @@ export function createCore({ adapter, config, deps = {} }) {
       job.updatedAt = isoNow();
       persistJob(job);
       save();
-      appendLog({ event: "prompt-source", loop: loop.id, runId, error: source.error, path: loop.promptFile ?? null });
+      appendLog({ event: "prompt-source", loop: loop.id, runId, error: source.error, path: promptFile });
       await finishRound(job);
       return job;
     }
@@ -3674,12 +3710,10 @@ export function createCore({ adapter, config, deps = {} }) {
     if (op === "loop-create") {
       const id = String(command.id ?? "");
       if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
-      const promptFile = String(command.promptFile ?? "").trim();
-      const allowInline = Boolean(command.promptInline);
       const refused =
         validateSchedule({ cron: command.cron }) ??
         validateLoopTitle(command.title) ??
-        validateLoopPromptSource({ id, prompt: command.prompt, promptFile, configDir: config.configDir, allowInline });
+        validateLoopPrompt({ id, configDir: config.configDir });
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
@@ -3688,9 +3722,7 @@ export function createCore({ adapter, config, deps = {} }) {
       if (botRefused) return { op, refused: botRefused };
       const created = createLoop({
         id,
-        prompt: command.prompt,
-        promptFile,
-        promptInline: allowInline,
+        configDir: config.configDir,
         cron: command.cron ?? null,
         title: command.title ?? null,
         botId,
@@ -3712,9 +3744,14 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     const loop = loops[command.id];
     if (!loop) return { op, refused: "not-found" };
+    if (op === "loop-delete") {
+      if (loopBusy(loop.id)) return { op, refused: "busy" };
+      purgeLoopEverywhere(loop.id);
+      return { op, id: loop.id, deleted: true };
+    }
     if (op === "loop-state") {
       const next = String(command.state ?? "");
-      if (!["armed", "paused", "deleted"].includes(next)) return { op, refused: "bad-state" };
+      if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next;
       if (next === "armed") loop.failStreak = 0;
       if (db) saveLoop(db, loop, now());
@@ -3727,21 +3764,6 @@ export function createCore({ adapter, config, deps = {} }) {
         if (refused) return { op, refused };
         loop.cron = command.cron;
         loop.lastSkipAt = null;
-      }
-      if (command.promptFile !== undefined || command.prompt !== undefined) {
-        const promptFile = String(command.promptFile ?? "").trim();
-        const allowInline = Boolean(command.promptInline);
-        const refused = validateLoopPromptSource({ id: loop.id, prompt: command.prompt, promptFile, configDir: config.configDir, allowInline });
-        if (refused) return { op, refused };
-        if (promptFile) {
-          loop.promptFile = promptFile;
-          loop.prompt = "";
-          loop.promptInline = false;
-        } else {
-          loop.promptFile = null;
-          loop.prompt = String(command.prompt ?? "").trim();
-          loop.promptInline = Boolean(loop.prompt);
-        }
       }
       if (command.title !== undefined) {
         const refused = validateLoopTitle(command.title);

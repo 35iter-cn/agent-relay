@@ -439,6 +439,14 @@ test("TC-P28 loop round line keeps trigger and round id as tags, dropped when em
 
   const both = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", trigger: "manual" }, extra: { loop_round_id: "9" } });
   assert.match(both, /round: 3<trigger>（manual）<\/trigger>\n<loop_round_id>loop round id: 9（已在环境里，schedule 无需再传目标）<\/loop_round_id>/);
+  assert.doesNotMatch(plain, /<loop_dir>/);
+});
+
+test("TC-P30 a loop round names its directory and points at the loop doc, dropped when the dir is empty", () => {
+  const withDir = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", dir: "/cfg/prompts/loops/signals-slack" } });
+  assert.match(withDir, /bot: pi\n<loop_dir>dir: \/cfg\/prompts\/loops\/signals-slack（这一轮的规矩跑出问题时，按 \S+docs\/loop-prompts\.md 的「按轮次迭代」改这里的文件）<\/loop_dir>\n<\/relay_loop>/);
+  const doc = withDir.match(/按 (\S+docs\/loop-prompts\.md) 的/)[1];
+  assert.ok(existsSync(doc), "the pointer resolves to the shipped doc");
 });
 
 test("TC-P29 scheduled and wake render the relay_task with kind, name, at, late", () => {

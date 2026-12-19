@@ -12,9 +12,9 @@ import {
   loopIdForSlug,
   nextLoopId,
   validateBotId,
-  validateLoopPromptSource,
+  loopDir,
+  validateLoopPrompt,
   validateLoopTitle,
-  validatePrompt,
   validateSchedule,
   validateSlug,
 } from "../src/loops/model.mjs";
@@ -35,10 +35,19 @@ test("TC-LP1 a loop without a cron expression is refused, and the retired schedu
   assert.equal(validateSchedule({ every: "30m", cron: "0 13 * * *" }), null);
 });
 
-test("TC-LP2 a prompt over four kilobytes or an empty one is refused", () => {
-  assert.equal(validatePrompt("  "), "empty-prompt");
-  assert.equal(validatePrompt("x".repeat(4096)), null);
-  assert.equal(validatePrompt("x".repeat(4097)), "prompt-too-long");
+test("TC-LP2 a loop's prompt is the file at its id's directory, and a missing or empty one is refused", () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-canon-"));
+  const id = "intake-slack";
+  assert.equal(loopDir(dir, id), join(dir, "prompts", "loops", id));
+  assert.equal(canonicalPromptPath(dir, id), join(dir, "prompts", "loops", id, "prompt.md"));
+  assert.equal(validateLoopPrompt({ id, configDir: dir }), "prompt-file-missing");
+  mkdirSync(loopDir(dir, id), { recursive: true });
+  writeFileSync(canonicalPromptPath(dir, id), "  \n");
+  assert.equal(validateLoopPrompt({ id, configDir: dir }), "empty-prompt");
+  writeFileSync(canonicalPromptPath(dir, id), "看 CI\n");
+  assert.equal(validateLoopPrompt({ id, configDir: dir }), null);
+  assert.equal(validateLoopPrompt({ id: "other-slack", configDir: dir }), "prompt-file-missing");
+  assert.equal(validateLoopPrompt({ id: "not-a-loop", configDir: dir }), "bad-loop-id");
 });
 
 test("TC-LP3 ids carry the platform and continue from the highest sequence", () => {
@@ -54,8 +63,9 @@ test("TC-LP3 ids carry the platform and continue from the highest sequence", () 
 });
 
 test("TC-LP4 a new loop is armed with no runs and a fresh counter", () => {
-  const loop = createLoop({ id: "loop-slack-1", prompt: " 看 CI ", cron: "*/30 * * * *", nowIso: "2026-11-06T00:00:00.000Z", createdBy: "k" });
-  assert.equal(loop.prompt, "看 CI");
+  const loop = createLoop({ id: "loop-slack-1", configDir: "/cfg", cron: "*/30 * * * *", nowIso: "2026-11-06T00:00:00.000Z", createdBy: "k" });
+  assert.equal(loop.prompt, "", "the text lives in the file, never in the row");
+  assert.equal(loop.promptFile, "/cfg/prompts/loops/loop-slack-1/prompt.md");
   assert.equal(loop.state, "armed");
   assert.equal(loop.lastRound, 0);
   assert.equal(loop.failStreak, 0);
@@ -177,43 +187,21 @@ test("TC-LP12 a slug turns the id into a readable handle, and only the slack for
   assert.equal(validateSlug(""), "bad-slug");
 });
 
-test("TC-LP13 a loop can carry a prompt file, and that file is read at round time", () => {
+test("TC-LP13 the round reads the prompt file each time, and refuses an unreadable, empty or oversized one", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-prompts-"));
   const file = join(dir, "prompt.md");
   writeFileSync(file, "  看 CI  \n");
-  const loop = createLoop({ id: "intake-slack", prompt: "ignored", promptFile: file, every: "30m", nowIso: "t" });
-  assert.equal(loop.promptFile, file);
-  assert.equal(loop.prompt, "");
-  assert.deepEqual(resolveLoopPrompt(loop), { text: "看 CI" });
+  assert.deepEqual(resolveLoopPrompt(file), { text: "看 CI" });
   writeFileSync(file, "新规则");
-  assert.deepEqual(resolveLoopPrompt(loop), { text: "新规则" }, "the round reads the file, not a stored copy");
+  assert.deepEqual(resolveLoopPrompt(file), { text: "新规则" }, "the round reads the file, not a stored copy");
   writeFileSync(file, "   \n");
-  assert.deepEqual(resolveLoopPrompt(loop), { error: "empty-prompt" });
+  assert.deepEqual(resolveLoopPrompt(file), { error: "empty-prompt" });
   writeFileSync(file, "x".repeat(MAX_PROMPT_FILE_BYTES + 1));
-  assert.deepEqual(resolveLoopPrompt(loop), { error: "prompt-too-long" });
-  assert.deepEqual(resolveLoopPrompt({ id: "x", promptFile: join(dir, "gone.md") }), { error: "prompt-unreadable" });
+  assert.deepEqual(resolveLoopPrompt(file), { error: "prompt-too-long" });
+  assert.deepEqual(resolveLoopPrompt(join(dir, "gone.md")), { error: "prompt-unreadable" });
   assert.equal(validatePromptFile(join(dir, "gone.md")), "prompt-file-missing");
   assert.equal(validatePromptFile(dir), "prompt-file-not-file");
   assert.equal(validatePromptFile(""), "empty-prompt-file");
-  assert.deepEqual(resolveLoopPrompt({ id: "x", prompt: "内联" }), { text: "内联" });
-  assert.deepEqual(resolveLoopPrompt({ id: "x" }), { error: "empty-prompt" });
-});
-
-test("TC-LP14 the prompt source is refused unless it is the canonical file for that id", () => {
-  const dir = mkdtempSync(join(tmpdir(), "relay-canon-"));
-  const id = "intake-slack";
-  const canonical = canonicalPromptPath(dir, id);
-  mkdirSync(join(dir, "prompts", "loops", id), { recursive: true });
-  writeFileSync(canonical, "看 CI\n");
-  assert.equal(validateLoopPromptSource({ id, promptFile: canonical, configDir: dir }), null);
-  assert.equal(validateLoopPromptSource({ id, promptFile: join(dir, "elsewhere.md"), configDir: dir }), "prompt-file-not-canonical");
-  assert.equal(validateLoopPromptSource({ id, promptFile: canonical, configDir: "/other" }), "prompt-file-not-canonical");
-  assert.equal(validateLoopPromptSource({ id, promptFile: canonicalPromptPath(dir, "other-slack"), configDir: dir }), "prompt-file-not-canonical");
-  assert.equal(validateLoopPromptSource({ id, prompt: "内联", configDir: dir }), "inline-prompt-refused");
-  assert.equal(validateLoopPromptSource({ id, prompt: "内联", configDir: dir, allowInline: true }), null);
-  assert.equal(validateLoopPromptSource({ id, prompt: "x".repeat(4097), configDir: dir, allowInline: true }), "prompt-too-long");
-  assert.equal(validateLoopPromptSource({ id, configDir: dir }), "empty-prompt");
-  assert.equal(validateLoopPromptSource({ id: "not-a-loop", promptFile: canonical, configDir: dir }), "bad-loop-id");
 });
 
 test("TC-LP18 a bot id has to be a shape before anyone asks whether that bot exists", () => {

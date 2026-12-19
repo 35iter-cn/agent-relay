@@ -43,6 +43,13 @@ function fakeChild({ stdout = "", stderr = "", code = 0, onClose } = {}) {
   return child;
 }
 
+function writeLoopPrompt(config, id, text) {
+  const file = join(config.configDir, "prompts", "loops", id, "prompt.md");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${text}\n`);
+  return file;
+}
+
 function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyState(), sessions = [], deps = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-core-"));
   const sessionsDir = join(dir, "sessions");
@@ -2322,7 +2329,8 @@ test("TC-RPC22d a loop round delivers only its closing message, never narration"
   const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
   const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "轮次报告", stopReason: "stop" }] });
-  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  const { core, replies, config } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  writeLoopPrompt(config, "loop-slack-1", "扫一轮");
   core.state.loops["loop-slack-1"] = {
     id: "loop-slack-1",
     prompt: "扫一轮",
@@ -3992,7 +4000,8 @@ test("TC-DB33 a finished turn writes the harness session id onto its conversatio
 
 test("TC-DB35 a loop round writes its harness session id onto the round row", async () => {
   const db = openStateDb(":memory:");
-  const { core } = harness({ deps: { db } });
+  const { core, config } = harness({ deps: { db } });
+  writeLoopPrompt(config, "loop-slack-1", "扫一轮");
   core.state.loops["loop-slack-1"] = {
     id: "loop-slack-1",
     prompt: "扫一轮",
@@ -4395,7 +4404,95 @@ test("TC-CMD8 loop-state moves a loop and refuses a state it does not have", asy
   assert.equal(armed.state, "armed");
   assert.equal(built.core.state.loops["loop-slack-1"].failStreak, 0, "arming a loop clears the failure streak");
   assert.deepEqual(await drain({ op: "loop-state", id: "loop-slack-1", state: "nonsense" }), { ok: false, refused: "bad-state" });
+  assert.deepEqual(await drain({ op: "loop-state", id: "loop-slack-1", state: "deleted" }), { ok: false, refused: "bad-state" }, "deleting is loop-delete, not a state");
   assert.deepEqual(await drain({ op: "loop-state", id: "loop-slack-9", state: "paused" }), { ok: false, refused: "not-found" });
+});
+
+function seedArmedLoop(core, id) {
+  core.state.loops[id] = {
+    id,
+    prompt: "",
+    cron: "*/10 * * * *",
+    state: "armed",
+    createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+    lastRound: 0,
+    failStreak: 0,
+  };
+}
+
+test("TC-CMD11 loop-delete drops the loop, its rounds and history, and the same id starts over at round 1", async () => {
+  const db = openStateDb(":memory:");
+  const built = harness({ deps: { db } });
+  const { core, config } = built;
+  const drain = wireDrain(built);
+  const promptFile = writeLoopPrompt(config, "loop-slack-1", "扫一轮");
+  seedArmedLoop(core, "loop-slack-1");
+  assert.equal(await core.startDueLoops(), 1);
+  await tick();
+  await tick();
+  assert.ok(Object.values(core.state.jobs).some((job) => job.key === "loop-slack-1-r1"));
+  assert.ok(db.query("SELECT 1 FROM loop_rounds WHERE loop_id = 'loop-slack-1'").get(), "the round landed");
+
+  const deleted = await drain({ op: "loop-delete", id: "loop-slack-1" });
+  assert.deepEqual(deleted, { ok: true, op: "loop-delete", id: "loop-slack-1", deleted: true });
+  assert.equal(core.state.loops["loop-slack-1"], undefined);
+  assert.equal(Object.values(core.state.jobs).some((job) => /^loop-slack-1-r/.test(job.key)), false, "round jobs are gone");
+  assert.equal(Object.keys(core.state.convs).some((key) => /^loop-slack-1-r/.test(key)), false, "round sessions are gone");
+  assert.equal(Object.keys(core.state.seen).some((key) => /^loop-slack-1-r/.test(key)), false, "round dedupe keys are gone");
+  assert.equal(db.query("SELECT 1 FROM loops WHERE id = 'loop-slack-1'").get(), null);
+  assert.equal(db.query("SELECT 1 FROM loop_rounds WHERE loop_id = 'loop-slack-1'").get(), null);
+  assert.equal(db.query("SELECT 1 FROM jobs WHERE dedupe_id = 'loop-slack-1-r1'").get(), null);
+  assert.equal(existsSync(join(config.configDir, "loops", "loop-slack-1.jsonl")), false, "history is gone");
+  assert.equal(existsSync(promptFile), true, "the prompt directory stays");
+  assert.deepEqual(await drain({ op: "loop-delete", id: "loop-slack-1" }), { ok: false, refused: "not-found" });
+
+  const again = await drain({ op: "loop-create", id: "loop-slack-1", cron: "*/10 * * * *", botId: "pi" });
+  assert.equal(again.ok, true, "the id is free again");
+  assert.equal(core.state.loops["loop-slack-1"].lastRound, 0);
+  core.state.loops["loop-slack-1"].createdAt = new Date(Date.now() - 3_600_000).toISOString();
+  assert.equal(await core.startDueLoops(), 1);
+  await tick();
+  await tick();
+  const fresh = Object.values(core.state.jobs).find((job) => job.key === "loop-slack-1-r1");
+  assert.ok(fresh, "round 1 runs again instead of colliding with the old one");
+  assert.equal(core.state.loops["loop-slack-1"].lastRound, 1);
+});
+
+test("TC-CMD12 loop-delete refuses while a round is running and keeps everything", async () => {
+  const state = jobState();
+  state.jobs["job-1"].key = "loop-slack-1-r1";
+  state.jobs["job-1"].kind = "loop";
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", lastRound: 1 } };
+  const built = harness({ state });
+  const drain = wireDrain(built);
+  assert.deepEqual(await drain({ op: "loop-delete", id: "loop-slack-1" }), { ok: false, refused: "busy" });
+  assert.ok(built.core.state.loops["loop-slack-1"]);
+  assert.ok(built.core.state.jobs["job-1"]);
+});
+
+test("TC-CMD13 loop-create refuses an id with no prompt file or an empty one, and stores the canonical path", async () => {
+  const built = harness({});
+  const drain = wireDrain(built);
+  assert.deepEqual(await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi" }), { ok: false, refused: "prompt-file-missing" });
+  const file = writeLoopPrompt(built.config, "loop-slack-1", "");
+  writeFileSync(file, "  \n");
+  assert.deepEqual(await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi" }), { ok: false, refused: "empty-prompt" });
+  writeFileSync(file, "看 CI\n");
+  const created = await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi", prompt: "内联", promptFile: "/elsewhere.md" });
+  assert.equal(created.ok, true);
+  const loop = built.core.state.loops["loop-slack-1"];
+  assert.equal(loop.promptFile, file);
+  assert.equal(loop.prompt, "");
+});
+
+test("TC-CMD14 boot purges loops left in the old deleted state, so their ids are free", async () => {
+  const state = emptyState();
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "deleted", cron: "0 9 * * *", lastRound: 4 } };
+  state.convs = { "loop-slack-1-r4": { session: "fs-loop-slack-1-r4" } };
+  const built = harness({ state });
+  await built.core.recover();
+  assert.equal(built.core.state.loops["loop-slack-1"], undefined);
+  assert.equal(built.core.state.convs["loop-slack-1-r4"], undefined);
 });
 
 test("TC-CMD9 soul-list and soul-show answer with the rows the CLI prints", async () => {
@@ -4418,24 +4515,16 @@ test("TC-CMD9 soul-list and soul-show answer with the rows the CLI prints", asyn
   assert.deepEqual(await drain({ op: "soul-frobnicate", terminal: true }), { ok: false, refused: "unknown-command" });
 });
 
-test("TC-CMD10 loop-update replaces an inline prompt, takes a canonical file, and refuses a bad title", async () => {
+test("TC-CMD10 loop-update leaves the prompt to its file and refuses a bad title", async () => {
   const state = jobState();
-  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", prompt: "旧", promptFile: null, promptInline: true, title: "早报" } };
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", prompt: "", promptFile: null, title: "早报" } };
   const built = harness({ state });
   const drain = wireDrain(built);
 
-  const inline = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "新标准", promptFile: null, promptInline: true });
-  assert.equal(inline.ok, true);
-  assert.equal(built.core.state.loops["loop-slack-1"].prompt, "新标准");
-  assert.equal(built.core.state.loops["loop-slack-1"].promptInline, true);
-
-  const promptFile = join(built.config.configDir, "prompts", "loops", "loop-slack-1", "prompt.md");
-  mkdirSync(dirname(promptFile), { recursive: true });
-  writeFileSync(promptFile, "看 CI\n");
-  const file = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "", promptFile, promptInline: false });
-  assert.equal(file.ok, true);
-  assert.equal(built.core.state.loops["loop-slack-1"].promptFile, promptFile);
-  assert.equal(built.core.state.loops["loop-slack-1"].prompt, "");
+  const ignored = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "新标准", promptFile: "/elsewhere/prompt.md", promptInline: true });
+  assert.equal(ignored.ok, true);
+  assert.equal(built.core.state.loops["loop-slack-1"].prompt, "", "the wire no longer carries a prompt");
+  assert.equal(built.core.state.loops["loop-slack-1"].promptFile, null);
 
   const renamed = await drain({ op: "loop-update", id: "loop-slack-1", title: "早报" });
   assert.equal(renamed.ok, true);

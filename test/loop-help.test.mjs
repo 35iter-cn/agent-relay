@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleLoopCommand, LOOP_ACTIONS } from "../src/cli.mjs";
@@ -70,7 +70,7 @@ test("TC-LH2 asking for help from any action answers with the command's page", a
   const { code, out } = await run(["create", "--help"], config, sent);
   assert.equal(code, 0);
   assert.match(out, /loop create --slug/);
-  assert.match(out, /--prompt-file/);
+  assert.doesNotMatch(out, /--prompt-file|--allow-inline/);
   assert.match(out, /prompts\/loops\/<id>\/prompt\.md/);
   assert.match(out, /flow:/, "the page is the whole manual, not one block");
   assert.match(out, /20 loops per platform/);
@@ -115,3 +115,24 @@ test("TC-LH5 the page and the dispatch table hold the same verbs, each with an e
   assert.equal(page.split("example:").length - 1, helpVerbs.length, "one example per action");
 });
 
+
+test("TC-LH9 the prompt section points at the shipped loop doc and says whether local rules exist", async () => {
+  const config = makeConfig();
+  const env = process.env.AGENT_RELAY_CONFIG_DIR;
+  process.env.AGENT_RELAY_CONFIG_DIR = config.configDir;
+  try {
+    const absent = await run(["--help"], config);
+    const doc = absent.out.match(/how to write a loop: (\S+)/)?.[1];
+    assert.ok(doc, "the page names the doc");
+    assert.ok(existsSync(doc), `the doc ships with the package: ${doc}`);
+    assert.match(doc, /docs\/loop-prompts\.md$/);
+    assert.match(absent.out, /local rules: \S+\/prompts\/loops\/README\.md \(absent\)/);
+    mkdirSync(join(config.configDir, "prompts", "loops"), { recursive: true });
+    writeFileSync(join(config.configDir, "prompts", "loops", "README.md"), "本地规则\n");
+    const present = await run(["--help"], config);
+    assert.match(present.out, /local rules: \S+\/prompts\/loops\/README\.md \(present, read it too\)/);
+  } finally {
+    if (env === undefined) delete process.env.AGENT_RELAY_CONFIG_DIR;
+    else process.env.AGENT_RELAY_CONFIG_DIR = env;
+  }
+});

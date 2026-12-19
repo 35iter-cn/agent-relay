@@ -8,6 +8,8 @@ import { DEFAULT_WORKER_BIN } from "./shared/limits.mjs";
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_FILE = "config.json";
+export const PACKAGE_DIR = resolve(SRC_DIR, "..");
+export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 export const MIGRATE_STATE_COMMAND = `bun ${resolve(SRC_DIR, "..", "scripts", "migrate-state-sqlite.mjs")}`;
 
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
@@ -141,9 +143,14 @@ export function readConfigFile(file) {
   return { file, config: raw };
 }
 
+export function configDirOf(env = process.env) {
+  const home = env.HOME || env.USERPROFILE || homedir();
+  return env.AGENT_RELAY_CONFIG_DIR ?? join(home, ".config/agent-relay");
+}
+
 export function createConfig({ env = process.env } = {}) {
   const home = env.HOME || env.USERPROFILE || homedir();
-  const configDir = env.AGENT_RELAY_CONFIG_DIR ?? join(home, ".config/agent-relay");
+  const configDir = configDirOf(env);
   const cwd = env.AGENT_RELAY_WORKDIR ?? join(home, "code");
   const file = join(configDir, CONFIG_FILE);
   const loaded = readConfigFile(file);

@@ -21,12 +21,7 @@ export function validatePromptFile(path) {
   return null;
 }
 
-export function resolveLoopPrompt(loop) {
-  const file = String(loop?.promptFile ?? "").trim();
-  if (!file) {
-    const text = String(loop?.prompt ?? "").trim();
-    return text ? { text } : { error: "empty-prompt" };
-  }
+export function resolveLoopPrompt(file) {
   let raw;
   try {
     raw = readFileSync(file, "utf8");

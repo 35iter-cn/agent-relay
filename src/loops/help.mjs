@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { LOOP_DOC, configDirOf } from "../config.mjs";
 import { renderHelp } from "../help.mjs";
 
 const PROMPT_DIR = "~/.config/agent-relay/prompts/loops/<id>/prompt.md";
@@ -5,23 +8,20 @@ const PROMPT_DIR = "~/.config/agent-relay/prompts/loops/<id>/prompt.md";
 export const LOOP_VERBS = [
   {
     verb: "create",
-    usage: 'loop create --slug <name> --bot <id> --cron "<expr>" --prompt-file <path>\n[--title <text>]',
+    usage: 'loop create --slug <name> --bot <id> --cron "<expr>" [--title <text>]',
     detail: [
       "--slug <name>    required; the id becomes <name>-slack, so \"intake\" → intake-slack",
       "--bot <id>       required; the bot that runs and posts this loop, one of this relay's bots",
-      "--prompt-file    the canonical path only, read fresh every round:",
-      `                 ${PROMPT_DIR}`,
-      "--prompt <text>  inline text in place of a file, paired with --allow-inline",
       "--title <text>   the name in each message header, ≤80 bytes, defaults to the loop id",
+      `the prompt is ${PROMPT_DIR}: write it first, create refuses when it is missing or empty`,
     ],
-    example: `agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5" \\
-    --prompt-file ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md`,
+    example: 'agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5"',
   },
   {
     verb: "update",
-    usage: 'loop update <id> [--cron "<expr>" | --prompt-file <path> |\n--prompt <text> --allow-inline | --title <text> | --bot <id>]',
+    usage: 'loop update <id> [--cron "<expr>" | --title <text> | --bot <id>]',
     detail: [
-      "one field per call; the flags you leave out stay as they are",
+      "one field per call; the flags you leave out stay as they are; the prompt is edited in its file",
       "a new --cron clears the last skipped point; a paused loop stays paused until loop resume",
       '--title "" clears the header name and falls back to the loop id',
       "a new --bot lands on the next round; the counter, the history and an in-flight round stay",
@@ -56,7 +56,16 @@ export const LOOP_VERBS = [
     detail: ["back on the schedule, next due computed from now, failStreak reset to zero"],
     example: "agent-relay loop resume intake-slack",
   },
-  { verb: "delete", usage: "loop delete <id>", detail: ["gone from the list; the round history stays on disk"], example: "agent-relay loop delete intake-slack" },
+  {
+    verb: "delete",
+    usage: "loop delete <id>",
+    detail: [
+      "removes the loop, its rounds and its round history; the id is free again",
+      "refused:busy while a round or a schedule aimed at one of its rounds is still open",
+      "the prompt directory stays; remove it yourself",
+    ],
+    example: "agent-relay loop delete intake-slack",
+  },
   {
     verb: "doctor",
     usage: "loop doctor",
@@ -73,7 +82,7 @@ const SECTIONS = [
     heading: "flow",
     lines: [
       "mkdir -p ~/.config/agent-relay/prompts/loops/intake-slack",
-      "$EDITOR ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md    # one line, see prompt:",
+      "$EDITOR ~/.config/agent-relay/prompts/loops/intake-slack/prompt.md    # read prompt: first",
       'agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5"',
       "agent-relay loop run intake-slack        # prove one round before trusting the schedule",
       "agent-relay loop log intake-slack        # then read what it actually said",
@@ -93,14 +102,13 @@ const SECTIONS = [
   },
   {
     heading: "prompt",
-    lines: [
-      `--prompt-file is only ${PROMPT_DIR}, read fresh every round`,
-      "entry prompt: one sentence of intent, plus the skill that does the work; logic lives in the skill",
-      "the skill says when to stay silent: nothing new, nothing to do, same as last time",
-      "it also says how a report reads: the round's first answer is the report, later answers thread under it",
-      "a round that is empty, or every message of it is exactly NOOP, sends nothing; any other text is sent as a message",
-      "read, judge, report: no irreversible action inside a loop, send a notice and wait for the operator",
-    ],
+    lines: () => {
+      const rules = join(configDirOf(), "prompts", "loops", "README.md");
+      return [
+        `how to write a loop: ${LOOP_DOC}`,
+        `local rules: ${rules} (${existsSync(rules) ? "present, read it too" : "absent"})`,
+      ];
+    },
   },
   {
     heading: "limits",
@@ -115,10 +123,11 @@ const SECTIONS = [
 ];
 
 const SUMMARY = [
-  "one prompt, one schedule, a fresh session every round; the round's whole text is the message",
+  "one prompt directory, one schedule, a fresh session every round",
   "start at flow:, read prompt: before you write the prompt file",
 ];
 
 export function loopHelp() {
-  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections: SECTIONS });
+  const sections = SECTIONS.map((section) => (typeof section.lines === "function" ? { ...section, lines: section.lines() } : section));
+  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: SUMMARY, verbs: LOOP_VERBS, sections });
 }

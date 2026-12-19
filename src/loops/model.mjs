@@ -1,10 +1,9 @@
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { BOT_ID_PATTERN, PLATFORM } from "../config.mjs";
 import { cronNext, parseCron } from "./cron.mjs";
 import { validatePromptFile } from "./prompt.mjs";
 
 export const MAX_LOOPS = 20;
-export const MAX_PROMPT_BYTES = 4 * 1024;
 export const MAX_TITLE_BYTES = 80;
 
 const ID_PATTERN = new RegExp(`^loop-${PLATFORM}-(\\d+)$`);
@@ -50,12 +49,6 @@ export function validateSchedule({ cron } = {}) {
   return Number.isFinite(cronNext(parsed, Date.now())) ? null : "never-fires";
 }
 
-export function validatePrompt(prompt) {
-  const body = String(prompt ?? "").trim();
-  if (!body) return "empty-prompt";
-  return Buffer.byteLength(body) > MAX_PROMPT_BYTES ? "prompt-too-long" : null;
-}
-
 export function normalizeLoopTitle(title) {
   const value = String(title ?? "").trim();
   return value || null;
@@ -67,20 +60,17 @@ export function validateLoopTitle(title) {
   return Buffer.byteLength(value) > MAX_TITLE_BYTES ? "title-too-long" : null;
 }
 
-export function canonicalPromptPath(configDir, id) {
-  return join(String(configDir ?? ""), "prompts", "loops", String(id ?? ""), "prompt.md");
+export function loopDir(configDir, id) {
+  return join(String(configDir ?? ""), "prompts", "loops", String(id ?? ""));
 }
 
-export function validateLoopPromptSource({ id, prompt, promptFile, configDir, allowInline = false } = {}) {
-  const file = String(promptFile ?? "").trim();
-  const text = String(prompt ?? "").trim();
-  if (file) {
-    if (!isLoopId(id)) return "bad-loop-id";
-    if (resolve(file) !== resolve(canonicalPromptPath(configDir, id))) return "prompt-file-not-canonical";
-    return validatePromptFile(file);
-  }
-  if (text) return allowInline ? validatePrompt(text) : "inline-prompt-refused";
-  return "empty-prompt";
+export function canonicalPromptPath(configDir, id) {
+  return join(loopDir(configDir, id), "prompt.md");
+}
+
+export function validateLoopPrompt({ id, configDir } = {}) {
+  if (!isLoopId(id)) return "bad-loop-id";
+  return validatePromptFile(canonicalPromptPath(configDir, id));
 }
 
 export function loopBotId(loop) {
@@ -95,15 +85,13 @@ export function validateBotId(botId) {
   return BOT_ID_PATTERN.test(value) ? null : "bad-bot";
 }
 
-export function createLoop({ id, prompt, promptFile = null, promptInline = false, cron = null, title = null, botId = "pi", createdBy = null, nowIso }) {
-  const file = String(promptFile ?? "").trim();
-  const text = file ? "" : String(prompt ?? "").trim();
+export function createLoop({ id, configDir, cron = null, title = null, botId = "pi", createdBy = null, nowIso }) {
   return {
     id,
     title: normalizeLoopTitle(title),
-    prompt: text,
-    promptFile: file || null,
-    promptInline: file ? false : Boolean(promptInline && text),
+    prompt: "",
+    promptFile: canonicalPromptPath(configDir, id),
+    promptInline: false,
     cron,
     botId: loopBotId({ botId }),
     state: "armed",
