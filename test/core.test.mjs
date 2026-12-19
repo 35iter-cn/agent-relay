@@ -3193,6 +3193,77 @@ test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY",
   assert.equal(seen[0].AGENT_RELAY_PLATFORM, "fake");
 });
 
+test("TC-WK3 a wake aimed at a posted loop round threads its answer under the round's message", async () => {
+  const db = openStateDb(":memory:");
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "0 9 * * *", "armed", Date.now());
+  db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)").run(Date.now(), Date.now(), "loop-slack-1-r1", "t", "t");
+  const loopJobId = db.query("SELECT id FROM jobs").get().id;
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · 第 1 轮", Date.now(), Date.now());
+  const threadId = db.query("SELECT id FROM threads").get().id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at,thread_id) VALUES (?,?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now(), threadId);
+  const roundId = db.query("SELECT id FROM loop_rounds").get().id;
+  const child = fakeRpcChild({ frames: [{ text: "唤醒结果", stopReason: "stop" }] });
+  const seen = [];
+  const { core } = harness({
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { db, readStartTicks: () => null, probeAlive: () => false },
+  });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-1", prompt: "复查", dueAt: null, join: true, targetRoundId: roundId });
+  assert.equal(sent.rejected, undefined);
+  await tick();
+  await tick();
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo, item.channel]), [["reply", "唤醒结果", "n-9", "CLOOP"]]);
+  assert.equal(core.state.jobs[sent.job].status, "done");
+});
+
+test("TC-WK4 a wake aimed at a silent round becomes the round's main message in the loop group", async () => {
+  const db = openStateDb(":memory:");
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "0 9 * * *", "armed", Date.now());
+  db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)").run(Date.now(), Date.now(), "loop-slack-1-r1", "t", "t");
+  const loopJobId = db.query("SELECT id FROM jobs").get().id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now());
+  const roundId = db.query("SELECT id FROM loop_rounds").get().id;
+  const child = fakeRpcChild({ frames: [{ text: "补上的报告", stopReason: "stop" }] });
+  const seen = [];
+  const { core } = harness({
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { db, readStartTicks: () => null, probeAlive: () => false },
+  });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-2", prompt: "补一轮", dueAt: null, targetRoundId: roundId });
+  assert.equal(sent.rejected, undefined);
+  await tick();
+  await tick();
+  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · 第 1 轮\n补上的报告"]]);
+  assert.equal(core.state.jobs[sent.job].status, "done");
+  assert.equal(core.state.convs["loop-slack-1-r1"].messageId, "n-1", "the wake's message is now the round's binding");
+});
+
 const SOUL_KEY = "slack-1796633842660939-pi";
 
 test("TC-SL7 load replaces the harness session and the soul rides the first prompt once", async () => {

@@ -1093,7 +1093,7 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   function runTurn(job, entry) {
-    if (kindOf(job) === "loop" && !job.loop && job.targetRoundId != null) {
+    if (!job.loop && job.targetRoundId != null) {
       const loop = loopOfRound(job);
       if (loop) job.loop = { ...loop, resume: true };
     }
@@ -3021,6 +3021,15 @@ export function createCore({ adapter, config, deps = {} }) {
   function scheduledTarget(job) {
     const entry = state.convs?.[job.key];
     const botId = job.inbound?.botId;
+    if (job.targetRoundId != null) {
+      return {
+        round: true,
+        key: job.key,
+        session: entry?.session ?? adapter.sessionFor(job.key, botId),
+        channel: entry?.channel ?? null,
+        thread: entry?.messageId ?? null,
+      };
+    }
     // The key maps to the very session the state recorded: this round continues that
     // conversation. A loop round's key maps elsewhere, so it opens its own thread.
     const sameSession = entry && (job.key === entry.session || adapter.sessionFor(job.key, botId) === entry.session);
@@ -3095,7 +3104,7 @@ export function createCore({ adapter, config, deps = {} }) {
         ...job.inbound,
         key: target.key,
         session: target.session,
-        channel: target.channel ?? job.inbound?.channel ?? null,
+        channel: target.round ? target.channel : target.channel ?? job.inbound?.channel ?? null,
         replyTo: target.thread,
       };
     }
@@ -3237,6 +3246,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function roundTargetOf(job) {
     if (kindOf(job) === "loop") return job.loop ?? loopOfRound(job);
+    if (job.targetRoundId != null) return loopOfRound(job);
     return null;
   }
 

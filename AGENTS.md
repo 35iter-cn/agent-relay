@@ -63,9 +63,11 @@ documenting their commands.
   every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
   once, and a restart resumes the turn. A loop round drops narration and posts its first settle
   message at once, to the loop group under the round title; later settle messages of the same
-  round reply into that message's thread; an empty or all-quiet round is quiet. The successor
-  that resumes or restarts a loop round is a loop round too. Kinds still differ in prompts,
-  reload, and notices.
+  round reply into that message's thread; an empty or all-quiet round is quiet. A wake or
+  schedule aimed at a loop round follows the round's rules: it threads under the round's
+  message, or becomes the round's message when the round posted none, and never falls back to
+  the default channel. The successor that resumes or restarts a loop round is a loop round too.
+  Kinds still differ in prompts, reload, and notices.
 
 ## Tests
 
