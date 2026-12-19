@@ -268,6 +268,30 @@ export function saveLoop(db, loop, at = Date.now()) {
 
 
 
+/** 删 loop 就是把它在库里的一切都删掉：轮次的 job、指向轮次的排程、轮次行、定义行。id 随之释放。 */
+export function purgeLoop(db, loopId, jobIds = []) {
+  const id = String(loopId ?? "");
+  db.transaction(() => {
+    const rows = db
+      .query(`SELECT job_id AS id FROM loop_rounds WHERE loop_id = ? AND job_id IS NOT NULL
+              UNION SELECT id FROM jobs WHERE target_loop_round_id IN (SELECT id FROM loop_rounds WHERE loop_id = ?)`)
+      .all(id, id);
+    const ids = new Set(rows.map((row) => Number(row.id)));
+    const runId = new RegExp(`^${id}-r\\d+$`);
+    for (const row of db.query("SELECT id, dedupe_id FROM jobs WHERE kind = 'loop' AND substr(dedupe_id, 1, ?) = ?").all(id.length + 2, `${id}-r`)) {
+      if (runId.test(String(row.dedupe_id))) ids.add(Number(row.id));
+    }
+    for (const jobId of jobIds) {
+      const n = Number(String(jobId).replace(/^job-/, ""));
+      if (Number.isFinite(n)) ids.add(n);
+    }
+    const drop = db.prepare("DELETE FROM jobs WHERE id = ?");
+    for (const jobId of ids) drop.run(jobId);
+    db.query("DELETE FROM loop_rounds WHERE loop_id = ?").run(id);
+    db.query("DELETE FROM loops WHERE id = ?").run(id);
+  })();
+}
+
 /** 一轮 loop 把结果发出去之后，那条消息就是这一轮开的 thread；排程落点靠它。 */
 export function attachRoundThread(db, { loopId, round, messageTs, channel = null, at = Date.now() } = {}) {
   if (!messageTs) return null;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Database } from "bun:sqlite";
 import { createConfig, MIGRATE_STATE_COMMAND, PLATFORM } from "./config.mjs";
@@ -13,7 +13,7 @@ import { createPlatform } from "./platforms/slack.mjs";
 import { durationMs } from "./shared/duration.mjs";
 import { RESTART_WAIT_MS } from "./shared/limits.mjs";
 import { localStamp } from "./shared/time.mjs";
-import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPromptSource, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
+import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPrompt, validateLoopTitle, validateSchedule, validateSlug } from "./loops/model.mjs";
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
@@ -153,10 +153,6 @@ export function dueFrom(flags, nowMs = Date.now()) {
   return null;
 }
 
-function firstLine(text) {
-  return String(text ?? "").split("\n")[0].slice(0, 60);
-}
-
 /** Parse notice primary key; `ntc-N` is an alias for integer N. */
 export function parseNoticeId(id) {
   const raw = String(id ?? "").trim();
@@ -190,15 +186,6 @@ export function readNotice(stateDbFile, id) {
   } catch {
     return { error: "state-db-unreadable" };
   }
-}
-
-export function loopPromptFlags(flags) {
-  const file = typeof flags["prompt-file"] === "string" ? flags["prompt-file"].trim() : "";
-  const text = typeof flags.prompt === "string" ? flags.prompt.trim() : "";
-  if (file && text) return { error: "prompt-source-ambiguous" };
-  if (file) return { promptFile: resolve(file) };
-  if (typeof flags.prompt === "string") return { prompt: text };
-  return {};
 }
 
 /** Flags `notice emit` accepts; every other name is refused, not silently ignored. */
@@ -286,8 +273,7 @@ export function listLoopRows(config, { all = false, nowMs = Date.now(), loops = 
       due,
       overMs: loop.state === "armed" && Number.isFinite(due) ? Math.max(0, nowMs - due) : 0,
       lastOutcome: loop.lastOutcome ?? "-",
-      prompt: String(loop.promptFile ?? loop.prompt ?? ""),
-      promptFile: Boolean(loop.promptFile),
+      prompt: canonicalPromptPath(config.configDir, loop.id),
     });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -297,13 +283,12 @@ export function formatLoopRows(rows) {
   return rows.map((row) => {
     const due = Number.isFinite(row.due) ? localStamp(row.due) : "-";
     const late = row.overMs > 60_000 ? ` overdue ${Math.round(row.overMs / 60_000)}m` : "";
-    const prompt = row.promptFile ? row.prompt : firstLine(row.prompt);
-    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${prompt}`;
+    return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${row.prompt}`;
   });
 }
 
 export function doctorLoopRows(config, { loops = {} } = {}) {
-  const allowedWarnings = new Set(["legacy-id", "inline-prompt-allowed", "skip-recent"]);
+  const allowedWarnings = new Set(["legacy-id", "skip-recent"]);
   const rows = [];
   for (const loop of Object.values(loops ?? {})) {
     if (loop.state === "deleted") continue;
@@ -311,15 +296,9 @@ export function doctorLoopRows(config, { loops = {} } = {}) {
     const problems = [];
     if (!isLoopId(id)) problems.push("bad-loop-id");
     else if (/^loop-[a-z]+-\d+$/.test(id)) problems.push("legacy-id");
-    if (loop.promptFile) {
-      if (resolve(String(loop.promptFile)) !== resolve(canonicalPromptPath(config.configDir, id))) problems.push("prompt-file-not-canonical");
-      const refused = validatePromptFile(loop.promptFile);
-      if (refused) problems.push(refused);
-    } else if (String(loop.prompt ?? "").trim()) {
-      problems.push(loop.promptInline ? "inline-prompt-allowed" : "inline-prompt");
-    } else {
-      problems.push("empty-prompt");
-    }
+    const refused = validatePromptFile(canonicalPromptPath(config.configDir, id));
+    if (refused) problems.push(refused);
+    if (refused === "prompt-file-missing" && String(loop.prompt ?? "").trim()) problems.push("inline-prompt");
     if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
     const botRefused = unknownBotProblem(config, loopBotId(loop));
     if (botRefused) problems.push(botRefused);
@@ -938,15 +917,13 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
       refuse("thread-flag-removed");
       return;
     }
-  }
-  if (verb === "create") {
-    const source = loopPromptFlags(flags);
-    if (source.error) {
-      refuse(source.error);
+    if (flags["prompt-file"] !== undefined || flags.prompt !== undefined || flags["allow-inline"] !== undefined) {
+      refuse("prompt-flag-removed");
       return;
     }
+  }
+  if (verb === "create") {
     const slug = typeof flags.slug === "string" ? flags.slug.trim() : "";
-    const allowInline = Boolean(flags["allow-inline"]);
     if (flags.every !== undefined || flags.at !== undefined) {
       refuse("cron-required");
       return;
@@ -961,7 +938,7 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
       validateBotId(botId) ??
       unknownBotProblem(config, botId) ??
       validateLoopTitle(title) ??
-      validateLoopPromptSource({ id, prompt: source.prompt, promptFile: source.promptFile, configDir: config.configDir, allowInline });
+      validateLoopPrompt({ id, configDir: config.configDir });
     if (refused) {
       refuse(refused);
       return;
@@ -975,9 +952,6 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
       {
         op: "loop-create",
         id,
-        prompt: source.prompt ?? "",
-        promptFile: source.promptFile ?? null,
-        promptInline: !source.promptFile && Boolean(source.prompt),
         cron,
         title,
         botId,
@@ -1009,7 +983,7 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
         `due: ${Number.isFinite(loopDueAt(target)) ? localStamp(loopDueAt(target)) : "-"}`,
         `rounds: ${target.lastRound ?? 0}  last: ${target.lastOutcome ?? "-"}  streak: ${target.failStreak ?? 0}`,
         ...(Number.isFinite(Date.parse(target.lastSkipAt ?? "")) ? [`skipped: ${localStamp(Date.parse(target.lastSkipAt))}`] : []),
-        ...(target.promptFile ? [`prompt-file: ${target.promptFile}`] : [`prompt:`, target.prompt]),
+        `prompt-file: ${canonicalPromptPath(config.configDir, target.id)}`,
         "",
       ].join("\n"),
     );
@@ -1019,9 +993,12 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
     await send({ op: "loop-run", id });
     return;
   }
-  if (verb === "pause" || verb === "resume" || verb === "delete") {
-    const state = verb === "pause" ? "paused" : verb === "resume" ? "armed" : "deleted";
-    await send({ op: "loop-state", id, state });
+  if (verb === "delete") {
+    await send({ op: "loop-delete", id });
+    return;
+  }
+  if (verb === "pause" || verb === "resume") {
+    await send({ op: "loop-state", id, state: verb === "pause" ? "paused" : "armed" });
     return;
   }
   if (verb === "update") {
@@ -1047,27 +1024,6 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
         return;
       }
       command.botId = botId;
-    }
-    if (flags.prompt !== undefined || flags["prompt-file"] !== undefined) {
-      const source = loopPromptFlags(flags);
-      if (source.error) {
-        refuse(source.error);
-        return;
-      }
-      const refused = validateLoopPromptSource({
-        id,
-        prompt: source.prompt,
-        promptFile: source.promptFile,
-        configDir: config.configDir,
-        allowInline: Boolean(flags["allow-inline"]),
-      });
-      if (refused) {
-        refuse(refused);
-        return;
-      }
-      command.prompt = source.prompt ?? "";
-      command.promptFile = source.promptFile ?? null;
-      command.promptInline = !source.promptFile && Boolean(source.prompt);
     }
     if (flags.title !== undefined) {
       const title = String(flags.title).trim();

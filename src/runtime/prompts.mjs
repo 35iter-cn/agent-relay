@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderPrompt } from "../shared/prompt.mjs";
 import { CONVERSATION_RELOAD_IDLE_MS } from "../shared/limits.mjs";
+import { LOOP_DOC } from "../config.mjs";
 
 export const MESSAGES_DIR = "messages";
 
@@ -101,6 +102,8 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       loop_trigger: String(loop?.trigger ?? "").trim(),
       loop_last: String(loop?.last ?? "").trim() || "-",
       loop_bot: String(loop?.botId ?? "").trim() || "pi",
+      loop_dir: String(loop?.dir ?? "").trim(),
+      loop_doc: LOOP_DOC,
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
@@ -180,6 +183,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
     let template = read(RELAY_LOOP);
     if (!String(v.loop_trigger ?? "").trim()) template = dropInner(template, "trigger");
     if (!String(v.loop_round_id ?? "").trim()) template = dropInner(template, "loop_round_id");
+    if (!String(v.loop_dir ?? "").trim()) template = dropInner(template, "loop_dir");
     return render(template, v, "relay-loop").trim();
   }
 

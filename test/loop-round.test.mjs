@@ -57,6 +57,12 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const seeded = { ...emptyState(), ...state };
+  for (const loop of Object.values(seeded.loops ?? {})) {
+    if (!String(loop?.prompt ?? "").trim()) continue;
+    const file = join(configDir, "prompts", "loops", loop.id, "prompt.md");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `${loop.prompt}\n`);
+  }
   writeJsonAtomic(config.stateFile(), seeded);
   const replies = [];
   const adapter = {
@@ -742,12 +748,13 @@ test("TC-LR17 a dense cron expression stays under the hourly round budget", () =
 });
 
 test("TC-LR18 a file-backed loop reads the file at each round start", async () => {
-  const file = join(mkdtempSync(join(tmpdir(), "relay-lrfile-")), "prompt.md");
-  writeFileSync(file, "第一版规则");
-  const { core, prompts } = harness({
-    state: { loops: { "loop-slack-1": seededLoop({ prompt: "", promptFile: file }) } },
+  const { core, prompts, config } = harness({
+    state: { loops: { "loop-slack-1": seededLoop({ prompt: "" }) } },
     spawn: () => fakeChild({ stdout: "NOOP" }),
   });
+  const file = join(config.configDir, "prompts", "loops", "loop-slack-1", "prompt.md");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "第一版规则");
   await core.startDueLoops();
   await settle();
   assert.equal(prompts().length, 1);
@@ -762,8 +769,7 @@ test("TC-LR18 a file-backed loop reads the file at each round start", async () =
 });
 
 test("TC-LR19 an unreadable prompt file fails the round, posts nothing and counts towards the pause", async () => {
-  const file = join(mkdtempSync(join(tmpdir(), "relay-lrfile-")), "prompt.md");
-  const { core, replies, config } = harness({ state: { loops: { "loop-slack-1": seededLoop({ prompt: "", promptFile: file }) } } });
+  const { core, replies, config } = harness({ state: { loops: { "loop-slack-1": seededLoop({ prompt: "" }) } } });
   await core.startDueLoops();
   await settle();
   const round = Object.values(core.state.jobs).find((item) => item.kind === "loop");
