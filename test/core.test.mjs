@@ -995,6 +995,62 @@ test("TC-RS24 a restart resumes an interrupted scheduled, wake, or auto-wake tur
   }
 });
 
+function loopRoundState({ withLoop = true } = {}) {
+  const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
+  const job = state.jobs["job-1"];
+  job.key = "loop-slack-1-r1";
+  job.session = "fs-loop-slack-1-r1";
+  job.kind = "loop";
+  job.inbound = { ...job.inbound, text: "loop-slack-1 · 第 1 轮", rootText: "loop-slack-1 · 第 1 轮", channel: null, dedupeId: "loop-slack-1-r1", messageId: null };
+  if (withLoop) job.loop = { id: "loop-slack-1", title: null, round: 1, prompt: "扫一轮", promptFile: null, last: "这是第一轮。", trigger: "tick", lateMs: 0, botId: null };
+  delete state.seen.m1;
+  state.seen["loop-slack-1-r1"] = "job-1";
+  delete state.convs["th-abc"];
+  state.convs["loop-slack-1-r1"] = { session: "fs-loop-slack-1-r1", rootText: "loop-slack-1 · 第 1 轮", lastMsgTs: "", activeJob: "job-1", harnessSessionId: "sess-loop" };
+  state.loops["loop-slack-1"] = { id: "loop-slack-1", prompt: "扫一轮", cron: "0 9 * * *", state: "armed", createdAt: "2026-10-23T00:00:00.000Z", lastRound: 1, lastRunId: "loop-slack-1-r1", failStreak: 0 };
+  return state;
+}
+
+test("TC-RS25 a restart resumes an interrupted loop round as a loop round: closing message only, to the loop group", async () => {
+  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
+  for (const withLoop of [true, false]) {
+    const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "轮次报告", stopReason: "stop" }] });
+    const { core, replies } = harness({
+      state: loopRoundState({ withLoop }),
+      spawn: () => child,
+      adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 },
+      deps: { readStartTicks: () => null, probeAlive: () => false },
+    });
+    assert.equal(await core.recover(), 2, "interrupt + one boot-resume successor");
+    await tick();
+    await tick();
+    const resumed = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
+    assert.ok(resumed, "the round gets a boot-resume successor");
+    assert.equal(resumed.kind, "loop", `withLoop=${withLoop}: the successor stays a loop round`);
+    const prompt = child.written.find((record) => record.type === "prompt")?.message ?? "";
+    assert.match(prompt, /The previous round was terminated/, "a warm session is told to continue, not handed the loop prompt again");
+    assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · 第 1 轮\n轮次报告"], `withLoop=${withLoop}: narration stays out, the closing message lands as the round notice`);
+    assert.equal(replies[0].key, "notice");
+    assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok", "the resumed round closes the round");
+  }
+});
+
+test("TC-RS26 a resumed loop round whose closing message holds the quiet word posts nothing", async () => {
+  const child = fakeRpcChild({ frames: [{ text: "没有新版本。NOOP", stopReason: "stop" }] });
+  const { core, replies } = harness({
+    state: loopRoundState(),
+    spawn: () => child,
+    adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(replies, [], "the quiet word silences the resumed round like any loop round");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "noop");
+});
+
 test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
   let spawned = 0;
   const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });

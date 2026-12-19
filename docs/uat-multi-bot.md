@@ -229,7 +229,8 @@ systemctl --user restart agent-relay.service
 - **UAT-25（AC-10）重启孤儿池**：`KillMode=process` 下 SIGKILL daemon（不是 graceful restart），
   让 worker 活过 daemon；新 daemon `recover()` 后旧池 10s 内消失、相关 conversation/loop job
   `interrupted` 且同 session 拉起 `boot-resume`（`<relay_note kind="restart">`），无 E5001/E5002
-  打断通知；scheduled / wake / auto-wake 同样续跑。
+  打断通知；scheduled / wake / auto-wake 同样续跑。loop 轮的后继仍是 loop 轮：过程说明不投，
+  收尾只在 loop 组发一次，含静默词整条不投。
 - **UAT-26（AC-6）首帧**：`firstFrameMs` 调小，让一轮长时间不出首帧；stall 应在预算后触发，
   首帧到了切回 silence。造不出慢首帧就记「未验」，不要拿单测冒充。
 
