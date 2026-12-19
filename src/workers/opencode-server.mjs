@@ -233,7 +233,7 @@ export function createOpencodeServerManager({
 
   function beginTurn(state, emitStart) {
     if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, texts: new Map(), messageId: null, seq: 0 };
+    if (!state.turn) state.turn = { started: false, settled: false, replayed: false, texts: new Map(), messageId: null, seq: 0 };
     state.executing = true;
     touch(state);
     if (!state.turn.started) {
@@ -274,7 +274,7 @@ export function createOpencodeServerManager({
       return;
     }
     turn.settled = true;
-    if (!flushMessages(state, turn, reason)) {
+    if (turn.replayed || !flushMessages(state, turn, reason)) {
       // A replay of an already-emitted message must not settle a newer turn either.
       settleWaiters(state);
       armIdle();
@@ -314,7 +314,7 @@ export function createOpencodeServerManager({
     }
     if (type === "session.step.ended") {
       const turn = state.turn;
-      if (turn && !turn.settled) flushMessages(state, turn, stepStopReason(data.finish));
+      if (turn && !turn.settled && !flushMessages(state, turn, stepStopReason(data.finish))) turn.replayed = true;
       touch(state, { activity: true });
       return;
     }

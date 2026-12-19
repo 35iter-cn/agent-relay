@@ -242,7 +242,7 @@ test("TC-OS2 a prompt maps each step to one message_end with the step's finish",
   }
 });
 
-test("TC-OS3 a replayed assistantMessageID emits no second message_end", async () => {
+test("TC-OS3 a replayed assistantMessageID emits no second message_end and no second agent_settled", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_3", "th-abc");
@@ -254,6 +254,7 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
     const replay = () => {
       server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_3" } });
       server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", ordinal: 0, text: "once" } });
+      server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", finish: "stop" } });
       server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_3" } });
     };
     replay();
@@ -263,6 +264,8 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end", async (
     const ends = events.filter((record) => record.type === "message_end");
     assert.equal(ends.length, 1, "the replay is dropped by assistantMessageID");
     assert.equal(ends[0].message.content[0].text, "once");
+    const settles = events.filter((record) => record.type === "agent_settled");
+    assert.equal(settles.length, 1, "the replay must not settle the turn a second time");
   } finally {
     await manager.close();
     server.stop();
