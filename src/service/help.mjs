@@ -27,8 +27,9 @@ const SECTIONS = [
     heading: "restart",
     lines: [
       "the daemon exits 75 when asked to restart; the trigger pulls it back",
-      "systemd Restart=always, launchd KeepAlive, Task Scheduler restart-on-failure all do this",
-      "a plain exit 0 is not pulled up by Task Scheduler, which is why `down` without a trigger exits 0",
+      "systemd Restart=always and launchd KeepAlive do this; on Windows the task runs a wrapper that starts serve again on 75",
+      "the wrapper ends on any other exit code, which is why `down` without a trigger exits 0",
+      "a Windows task installed before the wrapper does not come back on its own: run `service install` again",
     ],
   },
   { heading: "exit", lines: ["0 installed / uninstalled / reported | 3 refused: no-supervisor or a drop-in override"] },

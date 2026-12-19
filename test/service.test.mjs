@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { serviceFor } from "../src/service/index.mjs";
 import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/service/systemd.mjs";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/service/launchd.mjs";
-import { taskXml, taskXmlBytes, taskSchedulerAdapter, TASK_NAME } from "../src/service/task-scheduler.mjs";
+import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/service/task-scheduler.mjs";
 import { handleServiceCommand } from "../src/cli.mjs";
 
 const EXEC = "/opt/bun/bin/bun";
@@ -110,7 +110,7 @@ test("TC-SVC2 the LaunchAgent plist keeps the job alive and throttles restarts",
 });
 
 test("TC-SVC3 the task XML binds a logon trigger to the current user at least privilege", () => {
-  const xml = taskXml({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\cli.mjs", user: "DOMAIN\\hao" });
+  const xml = taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", comspec: "C:\\Windows\\System32\\cmd.exe", user: "DOMAIN\\hao" });
   assert.equal(
     xml,
     [
@@ -139,8 +139,8 @@ test("TC-SVC3 the task XML binds a logon trigger to the current user at least pr
       "  </Settings>",
       "  <Actions>",
       "    <Exec>",
-      "      <Command>C:\\bun.exe</Command>",
-      "      <Arguments>C:\\pkg\\cli.mjs serve</Arguments>",
+      "      <Command>C:\\Windows\\System32\\cmd.exe</Command>",
+      '      <Arguments>/d /c "C:\\cfg\\agent-relay-task.cmd"</Arguments>',
       "    </Exec>",
       "  </Actions>",
       "</Task>",
@@ -150,7 +150,7 @@ test("TC-SVC3 the task XML binds a logon trigger to the current user at least pr
 });
 
 test("TC-SVC3b the boot task XML uses an AtStartup S4U principal bound to the resolved user", () => {
-  const xml = taskXml({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\cli.mjs", user: "MACBOOK\\alice", boot: true });
+  const xml = taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "MACBOOK\\alice", boot: true });
   assert.match(xml, /<BootTrigger>\s*<Enabled>true<\/Enabled>\s*<\/BootTrigger>/);
   assert.match(xml, /<Principal id="Author">\s*<UserId>MACBOOK\\alice<\/UserId>\s*<LogonType>S4U<\/LogonType>\s*<RunLevel>LeastPrivilege<\/RunLevel>\s*<\/Principal>/);
   assert.doesNotMatch(xml, /<LogonTrigger>/);
@@ -159,10 +159,10 @@ test("TC-SVC3b the boot task XML uses an AtStartup S4U principal bound to the re
 });
 
 test("TC-SVC4 the task XML is written UTF-16LE behind a BOM, as its declaration promises", () => {
-  const bytes = taskXmlBytes(taskXml({ execPath: EXEC, cliPath: CLI, user: "hao" }));
+  const bytes = taskXmlBytes(taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }));
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xfe);
-  assert.equal(bytes.subarray(2).toString("utf16le"), taskXml({ execPath: EXEC, cliPath: CLI, user: "hao" }));
+  assert.equal(bytes.subarray(2).toString("utf16le"), taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }));
 });
 
 // ── serviceFor picks the adapter by platform ──
@@ -382,6 +382,9 @@ test("TC-SVC14 the task adapter registers a logon task and writes the XML UTF-16
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xfe);
   assert.match(bytes.subarray(2).toString("utf16le"), /<LogonTrigger>/);
+  const wrapper = written.get(`/home/x/${WRAPPER_NAME}`);
+  assert.equal(wrapper, wrapperScript({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\cli.mjs" }));
+  assert.match(bytes.subarray(2).toString("utf16le"), new RegExp(`<Arguments>/d /c "/home/x/${WRAPPER_NAME}"</Arguments>`));
 });
 test("TC-SVC15 a WORKGROUP ssh session names the local machine, not WORKGROUP\\user", async () => {
   const written = new Map();
@@ -543,4 +546,49 @@ test("TC-SVC19 service install reports the resolved startup trigger and user", a
   });
   assert.equal(install.code, 0);
   assert.equal(install.out, "installed (task-scheduler)\nstartup: boot (S4U) as LAPTOP-ALICE\\alice\n");
+});
+
+test("TC-SVC20 the task wrapper starts serve again only when the daemon exits 75", () => {
+  const script = wrapperScript({ execPath: "C:\\Users\\hao\\.bun\\bin\\bun.exe", cliPath: "C:\\100%\\cli.mjs" });
+  assert.equal(
+    script,
+    [
+      "@echo off",
+      "chcp 65001 >nul",
+      ":serve",
+      '"C:\\Users\\hao\\.bun\\bin\\bun.exe" "C:\\100%%\\cli.mjs" serve',
+      "if %ERRORLEVEL%==75 goto serve",
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n"),
+  );
+});
+
+test("TC-SVC21 Windows stop kills the wrapper's process tree before ending the task", async () => {
+  const calls = [];
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    run: async (args) => {
+      calls.push(args);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const stopped = await adapter.stop();
+  assert.equal(stopped.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0][0], "powershell");
+  assert.match(calls[0].at(-1), new RegExp(`CommandLine -like '\\*${WRAPPER_NAME.replace(".", "\\.")}\\*'`));
+  assert.match(calls[0].at(-1), /taskkill \/F \/T \/PID/);
+  assert.deepEqual(calls[1], ["schtasks", "/End", "/TN", TASK_NAME]);
+});
+
+test("TC-SVC22 Windows uninstall removes the wrapper with the task XML", async () => {
+  const removed = [];
+  const adapter = taskSchedulerAdapter(configFor("/home/x"), {
+    xmlPath: "/home/x/agent-relay-task.xml",
+    wrapperPath: "/home/x/agent-relay-task.cmd",
+    remove: (p) => removed.push(p),
+    run: async () => ({ code: 0, stdout: "", stderr: "" }),
+  });
+  assert.equal((await adapter.uninstall()).ok, true);
+  assert.deepEqual(removed, ["/home/x/agent-relay-task.xml", "/home/x/agent-relay-task.cmd"]);
 });

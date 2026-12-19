@@ -779,7 +779,7 @@ export function createCore({ adapter, config, deps = {} }) {
     flush();
     appendLog({ event: "restart-stopping", request: req.seq, waitedMs: req.waitedMs, finished: req.finishedJobs });
     // 75 is the one cross-platform contract: systemd's Restart=always, launchd's
-    // KeepAlive and Task Scheduler's restart-on-failure all pull the daemon back up.
+    // KeepAlive and the Windows task's wrapper loop all pull the daemon back up.
     // Without a supervisor nobody does — that is what `up` is for.
     setTimeout(() => {
       appendLog({ event: "restart-exit", request: req.seq });

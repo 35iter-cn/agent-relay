@@ -142,7 +142,10 @@ The trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and a sched
 Windows. On Windows, installing without administrator rights registers a logon task that starts
 with an interactive login; installing from an elevated terminal registers a boot task as you (the
 dynamically resolved current user, no hardcoded account) using S4U, so it starts at boot without
-storing your password and works over SSH-only sessions. S4U tasks have the user's local profile
+storing your password and works over SSH-only sessions. Either task runs a small wrapper script
+(`agent-relay-task.cmd` next to `config.json`) that starts the daemon again when it exits for a
+restart; a task installed by an older version lacks it, so run `agent-relay service install`
+again after upgrading. S4U tasks have the user's local profile
 (including `USERPROFILE`) and outbound network access, but no Windows network credentials for
 remote authenticated resources. On macOS, installing as your user writes a LaunchAgent that
 starts at login; installing with `sudo` writes a system LaunchDaemon under
