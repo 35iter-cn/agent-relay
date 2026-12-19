@@ -549,14 +549,14 @@ test("TC-SVC19 service install reports the resolved startup trigger and user", a
 });
 
 test("TC-SVC20 the task wrapper starts serve again only when the daemon exits 75", () => {
-  const script = wrapperScript({ execPath: "C:\\Users\\hao\\.bun\\bin\\bun.exe", cliPath: "C:\\100%\\cli.mjs" });
+  const script = wrapperScript({ execPath: "C:\\bun\\bun.exe", cliPath: "C:\\100%\\cli.mjs" });
   assert.equal(
     script,
     [
       "@echo off",
       "chcp 65001 >nul",
       ":serve",
-      '"C:\\Users\\hao\\.bun\\bin\\bun.exe" "C:\\100%%\\cli.mjs" serve',
+      '"C:\\bun\\bun.exe" "C:\\100%%\\cli.mjs" serve',
       "if %ERRORLEVEL%==75 goto serve",
       "exit /b %ERRORLEVEL%",
       "",
