@@ -178,7 +178,7 @@ test("TC-P6 a conversation opens with the message tree", () => {
 test("TC-P25 the cold-start note names the dropped session and rebuilds from the thread", () => {
   const text = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
   const note = text.slice(text.indexOf('<relay_note kind="reload">'), text.indexOf("</relay_note>"));
-  assert.match(note, /空闲超过 30 分钟，旧上下文已经丢弃/);
+  assert.match(note, /<idle>这个会话空闲超过 30 分钟，<\/idle>旧上下文已经丢弃/);
   assert.match(note, /上一个 harness 会话是 ses-old/);
   assert.match(note, /`agent-relay thread read --all`/);
   assert.doesNotMatch(note, /conversation id/, "note 不提 conversation id：这一轮的身份块里已经有一个了");

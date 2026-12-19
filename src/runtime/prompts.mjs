@@ -109,8 +109,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
-      // The sentence names the policy's own number: one constant, one text.
-      reload_why: String(reload?.reason ?? "") === "idle" ? `这个会话空闲超过 ${Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)} 分钟，` : "",
+      reload_idle_minutes: String(reload?.reason ?? "") === "idle" ? String(Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)) : "",
       reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
@@ -161,6 +160,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   function reloadBlock(v) {
     if (!String(v.reload_reason ?? "").trim()) return "";
     let template = read(join(MESSAGES_DIR, "reload.md"));
+    if (!String(v.reload_idle_minutes ?? "").trim()) template = dropInner(template, "idle");
     if (!String(v.reload_previous ?? "").trim()) template = dropInner(template, "previous");
     return render(template, v, "reload").trim();
   }
