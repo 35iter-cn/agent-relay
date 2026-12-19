@@ -1181,6 +1181,38 @@ test("TC-LR36 a round that already has its main message threads new settle messa
   assert.equal(core.state.loops["loop-slack-1"].lastMessageId, "n-old");
 });
 
+test("TC-LR37 a resumed round that already posted stays silent when its resumed answer is quiet", async () => {
+  const state = loopRoundState();
+  state.convs["loop-slack-1-r1"].messageId = "n-old";
+  state.convs["loop-slack-1-r1"].channel = "CLOOP";
+  const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }] });
+  const seen = [];
+  const { core } = harness({
+    state,
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { readStartTicks: () => null, probeAlive: () => false },
+  });
+  assert.equal(await core.recover(), 2);
+  await tick();
+  await tick();
+  assert.deepEqual(seen, [], "the resumed run's quiet answer posts nothing into the round's thread");
+  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+  assert.equal(core.state.loops["loop-slack-1"].lastMessageId, "n-old");
+});
+
 test("TC-21 a restart silently interrupts then resumes with a restart note", async () => {
   let spawned = 0;
   const state = jobState({ lease: { pid: 999999, startTicks: "1", startedAt: 0 } });
@@ -3264,6 +3296,48 @@ test("TC-WK4 a wake aimed at a silent round becomes the round's main message in 
   assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · 第 1 轮\n补上的报告"]]);
   assert.equal(core.state.jobs[sent.job].status, "done");
   assert.equal(core.state.convs["loop-slack-1-r1"].messageId, "n-1", "the wake's message is now the round's binding");
+});
+
+test("TC-WK5 a wake that fails against a posted loop round leaves its E3001 receipt in the round's thread", async () => {
+  const db = openStateDb(":memory:");
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "0 9 * * *", "armed", Date.now());
+  db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)").run(Date.now(), Date.now(), "loop-slack-1-r1", "t", "t");
+  const loopJobId = db.query("SELECT id FROM jobs").get().id;
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · 第 1 轮", Date.now(), Date.now());
+  const threadId = db.query("SELECT id FROM threads").get().id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at,thread_id) VALUES (?,?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now(), threadId);
+  const roundId = db.query("SELECT id FROM loop_rounds").get().id;
+  const child = fakeRpcChild({ frames: [{ text: "", stopReason: "error" }] });
+  const seen = [];
+  const { core } = harness({
+    spawn: () => child,
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      chunkLimit: 4000,
+      postNotice: async (text) => {
+        seen.push({ kind: "notice", text });
+        return { messageId: `n-${seen.length}`, channel: "CLOOP" };
+      },
+      reply: async (ctx, text) => {
+        seen.push({ kind: "reply", text, replyTo: ctx.replyTo ?? null, channel: ctx.channel ?? null });
+        return { messageId: `m-${seen.length}` };
+      },
+    },
+    deps: { db, readStartTicks: () => null, probeAlive: () => false },
+  });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-3", prompt: "复查", dueAt: null, join: true, targetRoundId: roundId });
+  assert.equal(sent.rejected, undefined);
+  await tick();
+  await tick();
+  assert.equal(seen.length, 1, "only the receipt lands, and no main message is posted");
+  assert.equal(seen[0].kind, "reply");
+  assert.equal(seen[0].replyTo, "n-9");
+  assert.equal(seen[0].channel, "CLOOP");
+  assert.match(seen[0].text, /^E3001:/);
+  const job = core.state.jobs[sent.job];
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E3001");
 });
 
 const SOUL_KEY = "slack-1796633842660939-pi";

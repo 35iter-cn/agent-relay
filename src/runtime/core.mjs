@@ -1302,6 +1302,7 @@ export function createCore({ adapter, config, deps = {} }) {
       const ctx = { channel: roundState.channel, replyTo: roundState.messageId, botId: botIdOfJob(job) };
       try {
         const sent = await adapter.reply(ctx, text);
+        roundState.sent = true;
         if (files.length) await adapter.postMedia(ctx, files);
         job.parts = [...(job.parts ?? []), { i: (job.parts ?? []).length, messageId: sent?.messageId ?? null, hash: hashOf(text), sentAt: isoNow() }];
         appendLog({ event: "answer-sent", job: job.id, key: job.key, index: segment.index, chars: text.length, parts: 1 });
@@ -1335,6 +1336,7 @@ export function createCore({ adapter, config, deps = {} }) {
       return;
     }
     roundState.posted = true;
+    roundState.sent = true;
     roundState.messageId = notice.messageId ? String(notice.messageId) : null;
     roundState.channel = notice.channel ? String(notice.channel) : null;
     job.noticeId = notice.id;
@@ -1347,6 +1349,8 @@ export function createCore({ adapter, config, deps = {} }) {
     if (db && notice.messageId && loop) {
       attachRoundThread(db, { loopId: loop.id, round: loop.round, messageTs: notice.messageId, channel: job.inbound?.channel ?? null, at: now() });
     }
+    persistJob(job);
+    save();
     if (files.length) {
       const ctx = { channel: notice.channel ?? null, replyTo: notice.messageId ?? null, botId: botIdOfJob(job) };
       try {
@@ -2041,7 +2045,7 @@ export function createCore({ adapter, config, deps = {} }) {
         });
       }
       const run = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
-      const roundState = { loop: roundTargetOf(job), posted: false, messageId: null, channel: null };
+      const roundState = { loop: roundTargetOf(job), posted: false, sent: false, messageId: null, channel: null };
       if (roundState.loop) {
         const recorded = state.convs[key];
         roundState.posted = Boolean(recorded?.messageId);
@@ -2267,14 +2271,15 @@ export function createCore({ adapter, config, deps = {} }) {
       const pendingAnswer = run.undelivered.join("\n\n");
       const deliveredSegments = deliverSegments && run.segments.length > 0;
       const roundPosted = roundState.posted;
+      const roundSent = roundState.sent;
       if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
           return applyWorkerResult(job, entry, inbound, { text: pendingAnswer, status: "failed", started, mode: "rpc", delivered: deliveredSegments });
         }
         // What was already delivered is not followed by a code; a turn that produced
         // nothing at all ends with E3001 and keeps the reason in job.raw.
-        if (deliveredSegments || roundPosted) {
-          return applyWorkerResult(job, entry, inbound, { text: roundPosted ? run.text : null, status: "failed", started, mode: "rpc", delivered: true });
+        if (deliveredSegments || roundSent) {
+          return applyWorkerResult(job, entry, inbound, { text: roundSent ? run.text : null, status: "failed", started, mode: "rpc", delivered: true });
         }
         return applyWorkerResult(job, entry, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
@@ -3355,8 +3360,8 @@ export function createCore({ adapter, config, deps = {} }) {
     const files = media.files;
     if (!text && !files.length) return deliverRound(job);
     const ctx = { channel: entry.channel ?? null, replyTo: mainId, botId: botIdOfJob(job) };
+    let sent = null;
     try {
-      let sent = null;
       if (text) sent = await adapter.reply(ctx, text);
       if (files.length) await adapter.postMedia(ctx, files);
       job.parts = [...(job.parts ?? []), { i: (job.parts ?? []).length, messageId: sent?.messageId ?? null, hash: hashOf(text || ""), sentAt: isoNow() }];
@@ -3364,7 +3369,7 @@ export function createCore({ adapter, config, deps = {} }) {
     } catch (error) {
       log("warn", "round-thread", job.id, String(error?.message ?? error));
       job.code = job.code ?? "E4001";
-      appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "thread", landed: "channel" });
+      appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "thread", landed: sent ? "thread" : "none" });
     }
     if (job.status !== "failed") job.status = "done";
     job.answer = undefined;
