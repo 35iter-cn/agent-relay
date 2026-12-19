@@ -131,11 +131,11 @@ test("TC-P24 every turn carries this round's message ts", () => {
     platform: "slack",
     adapter: addressAdapter,
     inbound: { key: "slack-1-pi", channel: "C1", replyTo: "T1", botId: "pi", text: "定时任务" },
-    head: "[relay] kind=scheduled",
+    task_kind: "scheduled",
     brief: "查一下",
     full: true,
   });
-  assert.match(scheduled, /^<relay_task kind="schedule">/);
+  assert.match(scheduled, /^<relay_task kind="scheduled">/);
   assert.doesNotMatch(scheduled, /<developer|铁律：/);
 });
 
@@ -231,10 +231,10 @@ test("TC-P8 loop carries NOOP, delivery, and relay_task; skips conversation rule
 test("TC-P9 a scheduled round is only the relay_task, even when full was requested", () => {
   const prompts = builtin();
   const base = { platform: "slack", adapter, inbound: { ...inbound, text: "VPS 报告" } };
-  const warm = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: false });
-  const cold = prompts.scheduled({ ...base, head: "[relay] kind=scheduled name=vps", brief: "VPS 报告", full: true });
+  const warm = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", brief: "VPS 报告", full: false });
+  const cold = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", brief: "VPS 报告", full: true });
   assert.equal(warm, cold);
-  assert.match(warm, /^<relay_task kind="schedule">\n\[relay\] kind=scheduled name=vps/m);
+  assert.match(warm, /^<relay_task kind="scheduled">\n<name>vps<\/name>/m);
   assert.doesNotMatch(warm, /<developer|铁律：/);
 });
 
@@ -314,7 +314,7 @@ test("TC-P20 notice carries the sender; loop and scheduled do not", () => {
   assert.match(render("slack", "notice"), /<sender>/);
   assert.doesNotMatch(render("slack", "loop"), /<sender>/);
   const scheduledInbound = { key: "s", channel: "C1", botId: "pi", text: "x", authorId: "U-HAO", authorUsername: "Hao", authorType: "human" };
-  const full = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, head: "H", brief: "B", full: true });
+  const full = builtin().scheduled({ platform: "slack", adapter: addressAdapter, inbound: scheduledInbound, task_kind: "scheduled", brief: "B", full: true });
   assert.doesNotMatch(full, /<sender>/);
 });
 

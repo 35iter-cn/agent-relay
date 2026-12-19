@@ -50,7 +50,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   seedPromptTree(promptsDir, {
     message: "CONV {{text}}",
     identity: "COMMON",
-    scheduled: "<relay_task kind=\"schedule\">\n{{head}}\n\n{{brief}}\n</relay_task>",
+    scheduled: "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
   });
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   writeFileSync(join(promptsDir, "messages", "restart.md"), "RESTART");
@@ -270,13 +270,13 @@ test("TC-SJ9 a scheduled turn that exits non-zero posts E2002", async () => {
   assert.equal(core.state.jobs[job.job].code, "E2002");
 });
 
-test("TC-SJ10 a scheduled turn sends the origin line and the brief, no template", async () => {
+test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, prompts } = harness({ clock, sessions: ["th-1"] });
   core.scheduleJob({ ...brief({ name: "render", prompt: "读 /tmp/x 的行数" }), dueAt: null });
   await tick();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /^<relay_task kind="schedule">\n\[relay\] kind=scheduled name=render at=/);
+  assert.match(prompts[0], /^<relay_task kind="scheduled">\n<name>render<\/name>\n<at>/);
   assert.match(prompts[0], /读 \/tmp\/x 的行数/);
   assert.doesNotMatch(prompts[0], /\{\{/);
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
@@ -288,10 +288,11 @@ test("TC-SJ11 scheduled prompts stay relay_task-only; full no longer splices dev
     platform: "slack",
     adapter: { name: "slack", surface: "本会话", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },
     inbound: { key: "th-1", channel: "c1", text: "外部推来的一轮" },
+    task_kind: "scheduled",
     brief: "外部推来的一轮",
     full: true,
   });
-  assert.match(text, /^<relay_task kind="schedule">/);
+  assert.match(text, /^<relay_task kind="scheduled">/);
   assert.match(text, /外部推来的一轮/);
   assert.doesNotMatch(text, /<developer|铁律：/);
   assert.doesNotMatch(text, /\{\{/);

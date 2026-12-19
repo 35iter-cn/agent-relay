@@ -217,11 +217,18 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
 
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
-  function scheduled({ adapter, inbound, head = "", brief, full: _full = false }) {
+  function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }) {
     const v = values({ adapter, inbound });
-    v.head = String(head ?? "").trim();
+    v.task_kind = String(task_kind ?? "").trim();
+    v.schedule_name = String(schedule_name ?? "").trim();
+    v.schedule_at = String(schedule_at ?? "").trim();
+    v.schedule_late_seconds = String(schedule_late_seconds ?? "").trim();
     v.brief = String(brief ?? "").trim();
-    return render(read(SCHEDULED_FILE), v, "scheduled").trim();
+    let template = read(SCHEDULED_FILE);
+    if (!v.schedule_name) template = dropInner(template, "name");
+    if (!v.schedule_at) template = dropInner(template, "at");
+    if (!v.schedule_late_seconds) template = dropInner(template, "late");
+    return render(template, v, "scheduled").trim();
   }
 
   function restartPrompt() {
