@@ -19,8 +19,6 @@ agent-relay is a self-hosted daemon that puts the coding agents already installe
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Runtime: Bun ≥ 1.1](https://img.shields.io/badge/runtime-Bun%20%E2%89%A5%201.1-fbf0df)](https://bun.sh)
 
-<!-- Demo video will be embedded here -->
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-architecture-dark.svg">
@@ -28,6 +26,14 @@ agent-relay is a self-hosted daemon that puts the coding agents already installe
     <img src="docs/assets/hero-architecture-light.svg" alt="agent-relay architecture">
   </picture>
 </p>
+
+## Demo
+
+https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
+
+60-second overview: multi-agent `@mention` routing → single-thread multi-bot collaboration → natural-language cron loop with auto-verification.
+
+[简体中文版](https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98) · [All demo scenes](./docs/demo/README.md)
 
 ## Why agent-relay
 
