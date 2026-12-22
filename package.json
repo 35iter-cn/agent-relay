@@ -1,7 +1,7 @@
 {
   "name": "agent-relay",
   "version": "1.0.0-beta",
-  "description": "Multi-platform IM relay daemon for coding agents: sessions, queueing, stall detection, replyable notices, chunked replies.",
+  "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "type": "module",
   "bin": {
     "agent-relay": "./src/cli.mjs"
