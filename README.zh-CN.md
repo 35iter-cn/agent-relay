@@ -19,8 +19,6 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Runtime: Bun ≥ 1.1](https://img.shields.io/badge/runtime-Bun%20%E2%89%A5%201.1-fbf0df)](https://bun.sh)
 
-<!-- Demo video will be embedded here -->
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-architecture-dark.svg">
@@ -28,6 +26,18 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
     <img src="docs/assets/hero-architecture-light.svg" alt="agent-relay architecture">
   </picture>
 </p>
+
+## 演示视频
+
+<p align="center">
+  <a href="./docs/demo/agent-relay-demo-zh.mp4">
+    <img src="./docs/demo/demo-poster-zh.png" alt="观看 60 秒汇总演示" width="720">
+  </a>
+</p>
+
+60 秒汇总：多 Agent `@mention` 路由 → 单 thread 多 bot 协作 → 自然语言 cron 循环与自动核验。
+
+[English version](./docs/demo/agent-relay-demo-en.mp4) · [全部演示场景](./docs/demo/README.md)
 
 ## 为什么用 agent-relay
 

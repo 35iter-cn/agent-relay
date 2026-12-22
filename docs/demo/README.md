@@ -1,5 +1,30 @@
 # Demo scenes
 
+## Combined 60-Second Demo (EN / 中文)
+
+Two language versions of the same 59.5 s overview. Titles and captions only — no voiceover; lo-fi BGM.
+
+| Language | Video | Poster |
+| --- | --- | --- |
+| English | [`agent-relay-demo-en.mp4`](./agent-relay-demo-en.mp4) | [`demo-poster-en.png`](./demo-poster-en.png) |
+| 简体中文 | [`agent-relay-demo-zh.mp4`](./agent-relay-demo-zh.mp4) | [`demo-poster-zh.png`](./demo-poster-zh.png) |
+
+<p align="center">
+  <a href="./agent-relay-demo-en.mp4">
+    <img src="./demo-poster-en.png" alt="Watch the 60s demo (English)" width="640">
+  </a>
+</p>
+
+<p align="center">
+  <a href="./agent-relay-demo-zh.mp4">
+    <img src="./demo-poster-zh.png" alt="观看 60 秒汇总演示（简体中文）" width="640">
+  </a>
+</p>
+
+Three acts in one pass: multi-agent `@mention` routing → single-thread multi-bot collaboration → natural-language cron loop with auto-verification.
+
+---
+
 Four recorded scenes of agent-relay running several Slack bots backed by local coding agents.
 Each scene folder contains:
 
