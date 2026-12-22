@@ -1,8 +1,8 @@
 # Create a Slack bot for agent-relay
 
 Default App Manifest: [`manifest.template.json`](./manifest.template.json).
-Copy it, rename `display_information` / `bot_user.display_name`, then create the app from that JSON
-with the app manifest API below.
+Copy it, rename `display_information` / `features.bot_user.display_name`, then create the app from
+that JSON with the app manifest API below.
 Do not put tokens, workspace names, channel ids, or host paths in this repository.
 
 Prerequisite: the coding agent this bot will run (default `pi`) must already be installed,
@@ -30,7 +30,7 @@ agent-relay does not create Slack workspaces or channels for you; prepare them f
   ```
 
   (private channels appear only after the bot has been invited). Put the id in
-  `groups` in step 6 below (first entry is the default group used for relay notices).
+  `groups` in step 5 below (first entry is the default group used for relay notices).
 
 ## Why these scopes
 
@@ -98,23 +98,28 @@ disables the DM composer ("sending messages to this app is turned off").
    `app_token` (the `xapp-…` Socket Mode token). Calls made with a configuration token are
    rate-limited to about one app manifest request per minute.
 3. **Install the app and obtain the bot token.** The manifest call does not return the bot token.
-   Open `oauth_authorize_url` in a signed-in Slack browser session and approve the install, then
-   capture the `code` delivered to a redirect URL registered in the manifest and exchange it:
+   Open `oauth_authorize_url` in a signed-in Slack browser session and approve the install. Slack
+   redirects to a URL listed in `oauth_config.redirect_urls`; extract the OAuth `code` from that
+   redirect's `?code=` query parameter (the template uses `https://localhost/`). Then exchange
+   it — pass secrets from environment variables (not literal `-d client_secret=…` on the
+   command line) so they do not land in shell history:
 
    ```bash
    curl -s https://slack.com/api/oauth.v2.access \
-     -d client_id=<client-id> \
-     -d client_secret=<client-secret> \
-     -d code=<code> \
-     -d redirect_uri=<redirect-uri>
+     --data-urlencode "client_id=${SLACK_CLIENT_ID}" \
+     --data-urlencode "client_secret=${SLACK_CLIENT_SECRET}" \
+     --data-urlencode "code=${SLACK_OAUTH_CODE}" \
+     --data-urlencode "redirect_uri=${SLACK_REDIRECT_URI}"
    ```
 
-   The response `access_token` is the bot token (`xoxb-…`). The template registers
-   `https://localhost/`; for unattended agent setup, change `oauth_config.redirect_urls` in the
-   copied manifest to a URL the agent can capture before creating the app. The app-level token
-   (`xapp-…`) is already returned as `app_token` by step 2 when `generate_app_token=true`.
-   Installing the app always requires a signed-in browser approval; after that, all relay setup
-   runs from the APIs above.
+   `redirect_uri` must exactly match one URL in `oauth_config.redirect_urls` (including scheme,
+   host, path, and trailing slash). The template registers `https://localhost/`; to capture on a
+   different URL, edit `oauth_config.redirect_urls` in the copied manifest before
+   `apps.manifest.create`, or update an existing app with `apps.manifest.update` and reinstall.
+   The response `access_token` is the bot token (`xoxb-…`). The app-level token (`xapp-…`) is
+   already returned as `app_token` by step 2 when `generate_app_token=true`. Installing the app
+   always requires a signed-in browser approval; after that, all relay setup runs from the APIs
+   above.
 4. **Ids.** Call `auth.test` with the bot token; record `user_id` (the bot user `U…`) and, if
    present, `bot_id` (`B…`). Put that `user_id` in `botUser` — it is not the id of the person who
    installed the app. Both mention shapes wake the bot.
@@ -140,14 +145,15 @@ disables the DM composer ("sending messages to this app is turned off").
    }
    ```
 
-   `bots` is an array; `name` is the bot id (same pattern as above), `icon` is the workspace custom
-   emoji name created in step 7 (required for a new bot — see *Avatar and custom emoji*), and
-   `agent` is optional (default `pi`). `groups` is an array; the first group is the default channel
-   for notices, and a group named `system` is the conventional destination for relay status notices
-   (add a `loop` group for loop-round output). There is no `allowedUser` key: any human user in a
-   channel where the bot is present can talk to it. If you are adding this bot to an existing
-   config, append to both arrays. Store the same secrets in your password manager. Never commit
-   them.
+   `bots` is an array; `name` is the bot id (same pattern as above), `icon` is optional in config
+   (the workspace custom emoji name from step 7; if omitted or rejected, relay falls back to
+   `thinking_face`), and `agent` is optional (default `pi`). For a finished new-bot setup, still
+   complete step 7 and set `icon` to that emoji name — see *Avatar and custom emoji*. `groups` is
+   an array; the first group is the default channel for notices, and a group named `system` is the
+   conventional destination for relay status notices (add a `loop` group for loop-round output).
+   There is no `allowedUser` key: any human user in a channel where the bot is present can talk to
+   it. If you are adding this bot to an existing config, append to both arrays. Store the same
+   secrets in your password manager. Never commit them.
 6. **Add the bot to the channel.** For a public channel, join it with the bot token (needs
    `channels:join` from the template):
 
@@ -228,7 +234,10 @@ DM settings:
      https://slack.com/api/apps.manifest.update
    ```
 
-2. Reinstall to the workspace so scope changes are granted.
+2. Reinstall to the workspace so scope changes are granted. `apps.manifest.update` alone does
+   not re-grant scopes: open the app's `oauth_authorize_url` again (or build the same install URL
+   from `client_id` + the updated scope list) in a signed-in Slack browser session, approve, and
+   exchange the new `code` as in step 3 if you need a fresh bot token.
 3. Confirm with `auth.test` and a `conversations.join` on a public test channel.
 
 ## Out of scope here
