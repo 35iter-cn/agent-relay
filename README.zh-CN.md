@@ -69,6 +69,23 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
 
 在 Windows 上，`pi` 的 shell 工具需要 Git Bash（或在 pi 设置里配置 `shellPath`），Agent 才能执行例如 `agent-relay thread read` 这类命令。
 
+### 面向 ACP 的 Claude Code 设置
+
+Claude Code 读取 `~/.claude/settings.json`。当 relay 通过 `claude-agent-acp` 驱动它时，桥接会自动批准提供的权限选项（先 `allow_always`，再 `allow_once`），因此人类不必在 Slack 里回答权限提示。推荐的权限配置仍然是：
+
+```json
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true
+}
+```
+
+`defaultMode: "bypassPermissions"` 会在不做权限提示的情况下启动每个工具，从而让无人值守的 Slack 轮次可预期。若不显式设置 `defaultMode`，桥接会以 `auto` 模式开启会话。在使用网关或非 Claude 模型时，`auto` 模式会发出分类器警告；并且在 2027 年 2 月 16 日之后，需要检查的操作可能弹出询问或不执行——因此对 relay 来说，bypass 才是可靠选择。已恢复的会话会保留 transcript 里记录的权限模式，所以改完这项设置后请开一个新会话（或 reload 对话）。
+
+**安全：** 使用 `bypassPermissions` 时，每个工具都会在无提示的情况下运行。Slack 频道里只要有该 bot，任何人类用户都可能触发这些工具。可选择在同一 settings 文件里添加 `permissions.deny` 条目，以拦截特定工具或模式。
+
 ## 快速开始
 
 ### 1. 创建 Slack bot
@@ -105,7 +122,7 @@ bun add -g github:35iter-cn/agent-relay#<commit-sha>
 }
 ```
 
-- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 是工作区自定义 emoji 名，用作该 bot 的进度 reaction 与头像；若省略或被 Slack 拒绝，则回退到 `thinking_face`。创建该 emoji 并设置应用图标属于工作区配置；见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#icon-and-custom-emoji)。
+- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 在配置里可选（省略或被拒绝时回退到 `thinking_face`）：工作区自定义 emoji 名，用作该 bot 的进度 reaction；同名同图也是它在 Slack 里的头像/图标。完整的新 bot 配置仍应创建工作区 emoji、设置应用图标，并把该 emoji 名写到这里——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
 - 顶层只接受 `bots` 与 `groups`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
 
