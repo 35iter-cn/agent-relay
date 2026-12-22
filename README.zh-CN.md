@@ -31,7 +31,7 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
 
 ## 为什么用 agent-relay
 
-- **一个 Slack 工作区管齐本机 Agent。** 给每个 Agent 配一个 Slack bot，并在配置里选择 harness：`pi`（RPC）、`omp`（RPC）、`grok` 与 `claude`（`claude-code-acp`，ACP），或 `opencode`（本地 HTTP/SSE）。继续用你已有的 Agent 与模型配置——relay 的配置里只有 Slack token（不含 LLM 厂商密钥），没有托管服务，代码留在本机。
+- **一个 Slack 工作区管齐本机 Agent。** 给每个 Agent 配一个 Slack bot，并在配置里选择 harness：`pi`（RPC）、`omp`（RPC）、`grok` 与 `claude`（`claude-agent-acp`，ACP），或 `opencode`（本地 HTTP/SSE）。继续用你已有的 Agent 与模型配置——relay 的配置里只有 Slack token（不含 LLM 厂商密钥），没有托管服务，代码留在本机。
 - **跑在代码所在的机器上，可跨机部署。** 每台机器跑一个守护进程——Linux、macOS 或 Windows——并把 bot 接到同一 Slack 工作区。启动触发器（systemd 用户单元、launchd 或 Windows 计划任务）会在登录与重启后把守护进程拉起来。
 - **内置定时检查与循环。** 一次性的 `schedule` 任务和 cron 驱动的 `loop` 轮次按时间表跑 Agent，保留轮次历史，连续失败后暂停，并把结果发到对应 Slack 频道。Agent 也可以在对话里给自己排下一次检查。
 - **以 thread 为中心的多 bot 协作。** 多个 bot 可共享频道与 thread：普通消息路由到正确的 bot，`@` 提及可把工作交给另一个 bot；每个 `(thread, bot)` 有独立可恢复会话，Agent 可用 `agent-relay thread read` 增量读 thread。
@@ -44,10 +44,10 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
 | pi（默认） | `pi` | RPC |
 | omp | `omp` | RPC |
 | Grok | `grok` | ACP |
-| Claude Code（经 Zed 的 `claude-code-acp` 桥接） | `claude-code-acp` | ACP |
+| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp` | ACP |
 | OpenCode | `opencode` | 本地 HTTP/SSE 服务 |
 
-每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`claude-code-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-code-acp`）。
+每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`claude-agent-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-agent-acp`）。
 
 ## 你需要准备什么
 

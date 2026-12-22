@@ -31,7 +31,7 @@ agent-relay is a self-hosted daemon that puts the coding agents already installe
 
 ## Why agent-relay
 
-- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp` over RPC, `grok` and `claude` (`claude-code-acp`) over ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
+- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp` over RPC, `grok` and `claude` (`claude-agent-acp`) over ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
 - **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or Windows — and connect its bots to the same Slack workspace. A startup trigger (systemd user unit, launchd, or Windows scheduled task) keeps the daemon alive across logins and restarts.
 - **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop` rounds run agents on a timetable, keep round history, pause after repeated failures, and post results to the right Slack channel. An agent can also schedule its own next check from inside a conversation.
 - **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread: bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)` keeps its own resumable session, and agents can read the thread incrementally with `agent-relay thread read`.
@@ -44,16 +44,36 @@ agent-relay is a self-hosted daemon that puts the coding agents already installe
 | pi (default) | `pi` | RPC |
 | omp | `omp` | RPC |
 | Grok | `grok` | ACP |
-| Claude Code (via Zed's `claude-code-acp` bridge) | `claude-code-acp` | ACP |
+| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp` | ACP |
 | OpenCode | `opencode` | local HTTP/SSE server |
 
-Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-code-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-code-acp`).
+Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).
 
 ## What you need
 
 - [bun](https://bun.sh) 1.1 or newer
-- A Slack workspace where you can install a bot (owner/admin, or an admin's approval). Don't have one? Create it at [slack.com/create](https://slack.com/create).
-- One of the coding agent harnesses above, installed and configured.
+- A Slack workspace where you can install a bot — if you do not have one, create it at
+  [slack.com/create](https://slack.com/create); you need permission to install apps in that
+  workspace (usually owner/admin, or an admin's approval)
+- A coding agent harness already installed, logged in, and configured with a working model
+  on your PATH — the relay only starts the agent and talks to it. Installing the harness,
+  configuring its model provider, and authenticating it are outside agent-relay's scope;
+  relay cannot work without a locally configured agent. The default worker is `pi`; the
+  supported harness binaries are `pi`, `grok`, `omp`, `opencode`, and `claude-agent-acp`.
+
+  Install the harness globally with its own package or installer, then check that its binary
+  runs from a terminal before starting the relay. For example:
+
+  | Harness | Agent binary | Global install |
+  | --- | --- | --- |
+  | pi | `pi` | `bun add -g @earendil-works/pi-coding-agent` |
+  | grok | `grok` | `curl -fsSL https://x.ai/cli/install.sh \| bash` |
+  | omp | `omp` | `bun add -g @oh-my-pi/pi-coding-agent` |
+  | opencode | `opencode` | `curl -fsSL https://opencode.ai/install \| bash` |
+  | claude | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`, then `bun add -g @agentclientprotocol/claude-agent-acp` |
+
+  The claude harness needs both the Claude Code CLI (`claude`) and the ACP bridge
+  (`claude-agent-acp`). relay itself does not install any harness.
 
 On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so the agent can run commands such as `agent-relay thread read`.
 
@@ -93,7 +113,7 @@ Create `~/.config/agent-relay/config.json`:
 }
 ```
 
-- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi`. `icon` is the name of a custom workspace emoji used as the bot's progress reaction; if omitted or rejected by Slack, the relay falls back to `thinking_face`.
+- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is the name of a custom workspace emoji used as the bot's progress reaction and avatar; if omitted or rejected by Slack, the relay falls back to `thinking_face`. Creating the emoji and setting the app image is workspace provisioning; see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#icon-and-custom-emoji).
 - `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
 - Only `bots` and `groups` are accepted at the top level; unknown keys are refused at startup. There is no `allowedUser` key: any human in a channel where the bot is present can message it.
 

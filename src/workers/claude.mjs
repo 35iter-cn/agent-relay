@@ -3,7 +3,7 @@ import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "
 export { HANDSHAKE_MS, STDERR_CAP };
 
 /**
- * Claude ACP worker via the Zed bridge `@zed-industries/claude-code-acp` (bin `claude-code-acp`).
+ * Claude ACP worker via `@agentclientprotocol/claude-agent-acp` (bin `claude-agent-acp`).
  * The bridge wraps @anthropic-ai/claude-agent-sdk; auth comes from the claude CLI env
  * (~/.claude/settings.json), so there is no ACP authenticate step.
  * Cancel = notification `session/cancel`. Steer mid-turn is degraded (queued).
@@ -11,7 +11,7 @@ export { HANDSHAKE_MS, STDERR_CAP };
  * bridge cannot resume.
  */
 export function createClaudeWorker({
-  bin = "claude-code-acp",
+  bin = "claude-agent-acp",
   session,
   cwd,
   env = {},

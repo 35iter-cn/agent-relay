@@ -136,7 +136,7 @@ If an older install is missing a scope (for example `channels:join`):
 ## Out of scope here
 
 - Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `opencode` /
-  `claude-code-acp`) — this is a prerequisite, not something the relay sets up; see the
+  `claude-agent-acp`) — this is a prerequisite, not something the relay sets up; see the
   [README prerequisite](../../README.md#what-you-need). On Windows, `pi`'s shell tool also needs Git
   Bash (`shellPath` in pi's settings), or `pi` can answer but cannot run commands such as
   `agent-relay thread read`.

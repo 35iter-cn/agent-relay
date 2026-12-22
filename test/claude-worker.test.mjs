@@ -47,8 +47,9 @@ function fakeAcpChild() {
 
 test("TC-CW1 workerKindFromBin maps claude binaries", () => {
   assert.equal(workerKindFromBin("claude"), "claude");
+  assert.equal(workerKindFromBin("claude-agent-acp"), "claude");
+  assert.equal(workerKindFromBin("/usr/local/bin/claude-agent-acp"), "claude");
   assert.equal(workerKindFromBin("claude-code-acp"), "claude");
-  assert.equal(workerKindFromBin("/usr/local/bin/claude-code-acp"), "claude");
   assert.equal(workerKindFromBin("pi"), "pi");
   assert.equal(typeof createWorkerFactory({ kind: "claude" }), "function");
 });
@@ -57,7 +58,7 @@ test("TC-CW2 claude ACP worker handshakes, prompts, and emits Pi-shaped settle e
   const child = fakeAcpChild();
   const events = [];
   const worker = createClaudeWorker({
-    bin: "claude-code-acp",
+    bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
     deps: { spawn: () => child },
@@ -85,7 +86,7 @@ test("TC-CW2 claude ACP worker handshakes, prompts, and emits Pi-shaped settle e
 test("TC-CW3 claude ACP resumes with session/load when resumeSessionId is set", async () => {
   const child = fakeAcpChild();
   const worker = createClaudeWorker({
-    bin: "claude-code-acp",
+    bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
     resumeSessionId: "sess-prior",
