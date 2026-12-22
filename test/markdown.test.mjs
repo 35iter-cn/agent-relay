@@ -3,22 +3,22 @@ import assert from "node:assert/strict";
 import { flattenTables, normalizeSlackMarkdown, splitTables } from "../src/shared/markdown.mjs";
 
 test("TC-MD1 a github table becomes a bullet per data row", () => {
-  const input = ["| 字段 | 值 |", "| --- | --- |", "| 协议 | UDP |", "| 外部端口 | 41641 |", "", "保存即可。"].join("\n");
-  assert.equal(flattenTables(input), ["- **协议**：UDP", "- **外部端口**：41641", "", "保存即可。"].join("\n"));
+  const input = ["| field | value |", "| --- | --- |", "| protocol | UDP |", "| external port | 41641 |", "", "Just save it."].join("\n");
+  assert.equal(flattenTables(input), ["- **protocol**: UDP", "- **external port**: 41641", "", "Just save it."].join("\n"));
 });
 
 test("TC-MD2 three columns keep their order and drop the header", () => {
   const input = ["a | b | c", "--- | --- | ---", "1 | 2 | 3"].join("\n");
-  assert.equal(flattenTables(input), "- **1**：2 · 3");
+  assert.equal(flattenTables(input), "- **1**: 2 · 3");
 });
 
 test("TC-MD3 text around the table survives verbatim", () => {
-  const input = ["进去后：应用 → 高级NAT设置", "", "|字段|值|", "|:---|:---:|", "|协议|UDP|", "", "- 第一条"].join("\n");
-  assert.equal(flattenTables(input), ["进去后：应用 → 高级NAT设置", "", "- **协议**：UDP", "", "- 第一条"].join("\n"));
+  const input = ["Once inside: Apps → Advanced NAT settings", "", "|field|value|", "|:---|:---:|", "|protocol|UDP|", "", "- first item"].join("\n");
+  assert.equal(flattenTables(input), ["Once inside: Apps → Advanced NAT settings", "", "- **protocol**: UDP", "", "- first item"].join("\n"));
 });
 
 test("TC-MD4 a fence keeps its pipes untouched", () => {
-  const input = ["```", "| 字段 | 值 |", "| --- | --- |", "| a | b |", "```"].join("\n");
+  const input = ["```", "| field | value |", "| --- | --- |", "| a | b |", "```"].join("\n");
   assert.equal(flattenTables(input), input);
 });
 
@@ -30,11 +30,11 @@ test("TC-MD5 a pipe line without a separator is not a table", () => {
 });
 
 test("TC-MD6 a table is split into its own segment with the header as the first row", () => {
-  const input = ["说明", "", "| 字段 | 值 |", "| --- | --- |", "| 协议 | UDP |", "| 端口 | 41641 |", "", "收尾"].join("\n");
+  const input = ["Notes", "", "| field | value |", "| --- | --- |", "| protocol | UDP |", "| port | 41641 |", "", "Wrap-up"].join("\n");
   assert.deepEqual(splitTables(input), [
-    { type: "text", text: "说明" },
-    { type: "table", rows: [["字段", "值"], ["协议", "UDP"], ["端口", "41641"]] },
-    { type: "text", text: "收尾" },
+    { type: "text", text: "Notes" },
+    { type: "table", rows: [["field", "value"], ["protocol", "UDP"], ["port", "41641"]] },
+    { type: "text", text: "Wrap-up" },
   ]);
 });
 
@@ -44,19 +44,19 @@ test("TC-MD7 a fenced table stays inside its text segment", () => {
 });
 
 test("TC-MD8 slack normalization puts the blank line after a table, not before it", () => {
-  const table = "| 列 | 值 |\n|---|---|\n| a | 1 |";
-  assert.equal(normalizeSlackMarkdown(`上文\n${table}\n表后正文`), `上文\n${table}\n\n表后正文`);
-  assert.equal(normalizeSlackMarkdown(`上文\n${table}\n\n表后正文`), `上文\n${table}\n\n表后正文`, "an existing blank line is not doubled");
-  assert.equal(normalizeSlackMarkdown(`上文\n${table}`), `上文\n${table}`, "a table at the end needs nothing");
-  assert.equal(normalizeSlackMarkdown("```\n| a | b |\n|---|---|\n尾\n```"), "```\n| a | b |\n|---|---|\n尾\n```", "a fence is opaque");
+  const table = "| column | value |\n|---|---|\n| a | 1 |";
+  assert.equal(normalizeSlackMarkdown(`before\n${table}\nafter body`), `before\n${table}\n\nafter body`);
+  assert.equal(normalizeSlackMarkdown(`before\n${table}\n\nafter body`), `before\n${table}\n\nafter body`, "an existing blank line is not doubled");
+  assert.equal(normalizeSlackMarkdown(`before\n${table}`), `before\n${table}`, "a table at the end needs nothing");
+  assert.equal(normalizeSlackMarkdown("```\n| a | b |\n|---|---|\ntail\n```"), "```\n| a | b |\n|---|---|\ntail\n```", "a fence is opaque");
 });
 
 test("TC-MD9 a bare url, a code span and a code fence are handed to Slack untouched", () => {
   for (const source of [
-    "见 https://example.com/x。然后",
+    "see https://example.com/x. then",
     "`MessageSource.App`",
-    "`git ls-remote http://192.0.2.10:2222/example/repo.git` 直接失败",
-    "[文字](https://example.com/x)",
+    "`git ls-remote http://192.0.2.10:2222/example/repo.git` fails outright",
+    "[text](https://example.com/x)",
   ]) {
     assert.equal(normalizeSlackMarkdown(source), source);
   }

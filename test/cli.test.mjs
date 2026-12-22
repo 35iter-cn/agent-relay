@@ -109,13 +109,13 @@ test("the command directory is private so other users cannot inject commands", a
 test("TC-NT11 --text reads @file and stdin, trims both", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-text-"));
   const file = join(dir, "body.md");
-  writeFileSync(file, "  文件里的正文  \n");
-  assert.deepEqual(await readNoticeText(`@${file}`), { text: "文件里的正文" });
-  assert.deepEqual(await readNoticeText("  行内  "), { text: "行内" });
+  writeFileSync(file, "  body from the file  \n");
+  assert.deepEqual(await readNoticeText(`@${file}`), { text: "body from the file" });
+  assert.deepEqual(await readNoticeText("  inline  "), { text: "inline" });
   assert.deepEqual(await readNoticeText("@"), { error: "text-required" });
   assert.deepEqual(await readNoticeText("@/nonexistent/body.md"), { error: "text-file-unreadable" });
-  const stdin = Readable.from(["第一行\n", "第二行\n"]);
-  assert.deepEqual(await readNoticeText("-", { stdin }), { text: "第一行\n第二行" });
+  const stdin = Readable.from(["first line\n", "second line\n"]);
+  assert.deepEqual(await readNoticeText("-", { stdin }), { text: "first line\nsecond line" });
   assert.deepEqual(await readNoticeText(undefined), { text: "" });
 });
 
@@ -188,7 +188,7 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
   }, 5);
   try {
     const at = Date.parse("2026-12-04T01:00:00Z");
-    const sent = await emitNotice(config, "累计 8h20m", { title: "工时", group: "system", at, log: () => {} });
+    const sent = await emitNotice(config, "total 8h20m", { title: "worklog", group: "system", at, log: () => {} });
     assert.equal(sent.delivered, true);
     const coded = await emitNotice(config, "", { group: "system", code: "N2001", at, log: () => {} });
     assert.equal(coded.delivered, true);
@@ -196,12 +196,12 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
     clearInterval(timer);
   }
   assert.equal(written.length, 2);
-  assert.equal(written[0].head, "N9000:2026-12-04T09:00:00+08:00 工时");
-  assert.equal(written[0].text, "累计 8h20m");
+  assert.equal(written[0].head, "N9000:2026-12-04T09:00:00+08:00 worklog");
+  assert.equal(written[0].text, "total 8h20m");
   assert.equal(written[0].at, "2026-12-04T01:00:00.000Z");
   assert.equal(written[0].channel, null);
   assert.equal(written[0].thread, null);
-  assert.equal(written[1].head, "N2001:2026-12-04T09:00:00+08:00 loop 已暂停");
+  assert.equal(written[1].head, "N2001:2026-12-04T09:00:00+08:00 Loop paused");
   assert.equal(written[1].text, "");
 });
 
@@ -213,16 +213,16 @@ test("TC-NT18 notice get reads SQLite by integer id; ntc- is an alias, and the d
   const dbFile = join(dir, "relay-slack.db");
   const db = openStateDb(dbFile);
   db.query("INSERT INTO notices (id, message_id, sent_at, text, prompt) VALUES (?,?,?,?,?)")
-    .run(42, "m-42", Date.now(), "正文来自库", "附加 prompt");
+    .run(42, "m-42", Date.now(), "body from the DB", "extra prompt");
   db.query("INSERT INTO notices (id, message_id, sent_at, text, prompt) VALUES (?,?,?,?,?)")
-    .run(43, "m-43", Date.now(), "只有正文", null);
+    .run(43, "m-43", Date.now(), "body only", null);
   db.close();
   const fromDb = readNotice(dbFile, "42");
-  assert.equal(fromDb.notice?.text, "正文来自库");
-  assert.equal(fromDb.notice?.prompt, "附加 prompt");
+  assert.equal(fromDb.notice?.text, "body from the DB");
+  assert.equal(fromDb.notice?.prompt, "extra prompt");
   assert.equal(fromDb.notice?.id, "42");
-  assert.equal(readNotice(dbFile, "ntc-42").notice?.text, "正文来自库");
-  assert.deepEqual(readNotice(dbFile, "43").notice, { id: "43", text: "只有正文", prompt: "" });
+  assert.equal(readNotice(dbFile, "ntc-42").notice?.text, "body from the DB");
+  assert.deepEqual(readNotice(dbFile, "43").notice, { id: "43", text: "body only", prompt: "" });
   assert.equal(readNotice(dbFile, "99").notice, null, "an id with no stored body is not an answer");
   assert.equal(readNotice(dbFile, "nope").error, "notice-id-invalid");
   assert.equal(readNotice(join(dir, "missing.db"), "42").error, "no-state-db");
@@ -277,11 +277,11 @@ test("TC-JB1 job list prints the rows the daemon returned and asks for the reque
   const config = makeConfig();
   const seen = [];
   const { code, out } = await invoke(handleJobCommand, ["list", "--key", "th-1"], config, {
-    sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true, rows: ["running\tjob-8067\tth-1\tdemo\t-\t看 CI"] } }),
+    sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true, rows: ["running\tjob-8067\tth-1\tdemo\t-\tcheck CI"] } }),
   });
   assert.deepEqual(seen, [{ op: "list-jobs", key: "th-1" }]);
   assert.equal(code, 0);
-  assert.equal(out, "running\tjob-8067\tth-1\tdemo\t-\t看 CI\n");
+  assert.equal(out, "running\tjob-8067\tth-1\tdemo\t-\tcheck CI\n");
 });
 
 test("TC-JB2 a daemon that does not answer is pending, not an empty list", async () => {
@@ -323,10 +323,10 @@ test("TC-JB4 cancelling a round that already ended is the daemon's refusal, neve
 test("TC-JB5 restarting a finished round is refused with the daemon's word", async () => {
   const config = makeConfig();
   const seen = [];
-  const { code, err } = await invoke(handleJobCommand, ["restart", "job-9", "换个命令"], config, {
+  const { code, err } = await invoke(handleJobCommand, ["restart", "job-9", "change the command"], config, {
     sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: false, refused: "not-running" } }),
   });
-  assert.deepEqual(seen, [{ op: "restart-job", job: "job-9", text: "换个命令" }]);
+  assert.deepEqual(seen, [{ op: "restart-job", job: "job-9", text: "change the command" }]);
   assert.equal(code, 3);
   assert.match(err, /^refused: not-running$/m);
 });
@@ -395,7 +395,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
   const { code, out } = await invoke(handleScheduleCommand, ["create", "--name", "nightly", "--in", "30m"], config, {
     env: { AGENT_RELAY_PLATFORM: "slack", AGENT_RELAY_CONVERSATION_ID: "12" },
     isTTY: false,
-    stdin: Readable.from(["看 CI\n"]),
+    stdin: Readable.from(["check CI\n"]),
     sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true, job: "job-77" } }),
   });
   assert.equal(code, 0);
@@ -405,7 +405,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
   assert.equal(command.conversationId, 12);
   assert.equal(command.targetRoundId, null);
   assert.equal(command.name, "nightly");
-  assert.equal(command.prompt, "看 CI");
+  assert.equal(command.prompt, "check CI");
   assert.equal(command.join, false);
   assert.equal(command.graceMs, DEFAULT_GRACE_MS);
   assert.ok(Number.isFinite(Date.parse(command.dueAt)));
@@ -471,19 +471,19 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   const posted = [];
   const adapter = { postNotice: async (...args) => (posted.push(args), { messageId: "m" }) };
   const at = Date.parse("2026-12-04T01:00:00Z");
-  const ok = await invoke(handleNoticeCommand, ["emit", "--text", "整点", "--title", "工时", "--channel", "system", "--thread", "1.2"], config, {
+  const ok = await invoke(handleNoticeCommand, ["emit", "--text", "on the hour", "--title", "worklog", "--channel", "system", "--thread", "1.2"], config, {
     adapter,
     sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true } }),
   });
   assert.equal(ok.code, 0);
   assert.equal(ok.out, "delivered\n");
-  assert.match(seen[0].head, /^N9000:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00 工时$/);
-  assert.equal(seen[0].text, "整点");
+  assert.match(seen[0].head, /^N9000:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00 worklog$/);
+  assert.equal(seen[0].text, "on the hour");
   assert.equal(seen[0].channel, "system", "the group name travels as a name; the daemon maps it");
   assert.equal(seen[0].thread, "1.2");
   assert.equal(posted.length, 0, "a delivered notice is not posted twice");
 
-  const refused = await invoke(handleNoticeCommand, ["emit", "--text", "没处去", "--thread", "9.9"], config, {
+  const refused = await invoke(handleNoticeCommand, ["emit", "--text", "nowhere to go", "--thread", "9.9"], config, {
     adapter,
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "thread-unresolved" } }),
   });
@@ -491,7 +491,7 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   assert.match(refused.err, /^refused: thread-unresolved$/m);
   assert.equal(posted.length, 0, "a refused notice is not posted by the fallback either");
 
-  const offline = await invoke(handleNoticeCommand, ["emit", "--text", "旁路"], config, {
+  const offline = await invoke(handleNoticeCommand, ["emit", "--text", "bypass"], config, {
     adapter,
     sendCommand: async () => ({ delivered: false }),
   });
@@ -499,7 +499,7 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   assert.equal(offline.out, "sent 1\n");
   assert.equal(posted.length, 1);
   assert.equal(posted[0][1].group, "");
-  assert.match(posted[0][0], /^N9000:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 外部通知\n旁路$/);
+  assert.match(posted[0][0], /^N9000:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} External notice\nbypass$/);
 });
 
 test("TC-NT20 a channel the config cannot name is refused before the daemon sees it", async () => {
@@ -522,7 +522,7 @@ test("TC-NT21 with no daemon the notice is posted directly, resolving the thread
   );
   const posted = [];
   const adapter = { postNotice: async (text, options) => (posted.push({ text, options }), { messageId: "m-1", channel: options.channel }) };
-  const { code, out } = await invoke(handleNoticeCommand, ["emit", "--text", "缓存里的", "--thread", "1796000000.000002"], config, {
+  const { code, out } = await invoke(handleNoticeCommand, ["emit", "--text", "in the cache", "--thread", "1796000000.000002"], config, {
     adapter,
     sendCommand: async () => ({ delivered: false }),
   });
@@ -531,7 +531,7 @@ test("TC-NT21 with no daemon the notice is posted directly, resolving the thread
   assert.equal(posted.length, 1);
   assert.equal(posted[0].options.channel, "C0CACHE");
 
-  const unknown = await invoke(handleNoticeCommand, ["emit", "--text", "没处去", "--thread", "111.000001"], config, {
+  const unknown = await invoke(handleNoticeCommand, ["emit", "--text", "nowhere to go", "--thread", "111.000001"], config, {
     adapter,
     sendCommand: async () => ({ delivered: false }),
   });
@@ -544,11 +544,11 @@ test("TC-NT23 notice get prints the stored body and says why it cannot", async (
   const config = makeConfig();
   const db = openStateDb(config.stateDb());
   db.query("INSERT INTO notices (id, message_id, sent_at, text, prompt) VALUES (?,?,?,?,?)")
-    .run(7, "m-7", Date.now(), "正文", "怎么做");
+    .run(7, "m-7", Date.now(), "body", "how to do it");
   db.close();
   const ok = await invoke(handleNoticeCommand, ["get", "ntc-7"], config, {});
   assert.equal(ok.code, 0);
-  assert.equal(ok.out, "正文\n\n---\n\n怎么做\n");
+  assert.equal(ok.out, "body\n\n---\n\nhow to do it\n");
   const unknown = await invoke(handleNoticeCommand, ["get", "8"], config, {});
   assert.equal(unknown.code, 3);
   assert.match(unknown.err, /^refused: no-payload$/m);
@@ -579,9 +579,9 @@ test("TC-SL11 soul list and show print the daemon's rows, and pending when it is
   assert.equal(offline.out, "pending\n");
   const shown = await invoke(handleSoulCommand, ["show", "reviewer"], config, {
     env: {},
-    sendCommand: async () => ({ delivered: true, result: { ok: true, name: "reviewer", content: "严格" } }),
+    sendCommand: async () => ({ delivered: true, result: { ok: true, name: "reviewer", content: "strict" } }),
   });
-  assert.equal(shown.out, `${JSON.stringify({ ok: true, name: "reviewer", content: "严格" })}\n`);
+  assert.equal(shown.out, `${JSON.stringify({ ok: true, name: "reviewer", content: "strict" })}\n`);
 });
 
 test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn", async () => {
@@ -804,7 +804,7 @@ test("TC-CM3 a notice that cannot reach the command directory still falls back t
   const posted = [];
   const adapter = { postNotice: async (text, options) => (posted.push(options), { messageId: "m" }) };
   const logs = [];
-  const sent = await emitNotice(config, "正文", {
+  const sent = await emitNotice(config, "body", {
     group: "system",
     dispatch: async () => {
       throw new Error("queue is gone");

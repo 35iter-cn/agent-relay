@@ -281,19 +281,19 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
     const imagePath = join(tmpdir(), "relay", "a.png");
     const imageUri = pathToFileURL(imagePath).href;
     const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: imagePath }];
-    await facade.prompt({ text: "看图", images });
-    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "看图", files: [{ uri: imageUri }] });
+    await facade.prompt({ text: "look at the image", images });
+    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "look at the image", files: [{ uri: imageUri }] });
     // No execution frame has settled, so promptBusy is still true: steer takes the steer path.
-    await facade.steer({ text: "补一句", images });
-    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "补一句", files: [{ uri: imageUri }], delivery: "steer" });
+    await facade.steer({ text: "add a note", images });
+    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "add a note", files: [{ uri: imageUri }], delivery: "steer" });
     // An image without a path falls back to its data: URI — nothing is dropped.
-    await facade.prompt({ text: "无路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
-    assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "无路径", files: [{ uri: "data:image/png;base64,aGk=" }] });
+    await facade.prompt({ text: "no path", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+    assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "no path", files: [{ uri: "data:image/png;base64,aGk=" }] });
     // Without images the body shape is unchanged — no files key.
     await facade.prompt({ text: "plain" });
     assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
     const tricky = join(tmpdir(), "relay", "my image #100%.png");
-    await facade.prompt({ text: "特殊路径", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
+    await facade.prompt({ text: "special path", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
     assert.equal(fileURLToPath(server.state.prompts[4].files[0].uri), tricky);
   } finally {
     await manager.close();
@@ -309,9 +309,9 @@ test("TC-OS22 an answer step and a background-result confirmation step each surv
   facade.onEvent((record) => events.push(record));
   try {
     await facade.state();
-    const answer = "回归范围：core.mjs 的 dispatch 与 job_attachments 两处，其余模块不受影响。";
-    const confirmation = "后台任务已完成，结果与上面的表一致。";
-    await facade.prompt({ text: "回归范围是什么？" });
+    const answer = "Regression scope: the dispatch in core.mjs and job_attachments, two places; other modules are unaffected.";
+    const confirmation = "The background task is complete; the results match the table above.";
+    await facade.prompt({ text: "What is the regression scope?" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_22" } });
     server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", ordinal: 0, text: answer } });
     server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", finish: "stop" } });
@@ -689,7 +689,7 @@ test("TC-OS19 a 401 while acquiring the server ends the turn as E2001 with the a
     assert.equal(job.status, "failed");
     assert.equal(job.code, "E2001");
     assert.match(job.raw, /401 auth/);
-    assert.match(replies.map((row) => row.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没开起来$/m);
+    assert.match(replies.map((row) => row.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} It never started$/m);
   } finally {
     await resetOpencodeServerManagers();
     server.stop();

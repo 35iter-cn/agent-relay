@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// 重载的现场：真 CLI 子进程 → 真 command file → 真 core → 真 SQLite 文件。
-// 只把 IM 投递faked掉，其余都是真的。
+// The : real CLI subprocess → real command file → real core → real SQLite file.
+// Only the IM delivery is faked; everything else is real.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { isoAt } from "../../src/shared/time.mjs";
@@ -53,7 +53,7 @@ const config = {
   envFile: (name) => join(configDir, name),
   stateFile: () => join(configDir, "relay-fake.json"),
   stateDb: () => join(configDir, "relay-e2e.db"),
-  // 真 CLI 的 createConfig 算的是这个路径：改了就送不到同一个 daemon。
+  // The real CLI's createConfig computes this path: change it and it won't reach the same daemon.
   commandDir: () => join(configDir, "relay-slack.cmd"),
 };
 mkdirSync(config.commandDir(), { recursive: true });
@@ -67,8 +67,8 @@ const seedConversation = (threadTs, rootText) => {
   db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(threadId, "pi", now);
   return db.query("SELECT id FROM conversations WHERE thread_id = ?").get(threadId).id;
 };
-const mineId = seedConversation("1796633842.660939", "这条会被重载");
-const otherId = seedConversation(OTHER_TS, "另一条，不动它");
+const mineId = seedConversation("1796633842.660939", "this one will be reloaded");
+const otherId = seedConversation(OTHER_TS, "another one, leave it alone");
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 writeFileSync(
@@ -77,9 +77,9 @@ writeFileSync(
 );
 
 const prompts = [];
-// 每开一次 worker 就换一个会话句柄：不这样的话重载前后库里是同一个 id，看不出换没换。
+// Each worker open swaps the session handle: otherwise the DB has the same id before and after the reload, and you can't tell whether it swapped.
 let workerLaunch = 0;
-const e2eWorkerFactory = e2eWorker({ answer: "答案正文", delayMs: 1_200, dispatched: prompts });
+const e2eWorkerFactory = e2eWorker({ answer: "answer body", delayMs: 1_200, dispatched: prompts });
 const core = createCore({
   adapter: {
     ...adapterSurface(),
@@ -105,7 +105,7 @@ const core = createCore({
   },
 });
 
-// 命令队列的轮询在 serve 里（src/cli.mjs），不在 core 里：e2e 自己摇。
+// The command queue polling is in serve (src/cli.mjs), not in core: e2e shakes it itself.
 const drain = setInterval(() => {
   core.drainCommands().catch((error) => process.stderr.write(`[drain] ${String(error?.message ?? error)}\n`));
 }, 100);
@@ -120,7 +120,7 @@ const conversationRow = () =>
   db.query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?)").get("1796633842.660939");
 const otherRow = () => db.query("SELECT agent_session_id, reset_pending FROM conversations WHERE id = ?").get(otherId);
 
-/** 真 CLI，走真 command file。异步是必须的：spawnSync 按住事件循环，命令队列就没人摇。 */
+/** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
   new Promise((resolve) => {
     const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/cli.mjs"), ...args], {
@@ -135,12 +135,12 @@ const cli = (args, conversationId) =>
 
 const message = (dedupeId, text) => ({ key: KEY, session: SESSION, dedupeId, authorId: "u-1", authorType: "human", text, channel: "c1" });
 
-// 身份先绑好：绑定本身也会置一次冷启动，先让它被第一条消息花掉，
-// 后面那次冷启动才只能来自重载。
-const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: now });
+// Bind the identity first: the binding itself also sets a cold start once; let it be spent by the first message first,
+// only then can the later cold start come from the reload.
+const soul = upsertSoul(db, { name: "reviewer", content: "You only do strict review.", at: now });
 setConversationSoul(db, mineId, soul.id);
 
-await core.handle(message("m1", "第一问"));
+await core.handle(message("m1", "first question"));
 await tick(500);
 if (process.env.SMOKE_DEBUG) {
   process.stderr.write(`DEBUG convs=${JSON.stringify(core.state.convs)}\n`);
@@ -195,7 +195,7 @@ check(
   JSON.stringify(survived),
 );
 
-await core.handle(message("m2", "第二问"));
+await core.handle(message("m2", "second question"));
 await tick(1_600);
 const afterNext = conversationRow();
 const secondPrompt = prompts.at(-1) ?? "";
@@ -207,7 +207,7 @@ check(
 );
 check(
   "E-12 the cold round carries the full first-turn prompt, and the soul outlived the reload",
-  secondPrompt.includes("COMMON") && secondPrompt.includes("<soul") && secondPrompt.includes("第二问"),
+  secondPrompt.includes("COMMON") && secondPrompt.includes("<soul") && secondPrompt.includes("second question"),
   JSON.stringify({ common: secondPrompt.includes("COMMON"), soul: secondPrompt.includes("<soul"), length: secondPrompt.length }),
 );
 

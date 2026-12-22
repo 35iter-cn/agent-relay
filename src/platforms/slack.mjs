@@ -30,7 +30,7 @@ const CHUNK_LIMIT = 8_000;
 const DUP_EVENT_TTL_MS = 10 * 60_000;
 const THREAD_RETENTION_MS = 30 * 86_400_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
-export const FILES_ALERT = "relay: Slack 附件下载失败，检查 app 是否有 files:read 且已 Reinstall";
+export const FILES_ALERT = "relay: Slack attachment download failed — check that the app has files:read and has been reinstalled";
 
 export const PROGRESS_EMOJI = "thinking_face";
 const ROUTE_FALLBACK_ERRORS = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
@@ -61,7 +61,7 @@ export function decideProgressMode(error) {
   return "none";
 }
 
-export const MEDIA_ALERT = "relay: Slack 附件没发出去，检查 app 是否有 files:write 且已 Reinstall";
+export const MEDIA_ALERT = "relay: Slack attachment failed to send — check that the app has files:write and has been reinstalled";
 
 function slackFailure(message, slackError) {
   return Object.assign(new Error(message), { slackError });
@@ -102,7 +102,7 @@ export function createMediaUploader({ defaultChannel, token, log = () => {}, rep
   }
 
   return async function postMedia(ctx, files) {
-    if (!token) return degrade(ctx, files, "缺少 bot token");
+    if (!token) return degrade(ctx, files, "missing bot token");
     try {
       const ids = [];
       for (const file of files) ids.push(await uploadFile(file));
@@ -111,7 +111,7 @@ export function createMediaUploader({ defaultChannel, token, log = () => {}, rep
     } catch (error) {
       if (!PERMISSION_ERRORS.has(error?.slackError)) throw error;
       log("warn", "postMedia", String(error?.slackError ?? error));
-      return degrade(ctx, files, "Slack 授权缺少 files:write");
+      return degrade(ctx, files, "Slack authorization is missing files:write");
     }
   };
 }
@@ -343,9 +343,9 @@ export function fileOf(file) {
 
 export function composeText(stripped, parsed, limit = MAX_ATTACHMENTS) {
   const notes = [];
-  if (!stripped) notes.push(`（发了 ${parsed.saved.length} 个附件，未附文字）`);
-  if (parsed.failed.length) notes.push(`（${parsed.failed.length} 个附件下载失败，未能查看）`);
-  if (parsed.truncated) notes.push(`（还有 ${parsed.truncated} 个附件未处理，单条消息最多 ${limit} 个）`);
+  if (!stripped) notes.push(`(sent ${parsed.saved.length} attachments, no text)`);
+  if (parsed.failed.length) notes.push(`(${parsed.failed.length} attachments failed to download and could not be viewed)`);
+  if (parsed.truncated) notes.push(`(${parsed.truncated} more attachments were not processed; the per-message limit is ${limit})`);
   return [stripped, ...notes].filter(Boolean).join("\n");
 }
 
@@ -369,7 +369,7 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
     });
     const type = String(res.headers.get("content-type") ?? "").split(";")[0].trim();
     if (!res.ok) throw new Error(`download ${res.status}`);
-    if (type === "text/html") throw new Error("download html: bot 缺少 files:read");
+    if (type === "text/html") throw new Error("download html: bot is missing files:read");
     return { bytes: Buffer.from(await res.arrayBuffer()), type };
   }
 
@@ -618,7 +618,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     try {
       await runtimeFor({ botId }).reply(
         { channel, replyTo: thread, messageId: ts },
-        `（自动转交已连续 ${max} 次，先停在这里。用户回一句话就继续。）`,
+        `(auto-handoff has run ${max} times in a row; stopping here — one user message resumes it.)`,
       );
     } catch (error) {
       log("warn", "relay-hop-notice", String(error?.message ?? error));
@@ -775,7 +775,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
         const reason = envelope.reason ?? "";
         conn.why = `disconnect:${reason}`;
         log("warn", "disconnect", reason);
-        if (reason === "link_disabled") alertOnce("link_disabled", "relay: Slack 侧已关闭 Socket Mode（link_disabled），事件暂时收不到，需要人工重新开启");
+        if (reason === "link_disabled") alertOnce("link_disabled", "relay: the Slack side disabled Socket Mode (link_disabled); events are not coming through until someone re-enables it manually");
         try {
           ws.close();
         } catch {}
@@ -857,7 +857,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
 
   const adapter = {
     name: "slack",
-    surface: "本 thread",
+    surface: "this thread",
     chunkLimit: CHUNK_LIMIT,
     maxWorkers: MAX_WORKERS,
     piBin: primary?.agent ?? DEFAULT_WORKER_BIN,
@@ -875,7 +875,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
     workspaceFor: (botId) => {
       const bot = botOf(botId ?? primaryId);
       if (!bot?.workspace) return "";
-      return bot.teamId ? `${bot.workspace}（${bot.teamId}）` : bot.workspace;
+      return bot.teamId ? `${bot.workspace} (${bot.teamId})` : bot.workspace;
     },
 
     identityFor: (botId) => {
@@ -1031,7 +1031,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
               log("error", "connect", botId, String(error));
               const authFailure = String(error).includes("invalid_auth") || String(error).includes("not_authed");
               authAlerts = authFailure ? authAlerts + 1 : 0;
-              if (authFailure && authAlerts >= 3) alertOnce("auth", `relay: bot ${botId} 收不到 Slack 事件，app token 鉴权失败（${error}）`);
+              if (authFailure && authAlerts >= 3) alertOnce("auth", `relay: bot ${botId} cannot receive Slack events; app token authentication failed (${error})`);
               await new Promise((resolve) => setTimeout(resolve, backoff));
               backoff = Math.min(backoff * 2, 60_000);
               continue;
@@ -1054,7 +1054,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }) {
             return;
           }
           log("warn", "connection-lost", botId, why);
-          if (why.startsWith("stale:")) alertOnce("stale", `relay: bot ${botId} 与 Slack 的连接已失效（${why.slice(6)}），正在自动重连`);
+          if (why.startsWith("stale:")) alertOnce("stale", `relay: bot ${botId}'s connection to Slack dropped (${why.slice(6)}); reconnecting automatically`);
 
           if (why === "refresh") {
             try {

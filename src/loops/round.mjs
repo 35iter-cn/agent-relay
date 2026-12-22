@@ -6,7 +6,7 @@ export function roundKeyFor(loopId, round) {
 
 export function roundTitle(loop, round) {
   const name = String(loop?.title ?? "").trim() || loop.id;
-  return `${name} · 第 ${round} 轮`;
+  return `${name} · round ${round}`;
 }
 
 export function truncateOutput(text, limit = MAX_OUTPUT_BYTES) {

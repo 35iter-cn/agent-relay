@@ -10,17 +10,17 @@ import { planParts } from "../src/jobs/delivery.mjs";
 
 const TEST_SCOPE = { botUser: "UBOT" };
 
-const base = { channel: "CTEST", ts: "1792558469.808939", text: "帮我扫一下 <@UTEST>", user: "UTEST" };
+const base = { channel: "CTEST", ts: "1792558469.808939", text: "scan this <@UTEST>", user: "UTEST" };
 
 test("mentions are stripped together with their surrounding space", () => {
-  assert.equal(stripMentions("<@U1> 帮我看下"), "帮我看下");
-  assert.equal(stripMentions("帮 <@U1> 看下"), "帮 看下");
-  assert.equal(stripMentions("<@U1> <@U2> 都看下"), "都看下");
-  assert.equal(stripMentions("邮箱 hao@example.com"), "邮箱 hao@example.com");
+  assert.equal(stripMentions("<@U1> take a look"), "take a look");
+  assert.equal(stripMentions("help <@U1> out"), "help out");
+  assert.equal(stripMentions("<@U1> <@U2> all look"), "all look");
+  assert.equal(stripMentions("email hao@example.com"), "email hao@example.com");
 });
 
 test("mentions are stripped from the message text", () => {
-  assert.equal(stripMentions("<@TESTUSER> 帮我扫一下"), "帮我扫一下");
+  assert.equal(stripMentions("<@TESTUSER> scan this"), "scan this");
   assert.equal(stripMentions("   "), "");
 });
 
@@ -260,18 +260,18 @@ test("an unrelated progress error leaves the message unmarked", async () => {
 
 test("AC-4 replies carry the thread and return the ts", async () => {
   const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000002" } } });
-  const sent = await runtime.reply(progressCtx(), "答案");
+  const sent = await runtime.reply(progressCtx(), "answer");
   assert.deepEqual(sent, { messageId: "1792559000.000002" });
-  assert.deepEqual(calls[0], ["chat.postMessage", { channel: "CTESTCHANNEL", thread_ts: "1792558469.808939", markdown_text: "答案" }]);
+  assert.deepEqual(calls[0], ["chat.postMessage", { channel: "CTESTCHANNEL", thread_ts: "1792558469.808939", markdown_text: "answer" }]);
 });
 
 test("TC-13 a reply hands the model markdown straight to markdown_text", async () => {
   const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000003" } } });
-  const answer = "```json\n{\"a\":1}\n```\n\n**粗** 与 | a | b |";
+  const answer = "```json\n{\"a\":1}\n```\n\n**bold** and | a | b |";
   await runtime.reply(progressCtx(), answer);
   assert.equal(calls[0][1].markdown_text, answer);
-  assert.equal(calls[0][1].text, undefined, "markdown_text 与 text 互斥");
-  assert.equal(calls[0][1].blocks, undefined, "markdown_text 与 blocks 互斥");
+  assert.equal(calls[0][1].text, undefined, "markdown_text and text are mutually exclusive");
+  assert.equal(calls[0][1].blocks, undefined, "markdown_text and blocks are mutually exclusive");
 });
 
 test("TC-14 a rejected markdown body is resent as plain text instead of failing the reply", async () => {
@@ -280,11 +280,11 @@ test("TC-14 a rejected markdown body is resent as plain text instead of failing 
       "chat.postMessage": (params) => (params.markdown_text ? { ok: false, error: "invalid_arguments" } : { ok: true, ts: "1792559000.000004" }),
     },
   });
-  const sent = await runtime.reply(progressCtx(), "答案");
+  const sent = await runtime.reply(progressCtx(), "answer");
   assert.deepEqual(sent, { messageId: "1792559000.000004" });
   assert.equal(calls.length, 2);
   assert.equal(calls[1][1].markdown_text, undefined);
-  assert.equal(calls[1][1].text, "答案");
+  assert.equal(calls[1][1].text, "answer");
   assert.deepEqual(logs, [["warn", "markdown-rejected", "chat.postMessage", "invalid_arguments"]]);
 });
 
@@ -294,7 +294,7 @@ test("TC-15 an oversized markdown body is resent as plain text too", async () =>
       "chat.update": (params) => (params.markdown_text ? { ok: false, error: "msg_too_long" } : { ok: true }),
     },
   });
-  assert.equal(await runtime.edit(progressCtx(), "1792559000.000005", "很长的答案"), true);
+  assert.equal(await runtime.edit(progressCtx(), "1792559000.000005", "a very longanswer"), true);
   assert.equal(calls.length, 2);
   assert.equal(calls[1][1].markdown_text, undefined);
   assert.deepEqual(logs, [["warn", "markdown-rejected", "chat.update", "msg_too_long"]]);
@@ -302,37 +302,37 @@ test("TC-15 an oversized markdown body is resent as plain text too", async () =>
 
 test("TC-15 a non-block rejection surfaces as a retryable failure", async () => {
   const { runtime, calls, logs } = harness({ handlers: { "chat.postMessage": { ok: false, error: "ratelimited" } } });
-  const error = await runtime.reply(progressCtx(), "答案").catch((thrown) => thrown);
-  assert.equal(error.retryable, true, "限流是暂时性错误，值得重试");
+  const error = await runtime.reply(progressCtx(), "answer").catch((thrown) => thrown);
+  assert.equal(error.retryable, true, "Rate limiting is a transient error, worth retrying");
   assert.equal(error.code, "ratelimited");
-  assert.equal(calls.length, 1, "只有一次 API 调用，重试由投递层做");
+  assert.equal(calls.length, 1, "Only one API call; retries are handled by the delivery layer");
   assert.deepEqual(logs, [["warn", "postMessage", "postMessage ratelimited"]]);
 });
 
 test("TC-15 an error that cannot succeed on a retry is marked permanent", async () => {
   const { runtime } = harness({ handlers: { "chat.postMessage": { ok: false, error: "invalid_thread_ts" } } });
-  const error = await runtime.reply(progressCtx(), "答案").catch((thrown) => thrown);
+  const error = await runtime.reply(progressCtx(), "answer").catch((thrown) => thrown);
   assert.equal(error.retryable, false);
   assert.equal(error.code, "invalid_thread_ts");
 });
 
 test("AC-4 editing updates the existing message", async () => {
   const { runtime, calls } = harness({ handlers: { "chat.update": { ok: true } } });
-  assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "改过的答案"), true);
-  assert.deepEqual(calls[0], ["chat.update", { channel: "CTESTCHANNEL", ts: "1792559000.000002", markdown_text: "改过的答案" }]);
+  assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "the editedanswer"), true);
+  assert.deepEqual(calls[0], ["chat.update", { channel: "CTESTCHANNEL", ts: "1792559000.000002", markdown_text: "the editedanswer" }]);
 });
 
 test("AC-4 a failed edit reports false instead of throwing", async () => {
   const { runtime, logs } = harness({ handlers: { "chat.update": { ok: false, error: "message_not_found" } } });
-  assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "改过的答案"), false);
+  assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "the editedanswer"), false);
   assert.deepEqual(logs, [["warn", "edit", "message_not_found"]]);
 });
 
 test("AC-5 without a bot token a reply fails instead of disappearing", async () => {
   const { runtime, logs } = harness({ api: null });
   assert.equal(await runtime.onProgress(progressCtx()), null);
-  const error = await runtime.reply(progressCtx(), "答案").catch((thrown) => thrown);
-  assert.equal(error.retryable, false, "没有 token 重试多少次都没用");
+  const error = await runtime.reply(progressCtx(), "answer").catch((thrown) => thrown);
+  assert.equal(error.retryable, false, "Without a token, retrying any number of times is useless");
   assert.equal(error.code, "no-token");
   assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "x"), false);
   await runtime.onProgressDone(progressCtx({ progress: { mode: "reaction", messageId: "m" } }));
@@ -341,15 +341,15 @@ test("AC-5 without a bot token a reply fails instead of disappearing", async () 
 
 test("AC-5 a failing postMessage is thrown so the delivery layer can retry it", async () => {
   const { runtime, calls, logs } = harness({ handlers: { "chat.postMessage": { ok: false, error: "not_in_channel" } } });
-  await assert.rejects(() => runtime.reply(progressCtx(), "答案"), /postMessage not_in_channel/);
+  await assert.rejects(() => runtime.reply(progressCtx(), "answer"), /postMessage not_in_channel/);
   assert.deepEqual(logs, [["warn", "postMessage", "postMessage not_in_channel"]]);
   assert.equal(calls.filter(([method]) => method === "chat.postMessage").length, 1);
 });
 
 test("TC-18 a reply that already landed is found in the thread instead of being posted twice", async () => {
   const thread = [
-    { ts: "1792558469.808939", user: "UTEST", text: "问题" },
-    { ts: "1792559000.000001", bot_id: "BBOT", text: "• 结论先说：把本地环境在 WSL 里跑起来，产物直接落到 NTFS 上\n\n结果在 `code` 里" },
+    { ts: "1792558469.808939", user: "UTEST", text: "question" },
+    { ts: "1792559000.000001", bot_id: "BBOT", text: "• Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`" },
   ];
   const fetches = [];
   const locateReply = createReplyLocator({
@@ -360,7 +360,7 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
       return { json: async () => ({ ok: true, messages: thread }) };
     },
   });
-  const found = await locateReply({ replyTo: "1792558469.808939" }, { text: "- 结论先说：把本地环境在 WSL 里跑起来，产物直接落到 NTFS 上\n\n结果在 `code` 里", since: 1792559000000 });
+  const found = await locateReply({ replyTo: "1792558469.808939" }, { text: "- Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`", since: 1792559000000 });
   assert.equal(found, "1792559000.000001");
   const body = new URLSearchParams(fetches[0][1].body);
   assert.equal(body.get("ts"), "1792558469.808939");
@@ -369,15 +369,15 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
 });
 
 test("TC-19 the locator never claims a message it cannot match exactly", async () => {
-  const thread = [{ ts: "1792559000.000001", bot_id: "BBOT", text: "别的内容" }];
+  const thread = [{ ts: "1792559000.000001", bot_id: "BBOT", text: "other content" }];
   const locateReply = createReplyLocator({
     defaultChannel: "CTESTCHANNEL",
     tokenFor: () => "xoxb-test",
     fetchFn: async () => ({ json: async () => ({ ok: true, messages: thread }) }),
   });
-  const long = "一句很长但没发出去的答案，长度足够参与比对与重发判断";
+  const long = "a long sentence that wasn't sent, long enough to take part in comparison and resend decisions";
   assert.equal(await locateReply({ replyTo: "1" }, { text: long, since: 0 }), null);
-  assert.equal(await locateReply({ replyTo: "1" }, { text: "短", since: 0 }), null, "太短的正文不比，宁肯重发");
+  assert.equal(await locateReply({ replyTo: "1" }, { text: "short", since: 0 }), null, "Too-short bodies aren't compared; better to resend");
   assert.equal(await locateReply({ replyTo: null }, { text: long, since: 0 }), null);
 });
 
@@ -388,7 +388,7 @@ test("TC-19 a bot with no token means no dedupe, not a failed reply", async () =
     tokenFor: () => null,
     log: (level, ...rest) => logs.push([level, ...rest].join(" ")),
   });
-  assert.equal(await locateReply({ replyTo: "1", botId: "pi" }, { text: "一句很长但没发出去的答案，长度足够参与比对与重发判断", since: 0 }), null);
+  assert.equal(await locateReply({ replyTo: "1", botId: "pi" }, { text: "a long sentence that wasn't sentanswer，long enough to take part in comparison and resend decisions", since: 0 }), null);
   assert.deepEqual(logs, ["warn locate-reply no bot token for pi"]);
 });
 
@@ -477,9 +477,9 @@ test("AC-1 a captioned image lands in uploads and is passed as an attachment", a
   assert.equal(parsed.saved[0].kind, "image");
   assert.equal(parsed.saved[0].path, join(uploadDirFor(dir, "CTESTCHANNEL"), "F0CCC510MPH.jpg"));
   assert.equal(existsSync(parsed.saved[0].path), true);
-  const text = composeText("图片里这是什么？", parsed);
-  assert.equal(text, "图片里这是什么？");
-  assert.doesNotMatch(text, /\[附件\]/);
+  const text = composeText("what is this in the image?", parsed);
+  assert.equal(text, "what is this in the image?");
+  assert.doesNotMatch(text, /attachments/);
 });
 
 test("TC-MEDIA5 a saved attachment carries its mime so the worker side can recognise images", async () => {
@@ -495,7 +495,7 @@ test("TC-MEDIA5 a saved attachment carries its mime so the worker side can recog
 test("AC-2 an image without text is accepted and says how many files arrived", async () => {
   const { download } = attachmentHarness();
   const parsed = await download([slackFile()]);
-  assert.equal(composeText("", parsed), "（发了 1 个附件，未附文字）");
+  assert.equal(composeText("", parsed), "(sent 1 attachments, no text)");
   assert.equal(acceptsEvent({ ...base, text: "", subtype: "file_share", files: [slackFile()] }, TEST_SCOPE).ok, true);
 });
 
@@ -506,7 +506,7 @@ test("AC-3 more than four files downloads four and reports the rest", async () =
   assert.equal(fetches.length, 4);
   assert.equal(parsed.saved.length, 4);
   assert.equal(parsed.truncated, 1);
-  assert.match(composeText("看这几张", parsed), /（还有 1 个附件未处理，单条消息最多 4 个）/);
+  assert.match(composeText("look at these", parsed), /(1 more attachments were not processed; the per-message limit is 4)/);
 });
 
 test("AC-4 a file over the byte limit is not written and counts as failed", async () => {
@@ -514,7 +514,7 @@ test("AC-4 a file over the byte limit is not written and counts as failed", asyn
   const parsed = await download([slackFile({ size: 21 * 1024 * 1024 })]);
   assert.equal(parsed.saved.length, 0);
   assert.equal(parsed.failed.length, 1);
-  assert.match(composeText("看图", parsed), /（1 个附件下载失败，未能查看）/);
+  assert.match(composeText("look at the image", parsed), /(1 attachments failed to download and could not be viewed)/);
   assert.ok(logs.some(([level, event]) => level === "error" && event === "attachment"));
 });
 
@@ -573,14 +573,14 @@ test("TC-12 the slack reply rules in developer blocks ask for a labelled link an
   const delivery = readFileSync(new URL("../src/prompts/developer-delivery.md", import.meta.url), "utf8");
   const conversation = readFileSync(new URL("../src/prompts/developer-conversation.md", import.meta.url), "utf8");
   const rules = delivery + conversation;
-  assert.match(rules, /\[文字\]\(https:\/\/…\)/);
+  assert.match(rules, /\[text\]\(https:\/\/…\)/);
   assert.doesNotMatch(rules, /mrkdwn/);
-  assert.doesNotMatch(rules, /表格/);
-  assert.match(rules, /附件（图片\/视频\/PDF\/Office 等）放回复末尾，一行一个/);
-  assert.match(rules, /`!\[说明\]\(\/绝对路径\.ext\)`/);
+  assert.doesNotMatch(rules, /table/);
+  assert.match(rules, /Put attachments \(images \/ video \/ PDF \/ Office etc\.\) at the end of the reply, one per line/);
+  assert.match(rules, /`!\[caption\]\(\/absolute\/path\.ext\)`/);
   assert.match(rules, /<@U…>/);
-  assert.doesNotMatch(rules, /发给谁就用 `@`/);
-  assert.doesNotMatch(rules, /行首/);
+  assert.doesNotMatch(rules, /use `@` for whoever/);
+  assert.doesNotMatch(rules, /line start/);
 });
 
 export function slackConfig(overrides = {}) {
@@ -611,7 +611,7 @@ function slackPlatform(section = {}) {
 test("TC-16 the adapter chunks a long answer into 8000 character messages and every piece fits", () => {
   const adapter = slackPlatform();
   assert.equal(adapter.chunkLimit, 8_000);
-  const answer = Array.from({ length: 400 }, (_, i) => `第 ${i} 行 ${"x".repeat(40)}`).join("\n");
+  const answer = Array.from({ length: 400 }, (_, i) => `line ${i} ${"x".repeat(40)}`).join("\n");
   const steps = planParts({ answer, parts: [], chunkLimit: adapter.chunkLimit });
   assert.ok(answer.length > 16_000, `answer is ${answer.length} characters`);
   assert.equal(steps.length, 3);
@@ -715,7 +715,7 @@ test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one a
   assert.deepEqual(alerts, ["media"]);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].replyTo, "1792.0001");
-  assert.match(replies[0].text, /^E4001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 有内容没有送达$/);
+  assert.match(replies[0].text, /^E4001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Content undelivered$/);
   assert.equal(MEDIA_ALERT.includes("files:write"), true);
   assert.equal(posts.length, 1, "only the rejected ticket request is attempted");
 });
@@ -728,7 +728,7 @@ test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
   assert.deepEqual(result, { messageId: null, degraded: true });
   assert.deepEqual(alerts, ["media"]);
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /^E4001:.* 有内容没有送达$/);
+  assert.match(replies[0], /^E4001:.* Content undelivered$/);
 });
 
 test("TC-MEDIA4 a transient upload failure is rethrown so the job retries it", async () => {
@@ -744,9 +744,9 @@ test("TC-MEDIA4 a transient upload failure is rethrown so the job retries it", a
 
 test("TC-17 a markdown table travels untouched inside the one markdown_text string", async () => {
   const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000006" } } });
-  const answer = ["前", "", "| 字段 | 值 |", "| --- | --- |", "| **协议** | UDP |", "", "后"].join("\n");
+  const answer = ["before", "", "| field | value |", "| --- | --- |", "| **protocol** | UDP |", "", "after"].join("\n");
   await runtime.reply(progressCtx(), answer);
-  assert.equal(calls[0][1].markdown_text, answer, "表格不被拆分、格内加粗不被拍平");
+  assert.equal(calls[0][1].markdown_text, answer, "The table isn't split, and in-cell bold isn't flattened");
   assert.equal(calls[0][1].blocks, undefined);
 });
 
@@ -1084,7 +1084,7 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
               envelope_id: "e-dm",
               type: "events_api",
               payload: {
-                event: { type: "message", channel: "DTEST", channel_type: "im", ts: "1792558472.808939", text: "你好", user: "UTEST" },
+                event: { type: "message", channel: "DTEST", channel_type: "im", ts: "1792558472.808939", text: "hello", user: "UTEST" },
               },
             }),
           });
@@ -1175,10 +1175,10 @@ test("TC-MB41 acceptsEvent lets a configured bot hand off only by naming this bo
     botIds: new Set(["BBOT", "BGROK"]),
   };
   assert.deepEqual(
-    acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT> 你看下这个" }, scope),
+    acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT> take a look at this" }, scope),
     { ok: true, thread: base.ts, channel: "CTEST", relayed: true },
   );
-  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "我改完了" }, scope), { ok: false, why: "bot" });
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "I finished the edit" }, scope), { ok: false, why: "bot" });
   assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT>" }, scope), { ok: false, why: "empty-text" });
   assert.deepEqual(acceptsEvent({ ...base, user: "USTRANGERBOT", bot_id: "BX999" }, scope), { ok: false, why: "bot" });
 });
@@ -1416,8 +1416,8 @@ test("TC-MB57 cross-host bare channel message wakes neither host", async () => {
 
 test("TC-MB58 cross-host @mention wakes only the addressed host", async () => {
   const events = [
-    { type: "message", channel: "CTEST", ts: "1792559000.110001", text: "<@UPI> pi 你看", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.110002", text: "<@UREMOTE> remote 你看", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.110001", text: "<@UPI> pi take a look", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.110002", text: "<@UREMOTE> remote take a look", user: "UTEST" },
   ];
   const pi = await runHostEvents({ section: HOST_PI, events });
   const remote = await runHostEvents({ section: HOST_REMOTE, events });
@@ -1428,9 +1428,9 @@ test("TC-MB58 cross-host @mention wakes only the addressed host", async () => {
 test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and switches on @remote", async () => {
   const root = "1792559000.200001";
   const events = [
-    { type: "message", channel: "CTEST", ts: root, text: "<@UPI> 开始", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.200002", thread_ts: root, text: "<@UREMOTE> 换你", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.200003", thread_ts: root, text: "继续", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: root, text: "<@UPI> start", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200002", thread_ts: root, text: "<@UREMOTE> your turn", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.200003", thread_ts: root, text: "continue", user: "UTEST" },
   ];
   const pi = await runHostEvents({ section: HOST_PI, events });
   const remote = await runHostEvents({ section: HOST_REMOTE, events });
@@ -1441,7 +1441,7 @@ test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and swi
 });
 
 test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot", async () => {
-  const event = { type: "message", channel: "CTEST", ts: "1792559000.210001", text: "<@UPI> 接着做", user: "UREMOTE", bot_id: "BREMO" };
+  const event = { type: "message", channel: "CTEST", ts: "1792559000.210001", text: "<@UPI> keep going", user: "UREMOTE", bot_id: "BREMO" };
   const pi = await runHostEvents({ section: HOST_PI, events: [event] });
   const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
   assert.equal(pi.messages.length, 0);
@@ -1451,7 +1451,7 @@ test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot
 test("TC-MB63 directory failure requires an explicit @ and still allows it", async () => {
   const events = [
     { type: "message", channel: "CTEST", ts: "1792559000.220001", text: "hello", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.220002", text: "<@UPI> 你好", user: "UTEST" },
+    { type: "message", channel: "CTEST", ts: "1792559000.220002", text: "<@UPI> hello", user: "UTEST" },
   ];
   const pi = await runHostEvents({ section: HOST_PI, events, fetchFn: crossHostFetch({ usersFailure: true }) });
   assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.220002"]);
@@ -1484,14 +1484,14 @@ test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echo
     deps: { fetch: fetchFn },
   });
   const ctx = { botId: "pi", channel: "CTEST", replyTo: "1792559000.300001", messageId: "1792559000.300001" };
-  await adapter.reply(ctx, "请 <@UREMOTE> 看一下");
+  await adapter.reply(ctx, "please <@UREMOTE> take a look");
   assert.equal(posts.length, 2);
   const notice = posts[1];
   assert.equal(notice.thread_ts, "1792559000.300001");
-  assert.match(notice.markdown_text, /^N5001:.* 当前版本不支持跨主机 bot 交接$/);
+  assert.match(notice.markdown_text, /^N5001:.* Handoff unsupported$/);
   assert.equal(JSON.stringify(notice).includes("<@UREMOTE>"), false, "the notice carries no active mention");
 
-  await adapter.reply(ctx, "再交一次 <@UREMOTE>");
+  await adapter.reply(ctx, "hand off once more <@UREMOTE>");
   assert.equal(posts.length, 3, "the notice is posted once per thread episode");
 });
 
@@ -1521,6 +1521,6 @@ test("TC-MB65 mentioning another local bot does not post N5001", async () => {
     log: () => {},
     deps: { fetch: fetchFn },
   });
-  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" }, "请 <@UGROK> 接着");
+  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" }, "please <@UGROK> continue");
   assert.equal(posts.length, 1);
 });

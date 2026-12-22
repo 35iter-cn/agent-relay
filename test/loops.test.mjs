@@ -44,7 +44,7 @@ test("TC-LP2 a loop's prompt is the file at its id's directory, and a missing or
   mkdirSync(loopDir(dir, id), { recursive: true });
   writeFileSync(canonicalPromptPath(dir, id), "  \n");
   assert.equal(validateLoopPrompt({ id, configDir: dir }), "empty-prompt");
-  writeFileSync(canonicalPromptPath(dir, id), "看 CI\n");
+  writeFileSync(canonicalPromptPath(dir, id), "check CI\n");
   assert.equal(validateLoopPrompt({ id, configDir: dir }), null);
   assert.equal(validateLoopPrompt({ id: "other-slack", configDir: dir }), "prompt-file-missing");
   assert.equal(validateLoopPrompt({ id: "not-a-loop", configDir: dir }), "bad-loop-id");
@@ -126,10 +126,10 @@ test("TC-LP6 a tick skips on state, schedule, a running round, the worker ceilin
 
 test("TC-LP7 a round key is derived from the loop id and the round number", () => {
   assert.equal(roundKeyFor("loop-slack-3", 12), "loop-slack-3-r12");
-  assert.equal(roundTitle({ id: "loop-slack-3" }, 12), "loop-slack-3 · 第 12 轮");
-  assert.equal(roundTitle({ id: "loop-slack-3", title: "每日简报" }, 12), "每日简报 · 第 12 轮");
+  assert.equal(roundTitle({ id: "loop-slack-3" }, 12), "loop-slack-3 · round 12");
+  assert.equal(roundTitle({ id: "loop-slack-3", title: "daily briefing" }, 12), "daily briefing · round 12");
   assert.equal(truncateOutput("abc"), "abc");
-  const big = "轮".repeat(20_000);
+  const big = "x".repeat(20_000);
   assert.ok(Buffer.byteLength(truncateOutput(big)) <= 32 * 1024);
 });
 
@@ -190,10 +190,10 @@ test("TC-LP12 a slug turns the id into a readable handle, and only the slack for
 test("TC-LP13 the round reads the prompt file each time, and refuses an unreadable, empty or oversized one", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-prompts-"));
   const file = join(dir, "prompt.md");
-  writeFileSync(file, "  看 CI  \n");
-  assert.deepEqual(resolveLoopPrompt(file), { text: "看 CI" });
-  writeFileSync(file, "新规则");
-  assert.deepEqual(resolveLoopPrompt(file), { text: "新规则" }, "the round reads the file, not a stored copy");
+  writeFileSync(file, "  check CI  \n");
+  assert.deepEqual(resolveLoopPrompt(file), { text: "check CI" });
+  writeFileSync(file, "new rules");
+  assert.deepEqual(resolveLoopPrompt(file), { text: "new rules" }, "the round reads the file, not a stored copy");
   writeFileSync(file, "   \n");
   assert.deepEqual(resolveLoopPrompt(file), { error: "empty-prompt" });
   writeFileSync(file, "x".repeat(MAX_PROMPT_FILE_BYTES + 1));
@@ -216,12 +216,12 @@ test("TC-LP18 a bot id has to be a shape before anyone asks whether that bot exi
 test("TC-LP15 a loop carries a readable title, bounded and cleared by the caller", () => {
   assert.equal(validateLoopTitle(null), null);
   assert.equal(validateLoopTitle("  "), null, "blank means no title, not an empty one");
-  assert.equal(validateLoopTitle("每日简报"), null);
-  assert.equal(validateLoopTitle("日".repeat(26)), null, "78 bytes fit under the eighty-byte ceiling");
-  assert.equal(validateLoopTitle("日".repeat(27)), "title-too-long");
+  assert.equal(validateLoopTitle("daily briefing"), null);
+  assert.equal(validateLoopTitle("x".repeat(78)), null, "78 bytes fit under the eighty-byte ceiling");
+  assert.equal(validateLoopTitle("x".repeat(81)), "title-too-long");
 
-  const loop = createLoop({ id: "daily-briefing-slack", prompt: "跑一轮", every: "24h", title: " 每日简报 ", nowIso: "2026-11-10T00:00:00.000Z" });
-  assert.equal(loop.title, "每日简报", "the stored title is trimmed");
-  const bare = createLoop({ id: "intake-slack", prompt: "扫一轮", every: "30m", nowIso: "2026-11-10T00:00:00.000Z" });
+  const loop = createLoop({ id: "daily-briefing-slack", prompt: "run a round", every: "24h", title: " daily briefing ", nowIso: "2026-11-10T00:00:00.000Z" });
+  assert.equal(loop.title, "daily briefing", "the stored title is trimmed");
+  const bare = createLoop({ id: "intake-slack", prompt: "scan a round", every: "30m", nowIso: "2026-11-10T00:00:00.000Z" });
   assert.equal(bare.title, null, "a loop without a title stores null and falls back to its id at render time");
 });

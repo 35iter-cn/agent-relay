@@ -1,3 +1,3 @@
 <relay_note kind="ask-unavailable">
-刚才的提问没有送到任何人，无人能回答，请不要再提问，按最合理的假设完成，并在回复里写明假设。
+Your question just now reached no one and no one can answer it. Do not ask again; finish with the most reasonable assumption and state that assumption in your reply.
 </relay_note>

@@ -3,25 +3,25 @@ import assert from "node:assert/strict";
 import { unquoteMentions } from "../src/platforms/shared/mentions.mjs";
 
 test("a native mention is already the wire format", () => {
-  assert.equal(unquoteMentions("<@UPI12345> 收"), "<@UPI12345> 收");
-  assert.equal(unquoteMentions("先说结论，然后 <@UPI12345> 你补一句"), "先说结论，然后 <@UPI12345> 你补一句");
-  assert.equal(unquoteMentions("<@UPI12345|pi> 收"), "<@UPI12345|pi> 收");
+  assert.equal(unquoteMentions("<@UPI12345> got it"), "<@UPI12345> got it");
+  assert.equal(unquoteMentions("conclusion first, then <@UPI12345> add a line"), "conclusion first, then <@UPI12345> add a line");
+  assert.equal(unquoteMentions("<@UPI12345|pi> got it"), "<@UPI12345|pi> got it");
 });
 
 test("the old @name:id dialect is no longer an address", () => {
-  assert.equal(unquoteMentions("@pi:UPI12345 收"), "@pi:UPI12345 收");
-  assert.equal(unquoteMentions("@grok:UGROK12 你看"), "@grok:UGROK12 你看");
+  assert.equal(unquoteMentions("@pi:UPI12345 got it"), "@pi:UPI12345 got it");
+  assert.equal(unquoteMentions("@grok:UGROK12 look"), "@grok:UGROK12 look");
 });
 
 test("an inline span that is only a mention loses its backticks", () => {
-  assert.equal(unquoteMentions("`<@UPI12345>` 升成了"), "<@UPI12345> 升成了");
-  assert.equal(unquoteMentions("先看 ``<@UPI12345>`` 再说话"), "先看 <@UPI12345> 再说话");
-  assert.equal(unquoteMentions("`<@UPI12345|pi>` 升成了"), "<@UPI12345|pi> 升成了");
+  assert.equal(unquoteMentions("`<@UPI12345>` was promoted"), "<@UPI12345> was promoted");
+  assert.equal(unquoteMentions("look at ``<@UPI12345>`` before speaking"), "look at <@UPI12345> before speaking");
+  assert.equal(unquoteMentions("`<@UPI12345|pi>` was promoted"), "<@UPI12345|pi> was promoted");
 });
 
 test("a span with other text around the mention stays byte for byte", () => {
-  assert.equal(unquoteMentions("`看 <@UPI12345> 这里` 收"), "`看 <@UPI12345> 这里` 收");
-  assert.equal(unquoteMentions("`code` 和 <@UPI12345>"), "`code` 和 <@UPI12345>");
+  assert.equal(unquoteMentions("`look at <@UPI12345> here` got it"), "`look at <@UPI12345> here` got it");
+  assert.equal(unquoteMentions("`code` and <@UPI12345>"), "`code` and <@UPI12345>");
 });
 
 test("fenced blocks are never touched", () => {
@@ -32,5 +32,5 @@ test("fenced blocks are never touched", () => {
 });
 
 test("a mention that is already a tag is never double-wrapped", () => {
-  assert.equal(unquoteMentions("<@UPI12345> 收"), "<@UPI12345> 收");
+  assert.equal(unquoteMentions("<@UPI12345> got it"), "<@UPI12345> got it");
 });

@@ -25,7 +25,7 @@ export function tableBullet(cells) {
   if (!head) return "";
   if (!rest.length) return `- ${head}`;
   const tail = rest.filter(Boolean).join(" · ");
-  return tail ? `- **${head}**：${tail}` : `- **${head}**`;
+  return tail ? `- **${head}**: ${tail}` : `- **${head}**`;
 }
 
 export function splitTables(text) {

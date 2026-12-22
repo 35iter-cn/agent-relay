@@ -283,7 +283,7 @@ test("TC-AP12j interrupting a synthetic wake releases its worker slot", async ()
 test("TC-AP12g a wake whose body repeats the last delivery is still posted, and logged as a duplicate", async () => {
   const { core, replies, worker, dir } = harness({ syntheticSettleMs: 40 });
   const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
-  const body = "同一个答案";
+  const body = "the same answer";
   await core.handle({ ...base, dedupeId: "d1", messageId: "M1", text: "hello" });
   await tick(30);
   worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: body }], stopReason: "stop" } });
@@ -390,7 +390,7 @@ test("TC-AP12h a substantial toolUse narration posts on its own ahead of the clo
   await tick(60);
   const before = replies.length;
 
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
 
   // Orphan turn: substantial narration, tool boundary, then the closing message.
@@ -412,7 +412,7 @@ test("TC-AP12i a synthetic turn that ends on a tool boundary delivers its narrat
   await tick(60);
   const before = replies.length;
 
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
 
   // Orphan turn: substantial narration on a tool boundary, then settle with no closing message.

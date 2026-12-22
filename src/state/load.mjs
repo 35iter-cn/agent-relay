@@ -1,8 +1,8 @@
 /**
- * 启动时从库重建内存里那个 state 对象。
+ * Rebuilds the in-memory state object from the db at startup.
  *
- * 行身份（conversation_id / target_loop_round_id）是地址；`slack-…` / `{loop}-rN`
- * 只投影成展示用的 key。读侧迁完后，key 只留给日志与 CLI。
+ * Row identity (conversation_id / target_loop_round_id) is the address; `slack-…` / `{loop}-rN`
+ * only project into display keys. Once the read side has migrated, keys are left for logs and CLI alone.
  */
 const iso = (ms) => (Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null);
 const keyOfThread = (threadTs, botId) => `slack-${String(threadTs).replaceAll(".", "")}-${botId}`;
@@ -29,7 +29,7 @@ export function loadState(db) {
     const key = `${round.loop_id}-r${round.round}`;
     convs[key] = {
       session: `slack-${round.loop_id}-r${round.round}`,
-      rootText: round.root_text ?? `${round.loop_id} 第 ${round.round} 轮`,
+      rootText: round.root_text ?? `${round.loop_id} round ${round.round}`,
       lastMsgTs: iso(round.started_at),
       messageId: round.thread_ts ?? null,
       activeJob: round.job_id ? `job-${round.job_id}` : null,
@@ -98,7 +98,7 @@ export function loadState(db) {
       },
     };
   }
-  // 运行态：只有还在跑的轮次有行
+  // Runtime state: only rounds still running have rows
   for (const runtime of db.query("SELECT * FROM job_runtime").all()) {
     const job = jobs[`job-${runtime.job_id}`];
     if (!job) continue;
@@ -112,7 +112,7 @@ export function loadState(db) {
   }
   state.jobs = jobs;
 
-  // 去重与名字的唯一性只存在 job 行上：重建时一并回填，重启后不会重复接同一条消息
+  // Dedupe and name uniqueness live only on the job row: backfilled during the rebuild, so a restart won't pick up the same message twice
   for (const [id, job] of Object.entries(jobs)) {
     if (job.inbound?.dedupeId) state.seen[job.inbound.dedupeId] = id;
     if (job.inbound?.name) state.seen[job.inbound.name] = id;

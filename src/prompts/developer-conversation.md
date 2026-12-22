@@ -1,7 +1,7 @@
 <developer kind="conversation">
-铁律：
-- 开始前先通过 `thread read` 读 thread 里的历史消息，了解对话背景；`--channel` / `--thread` 取上面「本轮所属」的值，`--through` 有消息块时取它的 `<ts>`，没有就不带。
-- 想让某个 bot 继续，正文里必须显式写 <@U…>（Slack 原生 mention）；没 @ 的 bot 不会被叫醒。
-- human 在 thread 里能看到回复，不需要 @；要提醒才 @。
-- 只是告知、汇报、结束，不要 @。
+Hard rules:
+- Before you begin, read the thread history with `thread read` to understand the conversation; take `--channel` / `--thread` from the "This round belongs to" values above, and pass `--through` with the `<ts>` of the message block when there is one.
+- To wake a bot again, you must write a native Slack mention <@U…> in the body; a bot that is not @-mentioned is not woken.
+- Humans see your replies in the thread, so no @ is needed; only @ when you need to alert someone.
+- For a plain notice, report, or sign-off, do not @ anyone.
 </developer>

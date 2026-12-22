@@ -32,16 +32,16 @@ test("TC-NT3 a notice keeps its body and its prompt", async () => {
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
-  const head = "N9000:2026-10-26T20:00:00+08:00 外部通知";
-  const plain = await service.emit({ head, text: "本轮检查完成" });
-  assert.equal(posted[0], `${head}\n本轮检查完成`);
+  const head = "N9000:2026-10-26T20:00:00+08:00 External notice";
+  const plain = await service.emit({ head, text: "this round's check is complete" });
+  assert.equal(posted[0], `${head}\nthis round's check is complete`);
   assert.equal(plain.messageId, "m-1");
   assert.equal(plain.code, "N9000");
-  assert.equal(plain.text, `${head}\n本轮检查完成`);
+  assert.equal(plain.text, `${head}\nthis round's check is complete`);
   assert.equal(plain.prompt, "");
-  const prompted = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 loop 已暂停", text: "卡住了", prompt: "看情况" });
-  assert.equal(prompted.text, "N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了");
-  assert.equal(prompted.prompt, "看情况");
+  const prompted = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 Loop paused", text: "stuck", prompt: "see how it goes" });
+  assert.equal(prompted.text, "N2001:2026-10-26T20:00:00+08:00 Loop paused\nstuck");
+  assert.equal(prompted.prompt, "see how it goes");
   assert.equal(service.match(["m-1"]).id, plain.id);
   assert.equal(service.match(["m-2"]).id, prompted.id);
   await assert.rejects(() => service.emit({ text: "  " }), /notice needs head or text/);
@@ -55,9 +55,9 @@ test("TC-NT4 a conversation binding is gone: the key is ignored and the body is 
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
-  const notice = await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 播报", text: "本轮检查完成", reply: { mode: "conversation", key: "loop-fake-1-r3" } });
+  const notice = await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 broadcast", text: "this round's check is complete", reply: { mode: "conversation", key: "loop-fake-1-r3" } });
   assert.equal(notice.reply, undefined, "a notice cannot point its reply at another conversation");
-  assert.equal(notice.text, "N9000:2026-10-26T20:00:00+08:00 播报\n本轮检查完成");
+  assert.equal(notice.text, "N9000:2026-10-26T20:00:00+08:00 broadcast\nthis round's check is complete");
   assert.equal(posted.length, 1);
 });
 
@@ -79,14 +79,14 @@ test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", as
     },
     now: () => now(),
   });
-  const notice = await service.emit({ head: "N3001:2026-10-26T20:00:00+08:00 任务卡住了", text: "stall", group: "system", botId: "grok" });
+  const notice = await service.emit({ head: "N3001:2026-10-26T20:00:00+08:00 The job is stuck", text: "stall", group: "system", botId: "grok" });
   assert.deepEqual(options[0], { group: "system", botId: "grok", thread: null });
   assert.equal(notice.botId, "grok");
 });
 
 test("TC-NT6 the head is the first line and the payload stays below it", async () => {
-  assert.equal(withHead("N9000:… 工时", "今日累计 8.8 小时"), "N9000:… 工时\n今日累计 8.8 小时");
-  assert.equal(withHead("N1001:… relay 已启动", "  "), "N1001:… relay 已启动");
+  assert.equal(withHead("N9000:… worklog", "8.8 hours total today"), "N9000:… worklog\n8.8 hours total today");
+  assert.equal(withHead("N1001:… Relay started", "  "), "N1001:… Relay started");
   const posted = [];
   const service = createNoticeService({
     state: emptyState(),
@@ -94,8 +94,8 @@ test("TC-NT6 the head is the first line and the payload stays below it", async (
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
-  await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 播报", text: "本轮没有新候选" });
-  assert.deepEqual(posted, ["N9000:2026-10-26T20:00:00+08:00 播报\n本轮没有新候选"]);
+  await service.emit({ head: "N9000:2026-10-26T20:00:00+08:00 broadcast", text: "no new candidates this round" });
+  assert.deepEqual(posted, ["N9000:2026-10-26T20:00:00+08:00 broadcast\nno new candidates this round"]);
 });
 
 test("a prompt over the limit is cut without splitting a multi-byte character", () => {
@@ -121,11 +121,11 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
     },
   };
   const service = createNoticeService({ state, save: () => {}, adapter, now });
-  const notice = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 loop 已暂停", text: "卡住了", prompt: "杀掉或继续" });
-  assert.deepEqual(posted, ["N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了"]);
+  const notice = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 Loop paused", text: "stuck", prompt: "kill or continue" });
+  assert.deepEqual(posted, ["N2001:2026-10-26T20:00:00+08:00 Loop paused\nstuck"]);
   assert.equal(notice.id, "ntc-1");
   assert.equal(notice.messageId, "m-42");
-  assert.equal(notice.prompt, "杀掉或继续");
+  assert.equal(notice.prompt, "kill or continue");
   assert.equal(notice.code, "N2001");
   assert.deepEqual(Object.keys(state.notices["ntc-1"]).sort(), ["code", "id", "messageId", "platform", "prompt", "sentAt", "text"]);
   assert.equal(notice.channel, null);
@@ -134,7 +134,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
   writeJsonAtomic(file, state);
   const reloaded = JSON.parse(readFileSync(file, "utf8"));
   const restarted = createNoticeService({ state: reloaded, save: () => {}, adapter, now });
-  assert.equal(restarted.match(["m-42"]).text, "N2001:2026-10-26T20:00:00+08:00 loop 已暂停\n卡住了");
+  assert.equal(restarted.match(["m-42"]).text, "N2001:2026-10-26T20:00:00+08:00 Loop paused\nstuck");
   assert.equal(Object.keys(reloaded.notices).length, 1);
 });
 
@@ -143,7 +143,7 @@ test("emit without text is rejected and an over-long prompt is truncated and log
   const adapter = { name: "fake", postNotice: async () => ({ messageId: "m-1" }) };
   const service = createNoticeService({ state: emptyState(), save: () => {}, adapter, now, log: (level, ...parts) => logs.push([level, ...parts].join(" ")) });
   await assert.rejects(() => service.emit({ text: "   " }), /needs head or text/);
-  const notice = await service.emit({ head: "N1001:2026-10-26T20:00:00+08:00 relay 已启动", prompt: "y".repeat(MAX_PROMPT_BYTES + 100) });
+  const notice = await service.emit({ head: "N1001:2026-10-26T20:00:00+08:00 Relay started", prompt: "y".repeat(MAX_PROMPT_BYTES + 100) });
   assert.ok(Buffer.byteLength(notice.prompt) <= MAX_PROMPT_BYTES);
   assert.ok(logs.some((line) => line.includes("truncated")));
 });
@@ -159,12 +159,12 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
     },
   };
   const service = createNoticeService({ state, save: () => {}, adapter, now });
-  const notice = await service.emit({ text: "卡住了" });
+  const notice = await service.emit({ text: "stuck" });
   assert.deepEqual(calls[0][1], { group: "", thread: null });
   assert.equal(notice.thread, undefined);
   assert.equal(service.match([notice.messageId]).id, notice.id);
 
-  const threaded = await service.emit({ text: "thread 内提示", thread: "1792558000.000100" });
+  const threaded = await service.emit({ text: "hint inside the thread", thread: "1792558000.000100" });
   assert.deepEqual(calls[1][1], { group: "", thread: "1792558000.000100" });
   assert.equal(service.match(["1792558000.000100"]), null, "a reply in that thread carries the root, not the notice's own ts");
 });
@@ -223,8 +223,8 @@ test("TC-NT15 emit forwards channel to postNotice and stores the posted channel"
     now: () => now(),
   });
   const notice = await service.emit({
-    head: "N9000:2026-10-26T20:00:00+08:00 外部通知",
-    text: "thread 内",
+    head: "N9000:2026-10-26T20:00:00+08:00 ",
+    text: "inside the thread",
     channel: "CCHANCONV",
     group: "system",
     thread: "1796189699.000001",

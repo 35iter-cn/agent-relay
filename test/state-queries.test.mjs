@@ -33,12 +33,12 @@ test("TC-DB10 conversations resolve by (thread, bot), not by a string key", () =
 test("TC-DB36 the idle clock is the last finished turn, and never the row asking", () => {
   const db = fresh();
   const conv = conversationFor(db, "1796633842.660939", "pi").id;
-  assert.equal(lastTurnEndedAt(db, conv), null, "还没有终态的一轮，就没有上一轮的结束时刻");
+  assert.equal(lastTurnEndedAt(db, conv), null, "If there's no round in a terminal state, there's no end time for the last round");
   const ended = job(db, { conversation_id: conv, status: "done", updated_at: now - 40 * 60_000 });
   assert.equal(lastTurnEndedAt(db, conv), now - 40 * 60_000);
   job(db, { conversation_id: conv, status: "running", updated_at: now });
-  assert.equal(lastTurnEndedAt(db, conv), now - 40 * 60_000, "还在跑的轮次不算结束");
-  assert.equal(lastTurnEndedAt(db, conv, { excludeJobId: ended }), null, "排除那一行之后就没有上一轮了");
+  assert.equal(lastTurnEndedAt(db, conv), now - 40 * 60_000, "A round still running doesn't count as ended");
+  assert.equal(lastTurnEndedAt(db, conv, { excludeJobId: ended }), null, "After excluding that row, there's no last round");
 });
 
 test("TC-DB11 openRoundJob asks the job's status, not whether the round exists", () => {
@@ -50,7 +50,7 @@ test("TC-DB11 openRoundJob asks the job's status, not whether the round exists",
   db.query("UPDATE jobs SET status = 'done' WHERE id = ?").run(running);
   assert.equal(openRoundJob(db, "intake-slack-r7"), null, "a finished round is not an open one");
 
-  // round 比 job 活得久：job 被清理后 job_id 置空，绝不能当成还在跑
+  // round outlives job: after job is cleaned up, job_id is nulled; it must never be treated as still running
   db.query("DELETE FROM jobs WHERE id = ?").run(running);
   assert.equal(openRoundJob(db, "intake-slack-r7"), null);
 

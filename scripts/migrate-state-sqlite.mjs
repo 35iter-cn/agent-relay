@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
- * 把 relay-slack.json 灌进 relay-slack.db。只跑一次，daemon 必须停着。
+ * Pour relay-slack.json into relay-slack.db. Runs once; the daemon must be stopped.
  *
- * 三件事按顺序做：
- * 1. 归一化 key：老的 dotted ts 变成 `slack-<去点 ts>-pi`，其它形状只分类不改写。
- * 2. 分类落表：`slack-<ts>-<bot>` → threads + conversations；`<loop>-rN` → loop_rounds；
- *    `notice-ntc-N` → 用通知的 messageId 反推 thread，再按 bot 建会话。
- * 3. 校验：行数、抽样、foreign_key_check；任何一项不过就整体回滚。
+ * Three things, in order:
+ * 1. Normalize keys: old dotted ts become `slack-<dots-stripped ts>-pi`; other shapes are only classified, never rewritten.
+ * 2. Classify into tables: `slack-<ts>-<bot>` → threads + conversations; `<loop>-rN` → loop_rounds;
+ *    `notice-ntc-N` → derive the thread from the notice's messageId, then create the conversation per bot.
+ * 3. Verify: row counts, samples, foreign_key_check; any failure rolls the whole run back.
  */
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
@@ -30,7 +30,7 @@ const iso = (value) => {
 };
 const text = (value) => (value == null ? null : String(value));
 
-/** `1796633842.660939` → `slack-1796633842660939-pi`；其余原样返回。 */
+/** `1796633842.660939` → `slack-1796633842660939-pi`; anything else is returned as-is. */
 export function normalizeKey(key) {
   const value = String(key ?? "");
   return /^\d{10}\.\d+$/.test(value) ? `slack-${value.replaceAll(".", "")}-pi` : value;
@@ -49,12 +49,12 @@ export function classifyKey(key) {
 
 function decodeState(state) {
   const notices = state.notices ?? {};
-  const noticeTs = new Map();   // notice id → 消息 ts
-  const loopTs = new Map();     // 消息 ts → loop id
+  const noticeTs = new Map();   // notice id → message ts
+  const loopTs = new Map();     // message ts → loop id
   for (const [id, notice] of Object.entries(notices)) {
     if (notice?.messageId) noticeTs.set(id, String(notice.messageId));
   }
-  // 通知缺 messageId 时，用曾经跑在它 key 上的那一轮补出 thread ts
+  // when a notice lacks a messageId, recover the thread ts from the round that once ran on its key
   const noticeFallback = new Map();
   for (const job of Object.values(state.jobs ?? {})) {
     const classified = classifyKey(job.key);
@@ -68,7 +68,7 @@ function decodeState(state) {
   const conversations = new Map(); // `${ts}|${bot}` → { session, lastMsgAt }
   const rounds = new Map();     // `${loopId}#${round}` → { session, threadTs, jobId }
   const problems = [];
-  const dropped = [];   // 没有锚点的历史行：既没 messageId，也没跑过它的轮次
+  const dropped = [];   // history rows with no anchor: no messageId and no round ever ran on them
 
   const noteThread = (ts, { channel = null, rootText = null, lastMsgAt = null, origin = "user" } = {}) => {
     const held = threads.get(ts);
@@ -81,7 +81,7 @@ function decodeState(state) {
     }
   };
 
-  // 1. 会话行
+  // 1. conversation rows
   for (const [rawKey, entry] of Object.entries(state.convs ?? {})) {
     if (!entry) continue;
     const key = normalizeKey(rawKey);
@@ -105,15 +105,15 @@ function decodeState(state) {
       }
     } else if (classified.kind === "notice") {
       const ts = noticeTs.get(classified.noticeId) ?? noticeFallback.get(classified.noticeId) ?? null;
-      if (!ts) { dropped.push(`${key}: 没有 messageId，也没有跑过它的轮次`); continue; }
+      if (!ts) { dropped.push(`${key}: no messageId and no round ever ran on it`); continue; }
       noteThread(ts, { channel, rootText: text(entry.rootText), lastMsgAt, origin: "notice" });
       conversations.set(`${ts}|${text(entry.botId) ?? "pi"}`, { session: text(entry.harnessSessionId), lastMsgAt });
     } else {
-      problems.push(`convs: 认不出 ${rawKey}`);
+      problems.push(`convs: unrecognized ${rawKey}`);
     }
   }
 
-  // 2. 轮次（job 侧补 jobId）；顺带给解析不出会话的 job 从它自己的坐标补一个
+  // 2. rounds (jobs get their jobId filled in); also give a job that resolves to no conversation one from its own coordinates
   const fallbackConv = new Map();
   for (const [jobId, jobValue] of Object.entries(state.jobs ?? {})) {
     const job = { ...jobValue, key: normalizeKey(jobValue.key) };
@@ -136,12 +136,12 @@ function decodeState(state) {
     fallbackConv.set(jobId, key);
   }
 
-  // 一条 notice 只属于自己那条消息开的 thread（`notice-reply-steer`）：旧的
-  // `reply.key` 绑定不再有落点，导入时不建会话、不写绑定的那一列。
+  // one notice belongs only to the thread its own message opened (`notice-reply-steer`): the old
+  // `reply.key` binding has no landing place; import creates no conversation and writes no binding column.
   return { threads, conversations, rounds, noticeTs, loopTs, problems, dropped, fallbackConv };
 }
 
-/** 每条 job 落到 conversation 还是 loop round。 */
+/** Whether each job lands in conversations or loop rounds. */
 export function resolveJobTarget(job, decoded) {
   const classified = classifyKey(job.key);
   if (classified.kind === "thread") return { conversation: `${classified.threadTs}|${classified.botId}`, round: null };
@@ -242,8 +242,8 @@ if (import.meta.main) {
     for (const [id, notice] of Object.entries(state.notices ?? {})) {
       insertNotice.run(Number(String(id).replace(/^ntc-/, "")), String(notice.messageId ?? ""), iso(notice.sentAt) ?? Date.now(), text(notice.botId), text(notice.code), text(notice.text), text(notice.prompt));
     }
-    // seen 不再单独落表：名字的唯一性由 jobs(name) 的部分唯一索引承担，
-    // 消息与 loop 轮次的去重由 jobs(dedupe_id) 承担，所以这张 map 只用来校验。
+    // seen is no longer stored as its own table: name uniqueness is carried by the partial unique index on jobs(name),
+    // message and loop-round dedupe by jobs(dedupe_id), so this map is only used for verification.
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

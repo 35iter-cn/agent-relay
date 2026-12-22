@@ -42,10 +42,10 @@ try {
   const mode = worker.steerMode;
   console.log(`harness steer mode: ${mode}`);
 
-  const first = worker.prompt({ text: "用一句话说明你现在在做什么。" }).catch((error) => `ERR ${error.message}`);
+  const first = worker.prompt({ text: "Describe in one sentence what you are doing now." }).catch((error) => `ERR ${error.message}`);
   await new Promise((resolve) => setTimeout(resolve, 1_000));
 
-  const steer = await Promise.race([worker.steer({ text: "插一句：只看这句话。" }), timeout(35_000, "timeout")]);
+  const steer = await Promise.race([worker.steer({ text: "One interjection: read only this message." }), timeout(35_000, "timeout")]);
   check(steer === null, "mid-turn steer is refused locally", String(steer));
 
   const abortedAt = Date.now();
@@ -55,7 +55,7 @@ try {
   check(events.includes("agent_settled"), "the stopped turn settles", events.join(","));
 
   const again = await Promise.race([
-    worker.prompt({ text: "只说：ok" }).catch((error) => `ERR ${error.message}`),
+    worker.prompt({ text: "Only say: ok" }).catch((error) => `ERR ${error.message}`),
     timeout(60_000, "timeout"),
   ]);
   check(again !== "timeout", "a prompt right after abort is accepted", String(again));

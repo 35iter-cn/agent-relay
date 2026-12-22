@@ -1,81 +1,81 @@
-# 写一个 loop
+# Writing a loop
 
-loop 是一份按时钟跑的 prompt：每一轮开一个新会话，读一遍 loop 目录里的规矩，做完、汇报、结束。这份文档讲 loop 目录怎么组织、主入口怎么写、跑起来以后怎么改。命令本身看 `agent-relay loop --help`。
+A loop is a prompt that runs on a clock: every round opens a fresh conversation, reads the rules in the loop directory, does the work, reports, and ends. This document covers how the loop directory is organized, how to write the main entry, and how to change things once it is running. For the commands themselves, see `agent-relay loop --help`.
 
-目录：附加规则 · 目录结构 · 主入口怎么写 · 投递与静默 · 按轮次迭代 · 生命周期
+Contents: additional rules · directory layout · writing the main entry · delivery and quiet rounds · iterate per round · lifecycle
 
-## 附加规则
+## Additional rules
 
-写或改任何 loop 之前，先看 `<configDir>/prompts/loops/README.md` 在不在（`agent-relay loop --help` 的 `prompt:` 一节会打出它的绝对路径和存在与否）。在就读，并按它做：它是这台机器的使用者写给 agent 的本地约定，可以覆盖本文档的写作约定，包括「按轮次迭代」一节里改动怎么落地。
+Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists (the `prompt:` section of `agent-relay loop --help` prints its absolute path and whether it is there). If it does, read it and follow it: it is the local conventions this machine's user wrote for agents, and it can override this document's writing conventions — including how changes land in the "Iterate per round" section.
 
-它覆盖不了内核的硬规则：prompt 的位置、投递的形状、`NOOP` 的含义。这几条由代码执行，写在本地规则里也不会生效。
+It cannot override the kernel's hard rules: where the prompt lives, the shape of delivery, the meaning of `NOOP`. Those are enforced by code; writing them into local rules does nothing.
 
-## 目录结构
+## Directory layout
 
-一个 loop 一个目录，形状和技能一样：
+One directory per loop, shaped like a skill:
 
 ```text
 <configDir>/prompts/loops/<id>/
-  prompt.md       主入口，这一轮的全部规矩
-  references/     按需：判据表、长样例、接口说明，主入口用到时才读
-  scripts/        按需：这一轮要跑的脚本
+  prompt.md       the main entry: all the rules for this round
+  references/     as needed: criteria tables, long examples, interface notes — read only when the main entry uses them
+  scripts/        as needed: scripts this round runs
 ```
 
-- `<id>` 是 `<slug>-slack`。`prompt.md` 必须存在且非空，`loop create` 和每一轮开轮都检查它。
-- 每一轮的 prompt 里有 `dir:`，就是这个目录的绝对路径。主入口引用辅助文件一律写相对路径（`references/rows.md`），按 `dir:` 解析。
-- 只服务这个 loop 的逻辑放在 loop 目录里；同时服务 loop 和人的才写成技能。loop 可以指向技能，技能不指向 loop。
-- 多个 loop 跑同一件事时，各自的目录指向同一份内容（比如软链），不要复制两份。
+- `<id>` is `<slug>-slack`. `prompt.md` must exist and be non-empty; `loop create` and every round open check it.
+- Every round's prompt carries `dir:` — the absolute path of this directory. The main entry references helper files with relative paths (`references/rows.md`), resolved against `dir:`.
+- Logic that serves only this loop lives in the loop directory; write it as a skill only when it serves both the loop and people. A loop may point at a skill; a skill never points at a loop.
+- When several loops run the same thing, point their directories at one copy of the content (e.g. symlinks); do not copy it twice.
 
-## 主入口怎么写
+## Writing the main entry
 
-### 只写这一轮的任务
+### Write only this round's task
 
-- 看什么、怎么判、做什么、答案里必须能看出来什么。
-- 不写调度：没有 cron、没有「每天 9 点由谁跑」。同一份文件手动 `loop run` 一次也要成立，读它的那一刻就是那一轮。
-- 不写投递：「正文就是消息」「发到哪个频道」「怎么静默」都由内核携带，写在这里只会过期。
-- 可以写答案的形状：读者一眼要分出什么、一条结论长什么样、哪些不许省略。这是内容，不是通道。
+- What to look at, how to judge, what to do, and what the answer must make visible.
+- No scheduling: no cron, no "who runs it at 9 every day". The same file must stand on its own when run once by hand with `loop run` — the moment it is read is that round.
+- No delivery: "the body is the message", "which channel it goes to", "how to be quiet" are all carried by the kernel; writing them here only goes stale.
+- You may write the shape of the answer: what the reader must tell at a glance, what one conclusion looks like, what must never be omitted. That is content, not channel.
 
-### 四类段落
+### The four sections
 
-按需取用，凑不齐就少写一节，不拿空话补：
+Take what you need; when you cannot fill one, write fewer sections — do not pad with empty words:
 
-| 段 | 写什么 |
+| Section | What goes in it |
 | --- | --- |
-| 这一轮做什么 | 一到三行，任务与收手条件；不复述目录，不讲背景故事 |
-| 判断标准 | 口径、阈值、判据、决策表；能写成表的写成表 |
-| 做法 | 命令、顺序、时限、失败怎么办、能写什么不能写什么 |
-| 不许做什么 | 越界动作、已知的坑；一条一句 |
+| What this round does | One to three lines: the task and the stopping condition; do not restate the directory, do not tell background stories |
+| Judgment criteria | Definitions, thresholds, criteria, decision tables; write anything tabular as a table |
+| Method | Commands, order, time limits, what to do on failure, what may and may not be written |
+| What is forbidden | Over-boundary actions, known pitfalls; one sentence per item |
 
-### 调用技能
+### Calling a skill
 
-只写技能名和跑哪一段流程：`REQUIRED SUB-SKILL: use \`<name>\``，后面一句话说清流程。不解释为什么用它，不复述技能里的步骤。
+Write only the skill name and which part of its flow to run: `REQUIRED SUB-SKILL: use \`<name>\``, followed by one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
 
-### 格式
+### Format
 
-- 超过五十行在开头加一行目录（`目录：…`，用 `·` 分隔）。
-- 不出现第二份规矩文件的路径。要引用别处的规矩就并进来；并进来会失真，说明那段不该在这里。
-- 一个目录只服务一件事。
+- Over fifty lines: add a one-line contents header at the top (`Contents: …`, separated by `·`).
+- Do not name a second rules file. Rules from elsewhere get merged in; if merging them would distort them, they do not belong here.
+- One directory serves one thing.
 
-## 投递与静默
+## Delivery and quiet rounds
 
-这些由内核执行，主入口只需要配合：
+These are enforced by the kernel; the main entry only needs to cooperate:
 
-- 每一轮第一条说完、后面不再调工具的消息就是这一轮的主报告，立刻投到 loop 群，带轮次标题；同一轮之后说完的消息、以及这一轮起的后台任务回来唤醒时说的话，都进主报告的 thread。过程说明不投。
-- 一条消息去掉首尾空白后恰好是 `NOOP`，这条不投；整轮都是这样，这一轮静默。`NOOP` 出现在正文别处就是普通文字。
-- 所以主入口要写清楚「什么算没有值得汇报的内容」，用这个说法就够，不要自己规定怎么静默。脚本或数据里恰好也有叫 `NOOP` 的标记时，写明汇报里换成「无新增」一类的说法，不照抄。
+- The first message of a round that then stops calling tools is that round's main report: it posts at once to the loop group under the round title. Later settle messages of the same round — and what background tasks started by this round say when they wake it — all go into the main report's thread. Process narration is not posted.
+- A message that is exactly `NOOP` after trimming is not posted; if the whole round is like that, the round is quiet. `NOOP` anywhere else in a body is ordinary text.
+- So the main entry must state clearly what counts as "nothing worth reporting" — this wording is enough; do not invent your own quiet rules. When a script or data happens to carry a marker also named `NOOP`, say the report should use a different phrasing ("nothing new" and the like) instead of copying it verbatim.
 
-## 按轮次迭代
+## Iterate per round
 
-loop 的规矩不是一次写定的。第一版常会漏掉一些情况、流程不顺，跑几轮才暴露出来。暴露出来的那一轮就该改：
+A loop's rules are not written once and finished. The first version usually misses cases and has awkward steps; they surface after a few rounds. The round they surface in is the round to change it:
 
-- 改什么：没考虑到的情况、走不通或绕远的步骤、新踩的坑、判据的细节；需要时补 `references/` 和 `scripts/`。
-- 怎么改：默认在这一轮里直接改 loop 目录下的文件，并在这一轮的报告里写一句改了什么、为什么。附加规则另有要求时（比如要走 PR）按它来。
-- 不在迭代里改的：任务目标、授权范围。这两样要改，先问人。
+- What to change: cases you did not consider, steps that do not work or take a detour, newly stepped-on pitfalls, details of the criteria; add `references/` and `scripts/` when needed.
+- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what you changed and why. When the additional rules ask for something else (e.g. going through a PR), follow them.
+- Never changed inside iteration: the task goal, the authorized scope. To change either, ask a person first.
 
-## 生命周期
+## Lifecycle
 
-1. 写目录：至少 `prompt.md`。
-2. `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`：按 id 找 `prompt.md`，不存在或为空就拒绝。
-3. `agent-relay loop run <id>` 先跑一轮，`agent-relay loop log <id>` 看它实际说了什么，再相信时钟。
-4. 之后每一轮开轮重新读文件，改文件下一轮生效；文件读不到，这一轮记失败，连续三轮失败自动暂停。
-5. `agent-relay loop delete <id>`：删掉 loop、它的轮次和轮次历史，id 释放，可以用同一个 slug 再建。有一轮或指向它某一轮的排程还没结束时拒绝（`busy`）。loop 目录不删，要删自己删。
+1. Write the directory: at least `prompt.md`.
+2. `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`: looks up `prompt.md` by id; refuses when it is missing or empty.
+3. `agent-relay loop run <id>` runs one round first; `agent-relay loop log <id>` shows what it actually said; then trust the clock.
+4. Every later round re-reads the files at open; edits take effect the next round; when a file cannot be read, that round is recorded failed, and three consecutive failures pause the loop automatically.
+5. `agent-relay loop delete <id>`: deletes the loop, its rounds, and the round history; the id is released and the same slug can be reused. Refuses (`busy`) while a round — or a schedule pointing at one of its rounds — is still unfinished. The loop directory is not deleted; remove it yourself if you want.

@@ -10,7 +10,7 @@ export const NOTICE_VERBS = [
       "--title is the line above the body, optional",
       "a notice is not a reply: nothing is delivered into a conversation unless a human answers it",
     ],
-    example: 'agent-relay notice emit --text "镜像已更新" --channel system',
+    example: 'agent-relay notice emit --text "mirror updated" --channel system',
   },
   { verb: "get", usage: "notice get <id>", detail: ["the body of one notice by its integer id (ntc-N still accepted)", "then its prompt when it has one"], example: "agent-relay notice get 1" },
 ];

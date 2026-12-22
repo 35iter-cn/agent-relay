@@ -1,3 +1,3 @@
 <relay_note kind="restart">
-刚才被重启打断了，继续你之前的工作：做完的不要重做，失败的不要重试。
+You were just interrupted by a restart — continue your earlier work: don't redo what's done, don't retry what failed.
 </relay_note>

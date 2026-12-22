@@ -128,7 +128,7 @@ test("TC-LH9 the prompt section points at the shipped loop doc and says whether 
     assert.match(doc, /docs\/loop-prompts\.md$/);
     assert.match(absent.out, /local rules: \S+\/prompts\/loops\/README\.md \(absent\)/);
     mkdirSync(join(config.configDir, "prompts", "loops"), { recursive: true });
-    writeFileSync(join(config.configDir, "prompts", "loops", "README.md"), "本地规则\n");
+    writeFileSync(join(config.configDir, "prompts", "loops", "README.md"), "local rules\n");
     const present = await run(["--help"], config);
     assert.match(present.out, /local rules: \S+\/prompts\/loops\/README\.md \(present, read it too\)/);
   } finally {

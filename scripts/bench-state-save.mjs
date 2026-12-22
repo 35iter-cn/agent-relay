@@ -109,7 +109,7 @@ function seedState() {
       messageId: `${1_700_000_000 + i}.000300`,
       sentAt: isoAt(Date.UTC(2026, 10, 1) + i * 90_000),
       code: i % 2 ? "N3001" : "E5001",
-      text: `E5001:${isoAt(Date.UTC(2026, 10, 1) + i * 90_000)} 这次被中止了`,
+      text: `E5001:${isoAt(Date.UTC(2026, 10, 1) + i * 90_000)} This turn was aborted`,
       prompt: "job-1 · look at the log, do not restart it",
     };
   }

@@ -1,6 +1,6 @@
 /**
- * 内核地址：conversations.id XOR loop_rounds.id。
- * `slack-…` / `{loop}-rN` 只做展示，不当 Map / busy 键。
+ * Kernel address: conversations.id XOR loop_rounds.id.
+ * `slack-…` / `{loop}-rN` are display-only; never used as Map / busy keys.
  */
 
 /** @typedef {{ conversationId: number } | { loopRoundId: number }} RowAddress */
@@ -23,7 +23,7 @@ export function addressOf(row) {
   return null;
 }
 
-/** Map / 日志用的稳定短键：`c:12` 或 `r:34`。 */
+/** Stable short key for Map / logs: `c:12` or `r:34`. */
 export function addressKey(address) {
   if (!address) return null;
   if (address.loopRoundId != null) return `r:${Number(address.loopRoundId)}`;
@@ -39,7 +39,7 @@ export function parseAddressKey(token) {
   return match[1] === "r" ? { loopRoundId: id } : { conversationId: id };
 }
 
-/** job 上的行身份；缺字段时返回 null（调用方再决定要不要从 key 回填）。 */
+/** Row identity on a job; null when the fields are missing (the caller decides whether to backfill from the key). */
 export function addressOfJob(job) {
   return addressOf({
     conversationId: job?.conversationId,

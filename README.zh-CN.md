@@ -210,7 +210,7 @@ agent-relay restart
 ## 文档
 
 - [`docs/slack-bot/`](docs/slack-bot/) — 创建与更新 Slack bot。
-- [`docs/loop-prompts.md`](docs/loop-prompts.md) — 如何编写 loop（中文）。
+- [`docs/loop-prompts.zh-CN.md`](docs/loop-prompts.zh-CN.md) — 如何编写 loop（English: [`docs/loop-prompts.md`](docs/loop-prompts.md)）。
 - [`AGENTS.md`](AGENTS.md) — 给改仓库的 Agent：代码在哪、如何改、测、发。
 
 ## 许可证

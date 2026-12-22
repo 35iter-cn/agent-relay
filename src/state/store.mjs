@@ -17,11 +17,11 @@ export const STATE_FLUSH_MS = 200;
 export const STATE_RETRY_MAX_MS = 30_000;
 
 export function createStateStore({ file, db = null, log = () => {}, flushMs = STATE_FLUSH_MS, onWrite = null }) {
-  // 有库时内存是库的投影，而不是文件；重启就是再投影一次。
+  // With a db, memory is a projection of the db, not of the file; a restart just projects again.
   const needsUpgrade = !db && !readJson(file, null)?.meta?.schemaVersion;
   const state = db ? upgradeState(loadState(db)) : upgradeState(readJson(file, null) ?? emptyState());
 
-  /** 小表在 flush 时整体同步：threadSpeak / alerts / restart / meta 都只有个位到百位数。 */
+  /** Small tables are synced wholesale at flush: threadSpeak / alerts / restart / meta only ever hold single-digit to low-hundreds-of rows. */
   function syncSmallTables() {
     db.query("DELETE FROM thread_speakers").run();
     const speak = db.prepare("INSERT OR REPLACE INTO thread_speakers (thread_ts,bot_id) VALUES (?,?)");

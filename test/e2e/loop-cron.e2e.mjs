@@ -64,7 +64,7 @@ const adapter = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
-const core = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "这一轮做完了", dispatched }) } });
+const core = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) } });
 
 const failures = [];
 const check = (name, ok, detail = "") => {
@@ -79,7 +79,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const promptFile = join(config.configDir, "prompts", "loops", "probe-slack", "prompt.md");
 mkdirSync(dirname(promptFile), { recursive: true });
-writeFileSync(promptFile, "看 CI\n");
+writeFileSync(promptFile, "check CI\n");
 
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
@@ -109,13 +109,13 @@ check("the history holds one round", listRounds(config.loopHistoryDir, "probe-sl
 
 const nextDue = loopDueAt(afterRound);
 const lastRunMs = Date.parse(afterRound.lastRunAt ?? "");
-// 相对 lastRunAt 断言下一分钟，不跟墙钟比——整套 e2e 跑到分钟边界时 nextDue > Date.now() 会误杀
+// Assert the next minute relative to lastRunAt, don't compare to wall clock — when the whole e2e run hits a minute boundary, nextDue > Date.now() would false-kill
 check(
   "the next round is the next cron minute",
   Number.isFinite(nextDue) && Number.isFinite(lastRunMs) && nextDue > lastRunMs && nextDue % 60_000 === 0,
   `${nextDue} last=${afterRound.lastRunAt}`,
 );
-// 安静 tick 单独钉住 lastRunAt，避开 cron 分钟边界的竞态
+// A quiet tick pins lastRunAt separately, avoiding the cron minute-boundary race
 afterRound.lastRunAt = new Date().toISOString();
 core.save();
 const secondTick = await core.startDueLoops();
@@ -126,7 +126,7 @@ const stdout = process.stdout.write;
 process.stdout.write = (chunk) => (listCli.push(String(chunk)), true);
 const showDrainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
-  // show 走 liveLoops → loop-list；没有 drain 就退回空 JSON，DB 模式下必 not-found
+  // show goes through liveLoops → loop-list; without drain it falls back to empty JSON, and in DB mode it must be not-found
   await handleLoopCommand(["show", "probe-slack"], config, () => {});
 } finally {
   clearInterval(showDrainer);

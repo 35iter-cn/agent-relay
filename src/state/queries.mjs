@@ -1,15 +1,15 @@
 /**
- * 运行时对库的具名查询。core 里每一处 `state.convs[key]` / `state.jobs[id]` 最后都落到这里，
- * 没有一个函数返回「整份状态」：返回的永远是一行，调用方拿到的就是表的形状。
+ * Named queries against the db at runtime. Every `state.convs[key]` / `state.jobs[id]` in core
+ * lands here; no function returns "the whole state" — always one row, and the caller gets the table's shape.
  */
 
 const FINISHED = `('done','failed','cancelled','interrupted')`;
 
 /**
- * 一个会话同时只能有一轮在跑；重试与已作答也算占着它。
+ * A conversation can only have one round running at a time; retrying and answered also count as holding it.
  *
- * `excludeJobId` 是给「这一行自己在问」的调用方（例如投递重试）：不排除它，它就把
- * 自己当成了别人，重试永远轮不到自己。
+ * `excludeJobId` is for callers where the row itself is asking (e.g. a delivery retry): if it is not
+ * excluded, it counts itself as somebody else and the retry never gets its turn.
  */
 export function conversationBusy(db, conversationId, { excludeJobId = null } = {}) {
   return Boolean(
@@ -19,15 +19,15 @@ export function conversationBusy(db, conversationId, { excludeJobId = null } = {
   );
 }
 
-/** `job-7` / `7` / null → 7 / 7 / 0；NaN 一律当 0，绝不让它变成 SQL 里的 NULL。 */
+/** `job-7` / `7` / null → 7 / 7 / 0; NaN always becomes 0, never SQL NULL. */
 function rowIdOf(value) {
   const n = Number(String(value ?? "").replace(/^job-/, ""));
   return Number.isFinite(n) ? n : 0;
 }
 
 /**
- * 一轮 loop 同时只能有一个未终态 job：round.job_id 指向的那条，
- * 或任何 `target_loop_round_id` 指着这轮的 follow-up。
+ * A loop round can only have one non-terminal job at a time: the one round.job_id points at,
+ * or any follow-up whose `target_loop_round_id` points at this round.
  */
 export function roundBusy(db, loopRoundId, { excludeJobId = null } = {}) {
   const id = Number(loopRoundId);
@@ -45,7 +45,7 @@ export function roundBusy(db, loopRoundId, { excludeJobId = null } = {}) {
   );
 }
 
-/** 有行地址就按行判忙；否则 false（调用方再回退展示 key）。 */
+/** Busy is decided by row when there is a row address; otherwise false (the caller falls back to the display key). */
 export function addressBusy(db, address, options = {}) {
   if (!db || !address) return false;
   if (address.loopRoundId != null) return roundBusy(db, address.loopRoundId, options);
@@ -54,8 +54,8 @@ export function addressBusy(db, address, options = {}) {
 }
 
 /**
- * 一轮里收到、还没被它消费的插话。问库而不是问内存：daemon 重启后内存是库的投影，
- * 重投只看库里仍然标着未消费的那几条，日志与正文都以行为准。
+ * Interrupts received in a round but not yet consumed by it. Asks the db, not memory: after a
+ * daemon restart memory is a projection of the db, so redelivery and logs follow the rows.
  */
 export function pendingSteers(db, jobId) {
   return db
@@ -75,10 +75,11 @@ export function pendingSteers(db, jobId) {
 }
 
 /**
- * 会话上一轮结束的时刻（ms）：已终态那几行里最新的 updated_at。
+ * When the conversation's previous round ended (ms): the newest updated_at among terminal rows.
  *
- * 当前这一轮不算——它刚建出来，updated_at 就是现在，算进去时钟永远不会到点。
- * 没有已终态的轮次回答 null：那时也没有会话可续，调用方不该凭一个空库里没有的行去重载。
+ * The current round doesn't count — it was just created and its updated_at is now; counting it
+ * would keep the clock from ever coming due. Null when nothing is terminal: nothing to resume,
+ * and the caller must not reload off a row missing from the db.
  */
 export function lastTurnEndedAt(db, conversationId, { excludeJobId = null } = {}) {
   const row = db
@@ -111,15 +112,15 @@ export function jobById(db, id) {
   return db.query("SELECT * FROM jobs WHERE id = ?").get(Number(id)) ?? null;
 }
 
-/** `<loopId>-r<N>` → `(loopId, N)`；不是轮次 key 就返回 null。 */
+/** `<loopId>-r<N>` → `(loopId, N)`; null when it is not a round key. */
 export function parseRoundKey(key) {
   const match = /^(.+)-r(\d+)$/.exec(String(key ?? ""));
   return match ? { loopId: match[1], round: Number(match[2]) } : null;
 }
 
 /**
- * 上一轮还没跑完的那条 job。round 行比 job 活得久，所以不能只问行在不在：
- * job_id 为空（job 已被清理）或 job 已终态，都算没有在跑的一轮。
+ * The previous round's job that hasn't finished. Round rows outlive jobs, so the row's presence
+ * proves nothing: an empty job_id (job cleaned up) or a terminal job both mean no round is running.
  */
 export function openRoundJob(db, lastRunId) {
   const parsed = parseRoundKey(lastRunId);
@@ -130,14 +131,15 @@ export function openRoundJob(db, lastRunId) {
     .get(parsed.loopId, parsed.round) ?? null;
 }
 
-/** 排程名字在保留期内唯一；job 被清理后名字才释放。 */
+/** Schedule names are unique within the retention window; a name is only released once the job is cleaned up. */
 export function nameTaken(db, name) {
   return Boolean(db.query("SELECT 1 FROM jobs WHERE name = ? LIMIT 1").get(String(name ?? "")));
 }
 
 /**
- * 队列顺序就是**最近一次入队**：到期从 scheduled 推进 queued 时写 updated_at，
- * `deferJob` 重排时也重写它并推到队尾。按 created_at 排会把重试插到新消息前面。
+ * Queue order is **the most recent enqueue**: updated_at is written when a due job is promoted
+ * from scheduled to queued, and `deferJob` rewrites it to push the job to the back. Sorting by
+ * created_at would let retries jump ahead of new messages.
  */
 export function queuedJobs(db, nowMs = Date.now()) {
   return db
@@ -145,7 +147,7 @@ export function queuedJobs(db, nowMs = Date.now()) {
     .all(Number(nowMs));
 }
 
-/** `slack-<ts>-<bot>` → 那个会话的行 id；不是会话 key 就返回 null。 */
+/** `slack-<ts>-<bot>` → that conversation's row id; null when it is not a conversation key. */
 export function conversationIdForKey(db, key) {
   const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""));
   if (!match) return null;

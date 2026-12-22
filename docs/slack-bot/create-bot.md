@@ -174,7 +174,7 @@ disables the DM composer ("sending messages to this app is turned off").
    register a boot trigger (Windows S4U boot task; macOS `sudo` LaunchDaemon); without privilege
    the trigger starts at login. See the README start section for boot-time limitations.
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two
-   or more bots present, `@` is required. See `docs/uat-multi-bot.md`.
+   or more bots present, `@` is required.
 
 ## Avatar and custom emoji (required)
 

@@ -48,7 +48,7 @@ test("TC-CL1 a bare agent-relay and -h both answer with the index, on stdout, ex
     assert.equal(err, "", "the page is an answer, not a diagnostic");
     assert.match(out, /^agent-relay — /);
     for (const { name } of COMMANDS) assert.match(out, new RegExp(`^ {2}${name} `, "m"), `${name} is on the index`);
-    assert.match(out, /agent-relay <命令> --help/, "the index says where the detail is");
+    assert.match(out, /agent-relay <command> --help/, "the index says where the detail is");
   }
 });
 
