@@ -1,32 +1,53 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-wordmark-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-wordmark-light.svg">
+    <img src="docs/assets/logo-wordmark-light.svg" width="320" alt="agent-relay">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
 # agent-relay
 
-agent-relay puts the coding agents already running on your machines behind Slack. Message a
-bot in Slack and the relay runs the agent where your code lives, keeps each thread's conversation
-separate, and posts the answer back in the thread. It can also run agents on schedules and loops
-and post status notices you can reply to.
+**Control your local coding agents from Slack.**
+
+agent-relay is a self-hosted daemon that puts the coding agents already installed on your machines — **pi, Claude Code, OpenCode, Grok and omp** — behind Slack bots. Message a bot, and the agent runs where your code lives, keeps each thread's conversation separate, and posts the answer back in the thread. It also runs agents on schedules and cron loops, and posts status notices you can reply to.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Runtime: Bun ≥ 1.1](https://img.shields.io/badge/runtime-Bun%20%E2%89%A5%201.1-fbf0df)](https://bun.sh)
+
+<!-- Demo video will be embedded here -->
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-architecture-light.svg">
+    <img src="docs/assets/hero-architecture-light.svg" alt="agent-relay architecture">
+  </picture>
+</p>
 
 ## Why agent-relay
 
-- **One Slack workspace for all your local agents.** Give each agent the Slack bot its own
-  entry and pick its harness in config: `pi` over RPC, `grok`, `omp`, and `claude` over ACP,
-  or `opencode` over its local HTTP/SSE server. You keep the agents and their model setup you
-  already use, and talk to them without leaving Slack or moving your code to a hosted service.
-- **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or
-  Windows — and connect its bots to the same Slack workspace. Agents stay next to your
-  repositories, files, and local tools; the startup trigger keeps the daemon alive across logins
-  and restarts. (Slack is the only chat adapter today; the platform boundary is isolated in
-  `src/platforms/`.)
-- **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop`
-  rounds run agents on a timetable, keep round history, pause on repeated failures, and post
-  results back to the right Slack channel. An agent can also schedule its own next check from
-  inside a conversation.
-- **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread:
-  bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)`
-  keeps its own resumable session, and agents can read the thread incrementally with
-  `agent-relay thread read`.
-- **Built for long-running work.** SQLite state with restart recovery, queued turns, stall and
-  budget watchdogs, cancellation and steering, chunked retrying replies with media, and
-  replyable status notices — so a run survives restarts and stuck tools instead of vanishing.
+- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp` over RPC, `grok` and `claude` (`claude-agent-acp`) over ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
+- **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or Windows — and connect its bots to the same Slack workspace. A startup trigger (systemd user unit, launchd, or Windows scheduled task) keeps the daemon alive across logins and restarts.
+- **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop` rounds run agents on a timetable, keep round history, pause after repeated failures, and post results to the right Slack channel. An agent can also schedule its own next check from inside a conversation.
+- **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread: bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)` keeps its own resumable session, and agents can read the thread incrementally with `agent-relay thread read`.
+- **Built for long-running work.** SQLite state with restart recovery, queued turns, stall and budget watchdogs, cancellation and steering, chunked retrying replies with media, and replyable status notices — so a run survives restarts and stuck tools instead of vanishing.
+
+## Supported agents
+
+| Harness | Config value (`bots[].agent`) | Protocol |
+| --- | --- | --- |
+| pi (default) | `pi` | RPC |
+| omp | `omp` | RPC |
+| Grok | `grok` | ACP |
+| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp` | ACP |
+| OpenCode | `opencode` | local HTTP/SSE server |
+
+Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).
 
 ## What you need
 
@@ -54,8 +75,7 @@ and post status notices you can reply to.
   The claude harness needs both the Claude Code CLI (`claude`) and the ACP bridge
   (`claude-agent-acp`). relay itself does not install any harness.
 
-  On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so
-  the agent can run commands such as `agent-relay thread read`.
+On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so the agent can run commands such as `agent-relay thread read`.
 
 ### Claude Code settings for ACP
 
@@ -85,14 +105,11 @@ after changing this setting.
 Slack channel where the bot is present can trigger those tools. Optionally add
 `permissions.deny` entries in the same settings file to block specific tools or patterns.
 
-## Get started
+## Quick Start
 
 ### 1. Create the Slack bot
 
-Follow [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md). It creates a Slack
-app from the bundled manifest, installs it to your workspace, and hands you the two tokens
-(`xapp-…` and `xoxb-…`) plus the bot's user id. That document also covers creating the
-default channel and reading its `C…` channel id for `groups`.
+Follow [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md). It creates a Slack app from the bundled manifest, installs it to your workspace, and gives you the two tokens (`xapp-…` and `xoxb-…`) plus the bot's user id. It also covers creating the default channel and finding its `C…` id.
 
 ### 2. Install
 
@@ -100,8 +117,7 @@ default channel and reading its `C…` channel id for `groups`.
 bun add -g github:35iter-cn/agent-relay#<commit-sha>
 ```
 
-There are no tags or releases — the commit sha is the version. Name the sha you want; leave
-the ref off to install the latest `main`.
+There are no tags or releases; the commit sha is the version. Leave the ref off to install the latest `main`.
 
 ### 3. Configure
 
@@ -125,83 +141,67 @@ Create `~/.config/agent-relay/config.json`:
 }
 ```
 
-Only two top-level keys exist: `bots` and `groups`. Unknown keys (including old shapes such as
-`slack`, `relay`, `allowedUser`, `worker`, `defaultGroup`, `listen`, or `emoji`) are refused at
-startup rather than ignored.
+- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is optional in config (falls back to `thinking_face` if omitted or rejected): the name of a custom workspace emoji used as the bot's progress reaction; the same name/image is the bot's avatar/icon in Slack. For a finished new-bot setup, still create the workspace emoji and set the app image, then put that emoji name here — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
+- `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
+- Only `bots` and `groups` are accepted at the top level; unknown keys are refused at startup. There is no `allowedUser` key: any human in a channel where the bot is present can message it.
 
-**`bots`** — a non-empty array, one object per Slack bot. Array order matters: the first entry is
-the default bot used for notices and fallback work.
-
-- `name` — required. The bot id used by `agent-relay --bot`, prompts, logs, and session keys.
-  Lowercase letters, digits, and `-`, starting with a letter, at most 16 characters
-  (`^[a-z][a-z0-9-]{0,15}$`); unique across the array.
-- `appToken` — required. The Slack app-level token (`xapp-…`) with `connections:write` used for
-  Socket Mode; from *Basic Information → App-Level Tokens*.
-- `botToken` — required. The Slack bot token (`xoxb-…`) used for replies, history, files, and
-  reactions; from *Install App*.
-- `botUser` — required. The bot's Slack user id (`U…`) from `auth.test`'s `user_id`, not the id
-  of the person who installed the app.
-- `agent` — optional, defaults to `pi`. The coding agent CLI this bot runs: `pi`, `grok`, `omp`,
-  `opencode`, or `claude-agent-acp`, or an absolute path/wrapper script. It must already be
-  installed, logged in, configured with a working model, and on `PATH` (see *What you need*).
-- `icon` — optional in config (falls back to `thinking_face` if omitted or rejected). The name
-  of a custom emoji in your Slack workspace (colons around the name are optional and stripped).
-  The relay uses it as this bot's progress-reaction emoji; the same name/image is the bot's
-  avatar/icon in Slack. For a finished new-bot setup, still create the workspace emoji and set
-  the app image, then put that emoji name here — see
-  [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
-
-**`groups`** — a non-empty array of `{ name, channel }` objects. Array order matters: the first
-group is the default destination for notices and fallback output.
-
-- `name` — required. Lowercase group name (`^[a-z][a-z0-9-]{0,15}$`; e.g. `system`, `loop`);
-  unique. The names `system` and `loop` have conventional roles: relay status/error notices use
-  `system`, loop-round results use `loop`; if a named group is absent, delivery falls back to
-  the first group and logs a warning.
-- `channel` — required. Slack channel id (`C…` public channel, `G…` private channel/group, or
-  `D…` DM) matching `^[CGD][A-Z0-9]{6,}$`. Private channels require inviting the bot.
-
-There is no `allowedUser` key: any human Slack user in a channel where the bot is present can
-message it with the same logic. Unconfigured bots are ignored; configured bots can hand a thread
-to each other by `@`-mention. There is also no time-zone key; timestamps use the machine's local
-time zone.
-
-Never commit these tokens; they stay in this file and your password manager.
+Never commit these tokens.
 
 ### 4. Start
 
 ```bash
 agent-relay service install   # install the startup trigger (once)
 agent-relay up                # start the daemon
+agent-relay status            # check it is running
 ```
 
-`up` starts the service when a trigger is installed, and runs the daemon directly when there
-is none. `serve` runs it in the foreground. `status` tells you whether it is running.
-
-The trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and a scheduled task on
-Windows. On Windows, installing without administrator rights registers a logon task that starts
-with an interactive login; installing from an elevated terminal registers a boot task as you (the
-dynamically resolved current user, no hardcoded account) using S4U, so it starts at boot without
-storing your password and works over SSH-only sessions. Either task runs a small wrapper script
-(`agent-relay-task.cmd` next to `config.json`) that starts the daemon again when it exits for a
-restart; a task installed by an older version lacks it, so run `agent-relay service install`
-again after upgrading. S4U tasks have the user's local profile
-(including `USERPROFILE`) and outbound network access, but no Windows network credentials for
-remote authenticated resources. On macOS, installing as your user writes a LaunchAgent that
-starts at login; installing with `sudo` writes a system LaunchDaemon under
-`/Library/LaunchDaemons` that runs at boot as the invoking user (`$SUDO_USER`, never root).
-FileVault still keeps the data volume locked until the first unlock, and a login keychain stays
-locked before login, so credentials stored there are unavailable until then. A LaunchDaemon also
-gets launchd's minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`); if the harness lives in
-`~/.bun/bin`, `~/.volta/bin`, `/opt/homebrew/bin` or similar, set `agent` to an absolute path or a
-wrapper script that exports `PATH` before `exec`. Linux systemd user units can be enabled at boot
-without login with `loginctl enable-linger <user>`.
+`up` starts the service when a trigger is installed, and runs the daemon directly when there is none. `serve` runs the daemon in the foreground. OS-specific notes (Windows S4U boot task, macOS LaunchDaemon `PATH`, Linux `loginctl enable-linger`) are in [Running as a service](#running-as-a-service).
 
 ### 5. Talk to it
 
-Message the bot in a Slack channel. With a single bot in the channel a plain message reaches
-it; with two or more, `@`-mention the one you want. It answers in the thread and posts status
-notices you can reply to.
+Message the bot in a Slack channel. With a single bot in the channel a plain message reaches it; with two or more, `@`-mention the one you want. It answers in the thread and posts status notices you can reply to.
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| Per-thread sessions | Every `(thread, bot)` pair keeps its own resumable harness session. A conversation idle for 30 minutes starts cold on the next message and rebuilds context from the thread. |
+| Multi-bot routing | One bot in a channel: plain messages reach it. Several bots: `@`-mention the one you want; bots can hand a thread to each other by `@`-mention. |
+| Queueing | Turns are queued per conversation; up to 10 workers run in parallel. |
+| Stall & budget watchdogs | A round silent for 10 minutes, or stuck in one tool for 10 minutes, raises a stall notice; use `job cancel` / `job restart`, or reply in that notice's thread to start a turn. A conversation turn has a 90-minute budget. |
+| Cancellation & steering | `job cancel`, `job restart` (new round in the same agent session), and steering a message into a running round when the harness supports it. |
+| Reliable replies | Long replies are chunked and retried; `job redeliver` re-sends a reply whose delivery failed. Agents can attach local files by writing a Markdown image line with an absolute path. |
+| Files in | Slack attachments (up to 4 files, 20 MB each) are saved for the agent. |
+| Replyable notices | `notice emit` posts a status notice to a group or channel; a reply in a channel-top notice's thread starts a conversation with the bot that posted it. |
+| Schedules | `schedule` queues one round for later (`--in 30m`, `--at <iso>`), targeted at the conversation or loop round it was created from. |
+| Cron loops | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`loop log`, `loop show-run`), and pauses after three consecutive failures. |
+| Souls | `soul` manages a library of named identities (voice, stance, how to address people) that can be bound per `(thread, bot)` conversation. |
+| Restart recovery | State lives in SQLite; `agent-relay restart` waits for rounds in flight to finish before restarting. |
+
+## CLI reference
+
+```text
+agent-relay serve | up | down | status
+agent-relay service install | uninstall | status
+agent-relay restart [status|cancel]
+agent-relay job list | cancel | restart | redeliver
+agent-relay schedule [create|list|cancel]
+agent-relay loop create | list | show | update | pause | resume | delete | run | log | show-run | doctor
+agent-relay notice emit | get
+agent-relay thread read
+agent-relay soul list | show | set | delete | load | unload
+agent-relay conversation reload | status
+```
+
+Run `agent-relay <command> --help` for each command's actions, flags, and an example.
+
+## Running as a service
+
+The startup trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and a scheduled task on Windows.
+
+- **Linux:** enable the user unit at boot without login with `loginctl enable-linger <user>`.
+- **macOS:** installing as your user writes a LaunchAgent that starts at login; `sudo agent-relay service install` writes a system LaunchDaemon that runs at boot as the invoking user. A LaunchDaemon gets launchd's minimal `PATH`; if the harness lives in `~/.bun/bin`, `/opt/homebrew/bin` or similar, set `agent` to an absolute path or a wrapper script.
+- **Windows:** without administrator rights a logon task is registered; from an elevated terminal a boot task is registered using S4U. After upgrading, run `agent-relay service install` again so the task gets the restart wrapper.
 
 ## Upgrading
 
@@ -210,11 +210,22 @@ bun add -g github:35iter-cn/agent-relay#<new-commit-sha>
 agent-relay restart
 ```
 
-`restart` waits for the rounds in flight to finish, then the startup trigger pulls the new
-version back up. There is no `update` or `rollback` command.
+`restart` waits for rounds in flight to finish, then the startup trigger brings the new version up. There is no `update` or `rollback` command.
 
-## Going deeper
+## FAQ
+
+**Does agent-relay install or configure my coding agent?** No. The relay only starts the agent and talks to it; install, model provider, and login are up to you.
+
+**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The platform boundary is isolated in `src/platforms/`.
+
+**Is it on npm?** Not currently — install from GitHub as shown above.
+
+## Documentation
 
 - [`docs/slack-bot/`](docs/slack-bot/) — create and update the Slack bot.
-- [`AGENTS.md`](AGENTS.md) — for agents changing this repo: where the code lives, and how to
-  change, test, and ship it.
+- [`docs/loop-prompts.md`](docs/loop-prompts.md) — how to write a loop (Chinese).
+- [`AGENTS.md`](AGENTS.md) — for agents changing this repo: where the code lives, and how to change, test, and ship it.
+
+## License
+
+[MIT](LICENSE) © 2026 Hao
