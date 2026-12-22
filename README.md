@@ -38,9 +38,21 @@ and post status notices you can reply to.
   on your PATH — the relay only starts the agent and talks to it. Installing the harness,
   configuring its model provider, and authenticating it are outside agent-relay's scope;
   relay cannot work without a locally configured agent. The default worker is `pi`; the
-  supported harness binaries are `pi`, `grok`, `omp`, `opencode`, and `claude-code-acp`.
-  For example, if you plan to use `pi`, install and configure it first and check that `pi`
-  runs from a terminal before starting the relay.
+  supported harness binaries are `pi`, `grok`, `omp`, `opencode`, and `claude-agent-acp`.
+
+  Install the harness globally with its own package or installer, then check that its binary
+  runs from a terminal before starting the relay. For example:
+
+  | Harness | Agent binary | Global install |
+  | --- | --- | --- |
+  | pi | `pi` | `bun add -g @earendil-works/pi-coding-agent` |
+  | grok | `grok` | `curl -fsSL https://x.ai/cli/install.sh \| bash` |
+  | omp | `omp` | `bun add -g @oh-my-pi/pi-coding-agent` |
+  | opencode | `opencode` | `curl -fsSL https://opencode.ai/install \| bash` |
+  | claude | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`, then `bun add -g @agentclientprotocol/claude-agent-acp` |
+
+  The claude harness needs both the Claude Code CLI (`claude`) and the ACP bridge
+  (`claude-agent-acp`). relay itself does not install any harness.
 
   On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so
   the agent can run commands such as `agent-relay thread read`.
@@ -102,7 +114,7 @@ the default bot used for notices and fallback work.
 - `botUser` — required. The bot's Slack user id (`U…`) from `auth.test`'s `user_id`, not the id
   of the person who installed the app.
 - `agent` — optional, defaults to `pi`. The coding agent CLI this bot runs: `pi`, `grok`, `omp`,
-  `opencode`, or `claude-code-acp`, or an absolute path/wrapper script. It must already be
+  `opencode`, or `claude-agent-acp`, or an absolute path/wrapper script. It must already be
   installed, logged in, configured with a working model, and on `PATH` (see *What you need*).
 - `icon` — optional. The name of a custom emoji in your Slack workspace (colons around the name
   are optional and stripped). The relay uses it as this bot's progress-reaction emoji; the same
