@@ -32,7 +32,7 @@ changes. The code is the source of truth: this file points at it, it does not re
 | `src/threads/` | the thread cache and reads |
 | `src/state/` | the state schema and atomic store (SQLite) |
 | `src/platforms/` | the Slack adapter and shared helpers |
-| `src/workers/` | the harness adapters (`pi`, `grok`, `omp`, `opencode`) and the shared ACP |
+| `src/workers/` | the harness adapters (`pi`, `grok`, `omp`, `opencode`, `claude`) and the shared ACP |
 | `src/service/` | the startup trigger: systemd, launchd, the logon task |
 | `src/prompts/` | the prompt templates and the `messages/` notes |
 | `src/shared/` | chunking, json, time, logging, retention, limits, mime, fs, boot |
