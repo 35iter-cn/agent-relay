@@ -30,6 +30,10 @@ The recording runs in real time; the 24 s clip is a preview cut of the full take
 | 0:16–0:20 | Open claude's thread: it introduces itself as claude and offers help with code, research, files, or the project |
 | 0:20–0:24 | Open omp's thread: `你好，Hao！我是 omp，有什么可以帮你的？` |
 
+## Video
+
+https://github.com/user-attachments/assets/6896a6d1-5d50-4b3f-a99f-292e17710c2e
+
 ## Files
 
 - [`video.mp4`](./video.mp4) — 24.0 s, 1900×1070, 30 fps

@@ -38,6 +38,10 @@ A four-minute lead was chosen so the local model's cold-start thinking and the r
 | 0:33–0:38 | `#agent-loop` shows loop round 1: `团队加油 · 第 1 轮` / `今天也一起加油，稳稳向前！` (13 characters) |
 | 0:38–0:56 | Back in the `#agents` thread, the check job reports: loop fired once at `16:07:13` with outcome `ok`, the cheer was posted to the loop channel, the loop is paused, and everything matches expectations |
 
+## Video
+
+https://github.com/user-attachments/assets/95db53ab-e9fe-4328-8877-9ecf3ea5c268
+
 ## Files
 
 - [`video.mp4`](./video.mp4) — 56.1 s, 1900×1070, 30 fps

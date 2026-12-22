@@ -9,17 +9,13 @@ Two language versions of the same 59.5 s overview. Titles and captions only — 
 | English | [`agent-relay-demo-en.mp4`](./agent-relay-demo-en.mp4) | [`demo-poster-en.png`](./demo-poster-en.png) |
 | 简体中文 | [`agent-relay-demo-zh.mp4`](./agent-relay-demo-zh.mp4) | [`demo-poster-zh.png`](./demo-poster-zh.png) |
 
-<p align="center">
-  <a href="./agent-relay-demo-en.mp4">
-    <img src="./demo-poster-en.png" alt="Watch the 60s demo (English)" width="640">
-  </a>
-</p>
+**English**
 
-<p align="center">
-  <a href="./agent-relay-demo-zh.mp4">
-    <img src="./demo-poster-zh.png" alt="观看 60 秒汇总演示（简体中文）" width="640">
-  </a>
-</p>
+https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
+
+**简体中文**
+
+https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
 Three acts in one pass: multi-agent `@mention` routing → single-thread multi-bot collaboration → natural-language cron loop with auto-verification.
 

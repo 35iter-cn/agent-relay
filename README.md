@@ -29,15 +29,11 @@ agent-relay is a self-hosted daemon that puts the coding agents already installe
 
 ## Demo
 
-<p align="center">
-  <a href="./docs/demo/agent-relay-demo-en.mp4">
-    <img src="./docs/demo/demo-poster-en.png" alt="Watch the 60s demo" width="720">
-  </a>
-</p>
+https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 
 60-second overview: multi-agent `@mention` routing → single-thread multi-bot collaboration → natural-language cron loop with auto-verification.
 
-[简体中文版](./docs/demo/agent-relay-demo-zh.mp4) · [All demo scenes](./docs/demo/README.md)
+[简体中文版](https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98) · [All demo scenes](./docs/demo/README.md)
 
 ## Why agent-relay
 

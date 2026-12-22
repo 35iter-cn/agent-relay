@@ -27,6 +27,10 @@ This clip is a walkthrough of an existing DM rather than a new round trip. It is
 | 0:04–0:08 | The cursor moves over the third message and opens its thread |
 | 0:08–0:13 | The thread panel shows the long reply: coding and editing, command verification (tests, builds, static checks), browser automation/LSP/parallel agents, and scheduling/collaboration via agent-relay |
 
+## Video
+
+https://github.com/user-attachments/assets/2926a9e3-8f9f-476e-a6f2-d7889fc3a27a
+
 ## Files
 
 - [`video.mp4`](./video.mp4) — 13.2 s, 2668×1372, 30 fps

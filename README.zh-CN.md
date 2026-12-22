@@ -29,15 +29,11 @@ agent-relay 是一个自托管守护进程，把你机器上已经装好的编�
 
 ## 演示视频
 
-<p align="center">
-  <a href="./docs/demo/agent-relay-demo-zh.mp4">
-    <img src="./docs/demo/demo-poster-zh.png" alt="观看 60 秒汇总演示" width="720">
-  </a>
-</p>
+https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
 60 秒汇总：多 Agent `@mention` 路由 → 单 thread 多 bot 协作 → 自然语言 cron 循环与自动核验。
 
-[English version](./docs/demo/agent-relay-demo-en.mp4) · [全部演示场景](./docs/demo/README.md)
+[English version](https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c) · [全部演示场景](./docs/demo/README.md)
 
 ## 为什么用 agent-relay
 
