@@ -57,6 +57,29 @@ and post status notices you can reply to.
   On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so
   the agent can run commands such as `agent-relay thread read`.
 
+### Claude Code settings for ACP
+
+Claude Code reads `~/.claude/settings.json`. When relay drives it through
+`claude-agent-acp`, it cannot answer interactive permission prompts, so the recommended
+permission block is:
+
+```json
+{
+  "permissions": {
+    "deny": ["WebSearch", "WebFetch", "Agent", "Workflow"],
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true
+}
+```
+
+`defaultMode: "bypassPermissions"` starts tools without prompting; the `deny` list stays
+enforced. Without an explicit `defaultMode`, the bridge starts sessions in `auto` mode.
+With a gateway or a non-Claude model, auto mode emits a classifier warning and, after
+February 16, 2027, actions that need a check may ask or not run. A resumed session keeps the
+permission mode recorded in its transcript, so start a new session (or reload the
+conversation) after changing this setting.
+
 ## Get started
 
 ### 1. Create the Slack bot
