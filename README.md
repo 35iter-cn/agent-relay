@@ -66,15 +66,14 @@ permission block is:
 ```json
 {
   "permissions": {
-    "deny": ["WebSearch", "WebFetch", "Agent", "Workflow"],
     "defaultMode": "bypassPermissions"
   },
   "skipDangerousModePermissionPrompt": true
 }
 ```
 
-`defaultMode: "bypassPermissions"` starts tools without prompting; the `deny` list stays
-enforced. Without an explicit `defaultMode`, the bridge starts sessions in `auto` mode.
+`defaultMode: "bypassPermissions"` starts tools without prompting. Without an explicit
+`defaultMode`, the bridge starts sessions in `auto` mode.
 With a gateway or a non-Claude model, auto mode emits a classifier warning and, after
 February 16, 2027, actions that need a check may ask or not run. A resumed session keeps the
 permission mode recorded in its transcript, so start a new session (or reload the
