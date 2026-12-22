@@ -57,6 +57,34 @@ and post status notices you can reply to.
   On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so
   the agent can run commands such as `agent-relay thread read`.
 
+### Claude Code settings for ACP
+
+Claude Code reads `~/.claude/settings.json`. When relay drives it through
+`claude-agent-acp`, the bridge auto-approves offered permission options (`allow_always`,
+then `allow_once`) so a human never answers a prompt in Slack. The recommended permission
+block is still:
+
+```json
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true
+}
+```
+
+`defaultMode: "bypassPermissions"` starts every tool without a permission prompt, which
+keeps unattended Slack turns predictable. Without an explicit `defaultMode`, the bridge
+starts sessions in `auto` mode. With a gateway or a non-Claude model, auto mode emits a
+classifier warning and, after February 16, 2027, actions that need a check may ask or not
+run — so bypass is the reliable choice for relay. A resumed session keeps the permission
+mode recorded in its transcript, so start a new session (or reload the conversation)
+after changing this setting.
+
+**Security:** with `bypassPermissions`, every tool runs without prompting. Any human in a
+Slack channel where the bot is present can trigger those tools. Optionally add
+`permissions.deny` entries in the same settings file to block specific tools or patterns.
+
 ## Get started
 
 ### 1. Create the Slack bot
@@ -116,12 +144,12 @@ the default bot used for notices and fallback work.
 - `agent` — optional, defaults to `pi`. The coding agent CLI this bot runs: `pi`, `grok`, `omp`,
   `opencode`, or `claude-agent-acp`, or an absolute path/wrapper script. It must already be
   installed, logged in, configured with a working model, and on `PATH` (see *What you need*).
-- `icon` — optional. The name of a custom emoji in your Slack workspace (colons around the name
-  are optional and stripped). The relay uses it as this bot's progress-reaction emoji; the same
-  name/image is the bot's avatar/icon in Slack. If omitted, or if Slack rejects the emoji, the
-  relay falls back to `thinking_face`. The relay only stores the name — creating the workspace
-  emoji and setting the app image is workspace provisioning; see
-  [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#icon-and-custom-emoji).
+- `icon` — optional in config (falls back to `thinking_face` if omitted or rejected). The name
+  of a custom emoji in your Slack workspace (colons around the name are optional and stripped).
+  The relay uses it as this bot's progress-reaction emoji; the same name/image is the bot's
+  avatar/icon in Slack. For a finished new-bot setup, still create the workspace emoji and set
+  the app image, then put that emoji name here — see
+  [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
 
 **`groups`** — a non-empty array of `{ name, channel }` objects. Array order matters: the first
 group is the default destination for notices and fallback output.
