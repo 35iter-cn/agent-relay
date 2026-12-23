@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chunkText } from "../src/shared/chunk.mjs";
-import { createJob, ctxOf, isFinished } from "../src/jobs/model.mjs";
-import { hashOf, planParts } from "../src/jobs/delivery.mjs";
-import { mediaHash } from "../src/jobs/media.mjs";
-import { isLeaseAlive, readProcStartTicks } from "../src/jobs/lease.mjs";
-import { nextAction } from "../src/jobs/next-action.mjs";
+import { chunkText } from "../src/infra/shared/chunk.mjs";
+import { createJob, ctxOf, isFinished } from "../src/domain/jobs/model.mjs";
+import { hashOf, planParts } from "../src/domain/jobs/delivery.mjs";
+import { mediaHash } from "../src/domain/jobs/media.mjs";
+import { isLeaseAlive, readProcStartTicks } from "../src/domain/jobs/lease.mjs";
+import { nextAction } from "../src/domain/jobs/next-action.mjs";
 
 const nowIso = () => "2026-10-23T00:00:00.000Z";
 const inbound = {

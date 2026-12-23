@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, LOOP_ACTIONS } from "../src/cli.mjs";
-import { LOOP_VERBS, loopHelp } from "../src/loops/help.mjs";
+import { handleLoopCommand, LOOP_ACTIONS } from "../src/cli/cli.mjs";
+import { LOOP_VERBS, loopHelp } from "../src/domain/loops/help.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-loophelp-"));

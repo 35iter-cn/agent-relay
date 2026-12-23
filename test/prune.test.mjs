@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyState } from "../src/state/schema.mjs";
-import { JOB_RETENTION_MS, MAX_JOBS, pruneState } from "../src/state/prune.mjs";
-import { createJob } from "../src/jobs/model.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { JOB_RETENTION_MS, MAX_JOBS, pruneState } from "../src/infra/state/prune.mjs";
+import { createJob } from "../src/domain/jobs/model.mjs";
 
 const now = Date.parse("2026-10-26T12:00:00Z");
 const ago = (ms) => new Date(now - ms).toISOString();

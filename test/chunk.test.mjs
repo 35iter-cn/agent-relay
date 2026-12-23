@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chunkText } from "../src/shared/chunk.mjs";
+import { chunkText } from "../src/infra/shared/chunk.mjs";
 
 test("empty input yields a single empty chunk", () => {
   assert.deepEqual(chunkText("", 10), [""]);

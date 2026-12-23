@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { test, expect } from "bun:test";
-import { createRpcWorker } from "../src/runtime/worker-rpc.mjs";
+import { createRpcWorker } from "../src/adapters/workers/worker-rpc.mjs";
 
 function fakeRpc({ pid = 4242 } = {}) {
   const child = new EventEmitter();

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createGrokWorker } from "../src/workers/grok.mjs";
-import { createWorkerFactory, workerKindFromBin } from "../src/workers/index.mjs";
+import { createGrokWorker } from "../src/adapters/workers/grok.mjs";
+import { createWorkerFactory, workerKindFromBin } from "../src/adapters/workers/index.mjs";
 
 function fakeAcpChild() {
   const child = new EventEmitter();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractMedia, mediaHash } from "../src/jobs/media.mjs";
+import { extractMedia, mediaHash } from "../src/domain/jobs/media.mjs";
 
 function sandbox() {
   const dir = mkdtempSync(join(tmpdir(), "relay-media-"));

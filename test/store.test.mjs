@@ -7,10 +7,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createCore } from "../src/runtime/core.mjs";
-import { createStateStore } from "../src/state/store.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { readJson } from "../src/shared/json.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { createStateStore } from "../src/infra/state/store.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { readJson } from "../src/infra/shared/json.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -99,7 +99,7 @@ function coreHarness() {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    promptsDir: join(ROOT, "src/prompts"),
+    promptsDir: join(ROOT, "src/infra/prompts"),
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
     loopHistoryDir: join(configDir, "loops"),

@@ -5,11 +5,11 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/runtime/core.mjs";
-import { MAX_WORKERS } from "../src/shared/limits.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
+import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/kernel/core.mjs";
+import { MAX_WORKERS } from "../src/infra/shared/limits.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 configureTimeZone("Asia/Shanghai");

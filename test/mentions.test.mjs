@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { unquoteMentions } from "../src/platforms/shared/mentions.mjs";
+import { unquoteMentions } from "../src/adapters/platforms/shared/mentions.mjs";
 
 test("a native mention is already the wire format", () => {
   assert.equal(unquoteMentions("<@UPI12345> got it"), "<@UPI12345> got it");

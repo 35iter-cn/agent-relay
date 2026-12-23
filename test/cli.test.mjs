@@ -32,11 +32,11 @@ import {
   downCommand,
   upCommand,
   unknownNoticeFlag,
-} from "../src/cli.mjs";
-import { COMMANDS, parseFamily, runMain } from "../src/command.mjs";
-import { openStateDb } from "../src/state/db.mjs";
-import { selfCommand } from "../src/shared/self.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
+} from "../src/cli/cli.mjs";
+import { COMMANDS, parseFamily, runMain } from "../src/cli/command.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { selfCommand } from "../src/infra/shared/self.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);

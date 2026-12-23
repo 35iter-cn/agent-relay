@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/state/db.mjs";
-import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../src/souls/model.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../src/domain/souls/model.mjs";
 import {
   clearResetPending,
   conversationNeedsReset,
@@ -15,7 +15,7 @@ import {
   soulByName,
   soulForConversation,
   upsertSoul,
-} from "../src/state/souls.mjs";
+} from "../src/infra/state/souls.mjs";
 
 function seeds(db) {
   db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")

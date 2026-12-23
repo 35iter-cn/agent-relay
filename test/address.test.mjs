@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/state/address.mjs";
-import { openStateDb } from "../src/state/db.mjs";
-import { addressBusy, conversationBusy, roundBusy } from "../src/state/queries.mjs";
-import { loadState } from "../src/state/load.mjs";
+import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/infra/state/address.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { addressBusy, conversationBusy, roundBusy } from "../src/infra/state/queries.mjs";
+import { loadState } from "../src/infra/state/load.mjs";
 
 const now = Date.now();
 

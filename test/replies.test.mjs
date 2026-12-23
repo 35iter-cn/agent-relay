@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MESSAGES, messageText, replyText } from "../src/runtime/replies.mjs";
-import { configureTimeZone, localIso } from "../src/shared/time.mjs";
+import { MESSAGES, messageText, replyText } from "../src/domain/replies.mjs";
+import { configureTimeZone, localIso } from "../src/infra/shared/time.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -62,7 +62,7 @@ test("TC-REPLY3 a body is one short sentence without variables, paths, commands 
 });
 
 test("TC-REPLY4 every code in the table is used by a caller", () => {
-  const sources = ["src/runtime/core.mjs", "src/platforms/slack.mjs", "src/cli.mjs"]
+  const sources = ["src/kernel/core.mjs", "src/adapters/platforms/slack.mjs", "src/cli/cli.mjs"]
     .map((name) => readFileSync(join(ROOT, name), "utf8"))
     .join("\n");
   for (const code of Object.keys(MESSAGES)) {
@@ -71,7 +71,7 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
 });
 
 test("TC-REPLY5 no code leaks the old marker or a second time", () => {
-  const sources = ["src/runtime/core.mjs", "src/cli.mjs", "src/notices/service.mjs", "src/notices/title.mjs"]
+  const sources = ["src/kernel/core.mjs", "src/cli/cli.mjs", "src/domain/notices/service.mjs", "src/domain/notices/title.mjs"]
     .map((name) => readFileSync(join(ROOT, name), "utf8"))
     .join("\n");
   assert.equal(sources.includes("[no output]"), false);

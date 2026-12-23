@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/threads/model.mjs";
-import { threadStoreFile } from "../src/threads/store.mjs";
-import { fetchThreadReplies } from "../src/threads/slack.mjs";
-import { handleThreadCommand, readThread } from "../src/threads/cli.mjs";
+import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/domain/threads/model.mjs";
+import { threadStoreFile } from "../src/domain/threads/store.mjs";
+import { fetchThreadReplies } from "../src/domain/threads/slack.mjs";
+import { handleThreadCommand, readThread } from "../src/domain/threads/cli.mjs";
 
 const BOT = "UBOTPI";
 

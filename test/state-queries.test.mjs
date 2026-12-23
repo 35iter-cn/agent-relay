@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/state/db.mjs";
-import { conversationFor, jobById, lastTurnEndedAt, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/state/queries.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { conversationFor, jobById, lastTurnEndedAt, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/infra/state/queries.mjs";
 
 const now = Date.now();
 

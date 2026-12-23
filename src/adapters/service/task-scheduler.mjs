@@ -1,0 +1,188 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { RESTART_EXIT_CODE } from "../../infra/shared/limits.mjs";
+import { selfCommand } from "../../infra/shared/self.mjs";
+import { runCommand } from "./exec.mjs";
+
+export const TASK_NAME = "agent-relay";
+const DEFAULT_COMSPEC = "C:\\Windows\\System32\\cmd.exe";
+
+export const WRAPPER_NAME = "agent-relay-task.cmd";
+
+function batchQuote(value) {
+  return `"${String(value ?? "").replace(/%/g, "%%")}"`;
+}
+
+export function wrapperScript({ execPath, cliPath }) {
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    ":serve",
+    `${batchQuote(execPath)} ${batchQuote(cliPath)} serve`,
+    `if %ERRORLEVEL%==${RESTART_EXIT_CODE} goto serve`,
+    "exit /b %ERRORLEVEL%",
+    "",
+  ].join("\r\n");
+}
+
+/**
+ * The scheduled task. Without admin rights the only trigger a standard user may register is
+ * `LogonTrigger` + `InteractiveToken` (`LeastPrivilege`) — a bare `/sc ONLOGON` is a
+ * machine-level trigger and gets `Access is denied`. Elevated installation registers a
+ * `BootTrigger` with the dynamically resolved user and `S4U`: Windows creates a token for
+ * that user at boot without storing a password and without an interactive logon, at the
+ * cost of no network credentials for remote Windows-auth resources. `RestartOnFailure`
+ * only covers a task that fails to launch, never a process exit code, so the action runs
+ * `wrapperScript`: it starts `serve` again whenever the daemon exits 75. `schtasks /End`
+ * ends only the wrapper and leaves the daemon running, so `stop` kills the wrapper's whole
+ * tree first. The file is written UTF-16LE + BOM to match the declaration schtasks expects.
+ */
+function xmlEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = false }) {
+  const userXml = xmlEscape(user);
+  const execXml = xmlEscape(comspec);
+  const argsXml = xmlEscape(`/d /c "${wrapperPath}"`);
+  const triggers = boot
+    ? [
+        "    <BootTrigger>",
+        "      <Enabled>true</Enabled>",
+        "    </BootTrigger>",
+      ]
+    : [
+        "    <LogonTrigger>",
+        `      <UserId>${userXml}</UserId>`,
+        "    </LogonTrigger>",
+      ];
+  const principal = boot
+    ? [
+        '    <Principal id="Author">',
+        `      <UserId>${userXml}</UserId>`,
+        "      <LogonType>S4U</LogonType>",
+        "      <RunLevel>LeastPrivilege</RunLevel>",
+        "    </Principal>",
+      ]
+    : [
+        "    <Principal>",
+        "      <LogonType>InteractiveToken</LogonType>",
+        "      <RunLevel>LeastPrivilege</RunLevel>",
+        "    </Principal>",
+      ];
+  return [
+    '<?xml version="1.0" encoding="UTF-16"?>',
+    '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
+    "  <Triggers>",
+    ...triggers,
+    "  </Triggers>",
+    "  <Principals>",
+    ...principal,
+    "  </Principals>",
+    "  <Settings>",
+    "    <RestartOnFailure>",
+    "      <Interval>PT1M</Interval>",
+    "      <Count>999</Count>",
+    "    </RestartOnFailure>",
+    "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+    "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
+    "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
+    "    <StartWhenAvailable>true</StartWhenAvailable>",
+    "  </Settings>",
+    "  <Actions>",
+    "    <Exec>",
+    `      <Command>${execXml}</Command>`,
+    `      <Arguments>${argsXml}</Arguments>`,
+    "    </Exec>",
+    "  </Actions>",
+    "</Task>",
+    "",
+  ].join("\n");
+}
+
+/** UTF-16LE with a BOM, the encoding the task XML declaration promises. */
+export function taskXmlBytes(xml) {
+  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
+}
+
+function currentUser(env) {
+  const name = env.USERNAME ?? "";
+  if (!name) return "";
+  const domain = env.USERDOMAIN;
+  if (domain && !/^WORKGROUP$/i.test(domain)) return `${domain}\\${name}`;
+  const machine = env.COMPUTERNAME;
+  return machine ? `${machine}\\${name}` : name;
+}
+
+async function isElevated(run) {
+  const res = await run([
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+  ]);
+  return res.code === 0 && /^\s*true\s*$/i.test(res.stdout);
+}
+
+export function taskSchedulerAdapter(config, deps = {}) {
+  const xmlPath = deps.xmlPath ?? join(config.configDir, "agent-relay-task.xml");
+  const wrapperPath = deps.wrapperPath ?? join(config.configDir, WRAPPER_NAME);
+  const env = deps.env ?? process.env;
+  const user = deps.user ?? currentUser(env);
+  const comspec = env.ComSpec || env.COMSPEC || DEFAULT_COMSPEC;
+  const self = deps.selfCommand ?? selfCommand;
+  const run = deps.run ?? runCommand;
+  const exists = deps.exists ?? existsSync;
+  const write = deps.write ?? writeFileSync;
+  const mkdir = deps.mkdir ?? mkdirSync;
+  const remove = deps.remove ?? rmSync;
+  const elevated = deps.elevated;
+  const schtasks = (...args) => run(["schtasks", ...args]);
+
+  return {
+    kind: "task-scheduler",
+    async status() {
+      const res = await schtasks("/Query", "/TN", TASK_NAME);
+      const installed = res.code === 0;
+      let active = false;
+      if (installed) {
+        const state = await run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`]);
+        active = state.code === 0 && /^Running$/i.test(state.stdout.trim());
+      }
+      return { kind: "task-scheduler", installed, active };
+    },
+    async start() {
+      const res = await schtasks("/Run", "/TN", TASK_NAME);
+      return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /Run: ${res.stderr.trim() || res.code}` };
+    },
+    async stop() {
+      await run([
+        "powershell",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*${WRAPPER_NAME}*' } | ForEach-Object { taskkill /F /T /PID $_.ProcessId }`,
+      ]);
+      const res = await schtasks("/End", "/TN", TASK_NAME);
+      return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /End: ${res.stderr.trim() || res.code}` };
+    },
+    async install() {
+      const [execPath, cliPath] = self();
+      const admin = typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
+      mkdir(config.configDir, { recursive: true });
+      write(wrapperPath, wrapperScript({ execPath, cliPath }));
+      write(xmlPath, taskXmlBytes(taskXml({ wrapperPath, comspec, user, boot: admin })));
+      const res = await schtasks("/Create", "/TN", TASK_NAME, "/XML", xmlPath, "/F");
+      if (res.code !== 0) return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
+      return { ok: true, boot: Boolean(admin), user, startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}` };
+    },
+    async uninstall() {
+      const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");
+      remove(xmlPath, { force: true });
+      remove(wrapperPath, { force: true });
+      // /Delete on a task that was never registered is not an error worth reporting.
+      return res.code === 0 || /cannot find/i.test(res.stderr) ? { ok: true } : { ok: false, error: `schtasks /Delete: ${res.stderr.trim() || res.code}` };
+    },
+  };
+}

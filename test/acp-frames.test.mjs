@@ -14,7 +14,7 @@ import {
   shouldJournalAcpWire,
   choosePermissionOption,
   summarizePermissionOptions,
-} from "../src/workers/acp-frames.mjs";
+} from "../src/adapters/workers/acp-frames.mjs";
 
 test("TC-AP3a user_message_chunk is not content and does not open text", () => {
   assert.equal(isContentUpdate("user_message_chunk"), false);

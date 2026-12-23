@@ -4,10 +4,10 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writ
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const { createCore } = await import("../../src/runtime/core.mjs");
+const { createCore } = await import("../../src/kernel/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
-const { isoAt } = await import("../../src/shared/time.mjs");
+const { isoAt } = await import("../../src/infra/shared/time.mjs");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");
 
 const KEY = "slack-1796633842660941-pi";
