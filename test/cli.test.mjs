@@ -731,6 +731,33 @@ test("TC-SV4 a failed recover is logged and the daemon keeps ticking", async () 
   assert.match(logs.join(""), /recover .*state is unreadable/);
 });
 
+test("TC-SV5 a command file landing wakes a drain before the next tick", async () => {
+  const config = makeConfig();
+  openStateDb(config.stateDb()).close();
+  const calls = [];
+  const core = coreStub(calls);
+  let fire = null;
+  await serve(config, () => {}, {
+    on: () => {},
+    exit: () => {},
+    setInterval: () => ({ unref() {} }),
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
+    createCore: () => core,
+    watch: (_dir, handler) => {
+      fire = handler;
+      return { unref() {}, close() {} };
+    },
+  });
+  await settle();
+  assert.equal(typeof fire, "function", "the daemon watches the command directory");
+  const drainsBefore = calls.filter((call) => call === "drain").length;
+  fire();
+  const deadline = Date.now() + 500;
+  while (calls.filter((call) => call === "drain").length <= drainsBefore && Date.now() < deadline) await settle();
+  assert.ok(calls.filter((call) => call === "drain").length > drainsBefore, "the watch wakes a drain without waiting for the 15s tick");
+});
+
 // ── the plumbing under the commands ───────────────────────────────────────────────
 
 test("TC-CM1 an unreadable or undeletable result file never counts as delivered", async () => {

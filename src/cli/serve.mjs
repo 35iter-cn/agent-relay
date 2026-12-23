@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { MIGRATE_STATE_COMMAND, PLATFORM } from "../infra/config.mjs";
 import { ensurePrivateDir } from "../infra/shared/fs.mjs";
 import { createCore } from "../kernel/core.mjs";
@@ -18,6 +18,7 @@ export async function serve(config, log, deps = {}) {
   const exit = deps.exit ?? ((code) => process.exit(code));
   const every = deps.setInterval ?? setInterval;
   const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
+  const watchDir = deps.watch ?? watch;
   ensureDir(config.configDir);
   ensureDir(config.logDir);
   // the db is truth: before the first start the JSON must be imported first, otherwise it restarts from an empty db
@@ -40,8 +41,10 @@ export async function serve(config, log, deps = {}) {
    * restart must never come back to a snapshot older than what was already delivered.
    */
   let core = null;
+  let watcher = null;
   const shutdown = () => {
     core?.flushState?.();
+    watcher?.close?.();
     release();
   };
   on("exit", shutdown);
@@ -62,11 +65,28 @@ export async function serve(config, log, deps = {}) {
       .then(() => core.startDueDeliveries())
       .then(() => core.startDueLoops())
       .catch((error) => log("error", "command", String(error?.stack ?? error)));
+  let wakeTimer = null;
+  let drainChain = Promise.resolve();
+  const wakeDrain = () => {
+    if (wakeTimer) return;
+    wakeTimer = setTimeout(() => {
+      wakeTimer = null;
+      drainChain = drainChain.then(() => core.drainCommands()).catch((error) => log("error", "command", String(error?.stack ?? error)));
+    }, 25);
+    wakeTimer.unref?.();
+  };
   let booted = false;
   const boot = async () => {
     if (booted) return;
     booted = true;
     every(tick, 15_000).unref();
+    ensureDir(config.commandDir());
+    try {
+      watcher = watchDir(config.commandDir(), () => wakeDrain());
+      watcher.unref?.();
+    } catch {
+      log("warn", "command-watch", "command directory is not watchable; the tick still drains");
+    }
     try {
       await core.recover();
     } catch (error) {
