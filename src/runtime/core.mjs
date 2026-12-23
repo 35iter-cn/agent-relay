@@ -2816,7 +2816,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set();
-    /** Jobs cut down by this boot: resume with `<relay_note kind="restart">`, no interrupt notice. */
+    /** Jobs cut down by this boot: resume with `<developer kind="restart">`, no interrupt notice. */
     const resumeAfter = [];
     for (const job of Object.values(state.jobs)) {
       try {

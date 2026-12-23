@@ -54,7 +54,7 @@ test("TC-P1 the prompt tree is message + developer kinds + relay files + message
   assert.deepEqual(messages, ["ask-unavailable.md", "empty-retry.md", "reload.md", "restart.md", "steer.md"]);
   for (const name of messages) {
     const text = readFileSync(join(PROMPTS, "messages", name), "utf8").trim();
-    assert.match(text, /^<relay_note kind="[a-z-]+">\n[\s\S]+\n<\/relay_note>$/, `${name} is one relay_note block`);
+    assert.match(text, /^<developer kind="[a-z-]+">\n[\s\S]+\n<\/developer>$/, `${name} is one developer block`);
   }
 });
 
@@ -173,15 +173,14 @@ test("TC-P6 a conversation opens with the message tree", () => {
   assert.match(text, /<content>\nthe upstream mirror PR was overwritten by a force push — how do I recover\?\n {2}<\/content>/);
 });
 
-test("TC-P25 the cold-start note names the dropped session and rebuilds from the thread", () => {
+test("TC-P25 the cold-start note says the context is dropped and rebuilds from the thread", () => {
   const text = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
-  const note = text.slice(text.indexOf('<relay_note kind="reload">'), text.indexOf("</relay_note>"));
-  assert.match(note, /<idle>This conversation has been idle for more than 30 minutes, <\/idle>your old context has been dropped/);
-  assert.match(note, /The previous harness session was ses-old/);
+  const note = text.slice(text.indexOf('<developer kind="reload">'), text.indexOf("</developer>"));
+  assert.match(note, /Your old context has been dropped and you are now a fresh session/);
   assert.match(note, /`agent-relay thread read --all`/);
   assert.doesNotMatch(note, /conversation id/, "the note does not mention the conversation id: it is in the environment, not the prompt");
-  assert.ok(text.indexOf("</message>") < text.indexOf('<relay_note kind="reload">'), "the message comes first");
-  assert.ok(text.indexOf("</relay_note>") < text.indexOf('<developer kind="identity">'), "the note comes before the developer blocks");
+  assert.ok(text.indexOf("</message>") < text.indexOf('<developer kind="reload">'), "the message comes first");
+  assert.ok(text.indexOf("</developer>") < text.indexOf('<developer kind="identity">'), "the note comes before the developer blocks");
   assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET, `rendered ${text.length} characters`);
 
   // a reload the person explicitly asked for (or an identity switch) has no "idle" half; the rest is the same
@@ -195,7 +194,7 @@ test("TC-P25 the cold-start note names the dropped session and rebuilds from the
   assert.match(unknown, /your old context has been dropped/);
 
   // no reload, no block
-  assert.doesNotMatch(render("slack", "conversation"), /<relay_note/);
+  assert.doesNotMatch(render("slack", "conversation"), /<developer kind="reload"/);
   assert.doesNotMatch(text + manual + unknown, /\{\{/);
 });
 
@@ -244,7 +243,7 @@ test("TC-P10 every message the relay says is a code, not a prompt template", () 
 });
 
 test("TC-P11 the restart template still carries its own text", () => {
-  assert.match(builtin("/srv/relay-config").restartPrompt(), /^<relay_note kind="restart">\nYou were just interrupted by a restart/);
+  assert.match(builtin("/srv/relay-config").restartPrompt(), /^<developer kind="restart">\nYou were just interrupted by a restart/);
 });
 
 test("TC-P12 a user prompt directory overrides the built-in file", () => {
@@ -268,7 +267,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
   const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
-  assert.match(prompts.restartPrompt(), /^<relay_note kind="restart">\nYou were just interrupted by a restart/);
+  assert.match(prompts.restartPrompt(), /^<developer kind="restart">\nYou were just interrupted by a restart/);
 });
 
 test("TC-P15 restart is listed like every other verb", () => {
@@ -337,8 +336,8 @@ test("TC-P26 a steer is the turn's message block plus one note, never a bare lin
   assert.match(text, /^<message>/);
   assert.match(text, /username: Hao\nuser_id: U-HAO\nuser_type: human/);
   assert.match(text, /<ts>1796962341.151489<\/ts>/);
-  assert.match(text, /<\/message>\n\n<relay_note kind="steer">/);
-  assert.doesNotMatch(text, /<developer/);
+  assert.match(text, /<\/message>\n\n<developer kind="steer">/);
+  assert.doesNotMatch(text, /<developer kind="identity"/);
 });
 
 test("TC-P8 the prompt teaches the mention form and forbids direct posting", () => {
@@ -403,22 +402,16 @@ test("TC-P26 sender identity is filled from each real author, never hardcoded", 
   assert.doesNotMatch(alice + bob, /Hao|U-HAO/);
 });
 
-test("TC-P27 conversation carries identity before the round context and the reload note branches", () => {
+test("TC-P27 conversation carries identity before the round context and one generic reload note", () => {
   const text = render("slack", "conversation");
   assert.ok(text.indexOf("Your identity on the platform") < text.indexOf("This round belongs to"), "identity comes before the round context");
   assert.doesNotMatch(text, /conversation id/);
 
-  const idle = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
-  assert.match(idle, /<relay_note kind="reload">\n<idle>This conversation has been idle for more than 30 minutes, <\/idle>your old context has been dropped and you are now a fresh session.\n<previous>The previous harness session was ses-old; it is not in this context.<\/previous>/);
-
-  const manual = render("slack", "conversation", { reload: { reason: "reset", previous: "ses-old" } });
-  assert.match(manual, /<relay_note kind="reload">\nyour old context has been dropped and you are now a fresh session.\n<previous>The previous harness session was ses-old/);
-  assert.doesNotMatch(manual, /<idle>/);
-
-  const noPrev = render("slack", "conversation", { reload: { reason: "idle", previous: null } });
-  assert.match(noPrev, /<relay_note kind="reload">\n<idle>This conversation has been idle for more than 30 minutes, <\/idle>your old context has been dropped/);
-  assert.doesNotMatch(noPrev, /<previous>/);
-  assert.match(noPrev, /Do not assume you remember the earlier discussion/);
+  for (const reload of [{ reason: "idle", previous: "ses-old" }, { reason: "reset", previous: "ses-old" }, { reason: "idle", previous: null }]) {
+    const note = render("slack", "conversation", { reload });
+    assert.match(note, /<developer kind="reload">\nYour old context has been dropped and you are now a fresh session\. Do not assume you remember the earlier discussion/);
+    assert.doesNotMatch(note, /<idle>|<previous>/);
+  }
 });
 
 test("TC-P28 loop round line keeps trigger and round id as tags, dropped when empty", () => {

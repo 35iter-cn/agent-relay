@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderPrompt } from "../shared/prompt.mjs";
-import { CONVERSATION_RELOAD_IDLE_MS } from "../shared/limits.mjs";
 import { LOOP_DOC } from "../config.mjs";
 
 export const MESSAGES_DIR = "messages";
@@ -107,8 +106,6 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
-      reload_idle_minutes: String(reload?.reason ?? "") === "idle" ? String(Math.round(CONVERSATION_RELOAD_IDLE_MS / 60_000)) : "",
-      reload_previous: String(reload?.previous ?? "").trim(),
       prompts_dir: dir,
       key: inbound?.key ?? "",
       thread_read: threadRead(inbound),
@@ -155,10 +152,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   // the sentence naming it is dropped instead of printing an empty id.
   function reloadBlock(v) {
     if (!String(v.reload_reason ?? "").trim()) return "";
-    let template = read(join(MESSAGES_DIR, "reload.md"));
-    if (!String(v.reload_idle_minutes ?? "").trim()) template = template.replace(/<idle>[\s\S]*?<\/idle>/, "");
-    if (!String(v.reload_previous ?? "").trim()) template = dropInner(template, "previous");
-    return render(template, v, "reload").trim();
+    return render(read(join(MESSAGES_DIR, "reload.md")), v, "reload").trim();
   }
 
   function joinBlocks(parts) {
