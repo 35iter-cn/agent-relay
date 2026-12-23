@@ -179,7 +179,7 @@ test("TC-P25 the cold-start note names the dropped session and rebuilds from the
   assert.match(note, /<idle>This conversation has been idle for more than 30 minutes, <\/idle>your old context has been dropped/);
   assert.match(note, /The previous harness session was ses-old/);
   assert.match(note, /`agent-relay thread read --all`/);
-  assert.doesNotMatch(note, /conversation id/, "the note does not mention the conversation id: the identity block above already carries one");
+  assert.doesNotMatch(note, /conversation id/, "the note does not mention the conversation id: it is in the environment, not the prompt");
   assert.ok(text.indexOf("</message>") < text.indexOf('<relay_note kind="reload">'), "the message comes first");
   assert.ok(text.indexOf("</relay_note>") < text.indexOf('<developer kind="identity">'), "the note comes before the developer blocks");
   assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET, `rendered ${text.length} characters`);
@@ -403,13 +403,10 @@ test("TC-P26 sender identity is filled from each real author, never hardcoded", 
   assert.doesNotMatch(alice + bob, /Hao|U-HAO/);
 });
 
-test("TC-P27 conversation keeps the conversation-id line and the reload note branches", () => {
-  const withId = render("slack", "conversation", { extra: { conversation_id: "conv-7" } });
-  assert.match(withId, /- thread: \n<conversation_id>- conversation id: conv-7 \(already in the environment; schedule does not need a target\)<\/conversation_id>/);
-
-  const withoutId = render("slack", "conversation");
-  assert.match(withoutId, /- thread: \n\nYour identity on the platform/);
-  assert.doesNotMatch(withoutId, /conversation id/);
+test("TC-P27 conversation carries identity before the round context and the reload note branches", () => {
+  const text = render("slack", "conversation");
+  assert.ok(text.indexOf("Your identity on the platform") < text.indexOf("This round belongs to"), "identity comes before the round context");
+  assert.doesNotMatch(text, /conversation id/);
 
   const idle = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
   assert.match(idle, /<relay_note kind="reload">\n<idle>This conversation has been idle for more than 30 minutes, <\/idle>your old context has been dropped and you are now a fresh session.\n<previous>The previous harness session was ses-old; it is not in this context.<\/previous>/);

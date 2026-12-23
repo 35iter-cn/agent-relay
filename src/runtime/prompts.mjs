@@ -166,8 +166,7 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   }
 
   function identityBlock(v) {
-    let template = read(DEVELOPER_IDENTITY);
-    if (!String(v.conversation_id ?? "").trim()) template = dropInner(template, "conversation_id");
+    const template = read(DEVELOPER_IDENTITY);
     return render(template, v, "developer-identity").trim();
   }
 
