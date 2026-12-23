@@ -17,6 +17,8 @@ changes. The code is the source of truth: this file points at it, it does not re
   `AGENT_RELAY_LOOP_ROUND_ID`.
 - **`bun test` green before a push.** `bun run e2e` green when the change touches stall
   handling or termination.
+- **Source text is English.** Prompts, user-facing strings, and code comments are written in
+  English; anything new or changed follows the same standard.
 
 ## Where the code lives
 
