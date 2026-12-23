@@ -74,10 +74,29 @@ export function turnCompletedFromWire(msg) {
   return null;
 }
 
+/**
+ * Claude ACP ends a round with a cost-bearing usage_update on session/update:
+ *   params.update: { sessionUpdate: "usage_update", used, size, cost: { amount, currency }, _meta? }
+ * Mid-round token updates carry no cost. Returns null when not that frame.
+ *
+ * @param {object} msg
+ * @returns {{ sessionId: string|null } | null}
+ */
+export function turnResultFromWire(msg) {
+  if (!msg || typeof msg !== "object" || msg.method !== "session/update") return null;
+  const update = msg.params?.update ?? msg.params;
+  if (!update || typeof update !== "object") return null;
+  if (sessionUpdateKind(update) !== "usage_update") return null;
+  const cost = update.cost;
+  if (!cost || typeof cost !== "object") return null;
+  return { sessionId: msg.params?.sessionId ?? update.sessionId ?? null };
+}
+
 /** Journal only vendor / terminal frames — not every agent_message_chunk. */
 export function shouldJournalAcpWire(msg) {
   if (!msg || typeof msg !== "object" || !msg.method) return false;
   if (turnCompletedFromWire(msg)) return true;
+  if (turnResultFromWire(msg)) return true;
   const method = String(msg.method);
   if (method === "session/request_permission") return true;
   if (method.startsWith("_x.ai/") || method.startsWith("x.ai/")) return true;
@@ -182,6 +201,8 @@ export function summarizeAcpWire(msg, { completeMethods = CONTROL_METHODS, selec
     const status = update?.status ?? update?.toolCall?.status ?? null;
     if (status) summary.toolStatus = String(status);
     Object.assign(summary, pickAcpWireFields(update));
+    const origin = update?._meta?.["_claude/origin"];
+    if (origin && typeof origin === "object" && typeof origin.kind === "string") summary.originKind = origin.kind;
   } else if (msg.method && completeMethods.has(msg.method)) {
     summary.sessionId = msg.params?.sessionId ?? null;
     Object.assign(summary, pickAcpWireFields(msg.params ?? {}));

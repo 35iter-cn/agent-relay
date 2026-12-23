@@ -10,6 +10,7 @@ import {
   summarizeAcpWire,
   pickAcpWireFields,
   turnCompletedFromWire,
+  turnResultFromWire,
   shouldJournalAcpWire,
   choosePermissionOption,
   summarizePermissionOptions,
@@ -194,4 +195,40 @@ test("TC-AP3h permission requests are journaled with offered options and the sel
   const cancelled = summarizeAcpWire(msg);
   assert.equal(cancelled.selectedOptionId, null);
   assert.equal(cancelled.outcome, "cancelled");
+});
+
+test("TC-AP3i turnResultFromWire matches a cost-bearing usage_update and journals it", () => {
+  const hit = turnResultFromWire({
+    method: "session/update",
+    params: {
+      sessionId: "ses-1",
+      update: {
+        sessionUpdate: "usage_update",
+        used: 12677,
+        size: 262144,
+        cost: { amount: 0.076556, currency: "USD" },
+        _meta: { "_claude/origin": { kind: "task-notification" } },
+      },
+    },
+  });
+  assert.deepEqual(hit, { sessionId: "ses-1" });
+  assert.equal(turnResultFromWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update", used: 100 } } }), null);
+  assert.equal(turnResultFromWire({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } }), null);
+  assert.equal(turnResultFromWire({ method: "_x.ai/session_notification", params: { sessionUpdate: "turn_completed" } }), null);
+  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } } } }), true);
+  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update" } } }), false);
+  const summary = summarizeAcpWire({
+    method: "session/update",
+    params: {
+      sessionId: "ses-1",
+      update: {
+        sessionUpdate: "usage_update",
+        cost: { amount: 1, currency: "USD" },
+        _meta: { "_claude/origin": { kind: "task-notification" } },
+      },
+    },
+  });
+  assert.equal(summary.updateKind, "usage_update");
+  assert.equal(summary.originKind, "task-notification");
+  assert.equal(summary.sessionId, "ses-1");
 });
