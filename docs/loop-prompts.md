@@ -31,7 +31,7 @@ One directory per loop, shaped like a skill:
 
 ### The four sections
 
-Take what you need; when you cannot fill one, write fewer sections — do not pad with empty words:
+Take what is needed; when a section cannot be filled, write fewer sections — do not pad with empty words:
 
 | Section | What goes in it |
 | --- | --- |
@@ -48,8 +48,8 @@ The loop prompt is read every round and holds only what this round does. Generic
 
 A loop's rules are not written once and finished. The first version usually misses cases and has awkward steps; they surface after a few rounds. The round they surface in is the round to change it:
 
-- What to change: cases you did not consider, steps that do not work or take a detour, newly stepped-on pitfalls, details of the criteria; add `references/` and `scripts/` when needed.
-- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what you changed and why. When the local rules ask for something else (e.g. going through a PR), follow them.
+- What to change: cases not considered, steps that do not work or take a detour, newly stepped-on pitfalls, details of the criteria; add `references/` and `scripts/` when needed.
+- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what changed and why. When the local rules ask for something else (e.g. going through a PR), follow them.
 - Never changed inside iteration: the task goal, the authorized scope. To change either, ask a person first.
 
 ## Lifecycle
