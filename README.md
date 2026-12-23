@@ -222,7 +222,7 @@ agent-relay restart
 
 **Does agent-relay install or configure my coding agent?** No. The relay only starts the agent and talks to it; install, model provider, and login are up to you.
 
-**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The platform boundary is isolated in `src/platforms/`.
+**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The platform boundary is isolated in `src/adapters/platforms/`.
 
 **Is it on npm?** Not currently — install from GitHub as shown above.
 
