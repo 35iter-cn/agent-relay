@@ -26,7 +26,7 @@ One directory per loop, shaped like a skill:
 
 - What to look at, how to judge, what to do, and what the answer must make visible.
 - No scheduling: no cron, no "who runs it at 9 every day". The same file must stand on its own when run once by hand with `loop run` — the moment it is read is that round.
-- No delivery: "the body is the message", "which channel it goes to", "how to be quiet" are all carried by the kernel; writing them here only goes stale.
+- No delivery: "the body is the message", "which channel it goes to", and the quiet mechanics are all carried by the kernel; writing them here only goes stale. State clearly what counts as nothing worth reporting — that is all the main entry owes on quiet.
 - You may write the shape of the answer: what the reader must tell at a glance, what one conclusion looks like, what must never be omitted. That is content, not channel.
 
 ### The four sections
@@ -43,14 +43,6 @@ Take what you need; when you cannot fill one, write fewer sections — do not pa
 ### Skills carry the generic parts
 
 The loop prompt is read every round and holds only what this round does. Generic capabilities belong in skills — written for this loop, or an existing skill called. The main entry keeps only the reference: the skill name and which part of its flow to run, e.g. `REQUIRED SUB-SKILL: use <name>` plus one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
-
-## Delivery and quiet rounds
-
-The kernel carries delivery and quiet; the main entry only needs to cooperate:
-
-- The first message of a round that then stops calling tools is that round's main report, posted at once to the loop group under the round title; later settle messages and background-task wake-ups go into its thread, and process narration is not posted.
-- A message that is exactly `NOOP` after trimming is not posted; if the whole round is like that, the round is quiet. `NOOP` anywhere else in a body is ordinary text.
-- So the main entry must state clearly what counts as "nothing worth reporting" — this wording is enough; do not invent your own quiet rules. When a script or data happens to carry a marker also named `NOOP`, say the report should use a different phrasing ("nothing new" and the like) instead of copying it verbatim.
 
 ## Iterate per round
 
