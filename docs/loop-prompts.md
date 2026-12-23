@@ -44,14 +44,12 @@ Take what is needed; when a section cannot be filled, write fewer sections — d
 
 The loop prompt is read every round and holds only what this round does. Generic capabilities belong in skills — written for this loop, or an existing skill called. The main entry keeps only the reference: the skill name and which part of its flow to run, e.g. `REQUIRED SUB-SKILL: use <name>` plus one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
 
-## Iterate per round
+## Lifecycle and iteration
 
-A loop's rules are not written once and finished. The first version usually misses cases and has awkward steps; they surface after a few rounds. The round they surface in is the round to change it:
+Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `loop log <id>` shows what it said, then trust the clock. Every later round re-reads the files at open, so edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the commands.
+
+The rules are not final after writing — missing cases and awkward steps surface after a few rounds, and the round they surface in is the round to fix them:
 
 - What to change: cases not considered, steps that do not work or take a detour, newly stepped-on pitfalls, details of the criteria; add `references/` and `scripts/` when needed.
-- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what changed and why. When the local rules ask for something else (e.g. going through a PR), follow them.
+- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what changed and why; follow the local rules when they ask for something else (e.g. a PR).
 - Never changed inside iteration: the task goal, the authorized scope. To change either, ask a person first.
-
-## Lifecycle
-
-Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `loop log <id>` shows what it said, then trust the clock. Every later round re-reads the files at open; edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the full command set.

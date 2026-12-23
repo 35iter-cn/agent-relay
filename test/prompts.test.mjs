@@ -445,7 +445,7 @@ test("TC-P28 loop round line keeps trigger and round id as tags, dropped when em
 
 test("TC-P30 a loop round names its directory and points at the loop doc, dropped when the dir is empty", () => {
   const withDir = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", dir: "/cfg/prompts/loops/signals-slack" } });
-  assert.match(withDir, /bot: pi\n<loop_dir>dir: \/cfg\/prompts\/loops\/signals-slack \(when this round's rules break down, edit the files here per the "Iterate per round" section of \S+docs\/loop-prompts\.md\)<\/loop_dir>\n<\/relay_loop>/);
+  assert.match(withDir, /bot: pi\n<loop_dir>dir: \/cfg\/prompts\/loops\/signals-slack \(when this round's rules break down, edit the files here per the "Lifecycle and iteration" section of \S+docs\/loop-prompts\.md\)<\/loop_dir>\n<\/relay_loop>/);
   const doc = withDir.match(/of (\S+docs\/loop-prompts\.md)\)/)[1];
   assert.ok(existsSync(doc), "the pointer resolves to the shipped doc");
 });
