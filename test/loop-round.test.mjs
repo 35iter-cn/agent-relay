@@ -38,7 +38,6 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
       message: "CONV MSG={{text}}",
       identity: "COMMON",
       notice: "NOTICE {{notice_id}}",
-      loopPromptBody: "PROMPT-BEGIN\n{{loop_prompt}}\nPROMPT-END",
     });
   }
   const configDir = join(dir, ".config/agent-relay");
@@ -192,7 +191,7 @@ test("TC-GR2 a reply to the round returns to the group recorded on the conversat
   assert.equal(reply.channel, "CLOOP");
 });
 
-test("TC-LR2 the round prompt carries the loop prompt and never the previous output", async () => {
+test("TC-LR2 the round prompt points at the loop prompt file and never the previous output", async () => {
   const { core, adapter, prompts } = harness({
     state: { loops: { "loop-slack-1": seededLoop({ lastRound: 4, lastRunId: "loop-slack-1-r4", lastRunAt: agoMinutes(30), lastOutcome: "ok" }) } },
     spawn: () => fakeChild({ stdout: "second round output" }),
@@ -200,9 +199,7 @@ test("TC-LR2 the round prompt carries the loop prompt and never the previous out
   await core.startDueLoops();
   await settle();
   assert.equal(prompts().length, 1);
-  assert.match(prompts()[0], /PROMPT-BEGIN/);
-  assert.match(prompts()[0], /PROMPT-BEGIN\ncheck whether my open PRs have failed CI\nPROMPT-END/);
-  assert.doesNotMatch(prompts()[0], /loop-slack-1-r4/);
+  assert.match(prompts()[0], /prompt: .*loop-slack-1\/prompt\.md/);
   assert.doesNotMatch(prompts()[0], /second round output/);
   assert.equal(core.state.convs["loop-slack-1-r5"].session, "fs-loop-slack-1-r5");
   assert.equal(typeof adapter.sessionFor, "function");
@@ -747,7 +744,7 @@ test("TC-LR17 a dense cron expression stays under the hourly round budget", () =
   assert.ok(count < LOOP_ROUNDS_PER_HOUR);
 });
 
-test("TC-LR18 a file-backed loop reads the file at each round start", async () => {
+test("TC-LR18 a file-backed loop points each round at its prompt file", async () => {
   const { core, prompts, config } = harness({
     state: { loops: { "loop-slack-1": seededLoop({ prompt: "" }) } },
     spawn: () => fakeChild({ stdout: "NOOP" }),
@@ -758,14 +755,14 @@ test("TC-LR18 a file-backed loop reads the file at each round start", async () =
   await core.startDueLoops();
   await settle();
   assert.equal(prompts().length, 1);
-  assert.match(prompts()[0], /PROMPT-BEGIN\nfirst version rules\nPROMPT-END/);
+  assert.match(prompts()[0], /prompt: .*loop-slack-1\/prompt\.md/);
 
   writeFileSync(file, "second version rules");
   core.state.loops["loop-slack-1"].lastRunAt = agoMinutes(30);
   await core.startDueLoops();
   await settle();
   assert.equal(prompts().length, 2);
-  assert.match(prompts()[1], /PROMPT-BEGIN\nsecond version rules\nPROMPT-END/, "the edit landed with no loop update");
+  assert.match(prompts()[1], /prompt: .*loop-slack-1\/prompt\.md/);
 });
 
 test("TC-LR19 an unreadable prompt file fails the round, posts nothing and counts towards the pause", async () => {

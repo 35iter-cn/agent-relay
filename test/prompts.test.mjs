@@ -25,7 +25,7 @@ function render(platform, entry, extra = {}) {
     return prompts.noticeReply({ ...base, inbound: { ...inbound, text: "kill it" }, notice: { id: "ntc-1", prompt: "leaked body" }, ...extra });
   }
   if (entry === "loop") {
-    return prompts.loopRound({ ...base, loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY" }, ...extra });
+    return prompts.loopRound({ ...base, loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", promptFile: "/cfg/prompts/loops/signals-slack/prompt.md" }, ...extra });
   }
   return prompts.conversation({ ...base, ...extra });
 }
@@ -43,7 +43,6 @@ test("TC-P1 the prompt tree is message + developer kinds + relay files + message
     "developer-notice.md",
     "message.md",
     "relay-loop.md",
-    "relay-task.md",
     "scheduled.md",
     "soul.md",
   ]);
@@ -204,16 +203,14 @@ test("TC-P7 notice uses integer id and never embeds the notice body", () => {
   assert.doesNotMatch(text, /leaked body/);
 });
 
-test("TC-P8 loop carries NOOP, delivery, and relay_task; skips conversation rules", () => {
+test("TC-P8 loop carries NOOP and delivery, and points at the prompt file; skips conversation rules", () => {
   const loop = render("slack", "loop");
   assert.match(loop, /NOOP/);
-  assert.match(loop, /LOOP-BODY/);
   assert.match(loop, /Slack MCP is connected to a different workspace/);
   assert.doesNotMatch(loop, /Hard rules:|thread read/);
-  assert.match(loop, /^<relay_loop>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/relay_loop>\n/);
+  assert.match(loop, /^<message>\nloop: signals-slack\nround: 3\nlast: -\nprompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md\n<\/message>\n/);
   assert.match(loop, /<developer kind="loop-delivery">/);
   assert.match(loop, /<developer kind="delivery">/);
-  assert.match(loop, /<relay_task kind="loop">\nLOOP-BODY\n<\/relay_task>/);
   for (const kind of ["conversation", "notice"]) {
     assert.doesNotMatch(render("slack", kind), /NOOP/);
   }
@@ -408,27 +405,15 @@ test("TC-P27 conversation carries identity before the round context and one gene
   }
 });
 
-test("TC-P28 loop round line keeps trigger and round id as tags, dropped when empty", () => {
+test("TC-P28 the loop message is static: loop, round, last, and the prompt file", () => {
   const plain = render("slack", "loop");
-  assert.match(plain, /round: 3\nlast: -/);
-  assert.doesNotMatch(plain, /<trigger>|<loop_round_id>/);
-
-  const triggered = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", trigger: "tick" } });
-  assert.match(triggered, /round: 3<trigger>\(tick\)<\/trigger>/);
-
-  const withRoundId = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY" }, extra: { loop_round_id: "9" } });
-  assert.match(withRoundId, /round: 3\n<loop_round_id>loop round id: 9 \(already in the environment; schedule does not need a target\)<\/loop_round_id>\nlast: -/);
-
-  const both = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", trigger: "manual" }, extra: { loop_round_id: "9" } });
-  assert.match(both, /round: 3<trigger>\(manual\)<\/trigger>\n<loop_round_id>loop round id: 9 \(already in the environment; schedule does not need a target\)<\/loop_round_id>/);
-  assert.doesNotMatch(plain, /<loop_dir>/);
+  assert.match(plain, /loop: signals-slack\nround: 3\nlast: -\nprompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md/);
+  assert.doesNotMatch(plain, /<trigger>|<loop_round_id>|<loop_dir>|bot:/);
 });
 
-test("TC-P30 a loop round names its directory and points at the loop doc, dropped when the dir is empty", () => {
-  const withDir = render("slack", "loop", { loop: { id: "signals-slack", round: 3, prompt: "LOOP-BODY", dir: "/cfg/prompts/loops/signals-slack" } });
-  assert.match(withDir, /bot: pi\n<loop_dir>dir: \/cfg\/prompts\/loops\/signals-slack \(when this round's rules break down, edit the files here per the "Lifecycle and iteration" section of \S+docs\/loop-prompts\.md\)<\/loop_dir>\n<\/relay_loop>/);
-  const doc = withDir.match(/of (\S+docs\/loop-prompts\.md)\)/)[1];
-  assert.ok(existsSync(doc), "the pointer resolves to the shipped doc");
+test("TC-P30 the loop message points at the loop's own prompt file", () => {
+  const loop = render("slack", "loop");
+  assert.match(loop, /prompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md/);
 });
 
 test("TC-P29 scheduled and wake render the relay_task with kind, name, at, late", () => {

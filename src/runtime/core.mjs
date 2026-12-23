@@ -996,8 +996,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
-    const round = db && job.loop ? roundFor(db, job.loop.id, job.loop.round) : null;
-    const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
+    const extra = { conversation_id: conversationId == null ? "" : String(conversationId) };
     // the identity enters the prompt only on the session's first round: binding already forced a session swap, and later rounds still have it in context.
     const soul = full && db && conversationId != null ? soulForConversation(db, conversationId) : null;
     // the cold-start's cause lives only for this round: once said it is gone, not stored in any db column.

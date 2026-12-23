@@ -29,7 +29,6 @@ test("the built-in prompts directory is the one that ships with the sources", ()
     "developer-notice.md",
     "developer-loop-delivery.md",
     "relay-loop.md",
-    "relay-task.md",
     "scheduled.md",
   ]) {
     assert.equal(existsSync(join(config.promptsDir, file)), true, file);

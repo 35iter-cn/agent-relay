@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderPrompt } from "../shared/prompt.mjs";
-import { LOOP_DOC } from "../config.mjs";
 
 export const MESSAGES_DIR = "messages";
 
@@ -12,7 +11,6 @@ export const DEVELOPER_CONVERSATION = "developer-conversation.md";
 export const DEVELOPER_NOTICE = "developer-notice.md";
 export const DEVELOPER_LOOP_DELIVERY = "developer-loop-delivery.md";
 export const RELAY_LOOP = "relay-loop.md";
-export const RELAY_TASK = "relay-task.md";
 export const SCHEDULED_FILE = "scheduled.md";
 export const SOUL_FILE = "soul.md";
 
@@ -95,14 +93,10 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
       thread: String(inbound?.replyTo ?? inbound?.thread ?? ""),
       workspace: String(adapter.workspaceFor(inbound?.botId) ?? ""),
       notice_id: noticeIdForPrompt(notice?.id),
-      loop_prompt: String(loop?.prompt ?? "").trim(),
       loop_label: loopLabel(loop),
       loop_round: String(Number(loop?.round ?? 0)),
-      loop_trigger: String(loop?.trigger ?? "").trim(),
       loop_last: String(loop?.last ?? "").trim() || "-",
-      loop_bot: String(loop?.botId ?? "").trim() || "pi",
-      loop_dir: String(loop?.dir ?? "").trim(),
-      loop_doc: LOOP_DOC,
+      loop_prompt_file: String(loop?.promptFile ?? "").trim(),
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
@@ -173,22 +167,16 @@ export function createPrompts({ dir, userDir = null, log = () => {}, cli = "agen
   }
 
   function relayLoopBlock(v) {
-    let template = read(RELAY_LOOP);
-    if (!String(v.loop_trigger ?? "").trim()) template = dropInner(template, "trigger");
-    if (!String(v.loop_round_id ?? "").trim()) template = dropInner(template, "loop_round_id");
-    if (!String(v.loop_dir ?? "").trim()) template = dropInner(template, "loop_dir");
-    return render(template, v, "relay-loop").trim();
+    return render(read(RELAY_LOOP), v, "relay-loop").trim();
   }
 
   function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }) {
     const v = values({ adapter, inbound, notice, loop, soul, extra, reload });
     if (entry === "loop") {
-      const task = render(read(RELAY_TASK), { ...v, task_kind: "loop", task_body: v.loop_prompt }, "relay-task-loop").trim();
       return joinBlocks([
         relayLoopBlock(v),
         block(DEVELOPER_LOOP_DELIVERY, v, "developer-loop-delivery"),
         block(DEVELOPER_DELIVERY, v, "developer-delivery"),
-        task,
       ]);
     }
     const head = entry === "notice"
