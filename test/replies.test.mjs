@@ -66,7 +66,7 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
   const sources = [
     ...readdirSync(join(ROOT, "src/kernel")).filter((name) => name.endsWith(".mjs")).map((name) => read(`src/kernel/${name}`)),
     read("src/adapters/platforms/slack.mjs"),
-    read("src/cli/cli.mjs"),
+    read("src/cli/notices.mjs"),
   ].join("\n");
   for (const code of Object.keys(MESSAGES)) {
     assert.equal(sources.includes(`"${code}"`), true, `${code} has a call site`);
@@ -77,7 +77,7 @@ test("TC-REPLY5 no code leaks the old marker or a second time", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
     ...readdirSync(join(ROOT, "src/kernel")).filter((name) => name.endsWith(".mjs")).map((name) => read(`src/kernel/${name}`)),
-    read("src/cli/cli.mjs"),
+    read("src/cli/notices.mjs"),
     read("src/domain/notices/service.mjs"),
     read("src/domain/notices/title.mjs"),
   ].join("\n");

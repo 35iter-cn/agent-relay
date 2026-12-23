@@ -105,7 +105,7 @@ const core = createCore({
   },
 });
 
-// The command queue polling is in serve (src/cli/cli.mjs), not in core: e2e shakes it itself.
+// The command queue polling is in serve (src/cli/serve.mjs), not in core: e2e shakes it itself.
 const drain = setInterval(() => {
   core.drainCommands().catch((error) => process.stderr.write(`[drain] ${String(error?.message ?? error)}\n`));
 }, 100);
@@ -123,7 +123,7 @@ const otherRow = () => db.query("SELECT agent_session_id, reset_pending FROM con
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/cli/cli.mjs"), ...args], {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/cli/index.mjs"), ...args], {
       env: { ...process.env, AGENT_RELAY_CONFIG_DIR: configDir, AGENT_RELAY_CONVERSATION_ID: String(conversationId) },
     });
     let out = "";

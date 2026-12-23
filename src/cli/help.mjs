@@ -22,4 +22,3 @@ export function renderHelp({ title, summary = [], verbs, sections = [] }) {
   return `${lines.join("\n")}\n`;
 }
 
-export { usageLines };

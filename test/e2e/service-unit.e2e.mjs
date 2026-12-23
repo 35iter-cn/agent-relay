@@ -19,7 +19,7 @@ function check(name, ok, detail = "") {
   process.stdout.write(`FAIL ${name}${detail ? ` — ${detail}` : ""}\n`);
 }
 
-const CLI = join(import.meta.dir, "..", "..", "src", "cli", "cli.mjs");
+const CLI = join(import.meta.dir, "..", "..", "src", "cli", "index.mjs");
 const dir = mkdtempSync(join(tmpdir(), "relay-unit-e2e-"));
 
 function parse(file, args) {

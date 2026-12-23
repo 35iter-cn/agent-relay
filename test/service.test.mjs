@@ -5,10 +5,10 @@ import { serviceFor } from "../src/adapters/service/index.mjs";
 import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/adapters/service/systemd.mjs";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/adapters/service/launchd.mjs";
 import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/adapters/service/task-scheduler.mjs";
-import { handleServiceCommand } from "../src/cli/cli.mjs";
+import { handleServiceCommand } from "../src/cli/service.mjs";
 
 const EXEC = "/opt/bun/bin/bun";
-const CLI = "/pkg/agent-relay/src/cli/cli.mjs";
+const CLI = "/pkg/agent-relay/src/cli/index.mjs";
 
 function configFor(dir) {
   return { home: dir, configDir: dir, cwd: dir };
@@ -35,7 +35,7 @@ async function invoke(handler, argv, config, deps = {}) {
 
 // ── generators: the artifacts AC-11 asserts verbatim, no supervisor required ──
 
-test("TC-SVC1 the systemd unit carries [bun, cli.mjs, serve] and no Environment=", () => {
+test("TC-SVC1 the systemd unit carries [bun, index.mjs, serve] and no Environment=", () => {
   const unit = systemdUnit({ execPath: EXEC, cliPath: CLI });
   assert.equal(
     unit,
@@ -63,7 +63,7 @@ test("TC-SVC1 the systemd unit carries [bun, cli.mjs, serve] and no Environment=
 
 test("TC-SVC1b a usable login shell wraps ExecStart, so workers get the PATH the shell configures", () => {
   const unit = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/fish" });
-  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\/cli.mjs serve'$/m);
+  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\/index.mjs serve'$/m);
   assert.doesNotMatch(unit, /Environment=/, "the shell is the only thing carrying the user's environment");
 
   const bash = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/bin/bash" });

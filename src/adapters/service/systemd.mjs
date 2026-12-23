@@ -28,7 +28,7 @@ export function loginShellCommand({ execPath, cliPath, shell }) {
 
 /**
  * The systemd user unit. With a usable login shell the command goes through it; without
- * one it is `[bun, cli.mjs, serve]` — never a checkout path, never a PATH guess from the
+ * one it is `[bun, index.mjs, serve]` — never a checkout path, never a PATH guess from the
  * unit itself. No `Environment=` is written: the trigger carries no config, and the daemon
  * spells `AGENT_RELAY_PLATFORM` into its own process env at the top of `serve`.
  */

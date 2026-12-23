@@ -1,0 +1,147 @@
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ensurePrivateDir } from "../infra/shared/fs.mjs";
+import { durationMs } from "../infra/shared/duration.mjs";
+
+const COMMAND_WAIT_MS = 20_000;
+const COMMAND_POLL_MS = 500;
+
+export const PROMPT_MAX_BYTES = 8 * 1024;
+export const DEFAULT_GRACE_MS = 6 * 3_600_000;
+
+export { durationMs };
+
+export function jobCancelName(flags, positional) {
+  if (typeof flags.name === "string") return flags.name;
+  return positional[0] ?? "";
+}
+
+export async function readStdinText(limit = PROMPT_MAX_BYTES, stream = process.stdin) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    const room = limit + 1 - size;
+    if (room <= 0) break;
+    const slice = buf.subarray(0, room);
+    chunks.push(slice);
+    size += slice.length;
+    if (size > limit) break;
+  }
+  return { text: Buffer.concat(chunks).toString("utf8"), overflow: size > limit };
+}
+
+export function promptPath(config, name) {
+  return join(config.userPromptsDir, "jobs", String(name), "prompt.md");
+}
+
+export async function sendCommand(config, command, { waitMs = COMMAND_WAIT_MS, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const dir = ensurePrivateDir(config.commandDir());
+  const file = join(dir, `${Date.now()}-${process.pid}.json`);
+  const resultFile = `${file}.result`;
+  writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, { encoding: "utf8", mode: 0o600 });
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && !existsSync(resultFile)) await sleep(COMMAND_POLL_MS);
+  let result = null;
+  if (existsSync(resultFile)) {
+    try {
+      result = JSON.parse(readFileSync(resultFile, "utf8"));
+    } catch {}
+    try {
+      unlinkSync(resultFile);
+    } catch {}
+  }
+  return { delivered: result !== null, result, file };
+}
+
+/**
+ * What the daemon said, or null when it did not answer. Every command handler reads the
+ * payload from here: `sendCommand` returns `{delivered, result, file}`, and the fields a
+ * command produces live inside `result` — a handler that reads `sent.rows` finds nothing
+ * and reports success anyway.
+ */
+export function payloadOf(sent) {
+  return sent?.result ?? null;
+}
+
+/**
+ * The one place a command result becomes an exit code. `refused` is the daemon's own
+ * word for "I did not do it"; an `ok: false` without one is the same fact under a
+ * different shape, and neither may be printed as success.
+ */
+export function reportSent(sent, word) {
+  const payload = payloadOf(sent);
+  const refused = payload?.refused ?? (payload && payload.ok === false ? "failed" : null);
+  if (refused) {
+    process.stderr.write(`refused: ${refused}\n`);
+    process.exitCode = 3;
+    return false;
+  }
+  if (!sent?.delivered) {
+    process.stdout.write("pending\n");
+    process.exitCode = 1;
+    return false;
+  }
+  const text = typeof word === "function" ? word(payload) : word;
+  process.stdout.write(`${text}\n`);
+  process.exitCode = 0;
+  return true;
+}
+
+/** A read command: print the daemon's rows, or say honestly why there are none. */
+export function reportRows(sent) {
+  const payload = payloadOf(sent);
+  if (payload?.refused) {
+    process.stderr.write(`refused: ${payload.refused}\n`);
+    process.exitCode = 3;
+    return false;
+  }
+  if (!sent?.delivered) {
+    process.stdout.write("pending\n");
+    process.exitCode = 1;
+    return false;
+  }
+  const lines = payload?.rows ?? [];
+  if (!Array.isArray(lines)) {
+    process.stderr.write("refused: bad-result\n");
+    process.exitCode = 3;
+    return false;
+  }
+  process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+  process.exitCode = 0;
+  return true;
+}
+
+export function dueFrom(flags, nowMs = Date.now()) {
+  if (typeof flags.at === "string") {
+    const at = Date.parse(flags.at);
+    return Number.isFinite(at) ? new Date(at).toISOString() : null;
+  }
+  if (flags.in !== undefined) {
+    const ms = durationMs(flags.in, null);
+    return ms === null ? null : new Date(nowMs + ms).toISOString();
+  }
+  return null;
+}
+
+/**
+ * `--text <text>` / `--text @file` / `--text -`. The last form reads stdin, which is
+ * how a reporter pipes a long body without writing a temp file first.
+ */
+export async function readNoticeText(value, { stdin = process.stdin } = {}) {
+  const spec = typeof value === "string" ? value : "";
+  if (spec === "-") {
+    const { text } = await readStdinText(Number.MAX_SAFE_INTEGER, stdin);
+    return { text: text.trim() };
+  }
+  if (spec.startsWith("@")) {
+    const file = spec.slice(1).trim();
+    if (!file) return { error: "text-required" };
+    try {
+      return { text: readFileSync(file, "utf8").trim() };
+    } catch {
+      return { error: "text-file-unreadable" };
+    }
+  }
+  return { text: spec.trim() };
+}
