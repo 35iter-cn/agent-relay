@@ -42,7 +42,7 @@ Take what you need; when you cannot fill one, write fewer sections — do not pa
 
 ### Skills carry the generic parts
 
-The loop prompt is read every round and holds only what this round does. Generic capabilities belong in skills — written for this loop, or an existing skill called. The main entry keeps only the reference: the skill name and which part of its flow to run, e.g. `REQUIRED SUB-SKILL: use \`<name>\`` plus one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
+The loop prompt is read every round and holds only what this round does. Generic capabilities belong in skills — written for this loop, or an existing skill called. The main entry keeps only the reference: the skill name and which part of its flow to run, e.g. `REQUIRED SUB-SKILL: use <name>` plus one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
 
 ## Delivery and quiet rounds
 
