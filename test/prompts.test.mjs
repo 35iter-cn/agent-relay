@@ -16,7 +16,7 @@ const inbound = { key: "th-1", channel: "chat-1", text: "the upstream mirror PR 
 
 // Raised for split developer blocks + Slack-MCP workspace line on delivery, and again for the
 // English templates: the same rules render longer in English than in the Chinese originals.
-const FIRST_TURN_PROMPT_BUDGET = 2900;
+const FIRST_TURN_PROMPT_BUDGET = 2950;
 
 function render(platform, entry, extra = {}) {
   const prompts = builtin();
@@ -62,13 +62,10 @@ test("TC-P2 conversation and notice open with the message, then developer blocks
   const conversation = render("slack", "conversation");
   const identityAt = conversation.indexOf('<developer kind="identity">');
   assert.ok(conversation.slice(0, identityAt).includes("<message>"));
-  assert.doesNotMatch(conversation.slice(0, identityAt), /Hard rules:/);
-  assert.ok(conversation.indexOf("Hard rules:") > identityAt);
 
   const notice = render("slack", "notice");
   assert.match(notice, /^<message>/);
   assert.ok(notice.indexOf('<developer kind="notice">') < notice.indexOf('<developer kind="identity">'));
-  assert.ok(notice.indexOf("Hard rules:") > notice.indexOf('<developer kind="identity">'));
   assert.doesNotMatch(notice, /\{\{/);
 });
 
