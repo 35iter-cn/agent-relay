@@ -7,6 +7,7 @@ import {
   shouldJournalAcpWire,
   summarizeAcpWire,
   turnCompletedFromWire,
+  turnResultFromWire,
 } from "./acp-frames.mjs";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.mjs";
 
@@ -152,6 +153,13 @@ export function createAcpWorker({
     const turnDone = turnCompletedFromWire(msg);
     if (turnDone && !activePrompt) {
       settleTurn(turnDone.stopReason);
+      return;
+    }
+    // Claude ACP auto-wake ends a round with a cost-bearing usage_update, no prompt result.
+    // Settle only when we are not awaiting our own prompt and the turn has produced text.
+    const turnResult = turnResultFromWire(msg);
+    if (turnResult && !activePrompt && assistantText) {
+      settleTurn("end_turn");
       return;
     }
     if (msg.method === "session/update") {

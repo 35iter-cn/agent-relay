@@ -8,6 +8,7 @@ import {
   shouldJournalAcpWire,
   summarizeAcpWire,
   turnCompletedFromWire,
+  turnResultFromWire,
 } from "./acp-frames.mjs";
 import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession, contentOf } from "./acp.mjs";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.mjs";
@@ -310,6 +311,16 @@ export function createAcpPool({
           via: "turn_completed",
           promptId: turnDone.promptId,
         });
+        return;
+      }
+    }
+    // Claude ACP parallel path: the same cost-bearing usage_update settles an idle slot.
+    const turnResult = turnResultFromWire(msg);
+    if (turnResult) {
+      const sid = resolveParentSessionId(turnResult.sessionId) ?? turnResult.sessionId ?? parentHint;
+      const slot = sid ? pool.slots.get(sid) : slotHint;
+      if (slot && !slot.promptBusy && slot.assistantText) {
+        settleTurn(sid, "end_turn", { via: "usage_update" });
         return;
       }
     }

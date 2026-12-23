@@ -490,3 +490,23 @@ test("TC-AP26 a permission request with no allow option answers cancelled instea
   assert.equal(wire?.outcome, "cancelled");
   assert.equal(wire?.selectedOptionId, null);
 });
+
+test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({ bin: "grok", cwd: "/tmp", deps: { spawn: () => child, maxSessions: 3 } });
+  const a = await pool.open({ key: "k-a" });
+  const events = [];
+  pool.onEvent(a.sessionId, (record) => events.push(record));
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { text: "done" } } } })}\n`,
+  );
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update: { sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } } } })}\n`,
+  );
+  const settled = events.filter((record) => record.type === "agent_settled");
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].stopReason, "stop");
+  assert.equal(settled[0].via, "usage_update");
+});
