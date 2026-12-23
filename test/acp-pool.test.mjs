@@ -510,3 +510,19 @@ test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async ()
   assert.equal(settled[0].stopReason, "stop");
   assert.equal(settled[0].via, "usage_update");
 });
+
+test("TC-AP28 a pooled round that ends after a tool call still settles on the cost frame", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({ bin: "grok", cwd: "/tmp", deps: { spawn: () => child, maxSessions: 3 } });
+  const a = await pool.open({ key: "k-a" });
+  const events = [];
+  pool.onEvent(a.sessionId, (record) => events.push(record));
+  const f = (update) => `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update } })}\n`;
+  child.stdout.emit("data", f({ sessionUpdate: "agent_message_chunk", content: { text: "running it" } }));
+  child.stdout.emit("data", f({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }));
+  child.stdout.emit("data", f({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }));
+  child.stdout.emit("data", f({ sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } }));
+  const settled = events.filter((record) => record.type === "agent_settled");
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].stopReason, "stop");
+});

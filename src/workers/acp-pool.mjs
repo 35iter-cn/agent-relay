@@ -141,6 +141,7 @@ export function createAcpPool({
         running: false,
         wake: false,
         assistantText: "",
+        turnHadText: false,
         listeners: new Set(),
         /** Resolved when the slot settles (terminal, cancel, or process exit). */
         settleWaiters: new Set(),
@@ -221,6 +222,7 @@ export function createAcpPool({
       }
       if (chunk) {
         slot.assistantText += chunk;
+        slot.turnHadText = true;
         slot.lastActivityAt = Date.now();
         emitFor(sessionId, {
           type: "message_update",
@@ -269,6 +271,7 @@ export function createAcpPool({
     slot.idleSince = Date.now();
     slot.firstContentAt = null;
     slot.assistantText = "";
+    slot.turnHadText = false;
     // chars/via/promptId travel with the terminal so a silent round can be audited after
     // the fact: 0 chars over the complete path means the harness never put text on the wire.
     emitFor(parentId, {
@@ -319,7 +322,7 @@ export function createAcpPool({
     if (turnResult) {
       const sid = resolveParentSessionId(turnResult.sessionId) ?? turnResult.sessionId ?? parentHint;
       const slot = sid ? pool.slots.get(sid) : slotHint;
-      if (slot && !slot.promptBusy && slot.assistantText) {
+      if (slot && !slot.promptBusy && slot.turnHadText) {
         settleTurn(sid, "end_turn", { via: "usage_update" });
         return;
       }
@@ -571,6 +574,7 @@ export function createAcpPool({
       slot.assistantText = "";
       slot.turnOpen = false;
       slot.firstContentAt = null;
+      slot.turnHadText = false;
       slot.promptBusy = true;
       slot.running = true;
       slot.idleSince = null;

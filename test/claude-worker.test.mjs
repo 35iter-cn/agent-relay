@@ -163,3 +163,18 @@ test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
   child.stdout.emit("data", frame(USAGE_WITH_COST));
   assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
 });
+
+test("TC-CW8 a round that ends after a tool call still settles on the cost frame", async () => {
+  const child = fakeAcpChild();
+  const events = [];
+  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  worker.onEvent((record) => events.push(record));
+  await worker.state();
+  child.stdout.emit("data", frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "running it" } }));
+  child.stdout.emit("data", frame({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }));
+  child.stdout.emit("data", frame({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }));
+  child.stdout.emit("data", frame(USAGE_WITH_COST));
+  const settled = events.filter((record) => record.type === "agent_settled");
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].stopReason, "stop");
+});
