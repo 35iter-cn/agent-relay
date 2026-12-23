@@ -4,10 +4,10 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPrompts, noticeIdForPrompt } from "../src/runtime/prompts.mjs";
+import { createPrompts, noticeIdForPrompt } from "../src/kernel/prompts.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROMPTS = join(HERE, "..", "src", "prompts");
+const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
 const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexistent-user-prompts", configDir });
 const adapter = { name: "slack", surface: "this thread", chunkLimit: 3500, identityFor: () => null, workspaceFor: () => "" };
 const identity = { pi: "pi:U-PI", grok: "grok:U-GROK", opencode: "opencode:U-OC" };

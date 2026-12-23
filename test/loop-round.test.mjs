@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore } from "../src/runtime/core.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { listRounds } from "../src/loops/history.mjs";
-import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/loops/schedule.mjs";
-import { cronNext, parseCron } from "../src/loops/cron.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
+import { listRounds } from "../src/domain/loops/history.mjs";
+import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/domain/loops/schedule.mjs";
+import { cronNext, parseCron } from "../src/domain/loops/cron.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 

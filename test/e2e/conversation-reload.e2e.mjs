@@ -3,16 +3,16 @@
 // Only the IM delivery is faked; everything else is real.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { isoAt } from "../../src/shared/time.mjs";
+import { isoAt } from "../../src/infra/shared/time.mjs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const { createCore } = await import("../../src/runtime/core.mjs");
+const { createCore } = await import("../../src/kernel/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");
-const { openStateDb } = await import("../../src/state/db.mjs");
-const { setConversationSoul, upsertSoul } = await import("../../src/state/souls.mjs");
+const { openStateDb } = await import("../../src/infra/state/db.mjs");
+const { setConversationSoul, upsertSoul } = await import("../../src/infra/state/souls.mjs");
 
 const KEY = "slack-1796633842660939-pi";
 const SESSION = KEY;
@@ -105,7 +105,7 @@ const core = createCore({
   },
 });
 
-// The command queue polling is in serve (src/cli.mjs), not in core: e2e shakes it itself.
+// The command queue polling is in serve (src/cli/cli.mjs), not in core: e2e shakes it itself.
 const drain = setInterval(() => {
   core.drainCommands().catch((error) => process.stderr.write(`[drain] ${String(error?.message ?? error)}\n`));
 }, 100);
@@ -123,7 +123,7 @@ const otherRow = () => db.query("SELECT agent_session_id, reset_pending FROM con
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/cli.mjs"), ...args], {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/cli/cli.mjs"), ...args], {
       env: { ...process.env, AGENT_RELAY_CONFIG_DIR: configDir, AGENT_RELAY_CONVERSATION_ID: String(conversationId) },
     });
     let out = "";

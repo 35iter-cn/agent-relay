@@ -4,10 +4,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { appendRound } from "../src/loops/history.mjs";
+import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli/cli.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
+import { appendRound } from "../src/domain/loops/history.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-loopcli-"));

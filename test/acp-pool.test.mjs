@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createAcpPool, createGrokPool } from "../src/workers/acp-pool.mjs";
+import { createAcpPool, createGrokPool } from "../src/adapters/workers/acp-pool.mjs";
 
 function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason = "end_turn", chunks = true, steering = false } = {}) {
   const child = new EventEmitter();

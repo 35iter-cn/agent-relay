@@ -1,5 +1,5 @@
 // A real child process that speaks the RPC handshake, for the e2e suites.
-import { createRpcWorker } from "../../src/runtime/worker-rpc.mjs";
+import { createRpcWorker } from "../../src/adapters/workers/worker-rpc.mjs";
 import { fileURLToPath } from "node:url";
 
 const FIXTURE = fileURLToPath(new URL("./rpc-hold.mjs", import.meta.url));

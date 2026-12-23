@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
-import { loadState } from "../src/state/load.mjs";
-import { createStateStore } from "../src/state/store.mjs";
-import { createNoticeService } from "../src/notices/service.mjs";
-import { ensureConversation, ensureThread, saveJob } from "../src/state/write.mjs";
+import { loadState } from "../src/infra/state/load.mjs";
+import { createStateStore } from "../src/infra/state/store.mjs";
+import { createNoticeService } from "../src/domain/notices/service.mjs";
+import { ensureConversation, ensureThread, saveJob } from "../src/infra/state/write.mjs";
 
 const freshDb = () => openStateDb(":memory:");
-import { openStateDb } from "../src/state/db.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url));
 

@@ -4,8 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { handleSoulCommand } from "../src/cli.mjs";
-import { parseFamily } from "../src/command.mjs";
+import { handleSoulCommand } from "../src/cli/cli.mjs";
+import { parseFamily } from "../src/cli/command.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulcli-"));

@@ -1,21 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.mjs";
-import { openStateDb } from "../src/state/db.mjs";
-import { ensureConversation, ensureThread } from "../src/state/write.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { ensureConversation, ensureThread } from "../src/infra/state/write.mjs";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCore } from "../src/runtime/core.mjs";
-import { createPrompts } from "../src/runtime/prompts.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { pruneState } from "../src/state/prune.mjs";
-import { createJob } from "../src/jobs/model.mjs";
-import { normalizeConfig } from "../src/config.mjs";
-import { createPlatform as createSlack } from "../src/platforms/slack.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { createPrompts } from "../src/kernel/prompts.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { pruneState } from "../src/infra/state/prune.mjs";
+import { createJob } from "../src/domain/jobs/model.mjs";
+import { normalizeConfig } from "../src/infra/config.mjs";
+import { createPlatform as createSlack } from "../src/adapters/platforms/slack.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -283,7 +283,7 @@ test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template"
 });
 
 test("TC-SJ11 scheduled prompts stay message-only; full no longer splices developer rules", () => {
-  const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
+  const promptsLib = createPrompts({ dir: join(process.cwd(), "src/infra/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
     adapter: { name: "slack", surface: "this session", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },

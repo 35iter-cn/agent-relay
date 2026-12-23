@@ -4,11 +4,11 @@ import { adapterSurface } from "./fixtures/adapter-surface.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createCore } from "../src/runtime/core.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
-import { PROGRESS_EMOJI } from "../src/platforms/slack.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
+import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack.mjs";
 
 configureTimeZone("Asia/Shanghai");
 

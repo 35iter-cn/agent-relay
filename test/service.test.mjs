@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { serviceFor } from "../src/service/index.mjs";
-import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/service/systemd.mjs";
-import { launchdPlist, launchdAdapter, LABEL } from "../src/service/launchd.mjs";
-import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/service/task-scheduler.mjs";
-import { handleServiceCommand } from "../src/cli.mjs";
+import { serviceFor } from "../src/adapters/service/index.mjs";
+import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/adapters/service/systemd.mjs";
+import { launchdPlist, launchdAdapter, LABEL } from "../src/adapters/service/launchd.mjs";
+import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/adapters/service/task-scheduler.mjs";
+import { handleServiceCommand } from "../src/cli/cli.mjs";
 
 const EXEC = "/opt/bun/bin/bun";
 const CLI = "/pkg/agent-relay/src/cli.mjs";

@@ -4,14 +4,14 @@
   "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "type": "module",
   "bin": {
-    "agent-relay": "./src/cli.mjs"
+    "agent-relay": "./src/cli/cli.mjs"
   },
   "engines": {
     "bun": ">=1.1"
   },
   "scripts": {
     "test": "bun test",
-    "start": "bun src/cli.mjs serve",
+    "start": "bun src/cli/cli.mjs serve",
     "e2e": "for f in test/e2e/*.e2e.mjs; do bun \"$f\" || exit 1; done",
     "bench:state": "bun scripts/bench-state-save.mjs"
   },

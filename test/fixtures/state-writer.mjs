@@ -9,7 +9,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { createStateStore } from "../../src/state/store.mjs";
+import { createStateStore } from "../../src/infra/state/store.mjs";
 
 const dir = process.argv[2];
 const width = Number(process.argv[3] ?? 2_000);

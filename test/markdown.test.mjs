@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { flattenTables, normalizeSlackMarkdown, splitTables } from "../src/shared/markdown.mjs";
+import { flattenTables, normalizeSlackMarkdown, splitTables } from "../src/infra/shared/markdown.mjs";
 
 test("TC-MD1 a github table becomes a bullet per data row", () => {
   const input = ["| field | value |", "| --- | --- |", "| protocol | UDP |", "| external port | 41641 |", "", "Just save it."].join("\n");

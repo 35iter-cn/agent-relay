@@ -22,29 +22,13 @@ changes. The code is the source of truth: this file points at it, it does not re
 
 ## Where the code lives
 
-| Path | What |
-| --- | --- |
-| `src/cli.mjs` · `src/command.mjs` · `src/help.mjs` | the CLI: entry, command tree, help pages |
-| `src/config.mjs` | config schema and paths |
-| `src/runtime/` | the core loop: job lifecycle, stall, termination, delivery, reload, restart, prompts, replies |
-| `src/jobs/` | job model, leases, delivery planning, media, signals |
-| `src/loops/` | loop model, cron schedule, rounds, history |
-| `src/notices/` | the notice service: emit, target, title |
-| `src/souls/` | the identity library: the soul model |
-| `src/threads/` | the thread cache and reads |
-| `src/state/` | the state schema and atomic store (SQLite) |
-| `src/platforms/` | the Slack adapter and shared helpers |
-| `src/workers/` | the harness adapters (`pi`, `grok`, `omp`, `opencode`, `claude`) and the shared ACP |
-| `src/service/` | the startup trigger: systemd, launchd, the logon task |
-| `src/prompts/` | the prompt templates and the `messages/` notes |
-| `src/shared/` | chunking, json, time, logging, retention, limits, mime, fs, boot |
-| `src/conversations/` · `src/restart/` | CLI help for those commands; their logic is in `src/runtime/` |
-| `docs/slack-bot/` | the Slack App manifest template and how to create a bot |
-| `docs/loop-prompts.md` | how to write a loop: the directory, the main entry, and how a running loop evolves; `loop --help` prints its installed path |
-| `test/` | one `*.test.mjs` per module; `test/e2e/` the process-level suites |
-
-Find a thing by its area's directory name. The CLI-facing areas each carry a `help.mjs`
-documenting their commands.
+`src/` is split into five layers: `kernel/` (the core loop: job lifecycle, stall, termination,
+delivery, reload, restart, prompts, replies), `domain/` (jobs, loops, notices, souls, threads),
+`adapters/` (the Slack platform, the worker harnesses, the startup service), `infra/` (the state
+store, shared helpers, config, the prompt templates), and `cli/` (the entry, command tree, help
+pages). The CLI-facing areas each carry a `help.mjs` documenting their commands. `docs/` holds the
+Slack manifest template and how to write a loop; `test/` holds one `*.test.mjs` per module and
+`test/e2e/` the process-level suites.
 
 ## Conventions that keep the design intact
 
@@ -55,13 +39,13 @@ documenting their commands.
   never through a platform name.
 - **What the relay says on its own initiative goes through the notice entry**, and a notice
   posted at the channel top hands the thread to the bot that posted it.
-- **One prompt, one file.** `src/runtime/prompts.mjs` only assembles; a template used by more
+- **One prompt, one file.** `src/kernel/prompts.mjs` only assembles; a template used by more
   than one prompt lives in its own file.
 - **A rule the kernel can enforce belongs in code; a rule that needs a guess belongs in the
   prompt.** `NOOP` is a loop-round rule only: a round whose message is exactly `NOOP` after
   trimming is dropped whole; the word anywhere else in a body is text. Conversation-category
   replies are never filtered on it.
-- **Delivery has two categories, decided by `isConversationCategory` (`src/jobs/model.mjs`).**
+- **Delivery has two categories, decided by `isConversationCategory` (`src/domain/jobs/model.mjs`).**
   Conversation, scheduled, wake, and auto-wake turns share one policy: every answer segment and
   every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
   once, and a restart resumes the turn. A loop round drops narration and posts its first settle
@@ -88,7 +72,7 @@ why in the PR.
 ## Shipping
 
 The daemon runs from an installed package, not a checkout, and bun is the prerequisite —
-`src/cli.mjs`'s shebang is `#!/usr/bin/env bun`.
+`src/cli/cli.mjs`'s shebang is `#!/usr/bin/env bun`.
 
 ```bash
 bun add -g github:35iter-cn/agent-relay#<commit-sha>   # install; the sha is the version

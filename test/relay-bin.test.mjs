@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureRelayShim, pathWith, relayBinDir } from "../src/shared/relay-bin.mjs";
+import { ensureRelayShim, pathWith, relayBinDir } from "../src/infra/shared/relay-bin.mjs";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "relay-bin-"));
 const posix = process.platform === "win32" ? "linux" : process.platform;
@@ -44,7 +44,7 @@ test("TC-MB31 the default shim path is this tree's own cli.mjs, pinned by the mo
   } finally {
     process.argv[1] = savedArgv;
   }
-  const expected = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.mjs");
+  const expected = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli", "cli.mjs");
   const file = join(relayBinDir(configDir), posix === "win32" ? "agent-relay.cmd" : "agent-relay");
   if (posix === "win32") {
     assert.equal(readFileSync(file, "utf8"), `@echo off\r\n"${process.execPath}" "${expected}" %*\r\n`);

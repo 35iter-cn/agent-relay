@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createCore } from "../src/runtime/core.mjs";
-import { handleRestartCommand } from "../src/cli.mjs";
-import { restartHelp } from "../src/restart/help.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { handleRestartCommand } from "../src/cli/cli.mjs";
+import { restartHelp } from "../src/cli/restart/help.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PROMPTS = join(HERE, "..", "src", "prompts");
+const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
 
 function harness({ state = {}, restart = {}, deps = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-restart-"));

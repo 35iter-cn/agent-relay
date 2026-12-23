@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createOmpWorker } from "../src/workers/omp.mjs";
-import { createWorkerFactory, workerKindFromBin } from "../src/workers/index.mjs";
+import { createOmpWorker } from "../src/adapters/workers/omp.mjs";
+import { createWorkerFactory, workerKindFromBin } from "../src/adapters/workers/index.mjs";
 
 function fakeOmpChild() {
   const child = new EventEmitter();

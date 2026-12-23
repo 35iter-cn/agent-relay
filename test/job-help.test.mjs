@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/cli.mjs";
-import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/jobs/help.mjs";
+import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/cli/cli.mjs";
+import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/domain/jobs/help.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-jobhelp-"));

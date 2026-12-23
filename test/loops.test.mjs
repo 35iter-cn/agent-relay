@@ -17,12 +17,12 @@ import {
   validateLoopTitle,
   validateSchedule,
   validateSlug,
-} from "../src/loops/model.mjs";
-import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validatePromptFile } from "../src/loops/prompt.mjs";
-import { loopDueAt, loopLateMs, roundSkipReason, roundsInLastHour } from "../src/loops/schedule.mjs";
-import { roundKeyFor, roundTitle, truncateOutput } from "../src/loops/round.mjs";
-import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/loops/history.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
+} from "../src/domain/loops/model.mjs";
+import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validatePromptFile } from "../src/domain/loops/prompt.mjs";
+import { loopDueAt, loopLateMs, roundSkipReason, roundsInLastHour } from "../src/domain/loops/schedule.mjs";
+import { roundKeyFor, roundTitle, truncateOutput } from "../src/domain/loops/round.mjs";
+import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/domain/loops/history.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
 
 configureTimeZone("Asia/Shanghai");
 const nowIso = () => new Date().toISOString();

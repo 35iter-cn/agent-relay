@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { COMMANDS, EXIT_CODES, createProgram, indexHelp } from "../src/command.mjs";
-import { handleRestartCommand, main } from "../src/cli.mjs";
+import { COMMANDS, EXIT_CODES, createProgram, indexHelp } from "../src/cli/command.mjs";
+import { handleRestartCommand, main } from "../src/cli/cli.mjs";
 
 // One flag, two pages: the index and one page per command. Everything below is a
 // command line a person or an agent actually types.

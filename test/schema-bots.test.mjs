@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SCHEMA_VERSION, upgradeState } from "../src/state/schema.mjs";
+import { SCHEMA_VERSION, upgradeState } from "../src/infra/state/schema.mjs";
 
 test("TC-MB4 legacy thread keys and bare slack sessions upgrade to -pi", () => {
   const state = upgradeState({

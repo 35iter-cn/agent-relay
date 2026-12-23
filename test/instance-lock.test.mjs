@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { acquireInstanceLock, isLockHolderAlive, isProcessAlive, lockFileFor, parseLock, readLock } from "../src/runtime/instance-lock.mjs";
+import { acquireInstanceLock, isLockHolderAlive, isProcessAlive, lockFileFor, parseLock, readLock } from "../src/kernel/instance-lock.mjs";
 
 function dir() {
   return mkdtempSync(join(tmpdir(), "relay-lock-"));

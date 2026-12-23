@@ -6,12 +6,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeServerManagers } from "../src/workers/opencode-server.mjs";
-import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/workers/index.mjs";
-import { createCore } from "../src/runtime/core.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
+import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeServerManagers } from "../src/adapters/workers/opencode-server.mjs";
+import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/adapters/workers/index.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 
 configureTimeZone("Asia/Shanghai");

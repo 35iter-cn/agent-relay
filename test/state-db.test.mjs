@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { applyMigrations, openStateDb, schemaVersion, migrationNumber } from "../src/state/db.mjs";
+import { applyMigrations, openStateDb, schemaVersion, migrationNumber } from "../src/infra/state/db.mjs";
 
 const DAY = 86_400_000;
 

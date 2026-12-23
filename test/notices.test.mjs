@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/notices/service.mjs";
-import { channelForThread, resolveNoticeTarget } from "../src/notices/target.mjs";
-import { withHead } from "../src/notices/title.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { writeJsonAtomic } from "../src/shared/json.mjs";
+import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/domain/notices/service.mjs";
+import { channelForThread, resolveNoticeTarget } from "../src/domain/notices/target.mjs";
+import { withHead } from "../src/domain/notices/title.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { writeJsonAtomic } from "../src/infra/shared/json.mjs";
 
 const now = () => Date.parse("2026-10-26T12:00:00Z");
 const iso = (ms) => new Date(ms).toISOString();

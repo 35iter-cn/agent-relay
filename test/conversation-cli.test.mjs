@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleConversationCommand } from "../src/cli.mjs";
-import { parseFamily } from "../src/command.mjs";
+import { handleConversationCommand } from "../src/cli/cli.mjs";
+import { parseFamily } from "../src/cli/command.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-convcli-"));

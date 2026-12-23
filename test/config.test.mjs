@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createConfig, groupChannel, normalizeConfig } from "../src/config.mjs";
+import { createConfig, groupChannel, normalizeConfig } from "../src/infra/config.mjs";
 
 function configDirWith(body) {
   const dir = join(mkdtempSync(join(tmpdir(), "relay-config-")), "agent-relay");

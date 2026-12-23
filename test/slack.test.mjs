@@ -3,10 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { stripMentions, sessionFor, acceptsEvent, heartbeatVerdict, refreshDelayMs, alertAllowed, pruneThreads, decideProgressMode, createRuntime, createPlatform, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/platforms/slack.mjs";
-import { uploadDirFor } from "../src/platforms/shared/uploads.mjs";
-import { normalizeConfig } from "../src/config.mjs";
-import { planParts } from "../src/jobs/delivery.mjs";
+import { stripMentions, sessionFor, acceptsEvent, heartbeatVerdict, refreshDelayMs, alertAllowed, pruneThreads, decideProgressMode, createRuntime, createPlatform, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/adapters/platforms/slack.mjs";
+import { uploadDirFor } from "../src/adapters/platforms/shared/uploads.mjs";
+import { normalizeConfig } from "../src/infra/config.mjs";
+import { planParts } from "../src/domain/jobs/delivery.mjs";
 
 const TEST_SCOPE = { botUser: "UBOT" };
 
@@ -122,7 +122,7 @@ test("stop words cancel only the exact match", () => {
 });
 
 test("slack announces readiness once and only from the start scope", () => {
-  const source = readFileSync(new URL("../src/platforms/slack.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/platforms/slack.mjs", import.meta.url), "utf8");
   const helloBlock = source.slice(source.indexOf('if (envelope.type === "hello")'), source.indexOf('if (envelope.type === "disconnect")'));
   assert.doesNotMatch(helloBlock, /onReady/);
   assert.match(source, /let readyAnnounced = false;/);
@@ -533,7 +533,7 @@ test("AC-6 every download failing raises one alert naming the missing scope", as
   assert.equal(shouldAlertFiles(parsed), true);
   assert.equal(shouldAlertFiles({ saved: [{}], failed: [{}], truncated: 0 }), false);
   assert.match(FILES_ALERT, /files:read/);
-  const source = readFileSync(new URL("../src/platforms/slack.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/platforms/slack.mjs", import.meta.url), "utf8");
   assert.match(source, /if \(shouldAlertFiles\(parsed\)\) alertOnce\("files", FILES_ALERT\)/);
 });
 
@@ -561,7 +561,7 @@ test("AC-8 a file without a download url is resolved through files.info", async 
 });
 
 test("AC-9 messages without files never download anything", () => {
-  const source = readFileSync(new URL("../src/platforms/slack.mjs", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/platforms/slack.mjs", import.meta.url), "utf8");
   assert.match(source, /event\.files\?\.length \? await downloadAttachments\(event\.files, verdict\.channel\)/);
   assert.match(source, /downloadAttachmentsFor\(botId\)/);
   assert.equal(acceptsEvent({ ...base, text: "   " }, TEST_SCOPE).ok, false);
@@ -570,8 +570,8 @@ test("AC-9 messages without files never download anything", () => {
 });
 
 test("TC-12 the slack reply rules in developer blocks ask for a labelled link and leave the rest to the renderer", () => {
-  const delivery = readFileSync(new URL("../src/prompts/developer-delivery.md", import.meta.url), "utf8");
-  const conversation = readFileSync(new URL("../src/prompts/developer-conversation.md", import.meta.url), "utf8");
+  const delivery = readFileSync(new URL("../src/infra/prompts/developer-delivery.md", import.meta.url), "utf8");
+  const conversation = readFileSync(new URL("../src/infra/prompts/developer-conversation.md", import.meta.url), "utf8");
   const rules = delivery + conversation;
   assert.match(rules, /\[text\]\(https:\/\/…\)/);
   assert.doesNotMatch(rules, /mrkdwn/);

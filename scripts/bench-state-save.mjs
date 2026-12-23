@@ -26,10 +26,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createCore } from "../src/runtime/core.mjs";
-import { createStateStore } from "../src/state/store.mjs";
-import { emptyState } from "../src/state/schema.mjs";
-import { isoAt } from "../src/shared/time.mjs";
+import { createCore } from "../src/kernel/core.mjs";
+import { createStateStore } from "../src/infra/state/store.mjs";
+import { emptyState } from "../src/infra/state/schema.mjs";
+import { isoAt } from "../src/infra/shared/time.mjs";
 import { e2eWorker } from "../test/fixtures/rpc-e2e.mjs";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));

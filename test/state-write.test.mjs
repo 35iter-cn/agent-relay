@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/state/db.mjs";
-import { loadState } from "../src/state/load.mjs";
-import { conversationFor } from "../src/state/queries.mjs";
-import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/state/write.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
+import { loadState } from "../src/infra/state/load.mjs";
+import { conversationFor } from "../src/infra/state/queries.mjs";
+import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/infra/state/write.mjs";
 
 const now = Date.now();
 

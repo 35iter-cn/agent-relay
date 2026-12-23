@@ -5,17 +5,17 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore, DELIVERY_BACKOFF_MS } from "../src/runtime/core.mjs";
-import { emptyState, SCHEMA_VERSION } from "../src/state/schema.mjs";
-import { renderPrompt } from "../src/shared/prompt.mjs";
-import { pruneOldFiles } from "../src/shared/retention.mjs";
-import { readJson, writeJsonAtomic } from "../src/shared/json.mjs";
+import { createCore, DELIVERY_BACKOFF_MS } from "../src/kernel/core.mjs";
+import { emptyState, SCHEMA_VERSION } from "../src/infra/state/schema.mjs";
+import { renderPrompt } from "../src/infra/shared/prompt.mjs";
+import { pruneOldFiles } from "../src/infra/shared/retention.mjs";
+import { readJson, writeJsonAtomic } from "../src/infra/shared/json.mjs";
 import { workerFromChild } from "./fixtures/rpc-stub.mjs";
-import { hashOf } from "../src/jobs/delivery.mjs";
-import { configureTimeZone } from "../src/shared/time.mjs";
-import { openStateDb } from "../src/state/db.mjs";
+import { hashOf } from "../src/domain/jobs/delivery.mjs";
+import { configureTimeZone } from "../src/infra/shared/time.mjs";
+import { openStateDb } from "../src/infra/state/db.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
-import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
+import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.mjs";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {

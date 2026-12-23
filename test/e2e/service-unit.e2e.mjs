@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const { systemdUnit } = await import("../../src/service/systemd.mjs");
-const { launchdPlist } = await import("../../src/service/launchd.mjs");
+const { systemdUnit } = await import("../../src/adapters/service/systemd.mjs");
+const { launchdPlist } = await import("../../src/adapters/service/launchd.mjs");
 
 const failures = [];
 function check(name, ok, detail = "") {
@@ -19,7 +19,7 @@ function check(name, ok, detail = "") {
   process.stdout.write(`FAIL ${name}${detail ? ` — ${detail}` : ""}\n`);
 }
 
-const CLI = join(import.meta.dir, "..", "..", "src", "cli.mjs");
+const CLI = join(import.meta.dir, "..", "..", "src", "cli", "cli.mjs");
 const dir = mkdtempSync(join(tmpdir(), "relay-unit-e2e-"));
 
 function parse(file, args) {
