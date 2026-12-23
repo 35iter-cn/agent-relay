@@ -8,7 +8,7 @@ import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, 
 import { handleServiceCommand } from "../src/cli/cli.mjs";
 
 const EXEC = "/opt/bun/bin/bun";
-const CLI = "/pkg/agent-relay/src/cli.mjs";
+const CLI = "/pkg/agent-relay/src/cli/cli.mjs";
 
 function configFor(dir) {
   return { home: dir, configDir: dir, cwd: dir };
@@ -63,7 +63,7 @@ test("TC-SVC1 the systemd unit carries [bun, cli.mjs, serve] and no Environment=
 
 test("TC-SVC1b a usable login shell wraps ExecStart, so workers get the PATH the shell configures", () => {
   const unit = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/fish" });
-  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\.mjs serve'$/m);
+  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\/cli.mjs serve'$/m);
   assert.doesNotMatch(unit, /Environment=/, "the shell is the only thing carrying the user's environment");
 
   const bash = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/bin/bash" });
