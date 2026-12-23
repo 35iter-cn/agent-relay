@@ -27,7 +27,7 @@ One directory per loop, shaped like a skill:
 - What to look at, how to judge, what to do, and what the answer must make visible.
 - No scheduling: no cron, no "who runs it at 9 every day". The same file must stand on its own when run once by hand with `loop run` — the moment it is read is that round.
 - No delivery: "the body is the message", "which channel it goes to", and the quiet mechanics are all carried by the kernel; writing them here only goes stale. State clearly what counts as nothing worth reporting — that is all the main entry owes on quiet.
-- You may write the shape of the answer: what the reader must tell at a glance, what one conclusion looks like, what must never be omitted. That is content, not channel.
+- The shape of the answer may be written: what the reader must tell at a glance, what one conclusion looks like, what must never be omitted. That is content, not channel.
 
 ### The four sections
 
