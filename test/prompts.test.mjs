@@ -81,7 +81,7 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
   assert.match(identityText, /agent-relay <command> --help/);
   assert.match(identityText, /^- workspace: \{\{workspace\}\}/m);
   assert.match(delivery, /do not call the Slack API \/ Slack MCP/);
-  assert.match(delivery, /The Slack MCP is connected to a different workspace/);
+  assert.match(delivery, /Slack MCP is connected to a different workspace/);
   assert.match(delivery, /Put attachments \(images \/ video \/ PDF \/ Office etc.\) at the end of the reply/);
   assert.match(delivery, /!\[caption\]\(\/absolute\/path\.ext\)/);
   assert.match(conversation, /read the thread history with `thread read`/);
@@ -215,7 +215,7 @@ test("TC-P8 loop carries NOOP, delivery, and relay_task; skips conversation rule
   const loop = render("slack", "loop");
   assert.match(loop, /NOOP/);
   assert.match(loop, /LOOP-BODY/);
-  assert.match(loop, /The Slack MCP is connected to a different workspace/);
+  assert.match(loop, /Slack MCP is connected to a different workspace/);
   assert.doesNotMatch(loop, /Hard rules:|thread read/);
   assert.match(loop, /^<relay_loop>\nloop: signals-slack\nround: 3\nlast: -\nbot: pi\n<\/relay_loop>\n/);
   assert.match(loop, /<developer kind="loop-delivery">/);
