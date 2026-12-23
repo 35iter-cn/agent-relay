@@ -40,7 +40,7 @@ changes. The code is the source of truth: this file points at it, it does not re
 | `src/shared/` | chunking, json, time, logging, retention, limits, mime, fs, boot |
 | `src/conversations/` · `src/restart/` | CLI help for those commands; their logic is in `src/runtime/` |
 | `docs/slack-bot/` | the Slack App manifest template and how to create a bot |
-| `docs/loop-prompts.md` | how to write a loop: the directory, the entry prompt, quiet rounds, iterating; `loop --help` prints its installed path |
+| `docs/loop-prompts.md` | how to write a loop: the directory, the main entry, and how a running loop evolves; `loop --help` prints its installed path |
 | `test/` | one `*.test.mjs` per module; `test/e2e/` the process-level suites |
 
 Find a thing by its area's directory name. The CLI-facing areas each carry a `help.mjs`
