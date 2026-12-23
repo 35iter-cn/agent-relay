@@ -35,7 +35,7 @@ test("TC-MB30 pathWith puts the shim first and never doubles a separator", () =>
   assert.equal(pathWith("C:/cfg/bin", "C:/Windows", ";"), "C:/cfg/bin;C:/Windows");
 });
 
-test("TC-MB31 the default shim path is this tree's own cli.mjs, pinned by the module, not argv", () => {
+test("TC-MB31 the default shim path is this tree's own index.mjs, pinned by the module, not argv", () => {
   const configDir = tmp();
   const savedArgv = process.argv[1];
   process.argv[1] = "/somewhere/else/cli.mjs";
@@ -44,7 +44,7 @@ test("TC-MB31 the default shim path is this tree's own cli.mjs, pinned by the mo
   } finally {
     process.argv[1] = savedArgv;
   }
-  const expected = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli", "cli.mjs");
+  const expected = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli", "index.mjs");
   const file = join(relayBinDir(configDir), posix === "win32" ? "agent-relay.cmd" : "agent-relay");
   if (posix === "win32") {
     assert.equal(readFileSync(file, "utf8"), `@echo off\r\n"${process.execPath}" "${expected}" %*\r\n`);

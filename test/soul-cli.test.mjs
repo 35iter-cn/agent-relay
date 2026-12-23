@@ -4,8 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { handleSoulCommand } from "../src/cli/cli.mjs";
-import { parseFamily } from "../src/cli/command.mjs";
+import { handleSoulCommand, soulDescriptor } from "../src/cli/souls.mjs";
+import { parseCommand } from "../src/cli/command.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulcli-"));
@@ -46,10 +46,10 @@ async function run(rest, { config = makeConfig(), env = {}, stdin = pipe(""), re
 }
 
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {
-  assert.deepEqual(parseFamily("soul", ["load", "reviewer"]), { verb: "load", positional: ["reviewer"], flags: {} });
-  assert.deepEqual(parseFamily("soul", ["set", "--name", "reviewer", "--content", "strict"]).flags, { name: "reviewer", content: "strict" });
-  assert.equal(parseFamily("soul", ["load", "reviewer", "--reset"]), null, "--reset is gone: a fresh session is `conversation reload`");
-  assert.equal(parseFamily("soul", ["list", "--all"]), null, "a flag the family does not declare is an error");
+  assert.deepEqual(parseCommand(soulDescriptor, ["load", "reviewer"]), { verb: "load", positional: ["reviewer"], flags: {} });
+  assert.deepEqual(parseCommand(soulDescriptor, ["set", "--name", "reviewer", "--content", "strict"]).flags, { name: "reviewer", content: "strict" });
+  assert.equal(parseCommand(soulDescriptor, ["load", "reviewer", "--reset"]), null, "--reset is gone: a fresh session is `conversation reload`");
+  assert.equal(parseCommand(soulDescriptor, ["list", "--all"]), null, "a flag the family does not declare is an error");
 });
 
 test("TC-SC2 the help page names every action and the exit codes", async () => {

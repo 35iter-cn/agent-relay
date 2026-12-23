@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 const { createCore } = await import("../../src/kernel/core.mjs");
 const { adapterSurface } = await import("../fixtures/adapter-surface.mjs");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.mjs");
-const { handleLoopCommand } = await import("../../src/cli/cli.mjs");
+const { handleLoopCommand } = await import("../../src/cli/loops.mjs");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.mjs");
 const { listRounds } = await import("../../src/domain/loops/history.mjs");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.mjs");

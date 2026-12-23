@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/domain/threads/model.mjs";
 import { threadStoreFile } from "../src/domain/threads/store.mjs";
 import { fetchThreadReplies } from "../src/domain/threads/slack.mjs";
-import { handleThreadCommand, readThread } from "../src/domain/threads/cli.mjs";
+import { handleThreadCommand, readThread } from "../src/cli/threads.mjs";
 
 const BOT = "UBOTPI";
 

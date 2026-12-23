@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { COMMANDS, EXIT_CODES, createProgram, indexHelp } from "../src/cli/command.mjs";
-import { handleRestartCommand, main } from "../src/cli/cli.mjs";
+import { EXIT_CODES, createProgram, indexHelp } from "../src/cli/command.mjs";
+import { handleRestartCommand } from "../src/cli/restart.mjs";
+import { COMMANDS, main } from "../src/cli/index.mjs";
 
 // One flag, two pages: the index and one page per command. Everything below is a
 // command line a person or an agent actually types.
@@ -53,7 +54,7 @@ test("TC-CL1 a bare agent-relay and -h both answer with the index, on stdout, ex
 });
 
 test("TC-CL2 every command answers -h with its own page, and the index lists exactly what dispatch accepts", async () => {
-  const accepted = createProgram().commands.map((command) => command.name()).sort();
+  const accepted = createProgram({ descriptors: COMMANDS }).commands.map((command) => command.name()).sort();
   assert.deepEqual(accepted, COMMANDS.map(({ name }) => name).sort(), "the index and the dispatcher agree");
   for (const name of ["job", "schedule", "loop", "restart", "thread", "notice"]) {
     const { code, out } = await cli([name, "-h"]);
@@ -115,7 +116,7 @@ test("TC-CL6 no page teaches a help verb, and every page is one screen of action
     assert.doesNotMatch(out, /(job|schedule|loop|restart|thread|notice) help \[<verb>\]/, `${argv[0]} teaches no help verb`);
     assert.doesNotMatch(out, /^commands:/m, `${argv[0]} is one page, not an index`);
   }
-  assert.doesNotMatch(indexHelp(), /help \[<verb>\]/);
+  assert.doesNotMatch(indexHelp(COMMANDS), /help \[<verb>\]/);
 });
 
 test("TC-CL7 --version answers with the version the package landed with", async () => {

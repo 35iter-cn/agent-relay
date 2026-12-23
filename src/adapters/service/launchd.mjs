@@ -11,7 +11,7 @@ function xmlEscape(value) {
 }
 
 /**
- * The launchd plist. `ProgramArguments` is `[bun, cli.mjs, serve]`; `KeepAlive` is
+ * The launchd plist. `ProgramArguments` is `[bun, index.mjs, serve]`; `KeepAlive` is
  * what pulls the daemon back after it exits 75, and `ThrottleInterval` keeps launchd from
  * hammering it if it dies fast. No environment is written into the plist. A system-level
  * LaunchDaemon names the dynamically resolved user it should run as with `UserName`.

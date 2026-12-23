@@ -6,8 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../src/kernel/core.mjs";
-import { handleRestartCommand } from "../src/cli/cli.mjs";
-import { restartHelp } from "../src/cli/restart/help.mjs";
+import { handleRestartCommand, restartHelp } from "../src/cli/restart.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");

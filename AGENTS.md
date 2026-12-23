@@ -23,11 +23,12 @@ changes. The code is the source of truth: this file points at it, it does not re
 ## Where the code lives
 
 `src/` is split into five layers: `kernel/` (the core loop: job lifecycle, stall, termination,
-delivery, reload, restart, prompts, replies), `domain/` (jobs, loops, notices, souls, threads),
-`adapters/` (the Slack platform, the worker harnesses, the startup service), `infra/` (the state
-store, shared helpers, config, the prompt templates), and `cli/` (the entry, command tree, help
-pages). The CLI-facing areas each carry a `help.mjs` documenting their commands. `docs/` holds the
-Slack manifest template and how to write a loop; `test/` holds one `*.test.mjs` per module and
+delivery, reload, restart, prompts, replies), `domain/` (models and logic only: jobs, loops,
+notices, souls, threads), `adapters/` (the Slack platform, the worker harnesses, the startup
+service), `infra/` (the state store, shared helpers, config, the prompt templates), and `cli/`
+(the entry `index.mjs`, the engine `command.mjs`, and one file per command — each file carries
+that command's help page, options and handler as a single descriptor). `docs/` holds the Slack
+manifest template and how to write a loop; `test/` holds one `*.test.mjs` per module and
 `test/e2e/` the process-level suites.
 
 ## Conventions that keep the design intact
@@ -72,7 +73,7 @@ why in the PR.
 ## Shipping
 
 The daemon runs from an installed package, not a checkout, and bun is the prerequisite —
-`src/cli/cli.mjs`'s shebang is `#!/usr/bin/env bun`.
+`src/cli/index.mjs`'s shebang is `#!/usr/bin/env bun`.
 
 ```bash
 bun add -g github:35iter-cn/agent-relay#<commit-sha>   # install; the sha is the version

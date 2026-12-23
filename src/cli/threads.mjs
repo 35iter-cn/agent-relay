@@ -1,16 +1,49 @@
-import { parseFamily } from "../../cli/command.mjs";
-import { refuse } from "../../infra/shared/refuse.mjs";
-import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "./model.mjs";
-import { readThreadStore, threadStoreFile, writeThreadStore } from "./store.mjs";
-import { fetchConversationMembers, fetchThreadReplies } from "./slack.mjs";
-import { createIdentityResolver } from "./identity.mjs";
+import { parseCommand } from "./command.mjs";
+import { renderHelp } from "./help.mjs";
+import { refuse } from "../infra/shared/refuse.mjs";
+import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "../domain/threads/model.mjs";
+import { readThreadStore, threadStoreFile, writeThreadStore } from "../domain/threads/store.mjs";
+import { fetchConversationMembers, fetchThreadReplies } from "../domain/threads/slack.mjs";
+import { createIdentityResolver } from "../domain/threads/identity.mjs";
+
+const THREAD_VERBS = [
+  {
+    verb: "read",
+    usage: "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>] [--all]",
+    detail: [
+      "the incremental read of one Slack thread: JSON out, every message in the window, including the bot itself",
+      "each message carries id (ts), username, user_id and user_type; members is the channel roster and members_more says another page exists",
+      "channel, thread and bot default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT",
+      "--through <ts> stops at that message, inclusive: a wake reads the trigger and everything before it",
+      "--all ignores this bot's cursor and returns the whole cached thread — a fresh session rebuilding its context uses it; the cursor still advances",
+    ],
+    example: "agent-relay thread read --channel C0123 --thread 1794634082.877169 --through 1794634082.877169",
+  },
+];
+
+const THREAD_SECTIONS = [
+  {
+    heading: "outside a wake",
+    lines: [
+      "a loop or a notice has no thread to read: the answer is the same JSON shape with an `unreadable` reason",
+      "no-thread-in-env, need-bot, no-bot-token <id>",
+    ],
+  },
+  { heading: "exit", lines: ["0 printed (readable or not) | 3 refused:<reason>"] },
+];
+
+const THREAD_SUMMARY = ["read one thread's messages, from the cursors the session already has", "defaults come from the environment this round runs in"];
+
+function threadHelp() {
+  return renderHelp({ title: "agent-relay thread — the conversation this round belongs to", summary: THREAD_SUMMARY, verbs: THREAD_VERBS, sections: THREAD_SECTIONS });
+}
 
 function flagText(flags, name) {
   const value = flags[name];
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function slackBotsOf(config) {
+function slackBotsOf(config) {
   const bots = config?.bots;
   return bots && typeof bots === "object" ? bots : {};
 }
@@ -91,12 +124,12 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
 }
 
 export async function handleThreadCommand(rest, config, log, deps = {}) {
-  const parsed = parseFamily("thread", rest);
+  const parsed = parseCommand(threadDescriptor, rest);
   if (!parsed) return;
   return threadCommand(parsed, config, log, deps);
 }
 
-export async function threadCommand({ verb, flags }, config, log, deps = {}) {
+async function threadCommand({ verb, flags }, config, log, deps = {}) {
   if (!verb) return refuse("action-required");
   if (verb !== "read") return refuse("unknown-verb");
   const env = deps.env ?? process.env;
@@ -115,3 +148,19 @@ export async function threadCommand({ verb, flags }, config, log, deps = {}) {
   const result = await readThread({ channel, thread, botId, bots, config, through, all, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
+
+export const threadDescriptor = {
+  name: "thread",
+  usage: "thread read …",
+  summary: "read the thread this round belongs to",
+  page: threadHelp,
+  actions: ["read"],
+  options: [
+    ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
+    ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
+    ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
+    ["--through <ts>", "read up to and including this message"],
+    ["--all", "read the whole cached thread, ignoring this bot's cursor"],
+  ],
+  run: threadCommand,
+};

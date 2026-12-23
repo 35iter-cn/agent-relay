@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleConversationCommand } from "../src/cli/cli.mjs";
-import { parseFamily } from "../src/cli/command.mjs";
+import { conversationDescriptor, handleConversationCommand } from "../src/cli/conversations.mjs";
+import { parseCommand } from "../src/cli/command.mjs";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-convcli-"));
@@ -35,9 +35,9 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
 const IN_TURN = { AGENT_RELAY_CONVERSATION_ID: "810" };
 
 test("TC-CV6 the declared surface is two actions and no flags at all", () => {
-  assert.deepEqual(parseFamily("conversation", ["reload"]), { verb: "reload", positional: [], flags: {} });
-  assert.deepEqual(parseFamily("conversation", ["status"]), { verb: "status", positional: [], flags: {} });
-  assert.equal(parseFamily("conversation", ["reload", "--now"]), null, "a flag the family does not declare is an error");
+  assert.deepEqual(parseCommand(conversationDescriptor, ["reload"]), { verb: "reload", positional: [], flags: {} });
+  assert.deepEqual(parseCommand(conversationDescriptor, ["status"]), { verb: "status", positional: [], flags: {} });
+  assert.equal(parseCommand(conversationDescriptor, ["reload", "--now"]), null, "a flag the family does not declare is an error");
 });
 
 test("TC-CV7 the help page names both actions, the timing and the exit codes", async () => {

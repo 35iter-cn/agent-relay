@@ -4,36 +4,17 @@ import { chmodSync, mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import {
-  DEFAULT_GRACE_MS,
-  JOB_ACTIONS,
-  LOOP_ACTIONS,
-  loopCommand,
-  dueFrom,
-  durationMs,
-  emitNotice,
-  handleConversationCommand,
-  handleJobCommand,
-  handleLoopCommand,
-  handleRestartCommand,
-  handleNoticeCommand,
-  handleScheduleCommand,
-  handleSoulCommand,
-  commandTable,
-  jobCancelName,
-  main,
-  parseNoticeId,
-  readNotice,
-  readNoticeText,
-  reportSent,
-  sendCommand,
-  serve,
-  statusCommand,
-  downCommand,
-  upCommand,
-  unknownNoticeFlag,
-} from "../src/cli/cli.mjs";
-import { COMMANDS, parseFamily, runMain } from "../src/cli/command.mjs";
+import { DEFAULT_GRACE_MS, dueFrom, durationMs, jobCancelName, readNoticeText, reportSent, sendCommand } from "../src/cli/plumbing.mjs";
+import { emitNotice, handleNoticeCommand, parseNoticeId, readNotice, unknownNoticeFlag } from "../src/cli/notices.mjs";
+import { JOB_ACTIONS, handleJobCommand, handleScheduleCommand, jobDescriptor, scheduleDescriptor } from "../src/cli/jobs.mjs";
+import { LOOP_ACTIONS, handleLoopCommand, loopCommand } from "../src/cli/loops.mjs";
+import { handleRestartCommand } from "../src/cli/restart.mjs";
+import { handleSoulCommand } from "../src/cli/souls.mjs";
+import { handleConversationCommand } from "../src/cli/conversations.mjs";
+import { downCommand, statusCommand, upCommand } from "../src/cli/service.mjs";
+import { serve, serveDescriptor } from "../src/cli/serve.mjs";
+import { COMMANDS, main } from "../src/cli/index.mjs";
+import { parseCommand, runMain } from "../src/cli/command.mjs";
 import { openStateDb } from "../src/infra/state/db.mjs";
 import { selfCommand } from "../src/infra/shared/self.mjs";
 import { configureTimeZone } from "../src/infra/shared/time.mjs";
@@ -44,33 +25,33 @@ test("the job verbs are list, cancel, restart and redeliver", () => {
 });
 
 test("the declared surface splits flags from positional words", () => {
-  assert.deepEqual(parseFamily("job", ["list", "--key=th-1"]), {
+  assert.deepEqual(parseCommand(jobDescriptor, ["list", "--key=th-1"]), {
     verb: "list",
     positional: [],
     flags: { key: "th-1" },
   });
   // A flag the command does not declare is an error, not a positional that swallows
   // the word after it.
-  assert.equal(parseFamily("job", ["list", "--all", "intake"]), null);
+  assert.equal(parseCommand(jobDescriptor, ["list", "--all", "intake"]), null);
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "abc-123"]);
+  const { flags, positional } = parseCommand(scheduleDescriptor, ["cancel", "abc-123"]);
   assert.equal(jobCancelName(flags, positional), "abc-123");
 });
 
 test("TC-J2 schedule cancel prefers --name when both forms are given", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel", "--name", "xyz", "abc"]);
+  const { flags, positional } = parseCommand(scheduleDescriptor, ["cancel", "--name", "xyz", "abc"]);
   assert.equal(jobCancelName(flags, positional), "xyz");
 });
 
 test("TC-J3 schedule cancel has no target when the name is missing", () => {
-  const { flags, positional } = parseFamily("schedule", ["cancel"]);
+  const { flags, positional } = parseCommand(scheduleDescriptor, ["cancel"]);
   assert.equal(jobCancelName(flags, positional), "");
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = parseFamily("schedule", ["create", "--name", "n1", "--in", "30m"]);
+  const { verb, flags, positional } = parseCommand(scheduleDescriptor, ["create", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
   assert.equal(flags.name, "n1");
   assert.equal(flags.in, "30m");
@@ -820,11 +801,7 @@ test("TC-CM3 a notice that cannot reach the command directory still falls back t
 
 test("TC-MAIN1 every command in the index has a handler, and the handler is the one that runs", async () => {
   const config = makeConfig();
-  assert.deepEqual(
-    Object.keys(commandTable(config, () => {})).sort(),
-    COMMANDS.map(({ name }) => name).sort(),
-    "a command the index lists must reach a handler",
-  );
+  assert.ok(COMMANDS.every((descriptor) => typeof descriptor.run === "function"), "a command the index lists must reach a handler");
   const cases = [
     [["job", "cancel"], 3, /refused: missing-id/],
     [["schedule", "cancel"], 3, /refused: bad-platform/],
@@ -851,7 +828,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
       out.length = 0;
       err.length = 0;
       process.exitCode = 0;
-      await runMain(argv, commandTable(config, () => {}));
+      await runMain(argv, COMMANDS, { config, log: () => {}, deps: {} });
       assert.equal(process.exitCode ?? 0, code, argv.join(" "));
       if (pattern) assert.match([...out, ...err].join(""), pattern, argv.join(" "));
     }
@@ -908,7 +885,7 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
   const config = makeConfig();
   openStateDb(config.stateDb()).close();
   const calls = [];
-  const table = commandTable(config, () => {}, {
+  await serveDescriptor.run({ verb: "serve", positional: [], flags: {} }, config, () => {}, {
     serve: {
       on: () => {},
       exit: () => {},
@@ -918,7 +895,6 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
       createCore: () => coreStub(calls),
     },
   });
-  await table.serve();
   await settle();
   assert.deepEqual(calls, ["prune", "ready", "recover", "drain", "restart", "jobs", "deliveries", "loops"]);
 });
