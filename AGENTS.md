@@ -106,7 +106,8 @@ is in that cgroup, so send the reply first and request the restart last.
 
 ## Live verification
 
-Real Slack/daemon checks default to the dedicated Windows test relay, never the local daemon
-that serves your own session: install the pushed commit there, exercise the test bot, and leave
-the local install alone. Restarting or reinstalling the local relay tears down the worker
-running you. Unit tests and `bun run e2e` stay local.
+Real Slack/daemon checks run on a separate relay install with its own bots and workspace, never
+the local daemon that serves your own session: install the pushed commit there, exercise its
+bots, and leave the local install alone. Restarting or reinstalling the local relay tears down
+the worker running you. Unit tests and `bun run e2e` stay local. Which machine and workspace
+that is lives outside this repository.

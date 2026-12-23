@@ -73,7 +73,7 @@ disables the DM composer ("sending messages to this app is turned off").
 
 1. **Manifest.** Copy `manifest.template.json`. Set `display_information.name`, `description`,
    `background_color`, and `features.bot_user.display_name` to the bot id (`<id>`, matching
-   `^[a-z][a-z0-9-]{0,15}$`, for example `relay-test`). Keep `features.app_home` as shipped so
+   `^[a-z][a-z0-9-]{0,15}$`, for example `my-bot`). Keep `features.app_home` as shipped so
    direct messages work immediately after install.
 2. **Create the app (manifest API).** Obtain an app configuration token on
    [api.slack.com/apps](https://api.slack.com/apps) under *Your App Configuration Tokens*
@@ -215,7 +215,7 @@ Do not upload the 128×128 emoji image as the app icon; Slack rejects it as too 
    `docs/slack-bot/assets/<id>.png` (`/customize/emoji`), or call `admin.emoji.add` on Enterprise
    Grid. Confirm the emoji appears in the workspace custom emoji list.
 3. **Record it in config.** Set `bots[].icon` to `<id>` (with or without surrounding colons;
-   colons are stripped), for example `"icon": "relay-test"`. When a turn starts the relay calls
+   colons are stripped), for example `"icon": "my-bot"`. When a turn starts the relay calls
    `reactions.add` with that name. If `icon` is omitted or Slack rejects the emoji, relay logs a
    warning (`emoji-fallback`) and uses `thinking_face` instead — that fallback is not a substitute
    for completing this step.
