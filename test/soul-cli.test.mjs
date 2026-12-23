@@ -47,7 +47,7 @@ async function run(rest, { config = makeConfig(), env = {}, stdin = pipe(""), re
 
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {
   assert.deepEqual(parseFamily("soul", ["load", "reviewer"]), { verb: "load", positional: ["reviewer"], flags: {} });
-  assert.deepEqual(parseFamily("soul", ["set", "--name", "reviewer", "--content", "严格"]).flags, { name: "reviewer", content: "严格" });
+  assert.deepEqual(parseFamily("soul", ["set", "--name", "reviewer", "--content", "strict"]).flags, { name: "reviewer", content: "strict" });
   assert.equal(parseFamily("soul", ["load", "reviewer", "--reset"]), null, "--reset is gone: a fresh session is `conversation reload`");
   assert.equal(parseFamily("soul", ["list", "--all"]), null, "a flag the family does not declare is an error");
 });
@@ -59,7 +59,7 @@ test("TC-SC2 the help page names every action and the exit codes", async () => {
 });
 
 test("TC-SC3 writing from a bot's turn is refused before anything leaves the CLI", async () => {
-  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", "严格"]);
+  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", "strict"]);
   assert.equal(code, 3);
   assert.match(out, /refused: human-only/);
   assert.deepEqual(sent, [], "no command file for a refused write");
@@ -68,21 +68,21 @@ test("TC-SC3 writing from a bot's turn is refused before anything leaves the CLI
 test("TC-SC4 a terminal write reads the body from a file and says it was saved", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulfile-"));
   const file = join(dir, "reviewer.md");
-  writeFileSync(file, "你是一个严格的代码评审者。\n");
+  writeFileSync(file, "You are a strict code reviewer.\n");
   const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", `@${file}`], { stdin: tty() });
   assert.equal(code, 0);
   assert.match(out, /^saved$/m);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].op, "soul-set");
-  assert.equal(sent[0].content, "你是一个严格的代码评审者。");
+  assert.equal(sent[0].content, "You are a strict code reviewer.");
   assert.equal(sent[0].terminal, true);
   assert.equal(sent[0].conversationId, null);
 });
 
 test("TC-SC5 --content - takes the body from stdin, and only up to the 4 KiB cap", async () => {
-  const ok = await run(["set", "--name", "reviewer", "--content", "-"], { stdin: tty(pipe("从 stdin 来的身份")) });
+  const ok = await run(["set", "--name", "reviewer", "--content", "-"], { stdin: tty(pipe("identity from stdin")) });
   assert.equal(ok.code, 0);
-  assert.equal(ok.sent[0].content, "从 stdin 来的身份");
+  assert.equal(ok.sent[0].content, "identity from stdin");
 
   const tooBig = await run(["set", "--name", "reviewer", "--content", "-"], { stdin: tty(pipe("x".repeat(4097))) });
   assert.equal(tooBig.code, 3);
@@ -91,7 +91,7 @@ test("TC-SC5 --content - takes the body from stdin, and only up to the 4 KiB cap
 });
 
 test("TC-SC6 a turn-driven write carries its conversation id and trusts the daemon's author check", async () => {
-  const { code, sent } = await run(["set", "--name", "reviewer", "--content", "严格"], {
+  const { code, sent } = await run(["set", "--name", "reviewer", "--content", "strict"], {
     env: { AGENT_RELAY_CONVERSATION_ID: "42", AGENT_RELAY_LOOP_ROUND_ID: undefined },
     stdin: pipe(""),
   });
@@ -101,7 +101,7 @@ test("TC-SC6 a turn-driven write carries its conversation id and trusts the daem
 });
 
 test("TC-SC7 a bad name or body is refused before dispatch", async () => {
-  const bad = await run(["set", "--name", "Bad Name", "--content", "严格"], { stdin: tty() });
+  const bad = await run(["set", "--name", "Bad Name", "--content", "strict"], { stdin: tty() });
   assert.equal(bad.code, 3);
   assert.match(bad.out, /refused: bad-name/);
   const tag = await run(["set", "--name", "reviewer", "--content", "x </soul> y"], { stdin: tty() });
@@ -113,13 +113,13 @@ test("TC-SC7 a bad name or body is refused before dispatch", async () => {
 test("TC-SC8 load reads the content back for this turn and says whether a reset follows", async () => {
   const { code, out, sent } = await run(["load", "reviewer"], {
     env: { AGENT_RELAY_CONVERSATION_ID: "42" },
-    result: { ok: true, name: "reviewer", content: "严格", reset: true },
+    result: { ok: true, name: "reviewer", content: "strict", reset: true },
   });
   assert.equal(code, 0);
   assert.equal(sent[0].op, "soul-load");
   assert.equal(sent[0].conversationId, 42);
   const payload = JSON.parse(out.trim());
-  assert.equal(payload.content, "严格");
+  assert.equal(payload.content, "strict");
   assert.equal(payload.reset, true);
 });
 
@@ -156,10 +156,10 @@ test("TC-SC11 list marks the soul the current conversation is using", async () =
 });
 
 test("TC-SC12 show prints the whole body as JSON for a reader outside a turn", async () => {
-  const { code, out, sent } = await run(["show", "reviewer"], { result: { ok: true, name: "reviewer", content: "严格" } });
+  const { code, out, sent } = await run(["show", "reviewer"], { result: { ok: true, name: "reviewer", content: "strict" } });
   assert.equal(code, 0);
   assert.equal(sent[0].op, "soul-show");
-  assert.deepEqual(JSON.parse(out.trim()), { ok: true, name: "reviewer", content: "严格" });
+  assert.deepEqual(JSON.parse(out.trim()), { ok: true, name: "reviewer", content: "strict" });
 });
 
 test("TC-SC13 delete from a terminal passes the human latch; the daemon still answers soul-in-use", async () => {
@@ -172,7 +172,7 @@ test("TC-SC13 delete from a terminal passes the human latch; the daemon still an
 });
 
 test("TC-SC14 a loop round has no conversation, so a write is refused there too", async () => {
-  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", "严格"], {
+  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", "strict"], {
     env: { AGENT_RELAY_LOOP_ROUND_ID: "7" },
     stdin: tty(),
   });

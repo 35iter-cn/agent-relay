@@ -96,7 +96,7 @@ const core = createCore({
   adapter,
   config,
   deps: {
-    workerFactory: e2eWorker({ answer: "答案正文" }),
+    workerFactory: e2eWorker({ answer: "answer body" }),
     deliveryRetryMs: 0,
     now: () => clock.now,
     log: (level, ...parts) => {
@@ -150,7 +150,7 @@ await tick(600);
 const failedJob = jobFor(KEY);
 check(
   "E-4 a permanent failure ends failed, keeps the answer and says why",
-  failedJob?.status === "failed" && failedJob?.error === "reply-failed" && failedJob?.answer === "答案正文" && String(failedJob?.deliveryError).includes("invalid_thread_ts"),
+  failedJob?.status === "failed" && failedJob?.error === "reply-failed" && failedJob?.answer === "answer body" && String(failedJob?.deliveryError).includes("invalid_thread_ts"),
   JSON.stringify({ status: failedJob?.status, error: failedJob?.error, deliveryError: failedJob?.deliveryError }),
 );
 
@@ -189,7 +189,7 @@ await tick(600);
 const queued = jobFor(KEY);
 check(
   "E-7 a retryable outage leaves the job in the retry queue with a due time",
-  queued?.status === "retrying" && Boolean(queued?.deliveryRetryAt) && queued?.answer === "答案正文",
+  queued?.status === "retrying" && Boolean(queued?.deliveryRetryAt) && queued?.answer === "answer body",
   JSON.stringify({ status: queued?.status, at: queued?.deliveryRetryAt }),
 );
 
@@ -219,7 +219,7 @@ const gaveUp = jobFor(KEY);
 const told = readReplies().filter((item) => String(item.text).startsWith("E4001:")).slice(toldBefore);
 check(
   "E-9 past the five-minute window the job fails and says E4001 once",
-  gaveUp?.status === "failed" && gaveUp?.error === "reply-failed" && gaveUp?.code === "E4001" && told.length === 1 && told[0].text.includes("有内容没有送达"),
+  gaveUp?.status === "failed" && gaveUp?.error === "reply-failed" && gaveUp?.code === "E4001" && told.length === 1 && told[0].text.includes("Content undelivered"),
   JSON.stringify({ status: gaveUp?.status, error: gaveUp?.error, code: gaveUp?.code, told: told.length }),
 );
 

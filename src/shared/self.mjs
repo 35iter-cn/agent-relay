@@ -2,13 +2,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * cli.mjs 的自身路径，钉在本模块（src/shared/）的位置上：checkout 里跑、包里跑、
- * 被软链调用，拿到的都是同一份可执行文件。不读 `process.argv[1]`——那是被调用的
- * 路径，worktree 的 daemon 会因此把 worker 指到别的检出上。
+ * The path to cli.mjs itself, pinned to this module's location (src/shared/): checkout runs,
+ * package runs, and symlinked invocations all resolve to the same executable. Do not read
+ * `process.argv[1]` — the invoked path; a worktree daemon would point its worker at another checkout.
  */
 const CLI_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "cli.mjs");
 
-/** 起这个程序要的 argv 前缀：运行时 + cli.mjs 的自身路径。 */
+/** The argv prefix needed to launch this program: the runtime + cli.mjs's own path. */
 export function selfCommand({ execPath = process.execPath, cliPath = CLI_PATH } = {}) {
   return [execPath, cliPath];
 }

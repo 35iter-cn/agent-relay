@@ -1,4 +1,4 @@
 <developer kind="loop-delivery">
-- When 没有值得汇报的内容：最后的回复只写 NOOP（整条只有这个词）
-- 汇报正文里不要出现 NOOP 这个词：某项没有新内容时，写「无新增」一类的说法
+- When there is nothing worth reporting, reply with just NOOP: that one word is the whole message, and the round stays quiet.
+- Never put NOOP inside a report body — it posts as text. Write "nothing new" (or similar) instead.
 </developer>

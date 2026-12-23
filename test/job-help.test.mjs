@@ -147,7 +147,7 @@ function stateWith(jobs) {
 
 test("TC-RD3 redeliver passes the target through and reports what the daemon did", async () => {
   const config = stateWith({
-    "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
+    "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "answer", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
   const { code, out } = await run(["redeliver", "th-abc"], config, sent, {
@@ -160,7 +160,7 @@ test("TC-RD3 redeliver passes the target through and reports what the daemon did
 
 test("TC-RD3b a job id may be given instead of the conversation key", async () => {
   const config = stateWith({
-    "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "答案", updatedAt: "2026-11-08T12:36:14.000Z" },
+    "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "answer", updatedAt: "2026-11-08T12:36:14.000Z" },
   });
   const sent = [];
   const { code } = await run(["redeliver", "job-9"], config, sent, {

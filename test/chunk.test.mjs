@@ -39,9 +39,9 @@ test("carriage returns stay with their line", () => {
 });
 
 test("cjk and emoji count as single characters", () => {
-  const text = "汉".repeat(5) + "🙂".repeat(5);
+  const text = "한".repeat(5) + "🙂".repeat(5);
   const chunks = chunkText(text, 5);
-  assert.deepEqual(chunks, ["汉".repeat(5), "🙂".repeat(5)]);
+  assert.deepEqual(chunks, ["한".repeat(5), "🙂".repeat(5)]);
 });
 
 test("every chunk respects the limit", () => {

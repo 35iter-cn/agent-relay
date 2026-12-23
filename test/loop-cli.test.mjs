@@ -23,14 +23,14 @@ function makeConfig() {
   };
 }
 
-function promptFileFor(config, id, text = "看 CI\n") {
+function promptFileFor(config, id, text = "check CI\n") {
   const file = join(config.configDir, "prompts", "loops", id, "prompt.md");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
   return file;
 }
 
-// 库是真相：loop-list 由 daemon 回答。这个桩就是那个 daemon，seed 换它的内容。
+// The DB is the truth: loop-list is answered by the daemon. This stub is that daemon; seed replaces its content.
 const DAEMON = new WeakMap();
 function seed(config, loops) {
   DAEMON.set(config, loops);
@@ -40,7 +40,7 @@ function seed(config, loops) {
 function loopOf(overrides = {}) {
   return {
     id: "loop-slack-1",
-    prompt: "看 CI",
+    prompt: "check CI",
     cron: "*/30 * * * *",
     state: "armed",
     createdAt: new Date(Date.now() - 3_600_000).toISOString(),
@@ -65,7 +65,7 @@ async function run(argv, config, sent = [], env = {}, daemon = {}) {
   process.stderr.write = write;
   process.exitCode = 0;
   const dispatch = async (cfg, command) => {
-    // 读路径会先问一次 loop-list；它不是被测试的动作，不记账
+    // The  once first; it's not the action under test, so it isn't counted
     if (command?.op !== "loop-list") sent.push({ command });
     if (daemon.answer) return daemon.answer(command);
     if (command?.op === "loop-list") return { delivered: true, result: { ok: true, loops: DAEMON.get(config) ?? {} } };
@@ -172,14 +172,14 @@ test("TC-LC5 list sorts by id, marks overdue loops and hides a leftover deleted 
 test("TC-LC6 log and show-run read the round history, and show prints the definition", async () => {
   const config = makeConfig();
   seed(config, { "loop-slack-1": loopOf({ lastRound: 2, lastOutcome: "ok", lastRunId: "loop-slack-1-r2", failStreak: 1 }) });
-  appendRound(config.loopHistoryDir, "loop-slack-1", { runId: "loop-slack-1-r1", at: "2026-11-06T00:00:00.000Z", trigger: "tick", outcome: "ok", messageId: "m1", output: "第一轮" });
-  appendRound(config.loopHistoryDir, "loop-slack-1", { runId: "loop-slack-1-r2", at: "2026-11-06T00:30:00.000Z", trigger: "manual", outcome: "failed", error: "no-message-id", messageId: null, output: "第二轮" });
+  appendRound(config.loopHistoryDir, "loop-slack-1", { runId: "loop-slack-1-r1", at: "2026-11-06T00:00:00.000Z", trigger: "tick", outcome: "ok", messageId: "m1", output: "first round" });
+  appendRound(config.loopHistoryDir, "loop-slack-1", { runId: "loop-slack-1-r2", at: "2026-11-06T00:30:00.000Z", trigger: "manual", outcome: "failed", error: "no-message-id", messageId: null, output: "second round" });
   const logged = await run(["log", "loop-slack-1"], config);
   assert.equal(logged.code, 0);
   assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\tno-message-id/);
   assert.ok(logged.out.indexOf("loop-slack-1-r2") < logged.out.indexOf("loop-slack-1-r1"));
   const shown = await run(["show-run", "loop-slack-1-r1"], config);
-  assert.match(shown.out, /第一轮/);
+  assert.match(shown.out, /first round/);
   const missingRun = await run(["show-run", "loop-slack-1-r9"], config);
   assert.equal(missingRun.code, 3);
   const definition = await run(["show", "loop-slack-1"], config);
@@ -253,7 +253,7 @@ test("TC-LC9 --slug names the loop and the prompt is whatever sits at the id's d
   assert.equal(empty.code, 3);
   assert.match(empty.out, /refused: empty-prompt/);
 
-  writeFileSync(file, "看 CI\n");
+  writeFileSync(file, "check CI\n");
   const created = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "intake"], config, sent);
   assert.equal(created.code, 0);
   assert.equal(sent.at(-1).command.id, "intake-slack");
@@ -274,7 +274,7 @@ test("TC-LC11 the old prompt flags are refused on create and update, and a slug 
   assert.equal(noSlug.code, 3);
   assert.match(noSlug.out, /refused: slug-required/);
 
-  for (const extra of [["--prompt-file", file], ["--prompt", "看 CI"], ["--prompt", "看 CI", "--allow-inline"]]) {
+  for (const extra of [["--prompt-file", file], ["--prompt", "check CI"], ["--prompt", "check CI", "--allow-inline"]]) {
     const created = await run(["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "watch", ...extra], config, sent);
     assert.equal(created.code, 3, extra.join(" "));
     assert.match(created.out, /refused: prompt-flag-removed/);
@@ -292,7 +292,7 @@ test("TC-LC12 doctor reports shape drift without writing anything", async () => 
   seed(config, {
     "intake-slack": loopOf({ id: "intake-slack", prompt: "", promptFile: canonical }),
     "loop-slack-3": loopOf({ id: "loop-slack-3", prompt: "", promptFile: null }),
-    "old-inline": loopOf({ id: "old-inline", prompt: "老规则", promptFile: null }),
+    "old-inline": loopOf({ id: "old-inline", prompt: "old rules", promptFile: null }),
     "gone-slack": loopOf({ id: "gone-slack", prompt: "" }),
     "moved-slack": loopOf({ id: "moved-slack", prompt: "", promptFile: join(config.configDir, "elsewhere", "prompt.md") }),
   });
@@ -330,19 +330,19 @@ test("TC-LC13 --title rides along on create and update, and an oversized one is 
   promptFileFor(config, "digest-slack");
   const sent = [];
 
-  const created = await run(["create", "--bot", "pi", "--cron", "0 8 * * *", "--slug", "digest", "--title", "每日简报"], config, sent);
+  const created = await run(["create", "--bot", "pi", "--cron", "0 8 * * *", "--slug", "digest", "--title", "daily briefing"], config, sent);
   assert.equal(created.code, 0);
-  assert.equal(sent.at(-1).command.title, "每日简报");
+  assert.equal(sent.at(-1).command.title, "daily briefing");
 
-  const renamed = await run(["update", "daily-briefing-slack", "--title", "早报"], config, sent);
+  const renamed = await run(["update", "daily-briefing-slack", "--title", "morning brief"], config, sent);
   assert.equal(renamed.code, 0);
-  assert.equal(sent.at(-1).command.title, "早报");
+  assert.equal(sent.at(-1).command.title, "morning brief");
 
   const cleared = await run(["update", "daily-briefing-slack", "--title", ""], config, sent);
   assert.equal(cleared.code, 0);
   assert.equal(sent.at(-1).command.title, "", "an empty flag clears the title so the id takes over");
 
-  const tooLong = await run(["update", "daily-briefing-slack", "--title", "日".repeat(27)], config, sent);
+  const tooLong = await run(["update", "daily-briefing-slack", "--title", "x".repeat(81)], config, sent);
   assert.equal(tooLong.code, 3);
   assert.match(tooLong.out, /refused: title-too-long/);
   assert.equal(sent.at(-1).command.title, "", "a refused title is never dispatched");

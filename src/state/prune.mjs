@@ -49,8 +49,8 @@ export function pruneState(state, nowMs = Date.now(), { jobRetentionMs = JOB_RET
 }
 
 /**
- * SQLite 版本：三步，和 pruneState 的语义一致——先删超龄终态，再压到 2000 条，
- * 最后收「job 已删、也没有排程指着」的孤儿轮次。返回删除的 job 数。
+ * SQLite version: three steps, same semantics as pruneState — delete terminal jobs past
+ * retention, trim down to 2000, then reap orphan rounds whose job is gone and no schedule points at them. Returns the deleted job count.
  */
 export function pruneStateDb(db, nowMs = Date.now(), { jobRetentionMs = JOB_RETENTION_MS, maxJobs = MAX_JOBS } = {}) {
   const cutoff = nowMs - jobRetentionMs;

@@ -39,8 +39,8 @@ test("TC-DB17 ensureConversation keeps one row per (thread, bot) and carries the
 
   assert.equal(setAgentSession(db, pi, "ses-a"), true);
   assert.equal(conversationFor(db, "1796633842.660939", "pi").agent_session_id, "ses-a");
-  assert.equal(conversationFor(db, "1796633842.660939", "opencode").agent_session_id, null, "另一个 bot 不受影响");
-  assert.equal(setAgentSession(db, pi, null), true, "清空句柄也是允许的");
+  assert.equal(conversationFor(db, "1796633842.660939", "opencode").agent_session_id, null, "the other bot is unaffected");
+  assert.equal(setAgentSession(db, pi, null), true, "clearing the handle is also allowed");
 });
 
 test("TC-DB18 touchThread only moves the clock forward", () => {
@@ -54,12 +54,12 @@ test("TC-DB18 touchThread only moves the clock forward", () => {
 
 test("TC-DB20 a notice reply records the thread origin as notice", () => {
   const db = fresh();
-  const job = { key: "slack-1796285886281549-pi", createdAt: new Date(now).toISOString(), inbound: { channel: "C0", rootText: "通知正文" } };
+  const job = { key: "slack-1796285886281549-pi", createdAt: new Date(now).toISOString(), inbound: { channel: "C0", rootText: "notice body" } };
   rememberConversation(db, job, { origin: "notice" });
   const row = db.query("SELECT origin, root_text FROM threads").get();
   assert.equal(row.origin, "notice");
-  assert.equal(row.root_text, "通知正文");
-  // 第二次以 user 身份命中同一 thread 也不改写来源
+  assert.equal(row.root_text, "notice body");
+  // The second time hitting the same thread as a user also doesn't rewrite the origin
   rememberConversation(db, job, { origin: "user" });
   assert.equal(db.query("SELECT origin FROM threads").get().origin, "notice");
 });
@@ -84,18 +84,18 @@ test("TC-DB21 saveJob writes the row and updates it in place", () => {
   assert.equal(row.mentioned, '["grok"]');
 
   job.status = "done";
-  job.answer = "回答";
+  job.answer = "reply";
   job.updatedAt = new Date(now + 5000).toISOString();
   saveJob(db, job, { conversationId: cid });
   row = db.query("SELECT * FROM jobs WHERE id = 7").get();
   assert.equal(row.status, "done");
-  assert.equal(row.answer, "回答");
+  assert.equal(row.answer, "reply");
   assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1, "upsert, not a second row");
 });
 
 test("TC-DB23 saveJob keeps an existing conversation when the update omits it, and reads ntc-/key fields", () => {
   const db = fresh();
-  const tid = ensureThread(db, { threadTs: "1796285886.281549", channel: "C0", rootText: "通知", at: now });
+  const tid = ensureThread(db, { threadTs: "1796285886.281549", channel: "C0", rootText: "notice", at: now });
   const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
   const job = {
     id: "job-9",
@@ -105,15 +105,15 @@ test("TC-DB23 saveJob keeps an existing conversation when the update omits it, a
     createdAt: new Date(now).toISOString(),
     updatedAt: new Date(now).toISOString(),
     noticeId: "ntc-12",
-    inbound: { text: "回通知", rootText: "通知", dedupeId: "d9", channel: "C0" },
+    inbound: { text: "reply to the notice", rootText: "notice", dedupeId: "d9", channel: "C0" },
   };
   saveJob(db, job, { conversationId: cid });
   let row = db.query("SELECT * FROM jobs WHERE id = 9").get();
   assert.equal(row.conversation_id, cid);
-  assert.equal(row.notice_id, 12, "ntc-12 落成整数 12");
-  assert.equal(row.bot_id, "pi", "bot 从 key 后缀补上");
+  assert.equal(row.notice_id, 12, "ntc-12 lands as the integer 12");
+  assert.equal(row.bot_id, "pi", "the bot is filled in from the key suffix");
 
-  // 终态写入不带 conversationId：外键必须留原值，否则 CHECK 会炸
+  // The terminal-state write doesn't carry conversationId: the foreign key must keep its original value, otherwise the CHECK blows up
   job.status = "done";
   job.answer = "ok";
   saveJob(db, job);
@@ -138,7 +138,7 @@ test("TC-DB25 the in-flight statuses are rows too", () => {
   for (const status of ["retrying", "answered"]) {
     job.status = status;
     saveJob(db, job);
-    assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, status, `${status} 是内核真实状态，也要落库`);
+    assert.equal(db.query("SELECT status FROM jobs WHERE id = 11").get().status, status, `${status} is a real kernel state and must be stored too`);
   }
   job.status = "failed";
   saveJob(db, job);
@@ -167,8 +167,8 @@ test("TC-DB34 setRoundAgentSession updates only that round's harness handle", ()
   const b = rememberRound(db, { loopId: "intake-slack", round: 2, startedAt: now });
   assert.equal(setRoundAgentSession(db, a, "ses-round-1"), true);
   assert.equal(db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(a).agent_session_id, "ses-round-1");
-  assert.equal(db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(b).agent_session_id, null, "另一轮不受影响");
-  assert.equal(setRoundAgentSession(db, a, null), true, "清空句柄也是允许的");
+  assert.equal(db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(b).agent_session_id, null, "the other round is unaffected");
+  assert.equal(setRoundAgentSession(db, a, null), true, "clearing the handle is also allowed");
 });
 
 test("TC-DB27 ensureLoop provides the parent row a round needs, without overwriting", () => {
@@ -177,9 +177,9 @@ test("TC-DB27 ensureLoop provides the parent row a round needs, without overwrit
   assert.equal(ensureLoop(db, loop, now), "intake-slack");
   assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake");
   assert.equal(ensureLoop(db, { ...loop, title: "changed" }, now), "intake-slack");
-  assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake", "已有的行不覆盖");
+  assert.equal(db.query("SELECT title FROM loops WHERE id = 'intake-slack'").get().title, "intake", "don't overwrite an existing row");
   const round = rememberRound(db, { loopId: "intake-slack", round: 1, jobId: null, startedAt: now });
-  assert.ok(round, "父行补上之后 round 才插得进去");
+  assert.ok(round, "the round can only be inserted after the parent row is filled in");
 });
 
 test("TC-DB28 a follow-up without a conversation lands on its target round, and the loop counter advances", () => {
@@ -188,7 +188,7 @@ test("TC-DB28 a follow-up without a conversation lands on its target round, and 
   const loopJob = { id: "job-31", kind: "loop", status: "running", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "r", rootText: "r", dedupeId: "r1" } };
   saveJob(db, loopJob);
   const round = rememberRound(db, { loopId: "intake-slack", round: 2, jobId: "job-31", startedAt: now });
-  const followUp = { id: "job-32", kind: "scheduled", status: "queued", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "后续", rootText: "r", dedupeId: "f1", name: "follow-1" } };
+  const followUp = { id: "job-32", kind: "scheduled", status: "queued", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), inbound: { text: "follow-up", rootText: "r", dedupeId: "f1", name: "follow-1" } };
   saveJob(db, followUp, { targetRoundId: round });
   const row = db.query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = 32").get();
   assert.equal(row.conversation_id, null);
@@ -196,13 +196,13 @@ test("TC-DB28 a follow-up without a conversation lands on its target round, and 
 
   touchLoop(db, { loopId: "intake-slack", round: 2, runId: "intake-slack-r2", at: now });
   const loopRow = db.query("SELECT last_round, last_run_id FROM loops WHERE id = 'intake-slack'").get();
-  assert.equal(loopRow.last_round, 2, "ensureLoop 之后每轮都要推进计数");
+  assert.equal(loopRow.last_round, 2, "every round after ensureLoop must advance the count");
   assert.equal(loopRow.last_run_id, "intake-slack-r2");
 });
 
 test("TC-DB38 saveJob persists inbound attachments and load reads them back", () => {
   const db = fresh();
-  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "看图", at: now });
+  const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", rootText: "look at the image", at: now });
   const cid = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
   const job = {
     id: "job-37",
@@ -211,7 +211,7 @@ test("TC-DB38 saveJob persists inbound attachments and load reads them back", ()
     createdAt: new Date(now).toISOString(),
     updatedAt: new Date(now).toISOString(),
     inbound: {
-      text: "看图", rootText: "看图", dedupeId: "pi:37", channel: "C0", thread: "1796633842.660939", botId: "pi",
+      text: "look at the image", rootText: "look at the image", dedupeId: "pi:37", channel: "C0", thread: "1796633842.660939", botId: "pi",
       attachments: [
         { kind: "image", path: "/tmp/uploads/a.png", name: "a.png", mime: "image/png" },
         { kind: "file", path: "/tmp/uploads/b.pdf", name: "b.pdf", mime: "application/pdf" },
@@ -227,7 +227,7 @@ test("TC-DB38 saveJob persists inbound attachments and load reads them back", ()
   assert.equal(rows[1].kind, "file");
   assert.equal(rows[1].name, "b.pdf");
 
-  // 读回：重启重建 job，附件还在。mime 不落库，kind 与路径足够重建。
+  // Read back: restart rebuilds the job, attachments remain. mime isn't stored; kind and path are enough to rebuild.
   const state = loadState(db);
   const restored = state.jobs["job-37"];
   assert.deepEqual(restored.inbound.attachments.map((a) => ({ kind: a.kind, path: a.path, name: a.name })), [
@@ -235,7 +235,7 @@ test("TC-DB38 saveJob persists inbound attachments and load reads them back", ()
     { kind: "file", path: "/tmp/uploads/b.pdf", name: "b.pdf" },
   ]);
 
-  // 再存一次不会多出重复行。
+  // Storing again doesn't produce duplicate rows.
   saveJob(db, job, { conversationId: cid });
   assert.equal(db.query("SELECT count(*) c FROM job_attachments WHERE job_id = 37").get().c, 2);
 });

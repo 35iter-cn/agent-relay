@@ -1,11 +1,12 @@
 /**
- * souls 表的读写。身份库是全局的；会话只在自己那一行上记住正在用哪一个
- * （`conversations.soul_id`）以及下一轮要不要先换会话（`conversations.reset_pending`）。
+ * Reads and writes for the souls table. The soul library is global; a conversation only remembers
+ * on its own row which one it is using (`conversations.soul_id`) and whether the next round must
+ * swap the session first (`conversations.reset_pending`).
  *
- * 冷启动的标记不属于 soul：换身份、改了身份正文、`conversation reload` 置的都是同一列，
- * 所以这里的读写函数不叫 soulReset。
+ * The cold-start flag does not belong to souls: changing identity, editing an identity's content,
+ * and `conversation reload` all set the same column, so these functions are not named soulReset.
  *
- * 这里没有「整份状态」：每个函数回答一行，调用方拿到的是表的形状。
+ * There is no "whole state" here: every function answers with one row, and the caller gets the table's shape.
  */
 
 export function listSouls(db) {
@@ -23,13 +24,13 @@ export function soulById(db, id) {
 }
 
 /**
- * 同名就是更新：id 与 created_by 不动，只换 content 和 updated_at。
+ * Same name means update: id and created_by stay put, only content and updated_at change.
  * @returns {{ id: number, created: boolean }}
  */
 export function upsertSoul(db, { name, content, createdBy = null, at = Date.now() } = {}) {
   const existing = soulByName(db, name);
   if (existing) {
-    // 同样的正文不算一次修改：不必为它重开会话。
+    // The same body is not a change: no need to reopen the session for it.
     if (existing.content === String(content)) return { id: existing.id, created: false, changed: false };
     db.query("UPDATE souls SET content = ?, updated_at = ? WHERE id = ?").run(String(content), Number(at), existing.id);
     return { id: existing.id, created: false, changed: true };
@@ -40,12 +41,12 @@ export function upsertSoul(db, { name, content, createdBy = null, at = Date.now(
   return { id: Number(row.lastInsertRowid), created: true, changed: true };
 }
 
-/** @returns {boolean} 删掉了才 true；不存在的名字由调用方先查。 */
+/** @returns {boolean} true only when a row was deleted; a missing name is checked by the caller first. */
 export function deleteSoul(db, id) {
   return db.query("DELETE FROM souls WHERE id = ?").run(Number(id)).changes === 1;
 }
 
-/** 正在用这个 soul 的会话；delete 与 set 都靠它判断影响面。 */
+/** Conversations currently using this soul; delete and set both rely on it to gauge the impact. */
 export function conversationsUsingSoul(db, soulId) {
   return db
     .query(`SELECT c.id, c.bot_id, t.thread_ts
@@ -54,7 +55,7 @@ export function conversationsUsingSoul(db, soulId) {
     .all(Number(soulId));
 }
 
-/** 当前会话的身份；没加载或行不存在都回答 null。 */
+/** The conversation's current identity; null whether nothing is loaded or the row is missing. */
 export function soulForConversation(db, conversationId) {
   return (
     db
@@ -68,7 +69,7 @@ export function conversationSoulId(db, conversationId) {
   return db.query("SELECT soul_id FROM conversations WHERE id = ?").get(Number(conversationId))?.soul_id ?? null;
 }
 
-/** 换身份：绑上新的，并让下一轮先换掉 harness 会话。 */
+/** Change identity: bind the new one and make the next round swap the harness session first. */
 export function setConversationSoul(db, conversationId, soulId) {
   return (
     db
@@ -81,17 +82,17 @@ export function conversationNeedsReset(db, conversationId) {
   return Boolean(db.query("SELECT 1 FROM conversations WHERE id = ? AND reset_pending = 1").get(Number(conversationId)));
 }
 
-/** 让下一轮冷启动。谁置的都一样：换身份、改身份正文、`conversation reload`。 */
+/** Make the next round cold-start. Whoever sets it is the same: identity change, edited identity content, `conversation reload`. */
 export function requestConversationReset(db, conversationId) {
   return db.query("UPDATE conversations SET reset_pending = 1 WHERE id = ?").run(Number(conversationId)).changes === 1;
 }
 
-/** 重置做完了：同一个事务里已经清掉 session id，这里只放倒标记。 */
+/** The reset is done: the session id was already cleared in the same transaction; here we only drop the flag. */
 export function clearResetPending(db, conversationId) {
   db.query("UPDATE conversations SET reset_pending = 0 WHERE id = ?").run(Number(conversationId));
 }
 
-/** content 改了，正在用它的会话下一轮都得重开（身份变了，旧上下文作废）。 */
+/** When content changes, every conversation using it must reopen next round (the identity changed; old context is void). */
 export function markSoulChanged(db, soulId) {
   const ids = conversationsUsingSoul(db, soulId).map((row) => row.id);
   if (!ids.length) return [];

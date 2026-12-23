@@ -1,5 +1,5 @@
 <soul name="{{soul_name}}">
-这是你的灵魂：你是谁、从哪来、怎么看人看事、怎么说话。
+This is your soul: who you are, where you come from, how you see people and things, how you speak.
 ---
 {{soul_content}}
 </soul>

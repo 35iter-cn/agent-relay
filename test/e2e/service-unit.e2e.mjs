@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// 触发器是这台机器认的文本，不是我们自说自话的字符串：把生成的 unit 交给系统的
-// 解析器，能过才算写对了。装好的触发器没人验证过，正是「装完起不来」的来源。
+// The trigger is text this machine recognizes, not a string we talk to ourselves: hand the generated unit to the system's
+// parser; only if it passes is it written correctly. An installed trigger nobody verified is exactly the source of "installs but won't start".
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";

@@ -205,7 +205,7 @@ test("TC-RS5 a request that never finds an idle platform expires and restarts no
   clock.now += 61 * 60_000;
   assert.equal(await core.checkRestart(), "expired");
   assert.equal(core.state.restart.status, "expired");
-  assert.match(noticeText(notices), /^E6001:.* 重启失败$/m);
+  assert.match(noticeText(notices), /^E6001:.* Restart failed$/m);
   assert.ok(notices.some((item) => item.group === "system"), "expiry goes to the system group");
   assert.equal(spawned.length, 0);
 });
@@ -259,7 +259,7 @@ test("TC-RS9b a service restart closes the slot and posts N1002 when boot id is 
   assert.equal(await core.onReady(), false, "no boot notice: the boot id did not change");
   assert.equal(core.state.restart.status, "done");
   assert.equal(logEvents().filter((event) => event.event === "restart-done").length, 1);
-  assert.match(noticeText(notices), /^N1002:.* relay 已重启$/m);
+  assert.match(noticeText(notices), /^N1002:.* Relay restarted$/m);
   assert.ok(notices.some((item) => item.group === "system" && /request 1/.test(item.text ?? "") && /reason deploy/.test(item.text ?? "")));
   assert.doesNotMatch(noticeText(notices), /N1001/);
 });
@@ -269,8 +269,8 @@ test("TC-RS9 the boot notice and N1002 both fire when a requested restart lands 
   await send({ op: "restart", waitMs: 3_600_000 });
   await core.checkRestart();
   assert.equal(await core.onReady(), true);
-  assert.match(noticeText(notices), /^N1002:.* relay 已重启$/m);
-  assert.match(noticeText(notices), /^N1001:.* relay 已启动$/m);
+  assert.match(noticeText(notices), /^N1002:.* Relay restarted$/m);
+  assert.match(noticeText(notices), /^N1001:.* Relay started$/m);
   assert.equal(core.state.restart.status, "done");
 });
 
@@ -390,21 +390,21 @@ test("TC-RS14b status renders every slot the daemon can hold, and says when ther
   assert.match(refused.err, /refused: failed/);
 });
 
-test("TC-RS15 a requested restart posts N1002 then N1001 on a new boot, both system and Chinese", async () => {
+test("TC-RS15 a requested restart posts N1002 then N1001 on a new boot, both in the system group and in English", async () => {
   const { core, notices, send } = harness();
   await send({ op: "restart", waitMs: 3_600_000 });
   await core.checkRestart();
   await core.onReady();
   const rows = notices.filter((item) => item.key === "notice");
   assert.equal(rows.length, 2, "restart-complete then boot");
-  assert.match(rows[0].text, /^N1002:.* relay 已重启/m);
-  assert.match(rows[1].text, /^N1001:.* relay 已启动/m);
+  assert.match(rows[0].text, /^N1002:.* Relay restarted/m);
+  assert.match(rows[1].text, /^N1001:.* Relay started/m);
   for (const row of rows) assert.equal(row.group, "system");
-  for (const row of rows) assert.match(row.text, /[\u4e00-\u9fff]/);
+  for (const row of rows) assert.doesNotMatch(row.text, /[\u4e00-\u9fff]/);
 
   const templates = readdirSync(join(PROMPTS, "messages")).filter((name) => name.startsWith("restart-"));
   assert.deepEqual(templates, [], "restart expiry and failure are codes now, not templates");
-  assert.match(readFileSync(join(PROMPTS, "messages", "restart.md"), "utf8"), /刚才被重启打断了/, "the resume prompt is the only message template left");
+  assert.match(readFileSync(join(PROMPTS, "messages", "restart.md"), "utf8"), /interrupted by a restart/, "the resume prompt is the only message template left");
 });
 
 test("TC-RS16 the help says the command returns before the restart happens", () => {

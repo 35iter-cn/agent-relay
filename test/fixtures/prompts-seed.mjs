@@ -9,12 +9,9 @@ export function seedPromptTree(promptsDir, {
   conversation = "CONVERSATION",
   notice = "NOTICE id={{notice_id}} user={{text}}",
   loopDelivery = "LOOP-DELIVERY NOOP",
-  relayLoop = "RELAY-LOOP {{loop_label}} r={{loop_round}}",
-  relayTask = "<relay_task kind=\"{{task_kind}}\">\n{{task_body}}\n</relay_task>",
-  scheduled = "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
-  loopPromptBody = null,
+  scheduled = "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
   soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
-  steer = "<relay_note kind=\"steer\">\nSTEER-NOTE text={{text}}\n</relay_note>",
+  steer = "<developer kind=\"steer\">\nSTEER-NOTE text={{text}}\n</developer>",
 } = {}) {
   mkdirSync(promptsDir, { recursive: true });
   writeFileSync(join(promptsDir, "message.md"), message);
@@ -23,11 +20,7 @@ export function seedPromptTree(promptsDir, {
   writeFileSync(join(promptsDir, "developer-conversation.md"), `<developer kind="conversation">\n${conversation}\n</developer>`);
   writeFileSync(join(promptsDir, "developer-notice.md"), `<developer kind="notice">\n${notice}\n</developer>`);
   writeFileSync(join(promptsDir, "developer-loop-delivery.md"), `<developer kind="loop-delivery">\n${loopDelivery}\n</developer>`);
-  writeFileSync(join(promptsDir, "relay-loop.md"), `<relay_loop>\n${relayLoop}\n</relay_loop>`);
-  // Prefer an explicit loop body fixture when tests assert on LOOP {{loop_prompt}}.
-  writeFileSync(join(promptsDir, "relay-task.md"), loopPromptBody
-    ? `<relay_task kind="{{task_kind}}">\n${loopPromptBody}\n</relay_task>`
-    : relayTask);
+  writeFileSync(join(promptsDir, "relay-loop.md"), "<message>\nloop: {{loop_label}}\nround: {{loop_round}}\nlast: {{loop_last}}\nprompt: {{loop_prompt_file}}\n</message>");
   writeFileSync(join(promptsDir, "scheduled.md"), scheduled);
   writeFileSync(join(promptsDir, "soul.md"), soul);
   mkdirSync(join(promptsDir, "messages"), { recursive: true });

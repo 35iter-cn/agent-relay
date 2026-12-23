@@ -29,7 +29,7 @@ function fakeAcpChild() {
             `${JSON.stringify({
               jsonrpc: "2.0",
               method: "session/update",
-              params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "你好来自 claude" } } },
+              params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello from claude" } } },
             })}\n`,
           );
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);

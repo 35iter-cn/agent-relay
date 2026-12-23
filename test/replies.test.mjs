@@ -74,7 +74,7 @@ test("TC-REPLY5 no code leaks the old marker or a second time", () => {
   const sources = ["src/runtime/core.mjs", "src/cli.mjs", "src/notices/service.mjs", "src/notices/title.mjs"]
     .map((name) => readFileSync(join(ROOT, name), "utf8"))
     .join("\n");
-  assert.equal(sources.includes("[无输出]"), false);
+  assert.equal(sources.includes("[no output]"), false);
   assert.equal(sources.includes("📣📣📣"), false);
   assert.equal(sources.includes("NOTICE_TITLES"), false);
   for (const code of Object.keys(MESSAGES)) {
@@ -97,8 +97,8 @@ test("TC-REPLY7 an unknown code throws instead of posting a guess", () => {
 
 test("TC-REPLY8 the reply alias is the one renderer and N9000 takes the sender's title", () => {
   assert.equal(replyText, messageText);
-  assert.match(messageText("N9000", AT, { title: "工时" }), / 工时$/);
-  assert.match(messageText("N9000", AT), / 外部通知$/);
+  assert.match(messageText("N9000", AT, { title: "work hours" }), / work hours$/);
+  assert.match(messageText("N9000", AT), / External notice$/);
 });
 
 test("TC-REPLY9 localIso writes a numeric offset, never Z", () => {

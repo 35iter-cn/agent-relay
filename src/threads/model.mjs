@@ -83,7 +83,7 @@ export function advanceCursors(cursors, { botIds = [], through = null } = {}) {
   return next;
 }
 
-export const THREAD_READ_HINT = "thread read 读不到这条 thread（可能还没建出来、ts 不是根消息，或 bot 不在频道）；照常处理手里的消息，不要重试。";
+export const THREAD_READ_HINT = "thread read could not read this thread (it may not exist yet, the ts may not be the root message, or the bot may not be in the channel); handle the message at hand as usual, do not retry.";
 
 export function unreadableThread({ channel, thread, bot, error }) {
   return {

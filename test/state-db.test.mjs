@@ -144,7 +144,7 @@ test("TC-DB6 migration numbering ignores anything but numbered sql", () => {
 test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evicts the loop job", () => {
   const db = fresh();
   const now = Date.now();
-  // 2500 条更年轻的终态 job，把 loop job 挤出 2000 条的窗口
+  // 2500 younger terminal jobs push the loop job out of the 2000-row window
   db.exec("BEGIN");
   for (let i = 0; i < 2500; i += 1) {
     job(db, { kind: "conversation", status: "done", conversation_id: conversation(db, thread(db, `17966338${String(i).padStart(8, "0")}`)), updated_at: now - DAY, created_at: now - DAY });
@@ -154,7 +154,7 @@ test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evict
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)")
     .run(loopJob, "intake-slack", 9, "ses-9", now - 2 * DAY);
   const round = db.query("SELECT id FROM loop_rounds WHERE round = 9").get().id;
-  // 跟进还没跑：scheduled，指向这一轮
+  // The follow-up hasn't run: scheduled, pointing to this round
   const followUp = job(db, { kind: "scheduled", status: "scheduled", target_loop_round_id: round, due_at: now + 10 * DAY });
   const prune = [
     "DELETE FROM jobs WHERE status IN ('done','failed','cancelled','interrupted') AND updated_at < ?",

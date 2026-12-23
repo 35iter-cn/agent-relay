@@ -125,7 +125,7 @@ const answer = replies.map((reply) => reply.text).join("\n");
 
 check("the turn was allowed to run past any built-in cap", elapsed >= WORKER_MS, `elapsed ${elapsed}ms`);
 check("the worker's output came back intact", /worked-to-the-end/.test(answer), answer.slice(0, 200));
-check("nothing was terminated for taking too long", !/已终止|超过 \d+ 分钟/.test(answer), answer.slice(0, 200));
+check("nothing was terminated for taking too long", !/terminat|over \d+ minutes/i.test(answer), answer.slice(0, 200));
 check("the job ended delivered, not failed or cancelled", !/failed|cancelled|interrupted/.test(String(job.status)), String(job.status));
 check("no timeout-stop event was written", !events.some((event) => event.event === "timeout-stop"));
 

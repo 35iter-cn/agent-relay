@@ -229,7 +229,6 @@ agent-relay restart
 ## Documentation
 
 - [`docs/slack-bot/`](docs/slack-bot/) — create and update the Slack bot.
-- [`docs/loop-prompts.md`](docs/loop-prompts.md) — how to write a loop (Chinese).
 - [`AGENTS.md`](AGENTS.md) — for agents changing this repo: where the code lives, and how to change, test, and ship it.
 
 ## License

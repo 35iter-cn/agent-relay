@@ -40,7 +40,7 @@ test("TC-MB7c two present bots wake only the mentioned ones", () => {
 test("TC-MB7d a bare thread reply wakes only the exclusive speaker", () => {
   const owned = new Set(["pi"]);
   const targets = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "继续" },
+    { ...base, thread_ts: "1792558000.000100", text: "continue" },
     {
       bots,
       members: new Set(["pi", "grok"]),
@@ -53,7 +53,7 @@ test("TC-MB7d a bare thread reply wakes only the exclusive speaker", () => {
 test("TC-MB7g @another bot in a owned thread wakes only the mentioned bot", () => {
   const owned = new Set(["grok"]);
   const targets = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "hey <@UPI> 换你" },
+    { ...base, thread_ts: "1792558000.000100", text: "hey <@UPI> your turn" },
     {
       bots,
       members: new Set(["pi", "grok"]),
@@ -67,7 +67,7 @@ test("TC-MB7h Slack App bot_id mentions count as a wake", () => {
   assert.equal(mentionsBot({ text: "hey <@BPI>" }, bots.pi), true);
   assert.equal(mentionsBot({ text: "hey <@BPI>" }, bots.grok), false);
   const targets = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "<@BPI> 心情如何" },
+    { ...base, thread_ts: "1792558000.000100", text: "<@BPI> how are you" },
     {
       bots,
       members: new Set(["pi", "grok"]),
@@ -99,13 +99,13 @@ test("TC-MB7i bare reply after a switch follows the new exclusive speaker only",
     threadOwner: (_thread, botId) => botId === speaker,
   };
   const switched = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "<@UPI> 换你" },
+    { ...base, thread_ts: "1792558000.000100", text: "<@UPI> your turn" },
     opts,
   );
   assert.deepEqual(switched.map((t) => t.botId), ["pi"]);
   speaker = "pi";
   const bare = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "那继续" },
+    { ...base, thread_ts: "1792558000.000100", text: "then continue" },
     opts,
   );
   assert.deepEqual(bare, [{ botId: "pi", thread: "1792558000.000100" }]);
@@ -157,7 +157,7 @@ test("TC-MB8c join and leave events update the cache without a refresh", async (
 
 test("TC-MB9b dual @ fans out to two route targets with the same thread", () => {
   const targets = routeInbound(
-    { ...base, text: "<@UPI> <@UGROK> 一起看" },
+    { ...base, text: "<@UPI> <@UGROK> look together" },
     { bots, members: new Set(["pi", "grok"]) },
   );
   assert.equal(targets.length, 2);
@@ -167,13 +167,13 @@ test("TC-MB9b dual @ fans out to two route targets with the same thread", () => 
 
 test("TC-MB33 @ of a bot that is not in the channel wakes nobody", () => {
   const one = routeInbound(
-    { ...base, text: "<@UGROK> 你看下这个" },
+    { ...base, text: "<@UGROK> take a look at this" },
     { bots, members: new Set(["pi"]) },
   );
   assert.deepEqual(one, [], "an absent bot's name is not a licence for the present one");
 
   const two = routeInbound(
-    { ...base, text: "<@UGROK> 你看下这个", thread_ts: "1792558000.000100" },
+    { ...base, text: "<@UGROK> take a look at this", thread_ts: "1792558000.000100" },
     { bots, members: new Set(["pi", "grok"]), threadOwner: () => true },
   );
   assert.deepEqual(two, [{ botId: "grok", thread: "1792558000.000100" }]);
@@ -186,12 +186,12 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
       { bots, members: new Set(["pi", "grok"]), relayed: true, threadOwner: () => true },
     );
 
-  assert.deepEqual(relayed("<@UGROK> 你接着看"), [{ botId: "grok", thread: "1792558000.000100" }]);
-  assert.deepEqual(relayed("我改完了，你随意"), [], "bot chatter without @ wakes nobody");
-  assert.deepEqual(relayed("<@UPI> 我自己说"), [], "self mention is not a handoff");
+  assert.deepEqual(relayed("<@UGROK> you continue looking"), [{ botId: "grok", thread: "1792558000.000100" }]);
+  assert.deepEqual(relayed("I finished the edit, suit yourself"), [], "bot chatter without @ wakes nobody");
+  assert.deepEqual(relayed("<@UPI> I'll say it myself"), [], "self mention is not a handoff");
   assert.deepEqual(
     routeInbound(
-      { ...base, user: "UPI", text: "<@UGROK> 继续" },
+      { ...base, user: "UPI", text: "<@UGROK> continue" },
       { bots, members: new Set(["grok"]), relayed: true },
     ),
     [{ botId: "grok", thread: base.ts }],
@@ -200,13 +200,13 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
 
 test("TC-MB35 a bot author never inherits a speaker or the single-bot fallback", () => {
   const bare = routeInbound(
-    { ...base, user: "UPI", text: "继续", thread_ts: "1792558000.000100" },
+    { ...base, user: "UPI", text: "continue", thread_ts: "1792558000.000100" },
     { bots, members: new Set(["pi", "grok"]), relayed: true, threadOwner: () => true },
   );
   assert.deepEqual(bare, []);
 
   const alone = routeInbound(
-    { ...base, user: "UPI", text: "继续" },
+    { ...base, user: "UPI", text: "continue" },
     { bots, members: new Set(["grok"]), relayed: true },
   );
   assert.deepEqual(alone, [], "the single present bot must not answer another bot's idle chat");
@@ -299,7 +299,7 @@ test("TC-MB52 another bot in the channel disables the single-bot fallback", () =
   });
   assert.deepEqual(targets, [], "host with one local bot must not answer bare text when another bot is present");
 
-  const explicit = routeInbound({ ...base, text: "<@UPI> 帮我" }, {
+  const explicit = routeInbound({ ...base, text: "<@UPI> help me" }, {
     bots: localOnly,
     members: new Set(["pi"]),
     otherBotsPresent: true,
@@ -309,7 +309,7 @@ test("TC-MB52 another bot in the channel disables the single-bot fallback", () =
 
 test("TC-MB53 a foreign bot mention beats an owned thread speaker", () => {
   const targets = routeInbound(
-    { ...base, thread_ts: "1792558000.000100", text: "<@UREMOTE> 换你" },
+    { ...base, thread_ts: "1792558000.000100", text: "<@UREMOTE> your turn" },
     {
       bots: { pi: bots.pi },
       members: new Set(["pi"]),
@@ -324,10 +324,10 @@ test("TC-MB53 a foreign bot mention beats an owned thread speaker", () => {
 test("TC-MB54 unknown roster allows explicit @ and recorded speaker but disables bare fallback", () => {
   const opts = { bots: { pi: bots.pi }, members: new Set(["pi"]), rosterKnown: false };
   assert.deepEqual(routeInbound(base, opts), []);
-  assert.deepEqual(routeInbound({ ...base, text: "<@UPI> 帮我" }, opts), [{ botId: "pi", thread: base.ts }]);
+  assert.deepEqual(routeInbound({ ...base, text: "<@UPI> help me" }, opts), [{ botId: "pi", thread: base.ts }]);
   assert.deepEqual(
     routeInbound(
-      { ...base, thread_ts: "1792558000.000100", text: "继续" },
+      { ...base, thread_ts: "1792558000.000100", text: "continue" },
       { ...opts, threadOwner: (thread, botId) => thread === "1792558000.000100" && botId === "pi" },
     ),
     [{ botId: "pi", thread: "1792558000.000100" }],

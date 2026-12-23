@@ -1,8 +1,9 @@
 /**
- * 写侧：把 core 里「这里有一条会话」的动作落成行。
+ * Write side: turns core's "there is a conversation here" actions into rows.
  *
- * 两个函数都幂等：同一个 thread 反复 ensure 返回同一个 id，同一个 (thread, bot)
- * 反复 ensure 也只有一行。core 里每一次接消息、每一次起轮次都会走这里，所以重复是常态。
+ * Both functions are idempotent: repeated ensures on the same thread return the same id, and
+ * repeated ensures on the same (thread, bot) still yield one row. Every message intake and every
+ * round start in core goes through here, so repetition is the norm.
  */
 
 export function ensureThread(db, { threadTs, channel = null, origin = "user", rootText = null, at = Date.now() } = {}) {
@@ -10,7 +11,7 @@ export function ensureThread(db, { threadTs, channel = null, origin = "user", ro
   if (!ts) throw new Error("ensureThread needs threadTs");
   const held = db.query("SELECT id, channel, root_text FROM threads WHERE thread_ts = ?").get(ts);
   if (held) {
-    // 先到的行可能缺频道或根正文（例如会话先于消息落库）；补上，不覆盖已有值
+    // The row that arrived first may lack channel or root text (e.g. the conversation landed before the message); fill in, never overwrite existing values
     if (channel && !held.channel) db.query("UPDATE threads SET channel = ? WHERE id = ?").run(channel, held.id);
     if (rootText && !held.root_text) db.query("UPDATE threads SET root_text = ? WHERE id = ?").run(rootText, held.id);
     return held.id;
@@ -32,7 +33,7 @@ export function ensureConversation(db, { threadId, botId, at = Date.now() } = {}
   );
 }
 
-/** harness 报回的会话句柄；只改这一行，不碰别的会话。 */
+/** The session handle reported by the harness; changes only this row, never other conversations. */
 export function setAgentSession(db, conversationId, sessionId) {
   const id = Number(conversationId);
   const value = sessionId == null ? null : String(sessionId);
@@ -40,7 +41,7 @@ export function setAgentSession(db, conversationId, sessionId) {
   return result.changes === 1;
 }
 
-/** loop 轮自己的 harness 句柄；排程落回这轮时靠它续。 */
+/** The loop round's own harness handle; a schedule landing back on this round resumes through it. */
 export function setRoundAgentSession(db, roundId, sessionId) {
   const id = Number(roundId);
   const value = sessionId == null ? null : String(sessionId);
@@ -48,14 +49,14 @@ export function setRoundAgentSession(db, roundId, sessionId) {
   return result.changes === 1;
 }
 
-/** 会话的 30 天时钟：只前进，不后退。 */
+/** The conversation's 30-day clock: only moves forward, never back. */
 export function touchThread(db, threadId, at = Date.now()) {
   db.query("UPDATE threads SET last_msg_at = max(IFNULL(last_msg_at,0), ?) WHERE id = ?").run(Number(at), Number(threadId));
 }
 
 /**
- * 一轮对话进来时，把这轮的会话落成行。只认 `slack-<ts>-<bot>`：
- * loop 轮与通知在各自的路径上落库，这里遇到就原样跳过。
+ * When a conversation round comes in, land this round's conversation as a row. Only accepts
+ * `slack-<ts>-<bot>`: loop rounds and notices land via their own paths, so this skips them as-is.
  */
 export function rememberConversation(db, job, { origin = "user" } = {}) {
   const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(job?.key ?? ""));
@@ -75,7 +76,7 @@ export function rememberConversation(db, job, { origin = "user" } = {}) {
   return { threadId, conversationId };
 }
 
-/** jobs.status 的 CHECK 允许的集合；不在里面的状态直接不写，免得炸约束。 */
+/** The set allowed by the jobs.status CHECK; statuses outside it are simply not written, to avoid blowing the constraint. */
 const DB_STATUSES = new Set(["scheduled", "queued", "running", "retrying", "answered", "done", "failed", "cancelled", "interrupted"]);
 
 const JOB_COLUMNS = [
@@ -97,14 +98,14 @@ const noticeSeq = (value) => {
   const n = Number(String(value).replace(/^ntc-/, ""));
   return Number.isFinite(n) ? n : null;
 };
-/** Slack 的 bot 在 key 后缀里；inbound 不带 botId 时从 key 拆。 */
+/** The Slack bot lives in the key suffix; split it out of the key when inbound carries no botId. */
 const botFromKey = (key) => /^slack-\d+-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""))?.[1] ?? null;
 
-/** 内存里的 job 对象 → 一行。幂等：同一 id 反复存只更新可变列。 */
+/** In-memory job object → one row. Idempotent: repeated saves under the same id only update mutable columns. */
 export function saveJob(db, job, { conversationId = null, targetRoundId = null } = {}) {
   const id = Number(String(job.id ?? "").replace(/^job-/, ""));
   if (!Number.isFinite(id)) throw new Error(`saveJob: bad id ${job?.id}`);
-  // 这一轮还没结束（retrying / answered）：行留在上一次的合法状态，等终态再写
+  // This round hasn't ended yet (retrying / answered): the row keeps its last legal status until a terminal state arrives
   if (!DB_STATUSES.has(String(job.status ?? ""))) return id;
   const inbound = job.inbound ?? {};
   const row = {
@@ -156,8 +157,8 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     wait_logged_at: ms(job.waitLoggedAt),
     target_loop_round_id: targetRoundId,
   };
-  // 外键这次没传就沿用库里的值。必须在 INSERT 之前读：CHECK 在 UPSERT 的插入阶段就会求值，
-  // 只靠 DO UPDATE 里的 COALESCE 已经太晚。
+  // Foreign keys not passed this time keep the db's values. Must read before the INSERT: the CHECK
+  // evaluates during the UPSERT's insert phase, so relying on COALESCE in DO UPDATE is too late.
   const held = db.query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = ?").get(id);
   row.conversation_id = conversationId ?? held?.conversation_id ?? null;
   row.target_loop_round_id = targetRoundId ?? held?.target_loop_round_id ?? null;
@@ -174,16 +175,17 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
     const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
     for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
   }
-  // 入站附件：整段重写，与 job_parts 同形。mime 不落库（表里没有这一列）——
-  // 读回时 kind=image 加扩展名就够重建（expandAttachments 会推）。
+  // Inbound attachments: rewritten wholesale, same shape as job_parts. mime is not stored (the table
+  // has no such column) — kind=image plus the extension is enough to rebuild on read (expandAttachments infers it).
   db.query("DELETE FROM job_attachments WHERE job_id = ?").run(id);
   const insertAttachment = db.prepare("INSERT INTO job_attachments (job_id,seq,kind,path,name) VALUES (?,?,?,?,?)");
   (Array.isArray(inbound.attachments) ? inbound.attachments : []).forEach((file, seq) => {
     if (!file?.path) return;
     insertAttachment.run(id, seq, opt(file.kind), String(file.path), opt(file.name));
   });
-  // 一轮里插进来的话：整段重写。一次 steer 只有个位数行，DELETE + INSERT 比按 seq
-  // 比对简单，也不会留下上一轮写完就再没人碰的残行。`job-` 前缀在这里已经被拆掉。
+  // Words inserted during a round: rewritten wholesale. A steer only has single-digit rows, so
+  // DELETE + INSERT is simpler than diffing by seq and leaves no leftover rows from the previous
+  // round. The `job-` prefix has already been stripped here.
   db.query("DELETE FROM job_steers WHERE job_id = ?").run(id);
   const insertSteer = db.prepare(
     "INSERT INTO job_steers (job_id,seq,ts,message_id,at,text,chars,disposition,consumed,kind) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -199,8 +201,8 @@ export function saveJob(db, job, { conversationId = null, targetRoundId = null }
 }
 
 /**
- * 一轮把这些插话收下了：只翻 `consumed`，正文与顺序都留着。
- * 按 (job, seq) 定位，不重写整段——别的行不该因为一次消费而变动。
+ * A round has consumed these interrupts: only `consumed` is flipped, body and order stay.
+ * Located by (job, seq), no wholesale rewrite — other rows shouldn't move because of one consumption.
  */
 export function consumeSteers(db, jobId, seqs) {
   if (!Array.isArray(seqs) || !seqs.length) return 0;
@@ -213,8 +215,8 @@ export function consumeSteers(db, jobId, seqs) {
 }
 
 /**
- * 一轮 loop 的行。`(loop_id, round)` 是唯一键，重复开同一轮只更新 job_id——
- * job 可能在轮次被清理后不在了，下一轮不会再写同一个 (loop_id, round)。
+ * A loop round's row. `(loop_id, round)` is the unique key; reopening the same round only updates
+ * job_id — the job may be gone after the round was cleaned up, and the next round won't write the same (loop_id, round).
  */
 export function rememberRound(db, { loopId, round, jobId = null, sessionId = null, startedAt = Date.now() } = {}) {
   const id = jobId == null ? null : Number(String(jobId).replace(/^job-/, ""));
@@ -230,7 +232,7 @@ export function rememberRound(db, { loopId, round, jobId = null, sessionId = nul
   );
 }
 
-/** loop 定义必须先有行，round 才能引用它。只补最小必填列，已有的不覆盖。 */
+/** The loop definition must have a row before rounds can reference it. Only fills the minimum required columns; existing values are not overwritten. */
 export function ensureLoop(db, loop, at = Date.now()) {
   const id = String(loop?.id ?? "");
   if (!id) throw new Error("ensureLoop needs an id");
@@ -242,13 +244,13 @@ export function ensureLoop(db, loop, at = Date.now()) {
   return id;
 }
 
-/** loop 行上的轮次计数：ensureLoop 只在首次插入时写，之后每轮都要推进。 */
+/** The round counter on the loop row: ensureLoop writes it only on first insert; every round advances it after that. */
 export function touchLoop(db, { loopId, round, runId = null, at = Date.now() } = {}) {
   db.query("UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?")
     .run(Number(round), runId == null ? null : String(runId), Number(at), String(loopId));
 }
 
-/** loop 定义整行 upsert：创建、改 cron/title/bot、暂停与恢复都走这里。 */
+/** Whole-row upsert of the loop definition: create, change cron/title/bot, pause and resume all go through here. */
 export function saveLoop(db, loop, at = Date.now()) {
   const id = String(loop?.id ?? "");
   if (!id) throw new Error("saveLoop needs an id");
@@ -268,7 +270,7 @@ export function saveLoop(db, loop, at = Date.now()) {
 
 
 
-/** 删 loop 就是把它在库里的一切都删掉：轮次的 job、指向轮次的排程、轮次行、定义行。id 随之释放。 */
+/** Deleting a loop means deleting everything about it in the db: the rounds' jobs, schedules pointing at rounds, round rows, the definition row. The id is released with it. */
 export function purgeLoop(db, loopId, jobIds = []) {
   const id = String(loopId ?? "");
   db.transaction(() => {
@@ -292,7 +294,7 @@ export function purgeLoop(db, loopId, jobIds = []) {
   })();
 }
 
-/** 一轮 loop 把结果发出去之后，那条消息就是这一轮开的 thread；排程落点靠它。 */
+/** After a loop round sends its result out, that message is the thread this round opened; schedule landing spots rely on it. */
 export function attachRoundThread(db, { loopId, round, messageTs, channel = null, at = Date.now() } = {}) {
   if (!messageTs) return null;
   const threadId = ensureThread(db, { threadTs: String(messageTs), channel, origin: "loop_result", at });

@@ -65,7 +65,7 @@ test("TC-DB34 a turn in retry still holds its conversation after a reload", () =
   job.waitFor = "settled";
   saveJob(db, job);
   const state = loadState(db);
-  assert.equal(state.convs["slack-1796633842660939-pi"].activeJob, "job-41", "retrying 也占着会话");
+  assert.equal(state.convs["slack-1796633842660939-pi"].activeJob, "job-41", "retrying also occupies the session");
   assert.equal(state.jobs["job-41"].deliveryRetryAt, job.deliveryRetryAt);
   assert.equal(state.jobs["job-41"].waitFor, "settled");
 });
@@ -81,21 +81,21 @@ test("TC-DB37 a restart keeps notice ids whole: the seq comes back from the rows
 
   const db = openStateDb(dbPath);
   const store = createStateStore({ file: stateFile, db, flushMs: 60_000 });
-  assert.equal(store.state.meta.noticeSeq, 860, "seq 取库里通知的最大 id，不从 0 重来");
-  assert.equal(store.state.meta.jobSeq, 0, "没有 job 行时从 0 起");
+  assert.equal(store.state.meta.noticeSeq, 860, "seq takes the max notice id from the DB, doesn't restart from 0");
+  assert.equal(store.state.meta.jobSeq, 0, "starts from 0 when there are no job rows");
 
   const posted = [];
   const adapter = { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length + 861}` }) };
   const service = createNoticeService({ state: store.state, save: store.save, flush: store.flush, db, adapter, now: () => Date.now() });
-  const notice = await service.emit({ head: "N9000:2026-12-12T21:00:00+08:00 新通知", text: "正文" });
-  assert.equal(notice.id, "ntc-861", "新通知接着最大 id 走");
-  assert.equal(db.query("SELECT text FROM notices WHERE id = 1").get().text, "old boot notice", "id=1 的旧行没有被覆写");
+  const notice = await service.emit({ head: "N9000:2026-12-12T21:00:00+08:00 new notice", text: "body" });
+  assert.equal(notice.id, "ntc-861", "the new notice continues from the max id");
+  assert.equal(db.query("SELECT text FROM notices WHERE id = 1").get().text, "old boot notice", "the old row with id=1 is not overwritten");
   assert.equal(seed.query("SELECT text FROM notices WHERE id = 860").get().text, "old notice");
 
   store.state.meta.jobSeq = 42;
   store.save();
   store.flush();
   const reopened = createStateStore({ file: stateFile, db: openStateDb(dbPath), flushMs: 60_000 });
-  assert.equal(reopened.state.meta.noticeSeq, 861, "notice_seq 行落库后下次启动还原");
-  assert.equal(reopened.state.meta.jobSeq, 42, "job_seq 行落库后下次启动还原");
+  assert.equal(reopened.state.meta.noticeSeq, 861, "notice_seq is restored on next start after the row is stored");
+  assert.equal(reopened.state.meta.jobSeq, 42, "job_seq is restored on next start after the row is stored");
 });

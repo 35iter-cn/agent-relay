@@ -196,7 +196,7 @@ const doneEvent = events.find((event) => event.event === "done" && event.job ===
 
 check(
   "E-1 the reply is the E5001 code, not the old receipt text",
-  /E5001:.* 这次被中止了/.test(replyText) && job?.code === "E5001" && !/TERMINATED|last progress|billed|计入/.test(replyText),
+  /E5001:.* Turn was aborted/.test(replyText) && job?.code === "E5001" && !/TERMINATED|last progress|billed|counted/.test(replyText),
   replyText.trim(),
 );
 check("E-1b the receipt reports the stop basis as progress", job?.cutoffBasis === "progress", `cutoffBasis=${job?.cutoffBasis}`);

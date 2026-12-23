@@ -217,7 +217,7 @@ export async function readNoticeText(value, { stdin = process.stdin } = {}) {
   return { text: spec.trim() };
 }
 
-/** `--content` 的三种形态与 notice 的 `--text` 相同；stdin 只读到上限就停。 */
+/** The three forms of `--content` match notice's `--text`; stdin is read only up to the limit and stops. */
 async function readSoulContent(value, stdin) {
   if (typeof value === "string" && value === "-") {
     const { text, overflow } = await readStdinText(SOUL_MAX_BYTES + 1, stdin);
@@ -664,7 +664,7 @@ async function jobCommand({ verb, positional, flags }, config, log, deps = {}) {
   if (verb === "redeliver") {
     const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
     if (!target) return refuse("target-required");
-    // 目标原样交给 daemon：它按 job id 或 key 都能解析，CLI 手里那份快照只会更旧。
+    // hand the target to the daemon as-is: it can resolve by job id or key, and the snapshot in the CLI's hand is only staler.
     const sent = await dispatch(config, { op: "redeliver", job: target });
     reportSent(sent, (payload) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${payload?.outcome ?? "scheduled"}`));
     return;
@@ -707,7 +707,7 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
     return;
   }
   if (action !== "create") return refuse("unknown-verb");
-  // 目标只从本轮 spawn 注入的 env 取：schedule 只给当前会话/轮回排，不接受 CLI 传别的 id
+  // the target comes only from the env this round's spawn injected: schedule only schedules for the current session/round, it does not accept another id from the CLI
   const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID)) ? Number(env.AGENT_RELAY_CONVERSATION_ID) : null;
   const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID)) ? Number(env.AGENT_RELAY_LOOP_ROUND_ID) : null;
   const name = jobCancelName(flags, []);
@@ -727,7 +727,7 @@ async function scheduleCommand({ verb, positional, flags }, config, log, deps = 
   if (graceMs === null) return refuse("bad-grace");
   const read = await readStdinText(PROMPT_MAX_BYTES, stdin);
   const prompt = read.text.trim();
-  // 校验全在 daemon（库是真相）；这里只拦「读到的就已经超了」这一件 CLI 自己知道的事。
+  // all validation is on the daemon (the db is truth); here we only stop the one thing the CLI itself knows: "what was read is already over".
   if (read.overflow) {
     process.stderr.write("refused: too-long\n");
     process.exitCode = 3;
@@ -761,7 +761,7 @@ export async function serve(config, log, deps = {}) {
   const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
   ensureDir(config.configDir);
   ensureDir(config.logDir);
-  // 库是真相：第一次启动前必须先把 JSON 导入，否则会从空库重新开始
+  // the db is truth: before the first start the JSON must be imported first, otherwise it restarts from an empty db
   if (config.stateDb && !existsSync(config.stateDb())) {
     if (existsSync(config.stateFile())) {
       process.stderr.write(`state database missing: ${config.stateDb()}\nrun: ${MIGRATE_STATE_COMMAND}\n`);
@@ -1071,7 +1071,7 @@ async function noticeCommand({ verb, positional, flags }, config, log, deps = {}
   const title = typeof flags.title === "string" ? flags.title.trim() : "";
   const channel = typeof flags.channel === "string" ? flags.channel.trim() : "";
   const thread = typeof flags.thread === "string" ? flags.thread.trim() : "";
-  // 通道的形状是配置里的事实，先在这里拦一次；线程归属只有 daemon 手里的库知道。
+  // the channel's shape is a fact in the config; catch it here once; thread ownership is only known by the db in the daemon's hand.
   if (channel && !noticeGroups(config)[channel] && !looksLikeChannelId(channel)) return refuse("bad-channel");
   const { text, error } = await readNoticeText(flags.text);
   if (error || !text) return refuse(error ?? "text-required");
@@ -1099,9 +1099,9 @@ async function soulCommand({ verb, positional, flags }, config, log, deps = {}) 
   const name = String(verb === "set" ? (flags.name ?? "") : (positional[0] ?? "")).trim();
   const wantsWrite = verb === "set" || verb === "delete";
   if (wantsWrite) {
-    // 写操作的门闩：轮次里看这一轮是谁触发的，终端里看 stdin 是不是 TTY。
-    // 没有 TTY 也没有轮次身份（例如 `env -u …` 的子进程）一律当 bot 处理；loop 轮
-    // 没有会话，也就不存在「人触发的这一轮」。
+    // the write-operation latch: in a round, look at who triggered this round; in the terminal, look at whether stdin is a TTY.
+    // no TTY and no round identity (e.g. a child process of `env -u …`) is treated as a bot across the board; a loop round
+    // has no session, so there is no "human-triggered round" either.
     if (inRound) return refuse("human-only");
     if (!hasConversation && !stdin.isTTY) return refuse("human-only");
     const invalid = validateSoulName(name);
@@ -1149,7 +1149,7 @@ async function soulCommand({ verb, positional, flags }, config, log, deps = {}) 
     const sent = await dispatch(config, { op: "soul-delete", name, conversationId: hasConversation ? conversationId : null, terminal: !hasConversation });
     return reportSent(sent, "deleted");
   }
-  // load / unload 只对当前会话有意义：没有会话就没有可绑定的地址。
+  // load / unload only make sense for the current session: without a session there is no address to bind.
   if (!hasConversation || inRound) return refuse("not-in-turn");
   if (verb === "load") {
     if (!name) return refuse("name-required");
@@ -1169,9 +1169,9 @@ async function soulCommand({ verb, positional, flags }, config, log, deps = {}) 
 }
 
 /**
- * `conversation reload` / `conversation status`。作用对象只有一条会话，所以这里没有
- * 终端模式：没有会话就没有可重载的东西，也没有可读的行。谁能重载由 daemon 那一侧
- * 再验一次（这一轮是不是人触发的），CLI 的门闩只证明「它带着某一轮的 id」。
+ * `conversation reload` / `conversation status`. They act on exactly one session, so there is no
+ * terminal mode here: without a session there is nothing to reload and no row to read. Who may reload is verified again on the daemon side
+ * (whether this round is human-triggered); the CLI's latch only proves "it carries some round's id".
  */
 async function conversationCommand({ verb }, config, log, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
@@ -1210,7 +1210,7 @@ async function conversationCommand({ verb }, config, log, deps = {}) {
 // wrong command should point at the right one.
 function stallCommand() {
   process.stderr.write("refused: unknown-command\n");
-  process.stderr.write("用 `agent-relay job cancel <id>` 终止、`agent-relay job restart <id>` 重启\n");
+  process.stderr.write("use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n");
   process.exitCode = 3;
 }
 

@@ -23,7 +23,7 @@ writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`), "{}\n")
 seedPromptTree(promptsDir, {
   message: "CONV {{text}}",
   identity: "COMMON",
-  scheduled: "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
+  scheduled: "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
 });
 
 const repliesPath = join(dir, "replies.jsonl");
@@ -71,7 +71,7 @@ const makeCore = () =>
     adapter,
     config,
     deps: {
-      workerFactory: e2eWorker({ answer: "这一轮做完了", holdOn: "SLOW", dispatched }),
+      workerFactory: e2eWorker({ answer: "this round is done", holdOn: "SLOW", dispatched }),
       now: () => Date.now() + skew,
       log: () => {},
       stallGraceMs: 500,
@@ -114,7 +114,7 @@ const drain = async (core) => {
   await wait(150);
 };
 
-command({ op: "schedule", key: KEY, name: "d-late", prompt: "读进度", dueAt: new Date(Date.now() + 30_000).toISOString(), graceMs: 6 * 3_600_000 });
+command({ op: "schedule", key: KEY, name: "d-late", prompt: "read progress", dueAt: new Date(Date.now() + 30_000).toISOString(), graceMs: 6 * 3_600_000 });
 await drain(core1);
 const scheduled = jobNamed(core1, "d-late");
 check("schedule lands as scheduled without spawning", scheduled?.status === "scheduled" && dispatched.length === 0, scheduled?.status);
@@ -131,7 +131,7 @@ await wait(400);
 const delivered = jobNamed(core2, "d-late");
 check("a missed due time still starts the turn once", dispatched.length === 1, `dispatched=${dispatched.length}`);
 check("the late delay is recorded", (delivered?.lateMs ?? 0) >= 1000 && (delivered?.lateMs ?? 0) < 60_000, `${delivered?.lateMs}`);
-check("the scheduled prompt carries the origin tags and the brief", /<relay_task kind="scheduled">\n<name>d-late<\/name>/.test(dispatched[0] ?? "") && /读进度/.test(dispatched[0] ?? ""));
+check("the scheduled prompt carries the origin tags and the brief", /<message kind="scheduled">\n<name>d-late<\/name>/.test(dispatched[0] ?? "") && /read progress/.test(dispatched[0] ?? ""));
 check("the turn replies once", readReplies().filter((item) => item.key === KEY).length === 1);
 check("the event log records job-due", readEvents().some((event) => event.event === "job-due"));
 skew = 31_000;
@@ -139,7 +139,7 @@ core2.startDueJobs();
 await wait(300);
 check("a second sweep starts nothing new", dispatched.length === 1, `dispatched=${dispatched.length}`);
 
-command({ op: "schedule", key: KEY, name: "d-slow", prompt: "SLOW 这一轮会跑很久", dueAt: null });
+command({ op: "schedule", key: KEY, name: "d-slow", prompt: "SLOW this round will run for a long time", dueAt: null });
 await drain(core2);
 await wait(400);
 const running = jobNamed(core2, "d-slow");

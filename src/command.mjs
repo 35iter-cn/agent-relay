@@ -144,7 +144,7 @@ export function indexHelp() {
     ...COMMANDS.map(({ name, summary }) => `  ${name.padEnd(10)} ${summary}`),
     "",
     "detail:",
-    "  agent-relay <命令> --help    that command's actions, flags and one example",
+    "  agent-relay <command> --help    that command's actions, flags and one example",
   ];
   return `${lines.join("\n")}\n`;
 }

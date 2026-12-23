@@ -57,7 +57,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   for (const name of sessions) {
     const file = join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`);
     writeFileSync(file, "{}\n");
-    // 热会话 = state 里有句柄。seed 一个 pi 会话文件，同时 seed 它的句柄。
+    // A hot session = a handle in state. Seed a pi session file and seed its handle at the same time.
     const key = name.replace(/^fs-/, "");
     state.convs = state.convs ?? {};
     state.convs[key] = { ...(state.convs[key] ?? {}), session: name, harnessSessionFile: file };
@@ -72,17 +72,17 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   });
   const messagesDir = join(promptsDir, "messages");
   mkdirSync(messagesDir, { recursive: true });
-  writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ 任务「{{task}}」没动静了：{{stuck}}。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{disposition}}");
+  writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ Task \"{{task}}\" has gone quiet: {{stuck}}.\n{{identity_line}}\nA reply won't resume this round — \"kill\" only stops; \"continue <what to change>\" stops and reopens.\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
-  writeFileSync(join(messagesDir, "reload.md"), '<relay_note kind="reload">RELOAD idle={{reload_idle_minutes}}previous={{reload_previous}}</relay_note>');
+  writeFileSync(join(messagesDir, "reload.md"), '<developer kind="reload">RELOAD</developer>');
   writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
-  writeFileSync(join(messagesDir, "ask-unavailable.md"), '<relay_note kind="ask-unavailable">ASK-UNAVAILABLE</relay_note>');
+  writeFileSync(join(messagesDir, "ask-unavailable.md"), '<developer kind="ask-unavailable">ASK-UNAVAILABLE</developer>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
   writeFileSync(join(messagesDir, "budget-terminated.md"), "STOPPED-AT-CAP {{minutes}} ({{job}})");
-  writeFileSync(join(messagesDir, "loop-running.md"), "⏳ 这一轮已经 {{elapsed_minutes}} 分钟了（第 {{notice_count}} 次提醒）。\n{{identity_line}}\n回话不会续上这一轮——「kill」只停，「continue <改什么>」停掉并重开。\n{{park_line}}");
-  writeFileSync(join(messagesDir, "loop-parked.md"), "⏹ 跑满 {{elapsed_minutes}} 分钟越过上限，已停，会话还在。\n{{identity_line}}\n回「continue <改什么>」接着跑，回「drop」放弃。");
+  writeFileSync(join(messagesDir, "loop-running.md"), "⏳ This round has been running for {{elapsed_minutes}} minutes (notice #{{notice_count}}).\n{{identity_line}}\nA reply won't resume this round — \"kill\" only stops; \"continue <what to change>\" stops and reopens.\n{{park_line}}");
+  writeFileSync(join(messagesDir, "loop-parked.md"), "⏹ Ran {{elapsed_minutes}} minutes, past the cap; stopped, session still alive.\n{{identity_line}}\nReply \"continue <what to change>\" to keep going, reply \"drop\" to give up.");
   writeFileSync(join(messagesDir, "terminated-cancel.md"), "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
   writeFileSync(join(messagesDir, "terminated-stalled.md"), "TERMINATED-AFTER-STALL ({{job}}) last progress {{last_progress}}; {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
   writeFileSync(join(messagesDir, "terminated-restart.md"), "RESTARTED ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; a new round runs in the same session");
@@ -148,7 +148,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 test("TC-1 first turn injects the rendered prompt template", async () => {
   const { core, prompts } = harness();
-  await core.handle(inbound({ text: "第一条" }));
+  await core.handle(inbound({ text: "first message" }));
   await tick();
   assert.equal(prompts().length, 1);
   assert.match(prompts()[0], /COMMON user=/);
@@ -162,11 +162,11 @@ test("TC-2b an empty first-turn prompt becomes E1001 instead of spawning a blind
   for (const entry of readdirSync(promptsDir, { withFileTypes: true }).filter((e) => e.isFile())) {
     rmSync(join(promptsDir, entry.name));
   }
-  await built.core.handle(inbound({ text: "第一条" }));
+  await built.core.handle(inbound({ text: "first message" }));
   await tick();
   assert.equal(spawned, 0);
   const posted = built.replies.map((item) => item.text).join("");
-  assert.match(posted, /^E1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 启动配置不完整$/);
+  assert.match(posted, /^E1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Setup is incomplete$/);
   const job = Object.values(built.core.state.jobs)[0];
   assert.equal(job.status, "failed");
   assert.equal(job.error, "empty-prompt");
@@ -175,12 +175,12 @@ test("TC-2b an empty first-turn prompt becomes E1001 instead of spawning a blind
 
 test("TC-2 a message with an existing session sends the address card plus the raw text", async () => {
   const { core, prompts } = harness({ sessions: ["fs-th-abc"] });
-  await core.handle(inbound({ text: "续上" }));
+  await core.handle(inbound({ text: "resume" }));
   await tick();
   const text = prompts()[0];
   assert.match(text, /^<message>/);
   assert.match(text, /CONV platform=/);
-  assert.match(text, /续上/);
+  assert.match(text, /resume/);
   assert.match(text, /<content>/);
   assert.doesNotMatch(text, /COMMON/);
 });
@@ -237,7 +237,7 @@ test("TC-4b a worker that cannot be acquired ends as E2001", async () => {
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E2001");
-  assert.match(replies.map((item) => item.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没开起来$/);
+  assert.match(replies.map((item) => item.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} It never started$/);
   assert.match(job.raw, /acp-pool-full/, "the reason stays in job.raw");
 });
 
@@ -248,7 +248,7 @@ test("AC-2 a two-hundred-message backlog breaks once, then again after it recove
   assert.equal(core.state.inbox.length, 1, "the incident message is not queued");
   const notices = replies.filter((item) => item.key === "notice");
   assert.equal(notices.length, 1);
-  assert.match(notices[0].text, /^N4001:.* 队列积压，暂停接单$/m);
+  assert.match(notices[0].text, /^N4001:.* Queue backed up$/m);
   assert.equal(notices[0].group, "system");
 
   core.state.inbox = [];
@@ -410,14 +410,14 @@ test("TC-MB11 a follow-up turn carries the address card and the user text — no
   const key = "slack-1792558469808939-pi";
   core.state.convs[key] = { ...core.state.convs[key], rootText: "root", lastMsgTs: null, messageId: null, activeJob: null };
   assert.equal(
-    await core.handle(inbound({ dedupeId: "pi:2", key, session: key, botId: "pi", text: "接着说" })),
+    await core.handle(inbound({ dedupeId: "pi:2", key, session: key, botId: "pi", text: "continue" })),
     "accepted",
   );
   await tick();
   assert.equal(prompts().length, 1);
   const text = prompts()[0];
   assert.match(text, /^<message>/);
-  assert.match(text, /接着说/);
+  assert.match(text, /continue/);
   assert.match(text, /<content>/);
   assert.doesNotMatch(text, /COMMON/);
   assert.equal(core.state.convs[key].slackReadTs, undefined, "no watermark is written any more");
@@ -466,7 +466,7 @@ test("TC-27 a failed job keeps its code and the exit in the log", async () => {
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E2002");
-  assert.match(job.answer, /^E2002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 中途断开了$/);
+  assert.match(job.answer, /^E2002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Dropped out midway$/);
 });
 
 test("TC-23 every delivered chunk is committed to parts with its hash", async () => {
@@ -526,18 +526,18 @@ test("TC-23 a permanent reply failure ends the job as failed instead of leaving 
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(job.status, "retrying", "三次快重试之后还在 5 分钟窗口内，进入重试队列");
-  assert.ok(job.deliveryRetryAt, "队列里带着下一次尝试的时刻");
+  assert.equal(job.status, "retrying", "Still within the 5-minute window after three fast retries, so it enters the retry queue");
+  assert.ok(job.deliveryRetryAt, "The queue carries the time of the next attempt");
   assert.ok(job.answer, "the answer stays for diagnosis");
   assert.equal(job.deliveryAttempts, 3);
-  assert.equal(await core.handle(inbound({ dedupeId: "m2", text: "还在吗" })), "accepted");
+  assert.equal(await core.handle(inbound({ dedupeId: "m2", text: "still there?" })), "accepted");
   assert.ok(core.state.jobs[core.state.seen.m2], "the retrying job does not swallow new work");
 });
 
 test("TC-DL1 a reply that returns no message id counts as a failure and is retried", async () => {
   let calls = 0;
   const { core } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
       reply: async () => {
@@ -549,19 +549,19 @@ test("TC-DL1 a reply that returns no message id counts as a failure and is retri
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(calls, 3, "空返回不再算发送成功，三次都试过");
+  assert.equal(calls, 3, "An empty return no longer counts as a successful send; all three were tried");
   assert.equal(job.status, "retrying");
-  assert.equal(job.answer, "答案", "内容留着，还能手动重发");
+  assert.equal(job.answer, "answer", "The content is kept, so it can be resent manually");
   assert.equal(job.deliveryAttempts, 3);
   assert.equal(job.deliveryError, "no-message-id: reply returned no messageId");
-  assert.equal(job.parts.length, 1, "没发出去的分片留一条记录");
-  assert.ok(job.parts[0].uncertainSince, "它带着 uncertainSince，下一次投递先查后发，不会当成已发送跳过");
+  assert.equal(job.parts.length, 1, "The undelivered chunk leaves one record");
+  assert.ok(job.parts[0].uncertainSince, "It carries uncertainSince, so the next delivery checks before sending and won't skip it as already sent");
 });
 
 test("TC-DL2 a failure that cannot succeed on a retry is attempted once and says E4001", async () => {
   let calls = 0;
   const { core, replies } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
       reply: async () => {
@@ -604,7 +604,7 @@ test("TC-DL3 a failed chunk is retried without resending the chunks before it", 
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
   assert.deepEqual(job.parts.map((part) => part.i), [0, 1, 2]);
-  assert.equal(texts.length, 4, "第一个分片只发一次，第二个失败了重发一次，然后接着发第三个");
+  assert.equal(texts.length, 4, "The first chunk is sent once, the second fails and is resent once, then the third is sent");
   assert.equal(texts[0], "a".repeat(20));
   assert.equal(texts[1], "b".repeat(20));
   assert.equal(texts[2], "b".repeat(20));
@@ -615,7 +615,7 @@ test("TC-DL4 the retry backoff grows instead of hammering the platform", async (
   assert.deepEqual(DELIVERY_BACKOFF_MS, [1_500, 5_000, 15_000]);
   const waits = [];
   const { core } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryBackoffMs: [0, 0, 0] },
     adapterOverrides: {
       reply: async () => {
@@ -626,14 +626,14 @@ test("TC-DL4 the retry backoff grows instead of hammering the platform", async (
   });
   await core.handle(inbound());
   await tick();
-  assert.equal(waits.length, 3, "三次尝试之间等两次，等多久由 DELIVERY_BACKOFF_MS 决定");
+  assert.equal(waits.length, 3, "Two waits between three attempts; their length is decided by DELIVERY_BACKOFF_MS");
 });
 
 test("TC-DL5 a reply that landed despite the error is found, not sent twice", async () => {
   const texts = [];
   let located = 0;
   const { core } = harness({
-    spawn: () => fakeChild({ stdout: "答案正文" }),
+    spawn: () => fakeChild({ stdout: "answer body" }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -649,7 +649,7 @@ test("TC-DL5 a reply that landed despite the error is found, not sent twice", as
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(texts.length, 1, "只发过一次，第二次靠查重收下");
+  assert.equal(texts.length, 1, "Sent only once; the second is accepted by the dedupe check");
   assert.equal(located, 1);
   assert.equal(job.status, "done");
   assert.equal(job.parts[0].messageId, "m-located");
@@ -659,7 +659,7 @@ test("TC-DL5 a reply that landed despite the error is found, not sent twice", as
 test("TC-DL5b the lookup window is anchored to the first failure, not the last retry", async () => {
   const windows = [];
   const { core } = harness({
-    spawn: () => fakeChild({ stdout: "答案正文" }),
+    spawn: () => fakeChild({ stdout: "answer body" }),
     deps: { deliveryBackoffMs: [5, 5, 5] },
     adapterOverrides: {
       reply: async () => null,
@@ -671,14 +671,14 @@ test("TC-DL5b the lookup window is anchored to the first failure, not the last r
   });
   await core.handle(inbound());
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(windows.length, 2, "查重只在重试时发生");
-  assert.equal(new Set(windows).size, 1, "两次查重都用第一次失败的时刻，否则上一次可能已落地的消息会落在窗口外");
+  assert.equal(windows.length, 2, "The dedupe check only happens on retry");
+  assert.equal(new Set(windows).size, 1, "Both dedupe checks use the first failure's time, otherwise a message that may have already landed last time would fall outside the window");
 });
 
 test("TC-RD1 a failed delivery is resent by redeliver once the platform is back", async () => {
   let broken = true;
   const { core } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
       reply: async () => {
@@ -697,15 +697,15 @@ test("TC-RD1 a failed delivery is resent by redeliver once the platform is back"
   const job = core.state.jobs[jobId];
   assert.equal(job.status, "done");
   assert.equal(job.parts[0].messageId, "m-redelivered");
-  assert.equal(job.answer, undefined, "发出去之后正文才回收");
-  assert.equal(job.deliveryRetryAt, undefined, "成功之后队列标记随其余投递字段一起清空");
+  assert.equal(job.answer, undefined, "The body is only reclaimed after it is sent");
+  assert.equal(job.deliveryRetryAt, undefined, "After success, the queue marker is cleared together with the other delivery fields");
 });
 
 test("TC-RT1 a retryable failure enters the retry queue and the scheduled delivery lands", async () => {
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let broken = true;
   const { core, replies } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -718,10 +718,10 @@ test("TC-RT1 a retryable failure enters the retry queue and the scheduled delive
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "retrying");
-  assert.equal(Date.parse(job.deliveryRetryAt) - clock.now, 30_000, "刚失败时下一次尝试排 30 秒后");
+  assert.equal(Date.parse(job.deliveryRetryAt) - clock.now, 30_000, "Right after a failure, the next attempt is scheduled 30 seconds later");
 
   clock.now += 29_000;
-  assert.equal(await core.startDueDeliveries(), 0, "没到点不动");
+  assert.equal(await core.startDueDeliveries(), 0, "Nothing happens before the time is due");
 
   broken = false;
   clock.now += 1_000;
@@ -734,14 +734,14 @@ test("TC-RT1 a retryable failure enters the retry queue and the scheduled delive
 });
 
 test("TC-RT1B a retrying delivery is not blocked by its own conversation row", async () => {
-  // 库是真相时，投递重试这一行还占着自己的会话：忙检查不排除它，它永远轮不到自己。
-  // 没有库的单测走 activeJob，轮次结束时已经清空，所以过去守不住这条。
+  // When the DB is the truth, this delivery-retry row still occupies its own session: the busy check doesn't exclude it, so it never gets its turn.
+  // Unit tests without a DB go through activeJob, which is already cleared when the round ends, so this used to be unguardable.
   const KEY = "slack-1796633842660939-pi";
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   const db = openStateDb(":memory:");
   let broken = true;
   const built = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { db, deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async () => (broken ? null : { messageId: "m-retried" }),
@@ -766,7 +766,7 @@ test("TC-RT1B a retrying delivery is not blocked by its own conversation row", a
 test("TC-RT2 the window closes after five minutes and the owner is told once", async () => {
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   const { core, replies } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -789,7 +789,7 @@ test("TC-RT2 the window closes after five minutes and the owner is told once", a
   assert.equal(job.error, "reply-failed");
   const told = replies.filter((reply) => String(reply.text).startsWith("E4001:"));
   assert.equal(told.length, 1, "only one E4001");
-  assert.match(told[0].text, / 有内容没有送达$/);
+  assert.match(told[0].text, / Content undelivered$/);
   assert.equal(job.code, "E4001");
 });
 
@@ -797,7 +797,7 @@ test("TC-MS1 a failed attachment gets its own window and ends as E4001", async (
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let shot = null;
   const { core, replies, dir } = harness({
-    spawn: () => fakeChild({ stdout: `结论\n![](${shot})` }),
+    spawn: () => fakeChild({ stdout: `conclusion\n![](${shot})` }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -834,7 +834,7 @@ test("TC-MS2 a reply that never arrived and its attachment are both named", asyn
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let shot = null;
   const { core, replies, dir } = harness({
-    spawn: () => fakeChild({ stdout: `结论\n![](${shot})` }),
+    spawn: () => fakeChild({ stdout: `conclusion\n![](${shot})` }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async () => null,
@@ -860,7 +860,7 @@ test("TC-RT3 a delivery waits while the same key is busy", async () => {
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let broken = true;
   const { core, replies } = harness({
-    spawn: () => fakeChild({ stdout: "答案" }),
+    spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -877,7 +877,7 @@ test("TC-RT3 a delivery waits while the same key is busy", async () => {
   core.state.convs["th-abc"].activeJob = "job-busy";
   core.state.jobs["job-busy"] = { id: "job-busy", key: "th-abc", status: "running", lease: null, updatedAt: new Date(clock.now).toISOString() };
   clock.now += 60_000;
-  assert.equal(await core.startDueDeliveries(), 0, "有任务在跑就让路");
+  assert.equal(await core.startDueDeliveries(), 0, "Yields when a job is running");
   assert.equal(replies.length, sentBefore);
 
   broken = false;
@@ -896,7 +896,7 @@ test("TC-RT4 a retrying job survives a restart and its due delivery lands", asyn
     session: "fs-th-abc",
     status: "retrying",
     inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", channel: "c1" },
-    answer: "答案",
+    answer: "answer",
     parts: [],
     deliveryRetryAt: new Date(clock.now).toISOString(),
     deliveryFailedAt: new Date(clock.now - 20_000).toISOString(),
@@ -909,7 +909,7 @@ test("TC-RT4 a retrying job survives a restart and its due delivery lands", asyn
   await tick();
 
   assert.equal(core.state.jobs["job-77"].status, "done");
-  assert.equal(replies.at(-1).text, "答案");
+  assert.equal(replies.at(-1).text, "answer");
 });
 
 test("TC-RT5 a chunk that failed last time is looked up before it is sent again", async () => {
@@ -922,8 +922,8 @@ test("TC-RT5 a chunk that failed last time is looked up before it is sent again"
     session: "fs-th-abc",
     status: "retrying",
     inbound: { text: "hello", rootText: "hello", dedupeId: "m1", messageId: "m1", channel: "c1" },
-    answer: "答案",
-    parts: [{ i: 0, messageId: null, hash: hashOf("答案"), sentAt: new Date(clock.now).toISOString(), uncertainSince: clock.now - 20_000 }],
+    answer: "answer",
+    parts: [{ i: 0, messageId: null, hash: hashOf("answer"), sentAt: new Date(clock.now).toISOString(), uncertainSince: clock.now - 20_000 }],
     deliveryRetryAt: new Date(clock.now).toISOString(),
     deliveryFailedAt: new Date(clock.now - 20_000).toISOString(),
     deliveryAttempts: 3,
@@ -942,8 +942,8 @@ test("TC-RT5 a chunk that failed last time is looked up before it is sent again"
 
   await core.startDueDeliveries();
 
-  assert.deepEqual(located, [{ text: "答案", since: clock.now - 20_000 }], "先按上一次的时间窗去查");
-  assert.deepEqual(replies, [], "查到了就不再发一遍");
+  assert.deepEqual(located, [{ text: "answer", since: clock.now - 20_000 }], "Checks by the previous time window first");
+  assert.deepEqual(replies, [], "Once found, it isn't sent again");
   const job = core.state.jobs["job-88"];
   assert.equal(job.parts[0].messageId, "m-located");
   assert.equal(job.parts[0].uncertainSince, undefined);
@@ -951,7 +951,7 @@ test("TC-RT5 a chunk that failed last time is looked up before it is sent again"
 });
 
 test("TC-RD2 redeliver refuses a job whose answer is already gone", async () => {
-  const { core } = harness({ spawn: () => fakeChild({ stdout: "答案" }) });
+  const { core } = harness({ spawn: () => fakeChild({ stdout: "answer" }) });
   await core.handle(inbound());
   await tick();
   const jobId = core.state.seen.m1;
@@ -1008,21 +1008,21 @@ function loopRoundState({ withLoop = true } = {}) {
   job.key = "loop-slack-1-r1";
   job.session = "fs-loop-slack-1-r1";
   job.kind = "loop";
-  job.inbound = { ...job.inbound, text: "loop-slack-1 · 第 1 轮", rootText: "loop-slack-1 · 第 1 轮", channel: null, dedupeId: "loop-slack-1-r1", messageId: null };
-  if (withLoop) job.loop = { id: "loop-slack-1", title: null, round: 1, prompt: "扫一轮", promptFile: null, last: "这是第一轮。", trigger: "tick", lateMs: 0, botId: null };
+  job.inbound = { ...job.inbound, text: "loop-slack-1 · round 1", rootText: "loop-slack-1 · round 1", channel: null, dedupeId: "loop-slack-1-r1", messageId: null };
+  if (withLoop) job.loop = { id: "loop-slack-1", title: null, round: 1, prompt: "scan a round", promptFile: null, last: "This is the first round.", trigger: "tick", lateMs: 0, botId: null };
   delete state.seen.m1;
   state.seen["loop-slack-1-r1"] = "job-1";
   delete state.convs["th-abc"];
-  state.convs["loop-slack-1-r1"] = { session: "fs-loop-slack-1-r1", rootText: "loop-slack-1 · 第 1 轮", lastMsgTs: "", activeJob: "job-1", harnessSessionId: "sess-loop" };
-  state.loops["loop-slack-1"] = { id: "loop-slack-1", prompt: "扫一轮", cron: "0 9 * * *", state: "armed", createdAt: "2026-10-23T00:00:00.000Z", lastRound: 1, lastRunId: "loop-slack-1-r1", failStreak: 0 };
+  state.convs["loop-slack-1-r1"] = { session: "fs-loop-slack-1-r1", rootText: "loop-slack-1 · round 1", lastMsgTs: "", activeJob: "job-1", harnessSessionId: "sess-loop" };
+  state.loops["loop-slack-1"] = { id: "loop-slack-1", prompt: "scan a round", cron: "0 9 * * *", state: "armed", createdAt: "2026-10-23T00:00:00.000Z", lastRound: 1, lastRunId: "loop-slack-1-r1", failStreak: 0 };
   return state;
 }
 
 test("TC-RS25 a restart resumes an interrupted loop round as a loop round: closing message only, to the loop group", async () => {
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
   for (const withLoop of [true, false]) {
-    const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "轮次报告", stopReason: "stop" }] });
+    const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "round report", stopReason: "stop" }] });
     const { core, replies } = harness({
       state: loopRoundState({ withLoop }),
       spawn: () => child,
@@ -1037,14 +1037,14 @@ test("TC-RS25 a restart resumes an interrupted loop round as a loop round: closi
     assert.equal(resumed.kind, "loop", `withLoop=${withLoop}: the successor stays a loop round`);
     const prompt = child.written.find((record) => record.type === "prompt")?.message ?? "";
     assert.match(prompt, /The previous round was terminated/, "a warm session is told to continue, not handed the loop prompt again");
-    assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · 第 1 轮\n轮次报告"], `withLoop=${withLoop}: narration stays out, the closing message lands as the round notice`);
+    assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · round 1\nround report"], `withLoop=${withLoop}: narration stays out, the closing message lands as the round notice`);
     assert.equal(replies[0].key, "notice");
     assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok", "the resumed round closes the round");
   }
 });
 
 test("TC-RS26 a resumed loop round whose closing message holds the quiet word posts it as text", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "没有新版本。NOOP", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "no new version. NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({
     state: loopRoundState(),
     spawn: () => child,
@@ -1054,7 +1054,7 @@ test("TC-RS26 a resumed loop round whose closing message holds the quiet word po
   assert.equal(await core.recover(), 2);
   await tick();
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · 第 1 轮\n没有新版本。NOOP"], "only an exact NOOP is quiet; the word inside a body is text");
+  assert.deepEqual(replies.map((reply) => reply.text), ["loop-slack-1 · round 1\nno new version. NOOP"], "only an exact NOOP is quiet; the word inside a body is text");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
@@ -1084,10 +1084,10 @@ test("TC-LR32 a loop round posts its first settle message while the turn is stil
   await tick();
   const job = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
   assert.ok(job, "the round got its boot-resume successor");
-  child.stdout.emit("data", `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "第一条结论" }], stopReason: "stop" } })}\n`);
+  child.stdout.emit("data", `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first conclusion" }], stopReason: "stop" } })}\n`);
   await tick();
   assert.equal(job.status, "running", "the message posts before agent_settled: the turn is still open");
-  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.group]), [["notice", "loop-slack-1 · 第 1 轮\n第一条结论", "loop"]]);
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.group]), [["notice", "loop-slack-1 · round 1\nfirst conclusion", "loop"]]);
   child.settle();
   await tick();
   await tick();
@@ -1096,7 +1096,7 @@ test("TC-LR32 a loop round posts its first settle message while the turn is stil
 });
 
 test("TC-LR33 later settle messages of a loop round reply into the first message's thread", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "主报告", stopReason: "stop" }, { text: "补充一句", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "main report", stopReason: "stop" }, { text: "add a note", stopReason: "stop" }] });
   const seen = [];
   const { core } = harness({
     state: loopRoundState(),
@@ -1119,7 +1119,7 @@ test("TC-LR33 later settle messages of a loop round reply into the first message
   assert.equal(await core.recover(), 2);
   await tick();
   await tick();
-  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · 第 1 轮\n主报告"], ["reply", "补充一句"]]);
+  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · round 1\nmain report"], ["reply", "add a note"]]);
   const reply = seen.find((item) => item.kind === "reply");
   assert.equal(reply.replyTo, "n-1", "the reply threads under the round's first message");
   assert.equal(reply.channel, "CLOOP");
@@ -1127,7 +1127,7 @@ test("TC-LR33 later settle messages of a loop round reply into the first message
 });
 
 test("TC-LR34 a quiet first message posts nothing; the next one becomes the round's main message", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }, { text: "轮次报告", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }, { text: "round report", stopReason: "stop" }] });
   const { core, replies } = harness({
     state: loopRoundState(),
     spawn: () => child,
@@ -1137,7 +1137,7 @@ test("TC-LR34 a quiet first message posts nothing; the next one becomes the roun
   assert.equal(await core.recover(), 2);
   await tick();
   await tick();
-  assert.deepEqual(replies.map((reply) => [reply.key, reply.text]), [["notice", "loop-slack-1 · 第 1 轮\n轮次报告"]], "only the non-quiet message posts, as the round's main message");
+  assert.deepEqual(replies.map((reply) => [reply.key, reply.text]), [["notice", "loop-slack-1 · round 1\nround report"]], "only the non-quiet message posts, as the round's main message");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
@@ -1160,7 +1160,7 @@ test("TC-LR36 a round that already has its main message threads new settle messa
   const state = loopRoundState();
   state.convs["loop-slack-1-r1"].messageId = "n-old";
   state.convs["loop-slack-1-r1"].channel = "CLOOP";
-  const child = fakeRpcChild({ frames: [{ text: "补充", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "supplement", stopReason: "stop" }] });
   const seen = [];
   const { core } = harness({
     state,
@@ -1183,7 +1183,7 @@ test("TC-LR36 a round that already has its main message threads new settle messa
   assert.equal(await core.recover(), 2);
   await tick();
   await tick();
-  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo]), [["reply", "补充", "n-old"]], "no new main message: the round already posted one");
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo]), [["reply", "supplement", "n-old"]], "no new main message: the round already posted one");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
   assert.equal(core.state.loops["loop-slack-1"].lastMessageId, "n-old");
 });
@@ -1512,7 +1512,7 @@ test("TC-ST34 a cancel on a lease without a child answers E1002", async () => {
   const built = harness({ state });
   const outcome = await built.core.cancelJob({ job: jobIdOf(built.core) });
   assert.equal(outcome.rejected, "nothing-to-cancel");
-  assert.match(built.replies[0].text, /^E1002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 这次没有可停的轮次$/);
+  assert.match(built.replies[0].text, /^E1002:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} No round to stop$/);
 });
 
 test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
@@ -1525,7 +1525,7 @@ test("TC-ST15 a stall cancel drops a queued turn and says so", async () => {
   assert.equal(outcome.outcome, "cancelled");
   assert.equal(core.state.jobs["job-2"].status, "cancelled");
   assert.deepEqual(core.state.inbox, []);
-  assert.match(replies[0].text, /^E1003:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 排队的轮次已撤掉$/);
+  assert.match(replies[0].text, /^E1003:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Round was withdrawn$/);
 });
 
 test("TC-40 non-image attachments land in the message block; images never become paths", async () => {
@@ -1536,7 +1536,7 @@ test("TC-40 non-image attachments land in the message block; images never become
   const { core, prompts } = harness();
   await core.handle(
     inbound({
-      text: "看图",
+      text: "look at the image",
       attachments: [
         { kind: "image", path: join(dir, "a.jpg"), mime: "image/jpeg" },
         { kind: "image", path: join(dir, "b.png"), mime: "image/png" },
@@ -1548,7 +1548,7 @@ test("TC-40 non-image attachments land in the message block; images never become
   const prompt = prompts()[0];
   assert.match(prompt, /<attachments>\n\/tmp\/report\.pdf\n {2}<\/attachments>/);
   assert.doesNotMatch(prompt, /a\.jpg|b\.png/, "images travel as image blocks, not as paths");
-  assert.match(prompt, /看图/);
+  assert.match(prompt, /look at the image/);
 });
 test("TC-41 no attachments adds no @refs to the prompt", async () => {
   const { core, prompts } = harness();
@@ -1562,10 +1562,10 @@ test("TC-BOOT a new boot id posts one boot notice and records it", async () => {
   assert.equal(await core.onReady(), true);
   assert.equal(await core.onReady(), false);
   assert.equal(replies.filter((item) => item.key === "notice").length, 1);
-  assert.match(replies[0].text, /^N1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} relay 已启动$/);
+  assert.match(replies[0].text, /^N1001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Relay started$/);
   assert.equal(core.state.meta.bootNotice.bootId, "b1");
   const boot = core.state.notices[core.state.meta.bootNotice.noticeId];
-  assert.match(boot.text, /^N1001:.* relay 已启动$/);
+  assert.match(boot.text, /^N1001:.* Relay started$/);
   assert.equal(boot.code, "N1001");
   assert.equal(boot.prompt, "");
 });
@@ -1587,11 +1587,11 @@ test("TC-BOOT a restart on the same boot id stays silent; only a new boot id ann
   assert.equal(await first.core.onReady(), true);
   first.core.flushState();
   const second = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b1" } });
-  assert.equal(await second.core.onReady(), false, "同一 boot id 的重启不再播报 N1001");
-  assert.equal(second.replies.length, 0, "没有通知被发出");
-  assert.equal(second.core.state.meta.bootNotice.bootId, "b1", "bootNotice 从库里的 meta 行还原");
+  assert.equal(await second.core.onReady(), false, "A restart with the same boot id no longer broadcasts N1001");
+  assert.equal(second.replies.length, 0, "No notice is sent");
+  assert.equal(second.core.state.meta.bootNotice.bootId, "b1", "bootNotice is restored from the meta row in the DB");
   const third = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b2" } });
-  assert.equal(await third.core.onReady(), true, "新的 boot id 才播报");
+  assert.equal(await third.core.onReady(), true, "Only a new boot id broadcasts");
   assert.equal(third.core.state.notices[third.core.state.meta.bootNotice.noticeId].code, "N1001");
 });
 
@@ -1615,10 +1615,10 @@ test("TC-ST1 the stall notice is a code, a time and one bare job line", async ()
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1" }])]);
   await core.checkStall(job);
   const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /^N3001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} 任务卡住了$/m);
+  assert.match(text, /^N3001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} The job is stuck$/m);
   assert.match(text, new RegExp(`^${job.id}$`, "m"), "the identifier line is the bare job id");
   assert.doesNotMatch(text, /Session: \S|Key: \S|pid:|th-abc|fs-th-abc/m);
-  assert.doesNotMatch(text, /工具|分钟|md run/, "the reason and evidence stay in the log");
+  assert.doesNotMatch(text, /tool|minutes|md run/, "the reason and evidence stay in the log");
 });
 
 test("TC-ST22 the stall notice body carries no reason, path or next step", async () => {
@@ -1627,7 +1627,7 @@ test("TC-ST22 the stall notice body carries no reason, path or next step", async
   await core.checkStall(job);
   const text = replies.map((reply) => reply.text).join("\n");
   assert.equal(text.split("\n").length, 2, "one head and one identifier line");
-  assert.doesNotMatch(text, /dotnet|build|重启|journalctl|redeliver|job restart/);
+  assert.doesNotMatch(text, /dotnet|build|restart|journalctl|redeliver|job restart/);
 });
 
 test("TC-ST2 a graceful terminate lets the plugin write the row and only posts the note", async () => {
@@ -1656,7 +1656,7 @@ test("TC-ST2 a graceful terminate lets the plugin write the row and only posts t
   writeFileSync(join(cmdDir, "1-cancel.json"), JSON.stringify({ op: "cancel-job", job: jobIdOf(core), at: new Date().toISOString() }));
   assert.equal(await core.drainCommands(), 1);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.match(replies.map((reply) => reply.text).join(""), /^E5001:.* 这次被中止了$/m);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E5001:.* Turn was aborted$/m);
   const rows = readFileSync(join(ledger, `${sessionId}.jsonl`), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(rows.filter((row) => row.salvaged).length, 0);
   void first;
@@ -1683,13 +1683,13 @@ test("TC-ST3 restart command kills the stuck run and dispatches the session agai
   await core.handle(inbound());
   const cmdDir = join(dir, ".config/agent-relay/relay-fake.cmd");
   mkdirSync(cmdDir, { recursive: true });
-  writeFileSync(join(cmdDir, "1-restart.json"), JSON.stringify({ op: "restart-job", job: jobIdOf(core), text: "先换掉那条命令", at: new Date().toISOString() }));
+  writeFileSync(join(cmdDir, "1-restart.json"), JSON.stringify({ op: "restart-job", job: jobIdOf(core), text: "replace that command first", at: new Date().toISOString() }));
   assert.equal(await core.drainCommands(), 1);
   const restarted = Object.values(core.state.jobs).find((job) => job.auto === "stall-restart");
   assert.ok(restarted, "a restarted job is queued");
-  assert.match(restarted.inbound.text, /^先换掉那条命令/, "the words the person typed lead the turn");
+  assert.match(restarted.inbound.text, /^replace that command first/, "the words the person typed lead the turn");
   assert.match(restarted.inbound.text, /The previous round was terminated\./);
-  assert.ok(restarted.inbound.text.indexOf("先换掉那条命令") < restarted.inbound.text.indexOf("The previous round"));
+  assert.ok(restarted.inbound.text.indexOf("replace that command first") < restarted.inbound.text.indexOf("The previous round"));
   assert.equal(restarted.session, "fs-th-abc");
 });
 
@@ -1709,15 +1709,15 @@ test("TC-ST4 replying to a stall notice starts a conversation on the notice thre
     id: "ntc-1",
     platform: "fake",
     messageId: "m-notice",
-    text: "任务：修一下\njob：job-7（name `demo`）",
+    text: "Task: fix it\njob: job-7 (name `demo`)",
     sentAt: new Date().toISOString(),
   };
   const { core, prompts } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
-  await core.handle(inbound({ text: "杀掉", dedupeId: "m-reply", replyIds: ["m-notice"] }));
+  await core.handle(inbound({ text: "kill", dedupeId: "m-reply", replyIds: ["m-notice"] }));
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.match(prompts()[0], /NOTICE id=1/);
-  assert.match(prompts()[0], /杀掉/);
-  assert.doesNotMatch(prompts()[0], /任务疑似卡住/);
+  assert.match(prompts()[0], /kill/);
+  assert.doesNotMatch(prompts()[0], /task looks stuck/);
   const job = Object.values(core.state.jobs).find((item) => item.noticeId === "ntc-1");
   assert.equal(job.key, "th-abc", "the reply belongs to its own thread, not a notice-scoped session");
   assert.equal(job.session, "fs-th-abc");
@@ -1725,7 +1725,7 @@ test("TC-ST4 replying to a stall notice starts a conversation on the notice thre
 
 test("TC-ST5 an ordinary first message still uses the thread template", async () => {
   const { core, prompts } = harness();
-  await core.handle(inbound({ text: "看下这个 bug" }));
+  await core.handle(inbound({ text: "look at this bug" }));
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.match(prompts()[0], /COMMON user=/);
   assert.doesNotMatch(prompts()[0], /STALL-TEMPLATE/);
@@ -1794,7 +1794,7 @@ test("TC-ST6 an unclosed tool call over the threshold notifies once with the too
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 12 * 60_000, [{ id: "c1", arguments: { command: "dotnet build\n--no-restore" } }])]);
   await core.checkStall(job);
   const text = replies.map((reply) => reply.text).join("\n");
-  assert.match(text, /^N3001:.* 任务卡住了$/m);
+  assert.match(text, /^N3001:.* The job is stuck$/m);
   assert.match(text, new RegExp(`^${job.id}$`, "m"));
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallTool, "bash");
@@ -1814,7 +1814,7 @@ test("TC-GR4 a conversation with no inbound channel replies through its recorded
   const { core, replies } = harness({
     state: { convs: { "wake-key": { session: "fs-wake-key", rootText: "", lastMsgTs: null, messageId: "m-1", channel: "CSYS", activeJob: null } } },
   });
-  await core.handle({ key: "wake-key", session: "fs-wake-key", dedupeId: "wake-9", authorId: "u-ok", text: "接着做", channel: null });
+  await core.handle({ key: "wake-key", session: "fs-wake-key", dedupeId: "wake-9", authorId: "u-ok", text: "keep going", channel: null });
   await tick();
   const reply = replies.find((item) => item.key === "wake-key");
   assert.ok(reply, "the wake was answered");
@@ -1829,7 +1829,7 @@ test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool fr
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallRunningMs, 12 * 60_000);
-  assert.match(replies[0].text, /^N3001:.* 任务卡住了$/m);
+  assert.match(replies[0].text, /^N3001:.* The job is stuck$/m);
 });
 
 test("TC-ST8 a silent session notifies from the session signal alone", async () => {
@@ -1839,8 +1839,8 @@ test("TC-ST8 a silent session notifies from the session signal alone", async () 
   await core.checkStall(job);
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "silent");
-  assert.match(replies[0].text, /^N3001:.* 任务卡住了$/m);
-  assert.doesNotMatch(replies[0].text, /分钟|工具/);
+  assert.match(replies[0].text, /^N3001:.* The job is stuck$/m);
+  assert.doesNotMatch(replies[0].text, /minutes|tool/);
 });
 
 test("TC-ST9 a missing session file falls back to the lease start", async () => {
@@ -1914,7 +1914,7 @@ test("TC-ST16 a stall cancel bills to the last progress, not to the notice", asy
   await core.drainCommands();
   await tick();
   const text = replies.map((reply) => reply.text).join("");
-  assert.match(text, /E5001:.* 这次被中止了/);
+  assert.match(text, /E5001:.* Turn was aborted/);
   assert.equal(job.cutoffAt, isoAt(toolAt));
   assert.equal(job.cutoffBasis, "progress");
   assert.equal(job.stallCancelled, true);
@@ -1939,7 +1939,7 @@ test("TC-ST17 a silent stall cancel bills to the last session entry", async () =
   await core.drainCommands();
   await tick();
   const text = replies.map((reply) => reply.text).join("");
-  assert.match(text, /E5001:.* 这次被中止了/);
+  assert.match(text, /E5001:.* Turn was aborted/);
   assert.equal(job.cutoffAt, isoAt(finishedAt));
   assert.equal(job.cutoffBasis, "progress");
 });
@@ -1950,8 +1950,8 @@ test("TC-ST18 a cancel without a stall record falls back to now", async () => {
   assert.equal((await core.cancelJob({ job: jobIdOf(core) })).outcome, "cancelled");
   await tick();
   const text = replies.map((reply) => reply.text).join("");
-  assert.match(text, /E5001:.* 这次被中止了/);
-  assert.doesNotMatch(text, /分钟|last progress|stall|billed|计入/);
+  assert.match(text, /E5001:.* Turn was aborted/);
+  assert.doesNotMatch(text, /minutes|last progress|stall|billed|counted/);
   assert.equal(job.cutoffAt, isoAt(clock.now));
   assert.equal(job.cutoffBasis, "stop");
 });
@@ -2001,30 +2001,30 @@ test("TC-ST20 a finished job clears its reaction after settle", async () => {
 
 test("TC-42 the first turn carries no stall section and no job list", async () => {
   const { core, prompts } = harness();
-  await core.handle(inbound({ text: "第一条" }));
+  await core.handle(inbound({ text: "first message" }));
   await tick();
-  assert.doesNotMatch(prompts()[0], /处置卡住的 job/);
-  assert.doesNotMatch(prompts()[0], /个 job 在跑/);
+  assert.doesNotMatch(prompts()[0], /stuck jobs/);
+  assert.doesNotMatch(prompts()[0], /jobs are running/);
   assert.match(prompts()[0], /COMMON/);
 });
 test("TC-43 two conversations each get their own task block and no job list", async () => {
   const { core, prompts } = harness({ spawn: () => controlledChild() });
-  await core.handle(inbound({ key: "th-a", session: "fs-th-a", text: "第一条" }));
+  await core.handle(inbound({ key: "th-a", session: "fs-th-a", text: "first message" }));
   await tick();
-  await core.handle(inbound({ key: "th-b", session: "fs-th-b", dedupeId: "m2", text: "第二条" }));
+  await core.handle(inbound({ key: "th-b", session: "fs-th-b", dedupeId: "m2", text: "second message" }));
   await tick();
   assert.match(prompts()[0], /COMMON user=/);
-  assert.match(prompts()[0], /第一条/);
+  assert.match(prompts()[0], /first message/);
   assert.match(prompts()[1], /COMMON user=/);
-  assert.match(prompts()[1], /第二条/);
-  assert.doesNotMatch(prompts()[1], /个 job 在跑/);
+  assert.match(prompts()[1], /second message/);
+  assert.doesNotMatch(prompts()[1], /jobs are running/);
 });
 test("TC-29 a reply with one image posts the text first, then the media, and records both", async () => {
   const delivered = [];
   const posted = [];
   let shot = null;
   const { core, dir } = harness({
-    spawn: () => fakeChild({ stdout: `结论\n![](${shot})` }),
+    spawn: () => fakeChild({ stdout: `conclusion\n![](${shot})` }),
     adapterOverrides: {
       reply: async (ctx, text) => {
         delivered.push({ text, replyTo: ctx.replyTo });
@@ -2042,7 +2042,7 @@ test("TC-29 a reply with one image posts the text first, then the media, and rec
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
-  assert.deepEqual(delivered.map((item) => item.text), ["结论"]);
+  assert.deepEqual(delivered.map((item) => item.text), ["conclusion"]);
   assert.equal(delivered[0].replyTo, "1792.0001");
   assert.equal(posted.length, 1);
   assert.deepEqual(posted[0].files.map((file) => file.path), [shot]);
@@ -2058,7 +2058,7 @@ test("TC-30 a failed media step is retried without resending the text", async ()
   let attempts = 0;
   let shot = null;
   const { core, dir } = harness({
-    spawn: () => fakeChild({ stdout: `结论\n![](${shot})` }),
+    spawn: () => fakeChild({ stdout: `conclusion\n![](${shot})` }),
     deps: { deliveryRetryMs: 0 },
     adapterOverrides: {
       reply: async (ctx, text) => {
@@ -2078,7 +2078,7 @@ test("TC-30 a failed media step is retried without resending the text", async ()
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
-  assert.deepEqual(delivered, ["结论"], "the text is sent exactly once");
+  assert.deepEqual(delivered, ["conclusion"], "the text is sent exactly once");
   assert.equal(attempts, 2, "the media step is retried");
   assert.deepEqual(job.parts.map((part) => part.kind ?? "text"), ["text", "media"]);
 });
@@ -2087,12 +2087,12 @@ test("TC-NT7 an emit command carries its head into the posted body", async () =>
   const { core, replies, dir } = harness();
   const cmdDir = join(dir, ".config/agent-relay/relay-fake.cmd");
   mkdirSync(cmdDir, { recursive: true });
-  const head = "N9000:2026-12-04T18:00:31+08:00 工时";
-  writeFileSync(join(cmdDir, "1-emit.json"), JSON.stringify({ op: "emit", head, text: "今日累计 8 小时", at: new Date().toISOString() }));
+  const head = "N9000:2026-12-04T18:00:31+08:00 worklog";
+  writeFileSync(join(cmdDir, "1-emit.json"), JSON.stringify({ op: "emit", head, text: "8 hours total today", at: new Date().toISOString() }));
   assert.equal(await core.drainCommands(), 1);
-  assert.equal(replies[0].text, `${head}\n今日累计 8 小时`);
+  assert.equal(replies[0].text, `${head}\n8 hours total today`);
   const notice = core.state.notices[Object.keys(core.state.notices)[0]];
-  assert.equal(notice.text, `${head}\n今日累计 8 小时`);
+  assert.equal(notice.text, `${head}\n8 hours total today`);
   assert.equal(notice.code, "N9000");
 });
 
@@ -2106,7 +2106,7 @@ test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the 
       return child;
     },
   });
-  await core.handle(inbound({ dedupeId: "a", text: "做点事" }));
+  await core.handle(inbound({ dedupeId: "a", text: "do something" }));
   assert.equal(await core.handle(inbound({ dedupeId: "b", text: "/stop" })), "accepted");
   const first = core.state.jobs[core.state.seen.a];
   assert.equal(first.status, "running", "the running turn keeps running");
@@ -2117,7 +2117,7 @@ test("TC-NT8 inbound text is never parsed as a command: /stop queues behind the 
   assert.notEqual(core.state.seen.b, "legacy");
 });
 
-function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "答案", stopReason = "stop", aborted = false, settleStopReason = null, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false, turns = null } = {}) {
+function fakeRpcChild({ sessionId = "fs-th-abc", isStreaming = true, answer = "answer", stopReason = "stop", aborted = false, settleStopReason = null, messageCount = 3, pendingMessageCount = 0, hold = false, frames = null, refuseSteer = false, turns = null } = {}) {
   const child = new EventEmitter();
   child.pid = 888001;
   child.written = [];
@@ -2182,7 +2182,7 @@ test("TC-RPC40 a streamed answer posts its image as an attachment, not as a path
   const posted = [];
   let shot = null;
   const { core, replies, dir } = harness({
-    spawn: () => fakeRpcChild({ frames: [{ text: `结论\n![](${shot})`, stopReason: "stop" }] }),
+    spawn: () => fakeRpcChild({ frames: [{ text: `conclusion\n![](${shot})`, stopReason: "stop" }] }),
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
@@ -2196,7 +2196,7 @@ test("TC-RPC40 a streamed answer posts its image as an attachment, not as a path
   writeFileSync(shot, "png");
   await core.handle(inbound({ replyTo: "1792.0001" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["结论"], "the image line never reaches the text reply");
+  assert.deepEqual(replies.map((reply) => reply.text), ["conclusion"], "the image line never reaches the text reply");
   assert.equal(posted.length, 1);
   assert.deepEqual(posted[0].files.map((file) => file.path), [shot]);
   assert.equal(posted[0].replyTo, "1792.0001");
@@ -2205,7 +2205,7 @@ test("TC-RPC40 a streamed answer posts its image as an attachment, not as a path
 test("TC-RPC41 a streamed answer with no image ends done instead of retrying an empty send", async () => {
   const empty = [];
   const { core, replies } = harness({
-    spawn: () => fakeRpcChild({ answer: "只有文字" }),
+    spawn: () => fakeRpcChild({ answer: "text only" }),
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
@@ -2226,24 +2226,24 @@ test("TC-RPC41 a streamed answer with no image ends done instead of retrying an 
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
   assert.deepEqual(empty, [], "no empty send is attempted");
-  assert.deepEqual(replies.map((reply) => reply.text), ["只有文字"]);
+  assert.deepEqual(replies.map((reply) => reply.text), ["text only"]);
 });
 
 test("TC-RPC6 rpc mode sends the rendered prompt over the protocol and delivers the run's answer", async () => {
-  const child = fakeRpcChild({ answer: "改好了" });
+  const child = fakeRpcChild({ answer: "fixed it" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "改一下" }));
+  await core.handle(inbound({ text: "tweak it" }));
   await tick();
   const prompt = child.written.find((record) => record.type === "prompt");
   assert.ok(prompt, "a prompt command was sent");
   assert.match(prompt.message, /COMMON user=/);
-  assert.equal(replies.at(-1).text, "改好了");
+  assert.equal(replies.at(-1).text, "fixed it");
 });
 
 test("TC-ST23 an rpc worker's open tool carries the command head, so the notice can show it", async () => {
   const child = fakeRpcChild({ hold: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "跑一下" }));
+  await core.handle(inbound({ text: "run it" }));
   await tick();
   child.stdout.emit("data", `${JSON.stringify({ type: "tool_execution_start", toolName: "bash", toolCallId: "c1", args: { command: "md run --stack hao-local-debug\n--watch" } })}\n`);
   await tick();
@@ -2254,25 +2254,25 @@ test("TC-ST23 an rpc worker's open tool carries the command head, so the notice 
 });
 
 test("TC-RPC21 two answer segments are both delivered, in order", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "第一段", stopReason: "stop" }, { text: "第二段", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "first segment", stopReason: "stop" }, { text: "second segment", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "两个问题" }));
+  await core.handle(inbound({ text: "two questions" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["第一段", "第二段"]);
+  assert.deepEqual(replies.map((reply) => reply.text), ["first segment", "second segment"]);
 });
 
 test("TC-RPC28 a trailing quiet-word segment is posted in a conversation", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "说完的话", stopReason: "stop" }, { text: "NOOP", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "the closing words", stopReason: "stop" }, { text: "NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  await core.handle(inbound({ text: "one question" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["说完的话", "NOOP"], "conversation replies are never filtered on the quiet word");
+  assert.deepEqual(replies.map((reply) => reply.text), ["the closing words", "NOOP"], "conversation replies are never filtered on the quiet word");
 });
 
 test("TC-RPC29 a conversation answered only the quiet word posts it as a message", async () => {
   const child = fakeRpcChild({ frames: [{ text: "NOOP", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  await core.handle(inbound({ text: "one question" }));
   await tick();
   assert.deepEqual(replies.map((reply) => reply.text), ["NOOP"], "the quiet word is text in a conversation, not silence");
   const job = core.state.jobs[core.state.seen.m1];
@@ -2282,19 +2282,19 @@ test("TC-RPC29 a conversation answered only the quiet word posts it as a message
 test("TC-RPC30 a dressed-up quiet word in a conversation is posted as written", async () => {
   const child = fakeRpcChild({ frames: [{ text: "  `noop`  ", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  await core.handle(inbound({ text: "one question" }));
   await tick();
   assert.equal(replies.length, 1, "conversation replies are never filtered on the quiet word");
   assert.match(replies[0].text, /noop/i);
 });
 
 test("TC-RPC31 a quiet word inside a conversation body does not swallow the body", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "今天有 2 个 PR 挂了\nNOOP", stopReason: "stop" }] });
-  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  const child = fakeRpcChild({ frames: [{ text: "2 PRs failed today\nNOOP", stopReason: "stop" }] });
+  const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
+  await core.handle(inbound({ text: "one question" }));
   await tick();
   assert.equal(replies.length, 1, "a body mentioning the quiet word posts in full");
-  assert.match(replies[0].text, /今天有 2 个 PR 挂了/);
+  assert.match(replies[0].text, /2 PRs failed today/);
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
 });
@@ -2302,38 +2302,38 @@ test("TC-RPC31 a quiet word inside a conversation body does not swallow the body
 test("TC-RPC32 a run that produced nothing still reaches a conversation as a receipt", async () => {
   const child = fakeRpcChild({ frames: [] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  await core.handle(inbound({ text: "one question" }));
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m, "an empty run is a failed round, not a prompt receipt");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m, "an empty run is a failed round, not a prompt receipt");
 });
 
 test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "我先查一下", stopReason: "toolUse" }, { text: "查完了", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "let me check first", stopReason: "toolUse" }, { text: "checked", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "查一下" }));
+  await core.handle(inbound({ text: "check it" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), ["查完了"]);
+  assert.deepEqual(replies.map((reply) => reply.text), ["checked"]);
 });
 
 test("TC-RPC22b a substantial toolUse narration is delivered as its own message ahead of the closing message", async () => {
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
-  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "收尾说明", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "closing note", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
-  await core.handle(inbound({ text: "跑批量" }));
+  await core.handle(inbound({ text: "run the batch" }));
   await tick();
-  assert.deepEqual(replies.map((reply) => reply.text), [narration, "收尾说明"], "the narration is its own message and the closing message stands alone");
+  assert.deepEqual(replies.map((reply) => reply.text), [narration, "closing note"], "the narration is its own message and the closing message stands alone");
 });
 
 test("TC-RPC22d a loop round delivers only its closing message, never narration", async () => {
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
-  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "轮次报告", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "round report", stopReason: "stop" }] });
   const { core, replies, config } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
-  writeLoopPrompt(config, "loop-slack-1", "扫一轮");
+  writeLoopPrompt(config, "loop-slack-1", "scan a round");
   core.state.loops["loop-slack-1"] = {
     id: "loop-slack-1",
-    prompt: "扫一轮",
+    prompt: "scan a round",
     cron: "*/10 * * * *",
     state: "armed",
     createdAt: new Date(Date.now() - 3_600_000).toISOString(),
@@ -2345,57 +2345,57 @@ test("TC-RPC22d a loop round delivers only its closing message, never narration"
   await tick();
   const notice = replies.find((reply) => reply.key === "notice");
   assert.ok(notice, "the round posted its notice");
-  assert.equal(notice.text, "loop-slack-1 · 第 1 轮\n轮次报告", "the notice carries the closing message only");
-  assert.doesNotMatch(notice.text, /批量已经跑完/, "the narration is not delivered");
+  assert.equal(notice.text, "loop-slack-1 · round 1\nround report", "the notice carries the closing message only");
+  assert.doesNotMatch(notice.text, /the batch run finished/, "the narration is not delivered");
 });
 
 test("TC-RPC22c a turn that ends without a closing message still delivers its narration", async () => {
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
   const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
-  await core.handle(inbound({ text: "跑批量" }));
+  await core.handle(inbound({ text: "run the batch" }));
   await tick();
   assert.equal(replies.length, 1, "the narration becomes the round's answer, not an empty turn");
   assert.equal(replies[0].text, narration);
 });
 
 test("TC-RPC23 an error frame is never delivered as an answer segment", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "供应商拒答", stopReason: "error" }] });
+  const child = fakeRpcChild({ frames: [{ text: "the vendor refused", stopReason: "error" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   const text = replies.map((reply) => reply.text).join("");
-  assert.match(text, /^E3001:.* 这次没有回答$/);
-  assert.doesNotMatch(text, /供应商拒答/, "the raw error stays in job.raw");
+  assert.match(text, /^E3001:.* No answer produced$/);
+  assert.doesNotMatch(text, /the vendor refused/, "the raw error stays in job.raw");
   const job = core.state.jobs[core.state.seen.m1];
-  assert.match(job.raw, /供应商拒答/);
+  assert.match(job.raw, /the vendor refused/);
 });
 
 test("TC-RPC24 a scheduled or wake turn delivers every answer segment, in order", async () => {
   for (const kind of ["scheduled", "wake"]) {
-    const child = fakeRpcChild({ frames: [{ text: "第一段", stopReason: "stop" }, { text: "第二段", stopReason: "stop" }] });
+    const child = fakeRpcChild({ frames: [{ text: "first segment", stopReason: "stop" }, { text: "second segment", stopReason: "stop" }] });
     const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-    await core.handle(inbound({ text: "两个问题", kind }));
+    await core.handle(inbound({ text: "two questions", kind }));
     await tick();
-    assert.deepEqual(replies.map((reply) => reply.text), ["第一段", "第二段"], `${kind} streams like a conversation`);
+    assert.deepEqual(replies.map((reply) => reply.text), ["first segment", "second segment"], `${kind} streams like a conversation`);
   }
 });
 
 test("TC-RPC47 a scheduled or wake turn posts substantial narration on its own, and drops short narration", async () => {
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
   for (const kind of ["scheduled", "wake"]) {
-    const child = fakeRpcChild({ frames: [{ text: "我先查一下", stopReason: "toolUse" }, { text: narration, stopReason: "toolUse" }, { text: "收尾说明", stopReason: "stop" }] });
+    const child = fakeRpcChild({ frames: [{ text: "let me check first", stopReason: "toolUse" }, { text: narration, stopReason: "toolUse" }, { text: "closing note", stopReason: "stop" }] });
     const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc", chunkLimit: 4000 } });
-    await core.handle(inbound({ text: "做点事", kind }));
+    await core.handle(inbound({ text: "do something", kind }));
     await tick();
-    assert.deepEqual(replies.map((reply) => reply.text), [narration, "收尾说明"], `${kind} uses the same 120-character narration rule as a conversation`);
+    assert.deepEqual(replies.map((reply) => reply.text), [narration, "closing note"], `${kind} uses the same 120-character narration rule as a conversation`);
   }
 });
 
 test("TC-RPC25 a segment that fails on its own is delivered by the settle fallback", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "会失败的段", stopReason: "stop" }, { text: "能发出去的段", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "the failing segment", stopReason: "stop" }, { text: "the sendable segment", stopReason: "stop" }] });
   let attempts = 0;
   const { core, replies } = harness({
     spawn: () => child,
@@ -2403,7 +2403,7 @@ test("TC-RPC25 a segment that fails on its own is delivered by the settle fallba
       worker: "pi",
       workerMode: "rpc",
       reply: async (ctx, text) => {
-        if (text === "会失败的段" && attempts < 3) {
+        if (text === "the failing segment" && attempts < 3) {
           attempts += 1;
           const error = new Error("rate limited");
           error.status = 429;
@@ -2415,29 +2415,29 @@ test("TC-RPC25 a segment that fails on its own is delivered by the settle fallba
     },
     deps: { deliveryBackoffMs: [0, 0, 0] },
   });
-  await core.handle(inbound({ text: "两个问题" }));
+  await core.handle(inbound({ text: "two questions" }));
   await tick();
   assert.equal(attempts, 3, "every immediate attempt was used before the fallback");
-  assert.deepEqual(replies.map((reply) => reply.text), ["能发出去的段", "会失败的段"]);
+  assert.deepEqual(replies.map((reply) => reply.text), ["the sendable segment", "the failing segment"]);
 });
 
 test("TC-RPC26 a segment longer than the chunk limit is split the same way delivery splits it", async () => {
   const long = "a".repeat(45);
   const child = fakeRpcChild({ frames: [{ text: long, stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "长答案" }));
+  await core.handle(inbound({ text: "long answer" }));
   await tick();
   assert.equal(replies.length, 3, "45 chars over a 20-char limit");
   assert.equal(replies.map((reply) => reply.text).join(""), long);
 });
 
 test("TC-RPC27 a single answer segment is still exactly one message", async () => {
-  const child = fakeRpcChild({ frames: [{ text: "只有一个答案", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "only one answer", stopReason: "stop" }] });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "一个问题" }));
+  await core.handle(inbound({ text: "one question" }));
   await tick();
   assert.equal(replies.length, 1);
-  assert.equal(replies[0].text, "只有一个答案");
+  assert.equal(replies[0].text, "only one answer");
 });
 
 test("TC-RPC7 images travel as image blocks with an untouched body; other files are appended as paths", async () => {
@@ -2446,13 +2446,13 @@ test("TC-RPC7 images travel as image blocks with an untouched body; other files 
   writeFileSync(join(dir, "b.pdf"), "pdf-bytes");
   const child = fakeRpcChild({ answer: "ok" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "看图", attachments: [{ path: join(dir, "a.png"), mime: "image/png" }, { path: join(dir, "b.pdf"), mime: "application/pdf" }] }));
+  await core.handle(inbound({ text: "look at the image", attachments: [{ path: join(dir, "a.png"), mime: "image/png" }, { path: join(dir, "b.pdf"), mime: "application/pdf" }] }));
   await tick();
   const prompt = child.written.find((record) => record.type === "prompt");
   assert.equal(prompt.images.length, 1);
   assert.equal(prompt.images[0].mimeType, "image/png");
   assert.equal(prompt.images[0].data, Buffer.from([1, 2, 3]).toString("base64"));
-  assert.match(prompt.message, /看图/);
+  assert.match(prompt.message, /look at the image/);
   assert.match(prompt.message, /<attachments>\n[^<]*b\.pdf[^<]*<\/attachments>/, "the file is named inside the message block");
   assert.ok(!prompt.message.trimEnd().endsWith("b.pdf"), "nothing is appended blind at the end");
   assert.doesNotMatch(prompt.message, /pdf-bytes/);
@@ -2466,7 +2466,7 @@ test("TC-RPC16 a Slack-shaped image attachment becomes an image block without a 
   const child = fakeRpcChild({ answer: "ok" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({
-    text: "看图",
+    text: "look at the image",
     attachments: [
       { kind: "image", path: join(dir, "a.png"), name: "a.png" },
       { kind: "file", path: join(dir, "b.pdf"), name: "b.pdf" },
@@ -2478,7 +2478,7 @@ test("TC-RPC16 a Slack-shaped image attachment becomes an image block without a 
   assert.equal(prompt.images[0].mimeType, "image/png", "the mime is inferred from the extension");
   assert.equal(prompt.images[0].data, Buffer.from([1, 2, 3]).toString("base64"));
   assert.equal(prompt.images[0].path, join(dir, "a.png"), "the block carries its source path");
-  assert.match(prompt.message, /看图/);
+  assert.match(prompt.message, /look at the image/);
   assert.match(prompt.message, /<attachments>\n[^<]*b\.pdf[^<]*<\/attachments>/, "the file is named inside the message block");
   assert.doesNotMatch(prompt.message, /a\.png/, "the image does not ride the text");
 });
@@ -2487,7 +2487,7 @@ test("TC-RPC17 an image that cannot be read demotes to its path instead of vanis
   const dir = mkdtempSync(join(tmpdir(), "relay-attach-lost-"));
   const child = fakeRpcChild({ answer: "ok" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "看图", attachments: [{ kind: "image", path: join(dir, "gone.png"), name: "gone.png" }] }));
+  await core.handle(inbound({ text: "look at the image", attachments: [{ kind: "image", path: join(dir, "gone.png"), name: "gone.png" }] }));
   await tick();
   const prompt = child.written.find((record) => record.type === "prompt");
   assert.equal((prompt.images ?? []).length, 0, "no image blocks travel");
@@ -2497,29 +2497,29 @@ test("TC-RPC17 an image that cannot be read demotes to its path instead of vanis
 test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered text", async () => {
   const empty = fakeRpcChild({ answer: null });
   const first = harness({ spawn: () => empty, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await first.core.handle(inbound({ text: "做点事" }));
+  await first.core.handle(inbound({ text: "do something" }));
   await tick();
-  assert.match(first.replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  assert.match(first.replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m);
   assert.equal(first.core.state.jobs[first.core.state.seen.m1].status, "failed");
 
-  const aborted = fakeRpcChild({ answer: "一半", aborted: true });
+  const aborted = fakeRpcChild({ answer: "half", aborted: true });
   const second = harness({ spawn: () => aborted, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await second.core.handle(inbound({ text: "做点事" }));
+  await second.core.handle(inbound({ text: "do something" }));
   await tick();
-  assert.equal(second.replies.at(-1).text, "一半");
+  assert.equal(second.replies.at(-1).text, "half");
   assert.equal(Object.values(second.core.state.jobs).at(-1).status, "failed");
 });
 
 test("TC-ST17 a terminal with zero content frames is retried once before the round is billed empty", async () => {
-  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "the filled-in answer" }], isStreaming: false });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   const prompts = child.written.filter((record) => record.type === "prompt");
   assert.equal(child.prompted, 2, "the round asks once more instead of ending silently");
   assert.match(String(prompts[1]?.message ?? ""), /RETRY the previous answer/, "the retry asks for the same answer, not a new question");
   const job = Object.values(core.state.jobs).at(-1);
-  assert.equal(replies.at(-1).text, "补上的答案");
+  assert.equal(replies.at(-1).text, "the filled-in answer");
   assert.equal(job.status, "done");
   assert.notEqual(job.code, "E3001");
   assert.ok(job.emptyRetryAt, "the retry is recorded on the job so a restart cannot repeat it");
@@ -2528,26 +2528,26 @@ test("TC-ST17 a terminal with zero content frames is retried once before the rou
 test("TC-ST18 an aborted round and a loop round are not retried when they end without text", async () => {
   const stopped = fakeRpcChild({ answer: null, aborted: true });
   const first = harness({ spawn: () => stopped, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await first.core.handle(inbound({ text: "停下来" }));
+  await first.core.handle(inbound({ text: "stop" }));
   await tick();
   assert.equal(stopped.prompted, 1, "a stop is a person, not a lost answer");
 
   const quiet = fakeRpcChild({ answer: null });
   const second = harness({ spawn: () => quiet, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await second.core.handle(inbound({ text: "空轮", kind: "loop", dedupeId: "loop-1" }));
+  await second.core.handle(inbound({ text: "empty round", kind: "loop", dedupeId: "loop-1" }));
   await tick();
   assert.equal(quiet.prompted, 1, "a loop round with nothing to say stays quiet");
 });
 
 test("TC-ST36 a scheduled or wake turn with zero content frames is retried once, like a conversation", async () => {
   for (const kind of ["scheduled", "wake"]) {
-    const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
+    const child = fakeRpcChild({ turns: [{ text: null }, { text: "the filled-in answer" }], isStreaming: false });
     const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-    await core.handle(inbound({ text: "做点事", kind }));
+    await core.handle(inbound({ text: "do something", kind }));
     await tick();
     assert.equal(child.prompted, 2, `${kind} asks once more instead of ending E3001`);
     const job = Object.values(core.state.jobs).at(-1);
-    assert.equal(replies.at(-1).text, "补上的答案");
+    assert.equal(replies.at(-1).text, "the filled-in answer");
     assert.equal(job.status, "done");
     assert.ok(job.emptyRetryAt);
   }
@@ -2557,10 +2557,10 @@ test("TC-ST37 a scheduled or wake retry that also ends empty ends E3001, and onl
   for (const kind of ["scheduled", "wake"]) {
     const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
     const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-    await core.handle(inbound({ text: "做点事", kind }));
+    await core.handle(inbound({ text: "do something", kind }));
     await tick();
     assert.equal(child.prompted, 2, `${kind}: exactly one retry`);
-    assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+    assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m);
     assert.equal(Object.values(core.state.jobs).at(-1).code, "E3001");
   }
 });
@@ -2568,10 +2568,10 @@ test("TC-ST37 a scheduled or wake retry that also ends empty ends E3001, and onl
 test("TC-ST19 a retry that also ends empty still ends E3001, and only once", async () => {
   const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 2, "exactly one retry, never a loop");
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m);
   const job = Object.values(core.state.jobs).at(-1);
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E3001");
@@ -2581,10 +2581,10 @@ test("TC-ST19 a retry that also ends empty still ends E3001, and only once", asy
 test("TC-EQ1 a harness that stops on rate_limit ends E3003, with no retry", async () => {
   const child = fakeRpcChild({ turns: [{ text: null }], isStreaming: false, settleStopReason: "rate_limit" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 1, "a spent quota is not asked again");
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* 这个 Agent 的额度用尽了$/m);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* Quota is exhausted$/m);
   const job = Object.values(core.state.jobs).at(-1);
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E3003");
@@ -2594,10 +2594,10 @@ test("TC-EQ1 a harness that stops on rate_limit ends E3003, with no retry", asyn
 test("TC-EQ2 the same zero-frame turn without a reason is still an empty answer", async () => {
   const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 2, "E3001 still retries once");
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m);
   const job = Object.values(core.state.jobs).at(-1);
   assert.equal(job.code, "E3001");
 });
@@ -2636,9 +2636,9 @@ test("TC-EQ5 grok's own ACP path ends the round as E3003", async () => {
     adapterOverrides: { worker: "pi", workerMode: "rpc", piBin: "grok" },
     deps: { spawn: () => child },
   });
-  await core.handle(inbound({ text: "还有额度吗" }));
+  await core.handle(inbound({ text: "any quota left?" }));
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* 这个 Agent 的额度用尽了$/m, "grok's rate_limit is billed as E3003 through the pool, not as an empty answer");
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3003:.* Quota is exhausted$/m, "grok's rate_limit is billed as E3003 through the pool, not as an empty answer");
   const job = Object.values(core.state.jobs).at(-1);
   assert.equal(job.code, "E3003");
 });
@@ -2647,10 +2647,10 @@ test("TC-EQ4 a harness that fails for any other reason still ends E3001", async 
   // opencode reports every failure as `error`; that must not borrow the quota code.
   const child = fakeRpcChild({ turns: [{ text: null }, { text: null }], isStreaming: false, settleStopReason: "error" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 2, "a plain failure is still worth one retry");
-  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* 这次没有回答$/m);
+  assert.match(replies.map((reply) => reply.text).join(""), /^E3001:.* No answer produced$/m);
   const job = Object.values(core.state.jobs).at(-1);
   assert.equal(job.code, "E3001");
   assert.equal(job.status, "failed");
@@ -2659,7 +2659,7 @@ test("TC-EQ4 a harness that fails for any other reason still ends E3001", async 
 test("TC-ST20 the quiet word is text: a conversation answer of it posts and is never retried", async () => {
   const child = fakeRpcChild({ answer: "NOOP" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 1, "a text answer is not an empty turn");
   assert.equal(replies.length, 1, "the conversation answer posts");
@@ -2704,17 +2704,17 @@ test("TC-ST21 a core-interrupted ACP turn ends without the empty-retry prompt", 
     deps: { workerFactory: () => worker },
   });
 
-  await core.handle(inbound({ text: "第一句" }));
+  await core.handle(inbound({ text: "first sentence" }));
   await tick();
   const cut = Object.values(core.state.jobs)[0];
-  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  await core.handle(inbound({ text: "second sentence", dedupeId: "m2", messageId: "m-2" }));
   for (let i = 0; i < 40 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
   await new Promise((r) => setTimeout(r, 20));
 
   assert.equal(cut.status, "interrupted", "the interject marks the job before the worker settles");
   assert.equal(worker.prompts.filter((text) => /RETRY the previous answer/.test(text)).length, 0, "a cut round is not a lost answer");
   assert.equal(worker.prompts.length, 2, "the replacing message is the only prompt after the cancel");
-  assert.match(worker.prompts[1], /第二句/);
+  assert.match(worker.prompts[1], /second sentence/);
   const events = logEvents(dir);
   assert.equal(events.some((event) => event.event === "empty-retry"), false, "no retry is announced");
   assert.equal(events.some((event) => event.event === "empty-retry-skipped"), false);
@@ -2723,19 +2723,19 @@ test("TC-ST21 a core-interrupted ACP turn ends without the empty-retry prompt", 
 test("TC-ST24 an empty round is not retried when the key moved, the worker is busy, or a prompt is queued", async () => {
   const busy = fakeRpcChild({ answer: null, isStreaming: true });
   const busyRun = harness({ spawn: () => busy, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await busyRun.core.handle(inbound({ text: "做点事" }));
+  await busyRun.core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(busy.prompted, 1, "a busy worker never gets a second prompt");
 
   const pending = fakeRpcChild({ answer: null, isStreaming: false, pendingMessageCount: 2 });
   const pendingRun = harness({ spawn: () => pending, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await pendingRun.core.handle(inbound({ text: "做点事" }));
+  await pendingRun.core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(pending.prompted, 1, "a retry must not queue behind prompts already on the wire");
 
   const moved = fakeRpcChild({ hold: true, answer: null, isStreaming: false });
   const movedRun = harness({ spawn: () => moved, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await movedRun.core.handle(inbound({ text: "做点事" }));
+  await movedRun.core.handle(inbound({ text: "do something" }));
   await tick();
   const key = "th-abc";
   movedRun.core.state.convs[key].activeJob = "job-other";
@@ -2754,9 +2754,9 @@ test("TC-ST24 an empty round is not retried when the key moved, the worker is bu
 });
 
 test("TC-ST23 every settled turn leaves an audit line with its chars and terminal path", async () => {
-  const child = fakeRpcChild({ turns: [{ text: null }, { text: "补上的答案" }], isStreaming: false });
+  const child = fakeRpcChild({ turns: [{ text: null }, { text: "the filled-in answer" }], isStreaming: false });
   const { core, dir } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "做点事" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   assert.equal(child.prompted, 2, "an idle worker with nothing queued still asks once more");
   const logDir = join(dir, "logs", "fake");
@@ -2769,32 +2769,32 @@ test("TC-ST23 every settled turn leaves an audit line with its chars and termina
   const settled = records.filter((record) => record.event === "turn-settled");
   assert.equal(settled.length, 2, "one line per terminal, including the empty one");
   assert.equal(settled[0].chars, 0, "the first terminal carried no text at all");
-  assert.equal(settled[1].chars, String("补上的答案").length);
+  assert.equal(settled[1].chars, String("the filled-in answer").length);
   assert.equal(settled[0].emptyRetry, false);
   assert.equal(settled[1].emptyRetry, true);
   assert.ok(records.some((record) => record.event === "empty-retry"), "the retry is visible on its own");
 });
 
 test("TC-RPC9 a second message lands as a steer on the running job instead of a new job", async () => {
-  const child = fakeRpcChild({ answer: "答案" });
+  const child = fakeRpcChild({ answer: "answer" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "第一句" }));
-  await core.handle(inbound({ text: "第二句", dedupeId: "m2" }));
+  await core.handle(inbound({ text: "first sentence" }));
+  await core.handle(inbound({ text: "second sentence", dedupeId: "m2" }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].steers.length, 1);
-  assert.equal(jobs[0].steers[0].text, "第二句");
+  assert.equal(jobs[0].steers[0].text, "second sentence");
   assert.equal(child.written.filter((record) => record.type === "steer").length, 1);
   assert.equal(replies.length, 1);
 });
 
 test("TC-RPC43 a refused steer becomes its own round instead of a phantom delivery", async () => {
-  const child = fakeRpcChild({ answer: "答案", hold: true, refuseSteer: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true, refuseSteer: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "第一句" }));
+  await core.handle(inbound({ text: "first sentence" }));
   await tick();
-  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  await core.handle(inbound({ text: "second sentence", dedupeId: "m2", messageId: "m-2" }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 2, "a refused steer must not be recorded as delivered");
@@ -2829,7 +2829,7 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
       const emit = (record) => {
         for (const listener of [...listeners]) listener(record);
       };
-      emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "半截回答" }], stopReason: "aborted" } });
+      emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "half-finished answer" }], stopReason: "aborted" } });
       emit({ type: "agent_settled", aborted: true });
       resolvePrompt?.("started");
       return { ok: true };
@@ -2842,44 +2842,44 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
     deps: { workerFactory: () => worker },
   });
 
-  await core.handle(inbound({ text: "第一句" }));
+  await core.handle(inbound({ text: "first sentence" }));
   await tick();
-  await core.handle(inbound({ text: "第二句", dedupeId: "m2", messageId: "m-2" }));
+  await core.handle(inbound({ text: "second sentence", dedupeId: "m2", messageId: "m-2" }));
   for (let i = 0; i < 30 && worker.prompts.length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
   await new Promise((r) => setTimeout(r, 20));
 
   const jobs = Object.values(core.state.jobs);
   assert.equal(worker.aborts, 1, "the running ACP turn is stopped, not steered into");
   assert.equal(jobs.length, 2, "the message gets its own round");
-  assert.equal(jobs.find((job) => job.inbound?.text === "第一句")?.status, "interrupted");
+  assert.equal(jobs.find((job) => job.inbound?.text === "first sentence")?.status, "interrupted");
   assert.equal(worker.prompts.length, 2, "the new text starts the next turn");
-  assert.match(worker.prompts[0], /第一句/);
-  assert.match(worker.prompts[1], /第二句/);
-  assert.equal(replies.some((row) => String(row.text).includes("半截回答")), false, "the cancelled turn's partial text is not posted");
+  assert.match(worker.prompts[0], /first sentence/);
+  assert.match(worker.prompts[1], /second sentence/);
+  assert.equal(replies.some((row) => String(row.text).includes("half-finished answer")), false, "the cancelled turn's partial text is not posted");
   assert.equal(replies.some((row) => String(row.text).includes("INTERRUPTED")), false, "no restart notice: the new message is already in the thread");
 });
 
 test("TC-RPC14 a reply in a notice's thread interjects the running turn instead of queueing a second job", async () => {
-  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  const notice = await core.notices.emit({ text: "第 1 轮" });
-  await core.handle(inbound({ key: "th-root", text: "第一句", dedupeId: "m1", messageId: "m-1", replyIds: [notice.messageId] }));
+  const notice = await core.notices.emit({ text: "round 1" });
+  await core.handle(inbound({ key: "th-root", text: "first sentence", dedupeId: "m1", messageId: "m-1", replyIds: [notice.messageId] }));
   await tick();
-  await core.handle(inbound({ key: "th-root", text: "插一句", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
+  await core.handle(inbound({ key: "th-root", text: "chime in", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
   await tick();
-  await core.handle(inbound({ key: "th-root", text: "再插一句", dedupeId: "m3", messageId: "m-3", replyIds: [notice.messageId] }));
+  await core.handle(inbound({ key: "th-root", text: "chime in again", dedupeId: "m3", messageId: "m-3", replyIds: [notice.messageId] }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 1, "interjecting must not queue a second job");
-  assert.deepEqual(jobs[0].steers.map((steer) => steer.text), ["插一句", "再插一句"], "every message sent mid-turn reaches the same turn");
+  assert.deepEqual(jobs[0].steers.map((steer) => steer.text), ["chime in", "chime in again"], "every message sent mid-turn reaches the same turn");
   assert.equal(child.written.filter((record) => record.type === "steer").length, 2);
 });
 
 test("TC-RPC15 a reply in a notice's thread with nothing running still lands on that conversation's key", async () => {
-  const child = fakeRpcChild({ answer: "答案" });
+  const child = fakeRpcChild({ answer: "answer" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  const notice = await core.notices.emit({ text: "第 1 轮" });
-  await core.handle(inbound({ key: "th-root", text: "继续问", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
+  const notice = await core.notices.emit({ text: "round 1" });
+  await core.handle(inbound({ key: "th-root", text: "keep asking", dedupeId: "m2", messageId: "m-2", replyIds: [notice.messageId] }));
   await tick();
   const jobs = Object.values(core.state.jobs);
   assert.equal(jobs.length, 1);
@@ -2895,15 +2895,15 @@ test("TC-RPC10 the same key reuses one rpc child across turns", async () => {
     adapterOverrides: { worker: "pi", workerMode: "rpc" },
     sessions: ["fs-th-abc"],
   });
-  await core.handle(inbound({ text: "一" }));
+  await core.handle(inbound({ text: "one" }));
   await tick();
-  await core.handle(inbound({ text: "二", dedupeId: "m2" }));
+  await core.handle(inbound({ text: "two", dedupeId: "m2" }));
   await tick();
   assert.equal(spawned, 1);
 });
 
 test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is removed after delivery", async () => {
-  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true });
   const marks = [];
   const receiptCtx = [];
   const receipts = [];
@@ -2919,9 +2919,9 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
+  await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c1" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
+  await core.handle(inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
   child.settle();
   await tick();
@@ -2936,7 +2936,7 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
 });
 
 test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not the default group", async () => {
-  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true });
   const removed = [];
   const { core } = harness({
     spawn: () => child,
@@ -2947,9 +2947,9 @@ test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not t
       removeReceipt: async ({ messageId, channel, receipt }) => removed.push({ messageId, channel, receiptChatId: receipt.channel }),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c-channel" }));
+  await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c-channel" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c-channel" }));
+  await core.handle(inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c-channel" }));
   await tick();
   child.settle();
   await tick();
@@ -2962,7 +2962,7 @@ test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not t
 });
 
 test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered message", async () => {
-  const child = fakeRpcChild({ answer: "答案", pendingMessageCount: 1, hold: true });
+  const child = fakeRpcChild({ answer: "answer", pendingMessageCount: 1, hold: true });
   child.pendingMessageCount = 1;
   const removed = [];
   const { core } = harness({
@@ -2974,9 +2974,9 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
       removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
     },
   });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
+  await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c1" }));
   await tick();
-  await core.handle(inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
+  await core.handle(inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
   child.pendingMessageCount = 1;
   child.settle();
@@ -2989,12 +2989,12 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
 });
 
 test("TC-RPC45 a steer reaches the worker inside a message block naming the sender", async () => {
-  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ text: "第一句", messageId: "m-1", channel: "c1" }));
+  await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c1" }));
   await tick();
   await core.handle(
-    inbound({ text: "插一句", dedupeId: "m2", messageId: "m-2", channel: "c1", authorUsername: "Hao", authorType: "human" }),
+    inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c1", authorUsername: "Hao", authorType: "human" }),
   );
   await tick();
   const steer = child.written.find((record) => record.type === "steer");
@@ -3002,34 +3002,34 @@ test("TC-RPC45 a steer reaches the worker inside a message block naming the send
   assert.match(steer.message, /^<message>/);
   assert.match(steer.message, /username: Hao\nuser_id: u-ok\nuser_type: human/);
   assert.match(steer.message, /<ts>m-2<\/ts>/);
-  assert.match(steer.message, /<content>\n插一句\n {2}<\/content>/);
-  assert.match(steer.message, /<relay_note kind="steer">/, "the note says it joined a round already running");
-  assert.doesNotMatch(steer.message, /<developer/, "a steer carries no rule blocks");
+  assert.match(steer.message, /<content>\nchime in\n {2}<\/content>/);
+  assert.match(steer.message, /<developer kind="steer">/, "the note says it joined a round already running");
+  assert.doesNotMatch(steer.message, /<developer kind="identity"/, "a steer carries no rule blocks");
   child.settle();
 });
 
 test("TC-RPC46 a steer is a row: the words survive a restart and are consumed when taken", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796964581283099-opencode";
-  const child = fakeRpcChild({ answer: "答案", hold: true });
+  const child = fakeRpcChild({ answer: "answer", hold: true });
   const message = (dedupeId, messageId, text) =>
     inbound({ key, session: key, replyTo: "1796964581.283099", messageId, dedupeId, text, channel: "c1" });
   const first = harness({ deps: { db }, spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await first.core.handle(message("m1", "1796964581.283099", "第一句"));
+  await first.core.handle(message("m1", "1796964581.283099", "first sentence"));
   await tick();
-  await first.core.handle(message("m2", "1796964775.113139", "插一句"));
+  await first.core.handle(message("m2", "1796964775.113139", "chime in"));
   await tick();
 
   const rows = db.query("SELECT * FROM job_steers ORDER BY seq").all();
   assert.equal(rows.length, 1, "the interjection is a row");
-  assert.equal(rows[0].text, "插一句");
+  assert.equal(rows[0].text, "chime in");
   assert.equal(rows[0].message_id, "1796964775.113139");
   assert.equal(rows[0].consumed, 0);
 
   // A second daemon reads the same database: the words are still there.
   const second = harness({ deps: { db } });
   const rebuilt = Object.values(second.core.state.jobs).find((job) => (job.steers ?? []).length);
-  assert.equal(rebuilt?.steers[0]?.text, "插一句", "a restart rebuilds the steer from its row");
+  assert.equal(rebuilt?.steers[0]?.text, "chime in", "a restart rebuilds the steer from its row");
 
   // The harness reports nothing left to deliver: the interjection is taken, never re-sent.
   child.settle();
@@ -3055,7 +3055,7 @@ test("TC-ST23 a notice stays at the channel top so its reply can reach the stuck
   const stored = Object.values(built.core.state.notices).find((item) => item.code === "N3001");
   assert.equal(stored?.thread, undefined);
   const reply = await built.core.handle({
-    ...inbound({ text: "杀掉", dedupeId: "m-reply", replyIds: [stored.messageId] }),
+    ...inbound({ text: "kill", dedupeId: "m-reply", replyIds: [stored.messageId] }),
   });
   assert.notEqual(reply, "duplicate");
   assert.equal(Object.values(built.core.state.convs).some((entry) => entry.noticeId === stored.id), true);
@@ -3067,7 +3067,7 @@ test("TC-ST27 the round budget warns with N3002 and terminates with E5001", asyn
   clock.now = startedAt + 68 * 60_000;
   await core.checkBudget(job);
   const warned = replies.filter((reply) => reply.key === "notice").map((reply) => reply.text).join("\n");
-  assert.match(warned, /^N3002:.* 这一轮跑得久$/m);
+  assert.match(warned, /^N3002:.* Round running long$/m);
   assert.match(warned, new RegExp(`^${job.id}$`, "m"));
   clock.now = startedAt + 69 * 60_000;
   await core.checkBudget(job);
@@ -3076,13 +3076,13 @@ test("TC-ST27 the round budget warns with N3002 and terminates with E5001", asyn
   writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 60_000, [{ id: "c1" }]), sessionToolResult(clock.now - 30_000, "c1")]);
   await core.checkBudget(job);
   await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /E5001:.* 这次被中止了/);
+  assert.match(replies.map((reply) => reply.text).join(""), /E5001:.* Turn was aborted/);
   assert.ok(job.budgetEndedAt);
 });
 
 test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking the note to the next round", async () => {
   const budgetWorker = promptRejectingWorker();
-  const reportWorker = settledWorker("进展汇报");
+  const reportWorker = settledWorker("progress report");
   const workers = [budgetWorker, reportWorker];
   const clock = { now: Date.parse("2026-12-15T02:00:00.000Z") };
   const { core, replies } = harness({
@@ -3095,7 +3095,7 @@ test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking
       kill: () => budgetWorker.kill(),
     },
   });
-  await core.handle(inbound({ text: "实施 spec 03" }));
+  await core.handle(inbound({ text: "implement spec 03" }));
   await tick();
   const first = core.state.jobs[core.state.seen.m1];
   assert.equal(first.status, "running");
@@ -3106,12 +3106,12 @@ test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking
   assert.equal(first.code, "E5001");
   assert.equal(replies.filter((reply) => /^E5001:/.test(reply.text)).length, 1);
 
-  await core.handle(inbound({ dedupeId: "m2", text: "汇报一下进展吧" }));
+  await core.handle(inbound({ dedupeId: "m2", text: "report the progress" }));
   await tick();
   const second = core.state.jobs[core.state.seen.m2];
   assert.equal(second.status, "done");
   assert.equal(second.code, undefined);
-  assert.equal(replies.at(-1).text, "进展汇报");
+  assert.equal(replies.at(-1).text, "progress report");
   assert.equal(replies.filter((reply) => /E5001:/.test(reply.text)).length, 1);
 });
 
@@ -3135,7 +3135,7 @@ async function loopRoundJob() {
   const { core, job } = built;
   job.kind = "loop";
   job.loop = { id: "daily-briefing-slack", round: 8 };
-  core.state.loops = { "daily-briefing-slack": { id: "daily-briefing-slack", title: "每日简报" } };
+  core.state.loops = { "daily-briefing-slack": { id: "daily-briefing-slack", title: "daily briefing" } };
   job.startedAt = Number(job.startedAt ?? built.clock.now);
   job.activity = { at: job.startedAt, open: null };
   return built;
@@ -3160,9 +3160,9 @@ test("TC-ST31 the loop running notice names the job, the loop and the round on a
   clock.now = job.startedAt + 12 * 60_000;
   await core.checkStall(job);
   const text = noticesOf(replies).at(-1);
-  assert.match(text, /^N3001:.* 任务卡住了$/m);
-  assert.match(text, new RegExp(`^${job.id} · daily-briefing-slack 第 8 轮$`, "m"), "one bare line names the job and the round");
-  assert.doesNotMatch(text, /每日简报|Key: |Session: |Started: |已跑/, "titles, ids and clocks nobody acts on are gone");
+  assert.match(text, /^N3001:.* The job is stuck$/m);
+  assert.match(text, new RegExp(`^${job.id} · daily-briefing-slack round 8$`, "m"), "one bare line names the job and the round");
+  assert.doesNotMatch(text, /daily briefing|Key: |Session: |Started: |ran/, "titles, ids and clocks nobody acts on are gone");
 });
 
 test("TC-ST32 a loop round earns its first N3002 at 45 minutes, then one every two hours, three times at most", async () => {
@@ -3180,7 +3180,7 @@ test("TC-ST32 a loop round earns its first N3002 at 45 minutes, then one every t
   assert.equal(await at(285), "noticed");
   assert.equal(job.loopNoticeCount, 3);
   assert.equal(noticesOf(replies).filter((text) => text.includes("N3002:")).length, 3);
-  assert.equal(noticesOf(replies).filter((text) => text.includes(`${job.id} · daily-briefing-slack 第 8 轮`)).length, 3);
+  assert.equal(noticesOf(replies).filter((text) => text.includes(`${job.id} · daily-briefing-slack round 8`)).length, 3);
   assert.equal(job.status, "running");
 });
 
@@ -3193,19 +3193,19 @@ test("TC-ST33 six hours in, a stuck loop round is parked as E5002 in the system 
   assert.ok(job.loopParkedAt);
   assert.notEqual(job.status, "running");
   const parked = noticesOf(replies).at(-1);
-  assert.match(parked, /^E5002:.* 这轮 loop 被中止了$/m);
-  assert.match(parked, new RegExp(`^${job.id} · daily-briefing-slack 第 8 轮$`, "m"));
+  assert.match(parked, /^E5002:.* Loop round aborted$/m);
+  assert.match(parked, new RegExp(`^${job.id} · daily-briefing-slack round 8$`, "m"));
   const parkedRow = replies.filter((item) => item.key === "notice").at(-1);
   assert.equal(parkedRow.group, "system", "a stopped round goes to the system group");
   assert.equal(replies.filter((item) => item.key === "notice" && item.group === "loop").length, 0, "the loop channel gets nothing for that round");
-  assert.doesNotMatch(parked, /360|继续|会话还在/);
+  assert.doesNotMatch(parked, /360|continue|session alive/);
   assert.equal(job.parkedRoundMinutes, 300, "the round bills to its last progress, not to the park");
-  const resumed = await core.restartJob({ job: job.id, text: "先只看 Slack" });
+  const resumed = await core.restartJob({ job: job.id, text: "look at Slack only first" });
   assert.equal(resumed.outcome, "restarted");
   const next = core.state.jobs[resumed.next];
   assert.equal(next.session, job.session);
   assert.equal(next.key, job.key);
-  assert.match(next.inbound.text, /先只看 Slack/);
+  assert.match(next.inbound.text, /look at Slack only first/);
 });
 
 test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY", async () => {
@@ -3216,7 +3216,7 @@ test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY",
   const key = "slack-1796633842660939-pi";
   try {
     const { core } = harness({
-      spawn: (bin, args, options) => (seen.push(options?.env ?? {}), fakeRpcChild({ answer: "好" })),
+      spawn: (bin, args, options) => (seen.push(options?.env ?? {}), fakeRpcChild({ answer: "ok" })),
       adapterOverrides: { worker: "pi", workerMode: "rpc" },
       deps: { db },
     });
@@ -3238,11 +3238,11 @@ test("TC-WK3 a wake aimed at a posted loop round threads its answer under the ro
   db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "0 9 * * *", "armed", Date.now());
   db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)").run(Date.now(), Date.now(), "loop-slack-1-r1", "t", "t");
   const loopJobId = db.query("SELECT id FROM jobs").get().id;
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · 第 1 轮", Date.now(), Date.now());
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · round 1", Date.now(), Date.now());
   const threadId = db.query("SELECT id FROM threads").get().id;
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at,thread_id) VALUES (?,?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now(), threadId);
   const roundId = db.query("SELECT id FROM loop_rounds").get().id;
-  const child = fakeRpcChild({ frames: [{ text: "唤醒结果", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: "wake result", stopReason: "stop" }] });
   const seen = [];
   const { core } = harness({
     spawn: () => child,
@@ -3261,11 +3261,11 @@ test("TC-WK3 a wake aimed at a posted loop round threads its answer under the ro
     },
     deps: { db, readStartTicks: () => null, probeAlive: () => false },
   });
-  const sent = await core.scheduleJob({ key: "", name: "wake-round-1", prompt: "复查", dueAt: null, join: true, targetRoundId: roundId });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-1", prompt: "recheck", dueAt: null, join: true, targetRoundId: roundId });
   assert.equal(sent.rejected, undefined);
   await tick();
   await tick();
-  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo, item.channel]), [["reply", "唤醒结果", "n-9", "CLOOP"]]);
+  assert.deepEqual(seen.map((item) => [item.kind, item.text, item.replyTo, item.channel]), [["reply", "wake result", "n-9", "CLOOP"]]);
   assert.equal(core.state.jobs[sent.job].status, "done");
 });
 
@@ -3276,9 +3276,9 @@ test("TC-WK4 a wake aimed at a silent round becomes the round's main message in 
   const loopJobId = db.query("SELECT id FROM jobs").get().id;
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now());
   const roundId = db.query("SELECT id FROM loop_rounds").get().id;
-  const narration = "批量已经跑完，全部成功，没有任何一条失败。98 条视频里 94 条有保留段，4 条零保留的已经删掉原片；合并成片总时长 6359 秒、体积 1.84GB，已按日期顺序拼接好，NAS 上的原文件全程只读、一个字节都没动。每条视频的保留与删除明细都记录在 verdicts 目录里，随时可以对账。";
+  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
-  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "补上的报告", stopReason: "stop" }] });
+  const child = fakeRpcChild({ frames: [{ text: narration, stopReason: "toolUse" }, { text: "the filled-in report", stopReason: "stop" }] });
   const seen = [];
   const { core } = harness({
     spawn: () => child,
@@ -3297,11 +3297,11 @@ test("TC-WK4 a wake aimed at a silent round becomes the round's main message in 
     },
     deps: { db, readStartTicks: () => null, probeAlive: () => false },
   });
-  const sent = await core.scheduleJob({ key: "", name: "wake-round-2", prompt: "补一轮", dueAt: null, targetRoundId: roundId });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-2", prompt: "add a round", dueAt: null, targetRoundId: roundId });
   assert.equal(sent.rejected, undefined);
   await tick();
   await tick();
-  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · 第 1 轮\n补上的报告"]]);
+  assert.deepEqual(seen.map((item) => [item.kind, item.text]), [["notice", "loop-slack-1 · round 1\nthe filled-in report"]]);
   assert.equal(core.state.jobs[sent.job].status, "done");
   assert.equal(core.state.convs["loop-slack-1-r1"].messageId, "n-1", "the wake's message is now the round's binding");
 });
@@ -3311,7 +3311,7 @@ test("TC-WK5 a wake that fails against a posted loop round leaves its E3001 rece
   db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "0 9 * * *", "armed", Date.now());
   db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)").run(Date.now(), Date.now(), "loop-slack-1-r1", "t", "t");
   const loopJobId = db.query("SELECT id FROM jobs").get().id;
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · 第 1 轮", Date.now(), Date.now());
+  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)").run("n-9", "CLOOP", "loop_result", "loop-slack-1 · round 1", Date.now(), Date.now());
   const threadId = db.query("SELECT id FROM threads").get().id;
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at,thread_id) VALUES (?,?,?,?,?)").run(loopJobId, "loop-slack-1", 1, Date.now(), threadId);
   const roundId = db.query("SELECT id FROM loop_rounds").get().id;
@@ -3334,7 +3334,7 @@ test("TC-WK5 a wake that fails against a posted loop round leaves its E3001 rece
     },
     deps: { db, readStartTicks: () => null, probeAlive: () => false },
   });
-  const sent = await core.scheduleJob({ key: "", name: "wake-round-3", prompt: "复查", dueAt: null, join: true, targetRoundId: roundId });
+  const sent = await core.scheduleJob({ key: "", name: "wake-round-3", prompt: "recheck", dueAt: null, join: true, targetRoundId: roundId });
   assert.equal(sent.rejected, undefined);
   await tick();
   await tick();
@@ -3354,49 +3354,49 @@ test("TC-SL7 load replaces the harness session and the soul rides the first prom
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
-  await core.handle(message("m1", "第一问"));
+  await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
   assert.ok(conv?.agent_session_id, "the first turn recorded a harness session");
-  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  const soul = upsertSoul(db, { name: "reviewer", content: "You only do strict review.", at: Date.now() });
   setConversationSoul(db, conv.id, soul.id);
 
-  await core.handle(message("m2", "第二问"));
+  await core.handle(message("m2", "second question"));
   await tick();
   const second = prompts()[1];
   assert.match(second, /<soul name="reviewer">/);
-  assert.match(second, /你只做严格评审。/);
+  assert.match(second, /You only do strict review./);
   assert.match(second, /COMMON/, "the new session gets the full first-turn prompt");
   const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
   assert.equal(after.reset_pending, 0, "the pending reset is spent once the turn starts");
 
-  await core.handle(message("m3", "第三问"));
+  await core.handle(message("m3", "third question"));
   await tick();
   const third = prompts()[2];
   assert.doesNotMatch(third, /<soul/, "later turns carry only the message block");
-  assert.match(third, /第三问/);
+  assert.match(third, /third question/);
 });
 
 test("TC-SL8 unload is the same reset: the next prompt has no soul and a new session", async () => {
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
-  await core.handle(message("m1", "第一问"));
+  await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
-  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  const soul = upsertSoul(db, { name: "reviewer", content: "You only do strict review.", at: Date.now() });
   setConversationSoul(db, conv.id, soul.id);
-  await core.handle(message("m2", "第二问"));
+  await core.handle(message("m2", "second question"));
   await tick();
   assert.match(prompts()[1], /<soul name="reviewer">/);
 
   setConversationSoul(db, conv.id, null);
-  await core.handle(message("m3", "第三问"));
+  await core.handle(message("m3", "third question"));
   await tick();
   const third = prompts()[2];
   assert.doesNotMatch(third, /<soul/);
   assert.match(third, /COMMON/, "unloading also starts a fresh session");
-  assert.match(third, /第三问/);
+  assert.match(third, /third question/);
   assert.equal(conversationSoulId(db, conv.id), null);
   assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 0);
 });
@@ -3423,18 +3423,18 @@ test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn wri
     return JSON.parse(readFileSync(`${file}.result`, "utf8"));
   };
 
-  const botWrite = await drain({ op: "soul-set", name: "reviewer", content: "严格", conversationId });
+  const botWrite = await drain({ op: "soul-set", name: "reviewer", content: "strict", conversationId });
   assert.deepEqual(botWrite, { ok: false, refused: "human-only" });
   assert.equal(db.query("SELECT count(*) c FROM souls").get().c, 0, "a refused write stores nothing");
 
   db.query("UPDATE jobs SET author_type = 'human' WHERE conversation_id = ?").run(conversationId);
-  const humanWrite = await drain({ op: "soul-set", name: "reviewer", content: "严格", conversationId });
+  const humanWrite = await drain({ op: "soul-set", name: "reviewer", content: "strict", conversationId });
   assert.equal(humanWrite.ok, true);
   assert.equal(humanWrite.created, true);
 
   const load = await drain({ op: "soul-load", name: "reviewer", conversationId });
   assert.equal(load.reset, true);
-  assert.equal(load.content, "严格");
+  assert.equal(load.content, "strict");
   assert.equal(conversationSoulId(db, conversationId) != null, true);
   assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conversationId).p, 1);
 
@@ -3447,7 +3447,7 @@ test("TC-SL9 a soul write from a bot-triggered turn is refused; a human turn wri
   const empty = await drain({ op: "soul-unload", conversationId });
   assert.deepEqual(empty, { ok: false, refused: "no-soul" }, "nothing to unload is refused, not a silent no-op");
 
-  // 被 set 改过的 soul 会让正在用它的会话重开；这里已经 unload，所以只验证能删。
+  // A soul changed by set makes sessions using it reopen; here it is already unloaded, so only verify it can be deleted.
   const removed = await drain({ op: "soul-delete", name: "reviewer", conversationId });
   assert.equal(removed.ok, true);
   assert.equal(db.query("SELECT count(*) c FROM souls").get().c, 0);
@@ -3459,35 +3459,35 @@ test("TC-SL10 a terminal write is accepted only when the CLI marked it a TTY", a
   const cmdDir = config.commandDir();
   mkdirSync(cmdDir, { recursive: true });
   const write = (name, body) => writeFileSync(join(cmdDir, name), JSON.stringify({ at: new Date().toISOString(), ...body }));
-  write("1-set.json", { op: "soul-set", name: "reviewer", content: "严格" });
+  write("1-set.json", { op: "soul-set", name: "reviewer", content: "strict" });
   await core.drainCommands();
   assert.deepEqual(JSON.parse(readFileSync(join(cmdDir, "1-set.json.result"), "utf8")), { ok: false, refused: "human-only" });
-  write("2-set.json", { op: "soul-set", name: "reviewer", content: "严格", terminal: true });
+  write("2-set.json", { op: "soul-set", name: "reviewer", content: "strict", terminal: true });
   await core.drainCommands();
   const saved = JSON.parse(readFileSync(join(cmdDir, "2-set.json.result"), "utf8"));
   assert.equal(saved.ok, true);
   assert.equal(saved.created, true);
 });
 
-test("TC-AD1 a message that arrives while pi is streaming with no job behind it is parked, not prompted", async () => {  const child = fakeRpcChild({ answer: "第一轮" });
+test("TC-AD1 a message that arrives while pi is streaming with no job behind it is parked, not prompted", async () => {  const child = fakeRpcChild({ answer: "first round" });
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ dedupeId: "m1", text: "第一问" }));
+  await core.handle(inbound({ dedupeId: "m1", text: "first question" }));
   await tick();
   const prompted = child.prompted;
-  await core.handle(inbound({ dedupeId: "m2", text: "第二问" }));
+  await core.handle(inbound({ dedupeId: "m2", text: "second question" }));
   await tick();
   assert.equal(child.prompted, prompted, "no second prompt goes into a streaming agent");
   assert.equal(Object.values(core.state.jobs).at(-1).waitFor, "settled");
-  assert.deepEqual(replies.map((item) => item.text), ["第一轮"]);
+  assert.deepEqual(replies.map((item) => item.text), ["first round"]);
 });
 
 test("TC-AD2 the parked message runs once pi settles", async () => {
-  const child = fakeRpcChild({ answer: "答" });
+  const child = fakeRpcChild({ answer: "ans" });
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
-  await core.handle(inbound({ dedupeId: "m1", text: "第一问" }));
+  await core.handle(inbound({ dedupeId: "m1", text: "first question" }));
   await tick();
   const before = child.prompted;
-  await core.handle(inbound({ dedupeId: "m2", text: "第二问" }));
+  await core.handle(inbound({ dedupeId: "m2", text: "second question" }));
   await tick();
   child.stdout.emit("data", `${JSON.stringify({ type: "agent_settled", aborted: false })}\n`);
   await tick();
@@ -3525,7 +3525,7 @@ test("TC-AD3 a prompt rejected with already processing parks the job instead of 
   child.kill = () => {};
   const clock = { value: Date.parse("2026-12-04T10:00:00Z") };
   const { core, replies } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" }, deps: { now: () => clock.value } });
-  await core.handle(inbound({ dedupeId: "m1", text: "问一句" }));
+  await core.handle(inbound({ dedupeId: "m1", text: "ask a question" }));
   await tick();
   await tick();
   const jobId = Object.values(core.state.jobs).at(-1).id;
@@ -3560,7 +3560,7 @@ test("TC-MB38 an explicit @ in a notice thread opens the mentioned bot's own thr
     platform: "fake",
     messageId: "m-notice",
     sentAt: new Date().toISOString(),
-    text: "第 275 轮报告",
+    text: "round 275 report",
   };
   const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
   const result = await core.handle(
@@ -3568,7 +3568,7 @@ test("TC-MB38 an explicit @ in a notice thread opens the mentioned bot's own thr
       key: "slack-1796000000000001-grok",
       session: "fs-slack-1796000000000001-grok",
       dedupeId: "m-reply",
-      text: "<@grok> 换你看",
+      text: "<@grok> your turn to look",
       mentioned: ["grok"],
       replyIds: ["m-notice"],
     }),
@@ -3586,7 +3586,7 @@ test("TC-MB39 a relayed bot author opens its own thread, not the notice's", asyn
     platform: "fake",
     messageId: "m-notice",
     sentAt: new Date().toISOString(),
-    text: "第 275 轮报告",
+    text: "round 275 report",
   };
   const { core } = harness({ state, spawn: () => fakeChild({ stdout: "ok" }) });
   const accepted = await core.handle(
@@ -3596,7 +3596,7 @@ test("TC-MB39 a relayed bot author opens its own thread, not the notice's", asyn
       dedupeId: "m-bot",
       authorId: "UOTHERBOT",
       relayed: true,
-      text: "接手了",
+      text: "took over",
       replyIds: ["m-notice"],
     }),
   );
@@ -3612,10 +3612,10 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
   const { core, replies, config } = harness({ state });
   const cmdDir = config.commandDir();
   mkdirSync(cmdDir, { recursive: true });
-  const head = "N9000:2026-12-04T18:00:31+08:00 外部通知";
+  const head = "N9000:2026-12-04T18:00:31+08:00 external notice";
   const emit = (name, body) => writeFileSync(join(cmdDir, name), JSON.stringify({ op: "emit", head, at: new Date().toISOString(), ...body }));
 
-  emit("1-emit.json", { text: "conv 里的", thread: "1796189699.000001" });
+  emit("1-emit.json", { text: "in the conv", thread: "1796189699.000001" });
   assert.equal(await core.drainCommands(), 1);
   assert.equal(replies.at(-1).channel, "C0CONV", "state.convs names the thread's channel");
   assert.equal(replies.at(-1).thread, "1796189699.000001");
@@ -3626,12 +3626,12 @@ test("TC-NT17 an emit command resolves the thread's channel; a bare unknown thre
     join(config.configDir, "threads", "C0CACHE__1796000000.000002.json"),
     JSON.stringify({ channel: "C0CACHE", thread: "1796000000.000002" }),
   );
-  emit("2-emit.json", { text: "缓存里的", thread: "1796000000.000002" });
+  emit("2-emit.json", { text: "in the cache", thread: "1796000000.000002" });
   assert.equal(await core.drainCommands(), 1);
   assert.equal(replies.at(-1).channel, "C0CACHE", "the threads cache answers when no conversation owns it");
 
   const posts = replies.length;
-  emit("3-emit.json", { text: "没处去", thread: "111.000001" });
+  emit("3-emit.json", { text: "nowhere to go", thread: "111.000001" });
   assert.equal(await core.drainCommands(), 1);
   assert.equal(replies.length, posts, "an unresolved thread posts nothing");
   assert.deepEqual(JSON.parse(readFileSync(join(cmdDir, "3-emit.json.result"), "utf8")), {
@@ -3668,8 +3668,8 @@ test("TC-54 a later turn carries the sender context, not the full common", async
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc");
   assert.deepEqual(job.inbound.mentioned, ["grok"], "createJob keeps mentioned");
   assert.match(text, /hello/);
-  assert.doesNotMatch(text, /## 回复规则/);
-  assert.doesNotMatch(text, /## 你的处境/);
+  assert.doesNotMatch(text, /## Reply rules/);
+  assert.doesNotMatch(text, /## Your situation/);
 });
 
 /**
@@ -3789,7 +3789,7 @@ function askableWorker({ steerMode = "native" } = {}) {
 test("TC-ASK1 an ask with no UI to answer it gets the kernel's own note, and posts nothing", async () => {
   const worker = askableWorker();
   const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
-  await core.handle(inbound({ text: "做点什么" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   worker.emit({
     type: "interaction_request",
@@ -3804,14 +3804,14 @@ test("TC-ASK1 an ask with no UI to answer it gets the kernel's own note, and pos
   const job = Object.values(core.state.jobs)[0];
   assert.equal(job.askDeclines, 1, "the ask is counted on the round that made it");
   assert.equal(worker.steers.length, 1, "a worker with a native steer is told in the same turn");
-  assert.match(worker.steers[0], /<relay_note kind="ask-unavailable">/);
+  assert.match(worker.steers[0], /<developer kind="ask-unavailable">/);
   assert.equal(replies.length, 0, "the ask is a note to the model, not a message to the thread");
 });
 
 test("TC-ACP1 a permission wire frame is appended during an active prompt", async () => {
   const worker = askableWorker();
   const { core, dir } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
-  await core.handle(inbound({ text: "做点什么" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   worker.emit({
     type: "acp_wire",
@@ -3837,7 +3837,7 @@ test("TC-ACP1 a permission wire frame is appended during an active prompt", asyn
 test("TC-ASK2 the third ask in one round stops the round and bills E3002", async () => {
   const worker = askableWorker();
   const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
-  await core.handle(inbound({ text: "做点什么" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   for (let n = 1; n <= 3; n += 1) {
     worker.emit({
@@ -3857,7 +3857,7 @@ test("TC-ASK2 the third ask in one round stops the round and bills E3002", async
   assert.equal(worker.aborts, 1, "a round that keeps asking is stopped, not nudged a third time");
   assert.equal(worker.steers.length, 2, "only the two asks under the limit earn a note");
   assert.equal(job.status, "cancelled");
-  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
+  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* Cannot answer here/);
 });
 
 test("TC-ASK3 an ask on a worker with no native steer cancels the turn, and the note is the next prompt", async () => {
@@ -3866,12 +3866,12 @@ test("TC-ASK3 an ask on a worker with no native steer cancels the turn, and the 
   worker.prompt = (input) => {
     if (worker.prompts.length === 0) return firstPrompt(input);
     worker.prompts.push(input.text);
-    setTimeout(() => worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "按假设继续：先用默认值" }], stopReason: "stop" } }), 5);
+    setTimeout(() => worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "continue on assumption: use defaults first" }], stopReason: "stop" } }), 5);
     setTimeout(() => worker.emit({ type: "agent_settled", stopReason: "stop", aborted: false }), 10);
     return Promise.resolve("started");
   };
-  const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
-  await core.handle(inbound({ text: "做点什么" }));
+  const { core, replies } = harness({ adapterOverrides: { worker: "grok", chunkLimit: 4000 }, deps: { workerFactory: () => worker } });
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   worker.emit({
     type: "interaction_request",
@@ -3892,7 +3892,7 @@ test("TC-ASK3 an ask on a worker with no native steer cancels the turn, and the 
   assert.equal(job.status, "done", "the round ends with the answer to the note, not with E3001");
   assert.equal(job.code, undefined);
   assert.equal(job.askRestart, undefined);
-  assert.equal(replies.some((row) => String(row.text).includes("按假设继续")), true);
+  assert.equal(replies.some((row) => String(row.text).includes("continue on assumption")), true);
 });
 
 test("TC-ASK4 a harness that keeps asking through the note is stopped on the third ask, billed E3002", async () => {
@@ -3907,7 +3907,7 @@ test("TC-ASK4 a harness that keeps asking through the note is stopped on the thi
     return Promise.resolve("started");
   };
   const { core, replies } = harness({ adapterOverrides: { worker: "grok" }, deps: { workerFactory: () => worker } });
-  await core.handle(inbound({ text: "做点什么" }));
+  await core.handle(inbound({ text: "do something" }));
   await tick();
   worker.emit({ type: "interaction_request", kind: "question", requestId: "1", method: "_x.ai/ask_user_question", toolCallId: "t1", declinedWith: "chat_about_this" });
   for (let i = 0; i < 30 && worker.aborts < 3; i += 1) await tick();
@@ -3917,26 +3917,26 @@ test("TC-ASK4 a harness that keeps asking through the note is stopped on the thi
   assert.equal(job.askDeclines, 3);
   assert.equal(worker.prompts.length, 3, "two asks earn a note each; the third earns no further prompt");
   assert.equal(job.status, "cancelled");
-  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* 这一轮的提问没法在这里应答/);
+  assert.match(replies.map((row) => row.text).join("").replace(/\n/g, ""), /E3002:.* Cannot answer here/);
 });
 
 test("TC-DB19 accepting a message writes its thread and conversation rows", async () => {
   const db = openStateDb(":memory:");
   const { core } = harness({ deps: { db } });
   const key = "slack-1796633842660939-pi";
-  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0" })), "accepted");
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "first message", channel: "C0" })), "accepted");
   const thread = db.query("SELECT * FROM threads").get();
   assert.equal(thread.thread_ts, "1796633842.660939");
   assert.equal(thread.channel, "C0");
-  assert.equal(thread.root_text, "第一条");
+  assert.equal(thread.root_text, "first message");
   const conv = db.query("SELECT * FROM conversations").get();
   assert.equal(conv.thread_id, thread.id);
   assert.equal(conv.bot_id, "pi");
   assert.equal(db.query("SELECT count(*) c FROM conversations").get().c, 1);
 
-  // 每条消息都推进会话的时钟，否则 30 天清理会按第一句算
+  // Every message advances the conversation's clock, otherwise the 30-day cleanup would count by the first sentence
   db.query("UPDATE threads SET last_msg_at = 0").run();
-  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "second message", channel: "C0", dedupeId: "m2" }));
   assert.ok(db.query("SELECT last_msg_at FROM threads").get().last_msg_at > 0, "accept must touch the thread clock");
 });
 
@@ -3944,13 +3944,13 @@ test("TC-DB22 the accepted turn has a job row with its conversation", async () =
   const db = openStateDb(":memory:");
   const { core } = harness({ deps: { db } });
   const key = "slack-1796633842660939-pi";
-  await core.handle(inbound({ key, session: "fs-" + key, text: "入库这一条", channel: "C0" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "this stored row", channel: "C0" }));
   const job = db.query("SELECT * FROM jobs").get();
   const conv = db.query("SELECT * FROM conversations").get();
   assert.equal(job.conversation_id, conv.id);
   assert.equal(job.kind, "conversation");
   assert.equal(job.dedupe_id, "m1");
-  assert.equal(job.text, "入库这一条");
+  assert.equal(job.text, "this stored row");
   assert.equal(db.query("SELECT count(*) c FROM jobs").get().c, 1);
 });
 
@@ -3958,53 +3958,53 @@ test("TC-DB24 a finished turn ends its row, not just the in-memory job", async (
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
   const { core, prompts } = harness({ deps: { db } });
-  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "跑完这一条", channel: "C0" })), "accepted");
+  assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "complete this row", channel: "C0" })), "accepted");
   await tick();
-  assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "内存里那一轮结束");
+  assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "The round ends in memory");
   const row = db.query("SELECT status, answer, conversation_id FROM jobs").get();
-  assert.equal(row.status, "done", "库里那一行也要结束");
+  assert.equal(row.status, "done", "The row in the DB must end too");
   assert.equal(row.conversation_id, db.query("SELECT id FROM conversations").get().id);
 });
 
 test("TC-DB32 cancelling a queued turn ends its row too", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
-  // 让 worker 一直不结束，第二条就停在 queued
+  // Keep the worker from ever finishing; the second message stays queued
   const spawned = [];
   const { core } = harness({ deps: { db }, spawn: () => { const child = controlledChild(); spawned.push(child); return child; } });
-  await core.handle(inbound({ key, session: "fs-" + key, text: "第一条", channel: "C0", dedupeId: "m1" }));
-  await core.handle(inbound({ key, session: "fs-" + key, text: "第二条", channel: "C0", dedupeId: "m2" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "first message", channel: "C0", dedupeId: "m1" }));
+  await core.handle(inbound({ key, session: "fs-" + key, text: "second message", channel: "C0", dedupeId: "m2" }));
   const queued = core.state.jobs[core.state.seen.m2];
   assert.equal(queued.status, "queued");
 
   const out = await core.cancelJob({ job: queued.id });
   assert.equal(out.outcome, "cancelled");
   const row = db.query("SELECT status, error_code FROM jobs WHERE id = ?").get(Number(queued.id.replace("job-", "")));
-  assert.equal(row.status, "cancelled", "库里那一行也要结束");
+  assert.equal(row.status, "cancelled", "The row in the DB must end too");
 });
 
 test("TC-DB33 a finished turn writes the harness session id onto its conversation row", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
   const { core } = harness({
-    spawn: () => fakeRpcChild({ sessionId: "ses-from-harness", answer: "好" }),
+    spawn: () => fakeRpcChild({ sessionId: "ses-from-harness", answer: "ok" }),
     adapterOverrides: { worker: "pi", workerMode: "rpc" },
     deps: { db },
   });
-  assert.equal(await core.handle(inbound({ key, session: key, text: "写句柄", channel: "C0", replyTo: "1796633842.660939", messageId: "1796633842.660939" })), "accepted");
+  assert.equal(await core.handle(inbound({ key, session: key, text: "write a handle", channel: "C0", replyTo: "1796633842.660939", messageId: "1796633842.660939" })), "accepted");
   await tick();
   assert.equal(core.state.convs[key].harnessSessionId, "ses-from-harness");
   const row = db.query("SELECT agent_session_id FROM conversations").get();
-  assert.equal(row.agent_session_id, "ses-from-harness", "库行必须留下 harness 报回的 id，不能只改内存");
+  assert.equal(row.agent_session_id, "ses-from-harness", "The DB row must keep the id the harness reported back, not just change memory");
 });
 
 test("TC-DB35 a loop round writes its harness session id onto the round row", async () => {
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
-  writeLoopPrompt(config, "loop-slack-1", "扫一轮");
+  writeLoopPrompt(config, "loop-slack-1", "scan a round");
   core.state.loops["loop-slack-1"] = {
     id: "loop-slack-1",
-    prompt: "扫一轮",
+    prompt: "scan a round",
     cron: "*/10 * * * *",
     state: "armed",
     createdAt: new Date(Date.now() - 3_600_000).toISOString(),
@@ -4016,14 +4016,14 @@ test("TC-DB35 a loop round writes its harness session id onto the round row", as
   await tick();
   const key = "loop-slack-1-r1";
   const remembered = core.state.convs[key]?.harnessSessionId;
-  assert.ok(remembered, "内存里要有句柄");
+  assert.ok(remembered, "There must be a handle in memory");
   const round = db.query("SELECT agent_session_id FROM loop_rounds WHERE loop_id = 'loop-slack-1' AND round = 1").get();
-  assert.ok(round, "round 行要落库");
-  assert.equal(round.agent_session_id, remembered, "loop_rounds.agent_session_id 与内存句柄一致");
+  assert.ok(round, "The round row must be stored");
+  assert.equal(round.agent_session_id, remembered, "loop_rounds.agent_session_id matches the in-memory handle");
 });
 
-/** 一条会话 + 一个正在跑的轮次；drain 用的命令面照 TC-SL9 那条路子。 */
-/** 一个会话 + 它的轮次；另给一条别的 thread 上的会话，用来钉住「只作用当前会话」。 */
+/** One conversation + one running round; the command surface drain uses follows the TC-SL9 path. */
+/** One conversation + its round; plus a conversation on another thread, to pin down "acts only on the current conversation". */
 function reloadSeed(db, authorType = "human") {
   const seed = (threadTs, botId, dedupeId) => {
     db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
@@ -4071,12 +4071,12 @@ test("TC-CV1 reload sets the flag, hands back the session it drops, and leaves t
   assert.equal(
     db.query("SELECT agent_session_id s FROM conversations WHERE id = ?").get(conversationId).s,
     "old-session",
-    "置位不动库里的句柄：这一轮的会话还在跑，重载在下一条消息的开头才落地",
+    "Setting the flag doesn't touch the stored handle: this round's session is still running; the reload lands at the start of the next message",
   );
   assert.equal(
     db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(otherId).p,
     0,
-    "另一条会话不受影响：重载只作用于调用它的那一条",
+    "The other conversation is unaffected: the reload only acts on the one that called it",
   );
 });
 
@@ -4084,25 +4084,25 @@ test("TC-CV2 the next ordinary message starts cold, and the soul outlives the re
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text });
-  await core.handle(message("m1", "第一问"));
+  await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
-  const soul = upsertSoul(db, { name: "reviewer", content: "你只做严格评审。", at: Date.now() });
+  const soul = upsertSoul(db, { name: "reviewer", content: "You only do strict review.", at: Date.now() });
   setConversationSoul(db, conv.id, soul.id);
-  await core.handle(message("m2", "第二问"));
+  await core.handle(message("m2", "second question"));
   await tick();
   assert.match(prompts()[1], /<soul name="reviewer">/);
 
   assert.equal(requestConversationReset(db, conv.id), true);
-  await core.handle(message("m3", "第三问"));
+  await core.handle(message("m3", "third question"));
   await tick();
   const third = prompts()[2];
-  assert.match(third, /COMMON/, "重载之后是冷启动：这一轮拿的是完整的首轮 prompt");
-  assert.match(third, /<soul name="reviewer">/, "重载清掉的是上下文，不是身份");
-  assert.match(third, /第三问/);
-  assert.equal(conversationSoulId(db, conv.id), soul.id, "soul_id 不动");
+  assert.match(third, /COMMON/, "After the reload it's a cold start: this round gets the full first-round prompt");
+  assert.match(third, /<soul name="reviewer">/, "What the reload clears is context, not identity");
+  assert.match(third, /third question/);
+  assert.equal(conversationSoulId(db, conv.id), soul.id, "soul_id doesn't move");
   const after = db.query("SELECT * FROM conversations WHERE id = ?").get(conv.id);
-  assert.equal(after.reset_pending, 0, "标记在轮次开头花掉");
+  assert.equal(after.reset_pending, 0, "The flag is spent at the start of the round");
 });
 
 test("TC-CV3 status reports this conversation's own row: session id, the pending flag and the soul", async () => {
@@ -4110,7 +4110,7 @@ test("TC-CV3 status reports this conversation's own row: session id, the pending
   const { core, config } = harness({ deps: { db } });
   const { conversationId } = reloadSeed(db);
   db.query("UPDATE conversations SET agent_session_id = ? WHERE id = ?").run("old-session", conversationId);
-  const soul = upsertSoul(db, { name: "reviewer", content: "严格", at: Date.now() });
+  const soul = upsertSoul(db, { name: "reviewer", content: "strict", at: Date.now() });
   setConversationSoul(db, conversationId, soul.id);
   const drain = commandRunner(core, config);
 
@@ -4140,7 +4140,7 @@ test("TC-CV4 only the human's own turn may reload; a bot's turn is refused befor
   assert.deepEqual(unknown, { ok: false, refused: "unknown-command" });
 });
 
-/** 一条有句柄、上一轮在 `endedAgoMs` 之前结束的会话。 */
+/** A conversation with a handle whose last round ended before `endedAgoMs`. */
 function idleSeed(db, endedAgoMs, session = "ses-old") {
   const at = Date.now();
   const endedAt = at - endedAgoMs;
@@ -4152,11 +4152,11 @@ function idleSeed(db, endedAgoMs, session = "ses-old") {
   const conversationId = db.query("SELECT id FROM conversations").get().id;
   db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id)
             VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(conversationId, "conversation", "done", endedAt - 60_000, endedAt, "m-old", "上一轮", "hi", "human", "pi");
+    .run(conversationId, "conversation", "done", endedAt - 60_000, endedAt, "m-old", "last round", "hi", "human", "pi");
   return conversationId;
 }
 
-/** 一个记下每轮交给 worker 的选项（resumeSessionId）与 prompt 的 harness。 */
+/** A harness that records the options (resumeSessionId) and prompt handed to the worker each round. */
 function idleHarness(db) {
   const seen = [];
   const workers = [];
@@ -4165,7 +4165,7 @@ function idleHarness(db) {
       db,
       workerFactory: (options) => {
         seen.push(options);
-        const worker = workerFromChild(fakeChild({ stdout: "好" }), options);
+        const worker = workerFromChild(fakeChild({ stdout: "ok" }), options);
         workers.push(worker);
         return worker;
       },
@@ -4183,16 +4183,16 @@ test("TC-CV11 idle past the threshold reloads instead of resuming, and the first
   idleSeed(db, 31 * 60_000);
   const { core, seen, sent } = idleHarness(db);
 
-  assert.equal(await core.handle(idleMessage("半个多小时后回来了")), "accepted");
+  assert.equal(await core.handle(idleMessage("back after half an hour")), "accepted");
   await tick();
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].resumeSessionId, undefined, "不回续：旧句柄已经丢掉");
+  assert.equal(seen[0].resumeSessionId, undefined, "No resume: the old handle was dropped");
   const prompt = sent()[0];
-  assert.match(prompt, /COMMON/, "冷启动拿的是完整首轮 prompt");
-  assert.match(prompt, /<relay_note kind="reload">/);
-  assert.match(prompt, /RELOAD idle=30previous=ses-old/, "note 带上 idle 分钟数与丢掉的会话句柄");
-  assert.match(prompt, /半个多小时后回来了/);
-  assert.notEqual(db.query("SELECT agent_session_id s FROM conversations").get().s, "ses-old", "库里换成了新会话的句柄");
+  assert.match(prompt, /COMMON/, "The cold start gets the full first-round prompt");
+  assert.match(prompt, /<developer kind="reload">/);
+  assert.match(prompt, /RELOAD/, "The cold start carries the reload note");
+  assert.match(prompt, /back after half an hour/);
+  assert.notEqual(db.query("SELECT agent_session_id s FROM conversations").get().s, "ses-old", "The DB was swapped to the new session's handle");
 });
 
 test("TC-CV12 a conversation inside the idle window resumes quietly, with no cold-start note", async () => {
@@ -4200,33 +4200,33 @@ test("TC-CV12 a conversation inside the idle window resumes quietly, with no col
   idleSeed(db, 5 * 60_000);
   const { core, seen, sent } = idleHarness(db);
 
-  assert.equal(await core.handle(idleMessage("刚过五分钟")), "accepted");
+  assert.equal(await core.handle(idleMessage("just over five minutes")), "accepted");
   await tick();
-  assert.equal(seen[0].resumeSessionId, "ses-old", "窗口内照常续上");
+  assert.equal(seen[0].resumeSessionId, "ses-old", "Resumes as usual within the window");
   const prompt = sent()[0];
   assert.match(prompt, /^<message>/);
-  assert.doesNotMatch(prompt, /COMMON|<relay_note/);
-  assert.match(prompt, /刚过五分钟/);
+  assert.doesNotMatch(prompt, /COMMON|<developer kind="reload"/);
+  assert.match(prompt, /just over five minutes/);
 });
 
 test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {
   const db = openStateDb(":memory:");
   const { core, prompts } = harness({ deps: { db } });
   const message = (dedupeId, text, kind) => inbound({ key: SOUL_KEY, session: SOUL_KEY, replyTo: "1796633842.660939", messageId: "1796633842.660939", dedupeId, text, kind });
-  await core.handle(message("m1", "第一问"));
+  await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
-  assert.ok(conv.agent_session_id, "第一轮落下了会话句柄");
+  assert.ok(conv.agent_session_id, "The first round left a session handle");
 
   requestConversationReset(db, conv.id);
-  await core.handle(message("m2", "定时的一轮", "scheduled"));
+  await core.handle(message("m2", "a scheduled round", "scheduled"));
   await tick();
-  assert.doesNotMatch(prompts()[1], /COMMON/, "定时轮次不吃重载：它续上原来那个会话");
-  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 1, "标记留着");
+  assert.doesNotMatch(prompts()[1], /COMMON/, "Scheduled rounds don't take the reload: they resume the original session");
+  assert.equal(db.query("SELECT reset_pending p FROM conversations WHERE id = ?").get(conv.id).p, 1, "The flag is kept");
 
-  await core.handle(message("m3", "第三问"));
+  await core.handle(message("m3", "third question"));
   await tick();
-  assert.match(prompts()[2], /COMMON/, "重载落在下一条普通消息上");
+  assert.match(prompts()[2], /COMMON/, "The reload lands on the next ordinary message");
 });
 
 // ── the command surface the CLI depends on ────────────────────────────────────────
@@ -4255,7 +4255,7 @@ test("TC-CMD1 list-jobs returns the rows the CLI prints, filtered by key and by 
     key: "th-other",
     status: "scheduled",
     dueAt: "2026-11-01T00:00:00.000Z",
-    inbound: { ...state.jobs["job-1"].inbound, name: "nightly", promptFile: "/prompts/nightly.md", text: "看 CI\n第二行" },
+    inbound: { ...state.jobs["job-1"].inbound, name: "nightly", promptFile: "/prompts/nightly.md", text: "check CI\nsecond line" },
   };
   state.jobs["job-3"] = { ...state.jobs["job-1"], id: "job-3", status: "done" };
   const built = harness({ state });
@@ -4324,8 +4324,8 @@ test("TC-CMD3 nothing-to-do is a refusal on the wire, for cancel, restart, cance
 });
 
 test("TC-CMD4 a redelivery that lands answers delivered; one that does not is refused or says retrying", async () => {
-  const answered = jobState({ status: "failed", answer: "答案", parts: [] });
-  const delivered = harness({ state: answered, spawn: () => fakeChild({ stdout: "答案" }) });
+  const answered = jobState({ status: "failed", answer: "answer", parts: [] });
+  const delivered = harness({ state: answered, spawn: () => fakeChild({ stdout: "answer" }) });
   const drain = wireDrain(delivered);
   const ok = await drain({ op: "redeliver", job: "job-1" });
   assert.equal(ok.ok, true);
@@ -4333,7 +4333,7 @@ test("TC-CMD4 a redelivery that lands answers delivered; one that does not is re
   assert.equal(delivered.core.state.jobs["job-1"].status, "done");
 
   const retrying = harness({
-    state: jobState({ status: "failed", answer: "答案", parts: [] }),
+    state: jobState({ status: "failed", answer: "answer", parts: [] }),
     adapterOverrides: { reply: async () => null },
     deps: { deliveryRetryMs: 0 },
   });
@@ -4382,10 +4382,10 @@ test("TC-CMD6 a missing command directory is zero commands, a broken envelope is
 test("TC-CMD7 the schedule op maps a rejected row to refused and a made one to a job id", async () => {
   const built = harness({ state: jobState() });
   const drain = wireDrain(built);
-  const refused = await drain({ op: "schedule", name: "nightly", prompt: "看 CI" });
+  const refused = await drain({ op: "schedule", name: "nightly", prompt: "check CI" });
   assert.deepEqual(refused, { ok: false, refused: "unknown-key" }, "no target key is refused, not silently scheduled nowhere");
 
-  const made = await drain({ op: "schedule", key: "th-abc", name: "nightly", prompt: "看 CI", dueAt: new Date(Date.now() + 3_600_000).toISOString(), graceMs: 3_600_000 });
+  const made = await drain({ op: "schedule", key: "th-abc", name: "nightly", prompt: "check CI", dueAt: new Date(Date.now() + 3_600_000).toISOString(), graceMs: 3_600_000 });
   assert.equal(made.ok, true);
   assert.match(made.job, /^job-\d+$/);
   assert.equal(built.core.state.jobs[made.job].status, "scheduled");
@@ -4425,7 +4425,7 @@ test("TC-CMD11 loop-delete drops the loop, its rounds and history, and the same 
   const built = harness({ deps: { db } });
   const { core, config } = built;
   const drain = wireDrain(built);
-  const promptFile = writeLoopPrompt(config, "loop-slack-1", "扫一轮");
+  const promptFile = writeLoopPrompt(config, "loop-slack-1", "scan a round");
   seedArmedLoop(core, "loop-slack-1");
   assert.equal(await core.startDueLoops(), 1);
   await tick();
@@ -4477,8 +4477,8 @@ test("TC-CMD13 loop-create refuses an id with no prompt file or an empty one, an
   const file = writeLoopPrompt(built.config, "loop-slack-1", "");
   writeFileSync(file, "  \n");
   assert.deepEqual(await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi" }), { ok: false, refused: "empty-prompt" });
-  writeFileSync(file, "看 CI\n");
-  const created = await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi", prompt: "内联", promptFile: "/elsewhere.md" });
+  writeFileSync(file, "check CI\n");
+  const created = await drain({ op: "loop-create", id: "loop-slack-1", cron: "0 9 * * *", botId: "pi", prompt: "inline", promptFile: "/elsewhere.md" });
   assert.equal(created.ok, true);
   const loop = built.core.state.loops["loop-slack-1"];
   assert.equal(loop.promptFile, file);
@@ -4499,7 +4499,7 @@ test("TC-CMD9 soul-list and soul-show answer with the rows the CLI prints", asyn
   const db = openStateDb(":memory:");
   const built = harness({ deps: { db } });
   const drain = wireDrain(built);
-  const saved = await drain({ op: "soul-set", name: "reviewer", content: "严格", terminal: true });
+  const saved = await drain({ op: "soul-set", name: "reviewer", content: "strict", terminal: true });
   assert.equal(saved.ok, true);
 
   const list = await drain({ op: "soul-list", terminal: true });
@@ -4510,25 +4510,25 @@ test("TC-CMD9 soul-list and soul-show answer with the rows the CLI prints", asyn
   assert.equal(list.rows[0].active, false, "a terminal has no conversation, so nothing is active");
   assert.match(list.rows[0].edited, /^\d{4}-\d{2}-\d{2}T/);
 
-  assert.deepEqual(await drain({ op: "soul-show", name: "reviewer", terminal: true }), { ok: true, op: "soul-show", name: "reviewer", content: "严格" });
+  assert.deepEqual(await drain({ op: "soul-show", name: "reviewer", terminal: true }), { ok: true, op: "soul-show", name: "reviewer", content: "strict" });
   assert.deepEqual(await drain({ op: "soul-show", name: "ghost", terminal: true }), { ok: false, refused: "not-found" });
   assert.deepEqual(await drain({ op: "soul-frobnicate", terminal: true }), { ok: false, refused: "unknown-command" });
 });
 
 test("TC-CMD10 loop-update leaves the prompt to its file and refuses a bad title", async () => {
   const state = jobState();
-  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", prompt: "", promptFile: null, title: "早报" } };
+  state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *", prompt: "", promptFile: null, title: "morning brief" } };
   const built = harness({ state });
   const drain = wireDrain(built);
 
-  const ignored = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "新标准", promptFile: "/elsewhere/prompt.md", promptInline: true });
+  const ignored = await drain({ op: "loop-update", id: "loop-slack-1", prompt: "new standard", promptFile: "/elsewhere/prompt.md", promptInline: true });
   assert.equal(ignored.ok, true);
   assert.equal(built.core.state.loops["loop-slack-1"].prompt, "", "the wire no longer carries a prompt");
   assert.equal(built.core.state.loops["loop-slack-1"].promptFile, null);
 
-  const renamed = await drain({ op: "loop-update", id: "loop-slack-1", title: "早报" });
+  const renamed = await drain({ op: "loop-update", id: "loop-slack-1", title: "morning brief" });
   assert.equal(renamed.ok, true);
-  assert.equal(built.core.state.loops["loop-slack-1"].title, "早报");
-  assert.deepEqual(await drain({ op: "loop-update", id: "loop-slack-1", title: "日".repeat(27) }), { ok: false, refused: "title-too-long" });
+  assert.equal(built.core.state.loops["loop-slack-1"].title, "morning brief");
+  assert.deepEqual(await drain({ op: "loop-update", id: "loop-slack-1", title: "x".repeat(81) }), { ok: false, refused: "title-too-long" });
   assert.deepEqual(await drain({ op: "loop-frobnicate", id: "loop-slack-1" }), { ok: false, refused: "unknown-op" });
 });

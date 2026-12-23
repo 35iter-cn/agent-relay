@@ -145,17 +145,17 @@ export function createCore({ adapter, config, deps = {} }) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  // 生产：库在 configDir 下，内存由库重建；测试不给 deps.db 也不给 config.stateDb 时仍走 JSON
+  // production: the db lives under configDir and memory is rebuilt from it; tests without deps.db or config.stateDb still fall back to JSON
   const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
   const db = deps.db ?? (stateDbFile ? openStateDb(stateDbFile) : null);
   const store = createStateStore({ file: config.stateFile(), db, log, onWrite: deps.onStateWrite ?? null });
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const state = store.state;
   const save = store.save;
-  /** 给了 db 就在每次落库前把这一轮的终态写成行；并回写行 id 到内存 job（地址）。 */
+  /** With a db, write this round's terminal state as a row before each save; and write the row id back to the in-memory job (its address). */
   const persistJob = (job) => {
     if (!db) return;
-    // 排程用 loop-round 行 id：显式整数优先，且这一轮没有会话
+    // a schedule uses the loop-round row id: an explicit integer wins, and this round has no session
     if (job.targetRoundId != null) {
       job.conversationId = null;
       job.targetRoundId = Number(job.targetRoundId);
@@ -163,7 +163,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     let conversationId = job.conversationId ?? conversationIdForKey(db, job.key);
     if (!conversationId && String(job.kind) !== "loop") {
-      // 会话可能还没落过行（例如第一条消息就是排程）：按 key 补上
+      // the session may not have a row yet (e.g. the first message is a schedule): fill it in by key
       conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
     }
     if (conversationId) {
@@ -172,10 +172,10 @@ export function createCore({ adapter, config, deps = {} }) {
       return saveJob(db, job, { conversationId: job.conversationId });
     }
     if (String(job.kind) === "loop") return saveJob(db, job);
-    // 跟进排程没有会话，但指向某一轮：那就是它在库里的位置
+    // a follow-up schedule has no session but points at a round: that is its place in the db
     const parsed = parseRoundKey(job.key);
     const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
-    if (!round) return; // 合成轮这类既没会话也没轮次的行，库里没有位置
+    if (!round) return; // a synthetic round has neither a session nor a round row, so it has no place in the db
     job.targetRoundId = Number(round.id);
     job.conversationId = null;
     saveJob(db, job, { targetRoundId: job.targetRoundId });
@@ -219,8 +219,8 @@ export function createCore({ adapter, config, deps = {} }) {
   const lastDeliveredText = new Map();
 
   /**
-   * Runtime Map 键：有库时优先 `c:N`/`r:N`；没有行之前回退展示 key。
-   * get 同时认两种键，避免 stamp 行 id 前后找不到 worker。
+   * Runtime Map keys: with a db, prefer `c:N`/`r:N`; fall back to the display key before a row exists.
+   * get accepts both keys, so the worker is not lost around stamping the row id.
    */
   function slotFor(key, job = null) {
     if (!db) return key;
@@ -297,7 +297,7 @@ export function createCore({ adapter, config, deps = {} }) {
   function identifierLine(job) {
     const loop = job?.loop;
     if (!loop?.id) return String(job?.id ?? "");
-    return `${job.id} · ${loop.id} 第 ${loop.round} 轮`;
+    return `${job.id} · ${loop.id} round ${loop.round}`;
   }
 
   function terminationCode(job) {
@@ -533,7 +533,7 @@ export function createCore({ adapter, config, deps = {} }) {
 
   async function redeliver({ job: jobId = null, key = "" } = {}) {
     const target = (jobId ? state.jobs[jobId] : null) ?? latestJobFor(String(key || jobId || ""));
-    // 无事可做就是拒绝，不是成功：CLI 只有 refused 这一条真话通道。
+    // nothing to do is a rejection, not a success: for the CLI, refused is the only honest channel.
     if (!target || !target.answer) return { rejected: "nothing-to-redeliver", job: target?.id ?? null, key: String(key || jobId || "") };
     target.status = "answered";
     target.error = undefined;
@@ -541,8 +541,8 @@ export function createCore({ adapter, config, deps = {} }) {
     target.updatedAt = isoNow();
     save();
     const status = await deliver(target);
-    // deliver 的终态是 done / retrying / failed。只有 done 算送达；failed 已经是拒绝，
-    // retrying 要原样告诉调用方，不能被读成「已重投」。
+    // deliver's terminal states are done / retrying / failed. Only done counts as delivered; failed is already a rejection,
+    // and retrying must be told to the caller as-is, not read as "already redelivered".
     if (status === "failed") return { rejected: "delivery-failed", job: target.id, key: target.key };
     return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
   }
@@ -845,8 +845,8 @@ export function createCore({ adapter, config, deps = {} }) {
       try {
         if (command.op === "emit") {
           const thread = String(command.thread ?? "").trim() || null;
-          // 目标只在这里解析一次：组名、频道 id、线程归属、默认组，用的是库里的事实，
-          // 不是调用方手里的那份快照。旧 CLI 把解析结果放在 group 里，这里照样接住。
+          // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
+          // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
           const target = resolveNoticeTarget(config, {
             channel: command.channel || command.group || "",
             thread,
@@ -996,11 +996,10 @@ export function createCore({ adapter, config, deps = {} }) {
   function buildPrompt(job, entry, full) {
     const inbound = runtimeInbound(job);
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
-    const round = db && job.loop ? roundFor(db, job.loop.id, job.loop.round) : null;
-    const extra = { conversation_id: conversationId == null ? "" : String(conversationId), loop_round_id: round ? String(round.id) : "" };
-    // 身份只在会话的首轮进 prompt：绑定时已经强制换过 session，后续轮它还在上下文里。
+    const extra = { conversation_id: conversationId == null ? "" : String(conversationId) };
+    // the identity enters the prompt only on the session's first round: binding already forced a session swap, and later rounds still have it in context.
     const soul = full && db && conversationId != null ? soulForConversation(db, conversationId) : null;
-    // 冷启动的来由只活这一轮：说完就没了，不落在库的任何一列上。
+    // the cold-start's cause lives only for this round: once said it is gone, not stored in any db column.
     const reload = takeReload(entry);
     const base = { adapter, inbound, extra, soul, reload };
     if (kindOf(job) === "loop" && job.loop) {
@@ -1016,15 +1015,15 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 让下一轮真的换掉 harness 会话：清掉两个句柄（库里的与内存投影的），并把还活着的
-   * worker 关掉——否则 acquireWorker 会直接复用它，旧上下文继续留在里面。
-   * 置位的人有四种：换身份、改了身份的正文、`conversation reload`、空闲过久；到这儿是同一条路。
-   * 关闭放在轮次开始时，不打断正在回答的那一轮。会话的身份（`soul_id`）不动。
+   * Make the next round really swap the harness session: clear both handles (the one in the db and the in-memory projection), and close
+   * the still-live worker — otherwise acquireWorker would reuse it directly and the old context would stay inside.
+   * Four things set this: swapping the identity, editing the identity's body, `conversation reload`, idle too long; they all come here the same way.
+   * The close happens at the round's start, without interrupting the round that is answering. The session's identity (`soul_id`) does not move.
    */
   async function resetConversationSession(job, entry, reason = "reset") {
     const conversationId = db ? conversationIdForKey(db, job.key) : null;
     if (conversationId == null) return false;
-    // 被丢掉的句柄要赶在清空之前拿走：重载那一轮的首轮 prompt 要说出它是谁。
+    // the dropped handle must be taken before it is cleared: the reloaded round's first prompt must say who it was.
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
     const worker = mapGet(workers, job.key, job);
     if (worker && !worker.exited()) {
@@ -1042,7 +1041,7 @@ export function createCore({ adapter, config, deps = {} }) {
     if (entry) {
       entry.harnessSessionId = null;
       entry.harnessSessionFile = null;
-      // 这一轮的首轮 prompt 靠这两个字段知道「自己是冷启动、上一个会话是谁」。
+      // this round's first prompt uses these two fields to know "it is a cold start, and who the previous session was".
       entry.resetReason = reason;
       entry.resetSession = dropped;
     }
@@ -1052,7 +1051,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return true;
   }
 
-  /** 冷启动的说明只属于那一轮的首轮 prompt：取走即消费，重试不会再拿一次。 */
+  /** The cold-start note belongs only to that round's first prompt: taking it consumes it, a retry will not get it again. */
   function takeReload(entry) {
     const reason = String(entry?.resetReason ?? "");
     if (!reason) return null;
@@ -1063,8 +1062,8 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 空闲到点了没有。没有 harness 句柄就没有可丢的上下文，不算。
-   * 时钟取上一轮结束的时刻，不是 thread 最后一条消息——用户刚说话不等于会话还热。
+   * Is the idle mark due? Without a harness handle there is no context to drop, so it does not count.
+   * The clock takes the moment the last round ended, not the thread's last message — the user just speaking does not mean the session is still hot.
    */
   function idleReloadDue(conversationId, job, entry) {
     if (!sessionBound(entry)) return false;
@@ -1073,15 +1072,15 @@ export function createCore({ adapter, config, deps = {} }) {
     return now() - endedAt > CONVERSATION_RELOAD_IDLE_MS;
   }
 
-  /** 到点时先把该换的会话换掉，再进入这一轮；没到点就直接跑。 */
+  /** When due, first swap the session that should be swapped, then enter this round; when not due, just run. */
   function prepareTurn(job, entry) {
     if (!db) return null;
-    // schedule / wake 是「续上一个会话」的轮次：它们不承载冷启动，也不该因为一次重载
-    // 就失忆（#135 之后 scheduled 没有冷 prompt）。标记留在会话上，落到下一条普通消息。
+    // schedule / wake are rounds that "continue the previous session": they do not carry a cold start, and should not
+    // lose memory because of one reload (after #135 scheduled has no cold prompt). The mark stays on the session, landing on the next ordinary message.
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
     if (conversationId == null) return null;
-    // 置位的（换身份 / `conversation reload`）先走：那是人明确要的一次冷启动。
+    // the set ones (identity swap / `conversation reload`) go first: that is a cold start the person explicitly asked for.
     if (conversationNeedsReset(db, conversationId)) return resetConversationSession(job, entry, "reset");
     if (!idleReloadDue(conversationId, job, entry)) return null;
     return resetConversationSession(job, entry, "idle");
@@ -1850,7 +1849,7 @@ export function createCore({ adapter, config, deps = {} }) {
     return null;
   }
 
-  /** 当前轮在库里的行身份：给子进程 schedule 用，不再注入 AGENT_RELAY_KEY。 */
+  /** The current round's row identity in the db: for the child process schedule, no longer injecting AGENT_RELAY_KEY. */
   function rowIdentityFor(job, key) {
     if (!db) return {};
     if (job?.targetRoundId != null) return { loopRoundId: Number(job.targetRoundId) };
@@ -1866,10 +1865,10 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * harness 报回的会话句柄：内存投影 + 表行必须一起改。
-   * 有 db 时落到 conversations.agent_session_id 或 loop_rounds.agent_session_id；
-   * 只改内存会在重启后被 loadState 冲掉。
-   * @returns {boolean} 内存里的句柄是否刚被改写（用来决定要不要打 acp-session / pi-session 日志）
+   * The session handle the harness reports back: the in-memory projection and the table row must change together.
+   * With a db it lands on conversations.agent_session_id or loop_rounds.agent_session_id;
+   * changing only memory gets overwritten by loadState after a restart.
+   * @returns {boolean} whether the in-memory handle was just rewritten (decides whether to log acp-session / pi-session)
    */
   function recordHarnessSession(key, sessionId) {
     if (!sessionId) return false;
@@ -1994,10 +1993,10 @@ export function createCore({ adapter, config, deps = {} }) {
     mapSet(children, key, worker, job);
     attachSessionDelivery(key, worker);
     const snapshot = await worker.state();
-    // 每种 harness 都在这里留下自己的句柄，之后只由 state 回答「这个会话有没有 harness 会话」：
-    // pi 的 id 由 relay 指定（`--session-id <id ?? session>`），pi 报回来的不同就采纳它——
-    // 不再按路径 `switch_session`，路径只给看门狗读 jsonl 用。
-    // 有 db 时句柄必须落到 conversations / loop_rounds；只改内存会在重启后丢失。
+    // Every harness leaves its own handle here; afterwards only state answers "does this session have a harness session":
+    // pi's id is set by relay (`--session-id <id ?? session>`); if pi reports back a different one, adopt it —
+    // no more `switch_session` by path; the path is only for the watchdog reading jsonl.
+    // With a db the handle must land on conversations / loop_rounds; changing only memory is lost after a restart.
     const reportedId = snapshot?.sessionId ?? null;
     if (reportedId && recordHarnessSession(key, reportedId)) {
       if (kind === "pi") {
@@ -2709,11 +2708,11 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 有库且 job/行有地址时按行判忙；否则回退到展示 key 上的 activeJob（无 db 单测路径）。
+   * With a db and the job/row has an address, decide busy by row; otherwise fall back to activeJob on the display key (the no-db unit-test path).
    */
   function keyIsBusy(key, job = null) {
-    // 问「这个 key 还有人占着吗」时，问话的那一行本身不算占着它：投递重试就是这一行
-    // 自己在等，把自己算成忙碌，重试永远不会发生。
+    // When asking "is this key still held by someone", the asking row itself does not count as holding it: a delivery retry is this row
+    // waiting on itself, and counting itself as busy would mean the retry never happens.
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     if (db) {
       const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
@@ -2734,9 +2733,9 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function drainInbox() {
     while (running.size < adapter.maxWorkers) {
-      // 有库时队列就是 status='queued' 的行：顺序按最近一次入队，跳过忙的 key 与还没到点的重试
+      // With a db the queue is the rows with status='queued': ordered by most recent enqueue, skipping busy keys and retries not yet due
       if (db) {
-        // 库里的排队行在前；没有行的轮次（合成轮、任意 key）仍只在内存队列里，不能丢
+        // The db's queued rows come first; rounds without a row (synthetic rounds, arbitrary keys) are still only in the memory queue and must not be lost
         const ids = queuedJobs(db, now()).map((row) => `job-${row.id}`);
         for (const id of state.inbox) if (!ids.includes(id)) ids.push(id);
         const pick = ids.find((id) => {
@@ -2816,7 +2815,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set();
-    /** Jobs cut down by this boot: resume with `<relay_note kind="restart">`, no interrupt notice. */
+    /** Jobs cut down by this boot: resume with `<developer kind="restart">`, no interrupt notice. */
     const resumeAfter = [];
     for (const job of Object.values(state.jobs)) {
       try {
@@ -3232,8 +3231,8 @@ export function createCore({ adapter, config, deps = {} }) {
 
   function loopLastLine(loop) {
     const at = Date.parse(loop.lastRunAt ?? "");
-    if (!Number.isFinite(at)) return "这是第一轮。";
-    return `${localStamp(at)} ${loop.lastOutcome ?? "-"}（${loop.lastRunId ?? "-"}）`;
+    if (!Number.isFinite(at)) return "This is the first round.";
+    return `${localStamp(at)} ${loop.lastOutcome ?? "-"} (${loop.lastRunId ?? "-"})`;
   }
 
   function loopOfRound(job) {
@@ -3576,9 +3575,9 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * 谁在调用：轮次里看这一轮 job 的 author_type，终端里只认 command.terminal（CLI 已经
-   * 验过 stdin 是 TTY）。没有库、会话不存在、或会话里没有正在跑的轮次，都不是一次
-   * 合法的写入。
+   * Who is calling: in a round, look at this round's job author_type; in the terminal, only trust command.terminal (the CLI has
+   * verified stdin is a TTY). No db, no session, or no running round in the session — none of these is a
+   * legitimate write.
    */
   function soulCaller(command) {
     const conversationId = Number(command.conversationId);
@@ -3598,8 +3597,8 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * soul 的六个动作。写操作在 daemon 侧再验一次人：CLI 的门闩只证明「它是终端」或
-   * 「它带着某一轮的 id」，不证明那一轮是人触发的。
+   * soul's six actions. Write operations re-verify the human on the daemon side: the CLI's latch only proves "it is the terminal" or
+   * "it carries some round's id", not that the round was human-triggered.
    */
   function applySoulCommand(command) {
     const op = String(command.op ?? "");
@@ -3662,12 +3661,12 @@ export function createCore({ adapter, config, deps = {} }) {
   }
 
   /**
-   * `conversation reload` 与 `conversation status`。作用对象只有一条会话：调用方带着
-   * 自己那一轮的 conversation id 进来，内核不替它猜另一条。没有会话就不是 not-in-turn。
+   * `conversation reload` and `conversation status`. They act on exactly one session: the caller comes in with
+   * its own round's conversation id, and the kernel does not guess another for it. No session means not-in-turn.
    *
-   * reload 只置标记，不关 worker、不 cancel 正在跑的轮次：生效在下一条普通消息的开头
-   * （prepareTurn）。scheduled / loop 轮次不吃它，标记留在会话上等那条普通消息。
-   * 身份（`soul_id`）不动：重载清的是上下文，不是人。
+   * reload only sets the mark; it does not close the worker or cancel the running round: it takes effect at the start of the next ordinary
+   * message (prepareTurn). scheduled / loop rounds do not consume it; the mark stays on the session waiting for that ordinary message.
+   * The identity (`soul_id`) does not move: a reload clears the context, not the person.
    */
   function applyConversationCommand(command) {
     const op = String(command.op ?? "");
@@ -3689,7 +3688,7 @@ export function createCore({ adapter, config, deps = {} }) {
     }
     if (op === "conversation-reload") {
       if (!caller.human) return { op, refused: "human-only" };
-      // 把被扔掉的会话 id 随回执交回去：它是 null 就说明这一枪打在一头冷会话上。
+      // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
       const session = row.agent_session_id ?? null;
       requestConversationReset(db, conversationId);
       appendLog({ event: "conversation-reload", conversation: conversationId, session });

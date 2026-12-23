@@ -123,7 +123,7 @@ test("TC-ADDR5 the row asking about its own address is not busy on itself", () =
   assert.equal(conversationBusy(db, 1, { excludeJobId: 0 }), true);
   assert.equal(conversationBusy(db, 1, { excludeJobId: "nonsense" }), true, "an unusable id excludes nothing instead of dropping the guard");
 
-  // 库本身只允许一行非终态：这条约束和「重试问自己」叠在一起，就是一环死锁。
+  // The DB itself only allows one non-terminal row: this constraint stacked with "retry asks itself" forms a deadlock ring.
   assert.throws(
     () =>
       db.query("INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','running',?,?,'d-2','t','r')")

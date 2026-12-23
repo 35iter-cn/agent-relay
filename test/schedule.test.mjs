@@ -50,7 +50,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   seedPromptTree(promptsDir, {
     message: "CONV {{text}}",
     identity: "COMMON",
-    scheduled: "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
+    scheduled: "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
   });
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   writeFileSync(join(promptsDir, "messages", "restart.md"), "RESTART");
@@ -112,7 +112,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
       now: clock ? () => clock.value : undefined,
     },
   });
-  core.state.convs["th-1"] = { ...core.state.convs["th-1"], session: "th-1", rootText: "起点", lastMsgTs: null, activeJob: null };
+  core.state.convs["th-1"] = { ...core.state.convs["th-1"], session: "th-1", rootText: "start point", lastMsgTs: null, activeJob: null };
   function command(payload) {
     const dirPath = config.commandDir();
     mkdirSync(dirPath, { recursive: true });
@@ -121,7 +121,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   return { core, config, replies, logs, prompts, stateFile, command, adapter };
 }
 
-const brief = (over = {}) => ({ op: "schedule", key: "th-1", name: "d1", prompt: "看进度", dueAt: null, graceMs: 6 * 3_600_000, ...over });
+const brief = (over = {}) => ({ op: "schedule", key: "th-1", name: "d1", prompt: "check progress", dueAt: null, graceMs: 6 * 3_600_000, ...over });
 
 test("TC-SJ1 a scheduled job keeps its state and an old job without dueAt never looks scheduled", async () => {
   const state = emptyState();
@@ -182,7 +182,7 @@ test("TC-SJ4 while the same key is busy the due job keeps waiting instead of que
   hold.stderr = new EventEmitter();
   hold.kill = () => {};
   const { core, prompts } = harness({ clock, spawn: () => hold });
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "用户的活", channel: "c1" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "the user's work", channel: "c1" });
   const job = await core.scheduleJob({ ...brief({ name: "d-wait" }), dueAt: new Date(clock.value + 1000).toISOString() });
   clock.value += 2000;
   await core.startDueJobs();
@@ -242,7 +242,7 @@ test("TC-SJ8 a scheduled turn with no output ends as E3001 instead of a silent r
   const job = await core.scheduleJob({ ...brief({ name: "quiet" }), dueAt: null });
   await tick();
   assert.equal(replies.length, 1);
-  assert.match(replies[0].text, /^E3001:.* 这次没有回答$/m);
+  assert.match(replies[0].text, /^E3001:.* No answer produced$/m);
   assert.equal(core.state.jobs[job.job].status, "failed");
   assert.equal(core.state.jobs[job.job].code, "E3001");
 });
@@ -265,7 +265,7 @@ test("TC-SJ9 a scheduled turn that exits non-zero posts E2002", async () => {
   const job = await core.scheduleJob({ ...brief({ name: "boom" }), dueAt: null });
   await tick();
   assert.equal(replies.length, 1);
-  assert.match(replies[0].text, /^E2002:.* 中途断开了$/m);
+  assert.match(replies[0].text, /^E2002:.* Dropped out midway$/m);
   assert.equal(core.state.jobs[job.job].status, "failed");
   assert.equal(core.state.jobs[job.job].code, "E2002");
 });
@@ -273,28 +273,28 @@ test("TC-SJ9 a scheduled turn that exits non-zero posts E2002", async () => {
 test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, prompts } = harness({ clock, sessions: ["th-1"] });
-  core.scheduleJob({ ...brief({ name: "render", prompt: "读 /tmp/x 的行数" }), dueAt: null });
+  core.scheduleJob({ ...brief({ name: "render", prompt: "read the line count of /tmp/x" }), dueAt: null });
   await tick();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /^<relay_task kind="scheduled">\n<name>render<\/name>\n<at>/);
-  assert.match(prompts[0], /读 \/tmp\/x 的行数/);
+  assert.match(prompts[0], /^<message kind="scheduled">\n<name>render<\/name>\n<at>/);
+  assert.match(prompts[0], /read the line count of \/tmp\/x/);
   assert.doesNotMatch(prompts[0], /\{\{/);
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
 });
 
-test("TC-SJ11 scheduled prompts stay relay_task-only; full no longer splices developer rules", () => {
+test("TC-SJ11 scheduled prompts stay message-only; full no longer splices developer rules", () => {
   const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
-    adapter: { name: "slack", surface: "本会话", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },
-    inbound: { key: "th-1", channel: "c1", text: "外部推来的一轮" },
+    adapter: { name: "slack", surface: "this session", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },
+    inbound: { key: "th-1", channel: "c1", text: "a round pushed from outside" },
     task_kind: "scheduled",
-    brief: "外部推来的一轮",
+    brief: "a round pushed from outside",
     full: true,
   });
-  assert.match(text, /^<relay_task kind="scheduled">/);
-  assert.match(text, /外部推来的一轮/);
-  assert.doesNotMatch(text, /<developer|铁律：/);
+  assert.match(text, /^<message kind="scheduled">/);
+  assert.match(text, /a round pushed from outside/);
+  assert.doesNotMatch(text, /<developer|Hard rules:/);
   assert.doesNotMatch(text, /\{\{/);
 });
 
@@ -331,13 +331,13 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
 test("TC-SJ16 a scheduled turn threads under the conversation's recorded message, a notice's own message, or the channel top", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, replies } = harness({ clock });
-  core.state.convs["loop-fake-1-r7"] = { session: "fs-1", rootText: "轮次", lastMsgTs: null, messageId: "1794981707.262569", activeJob: null };
-  core.state.convs["notice-ntc-1"] = { session: "fs-2", rootText: "通知", lastMsgTs: null, messageId: null, activeJob: null };
-  core.state.notices["ntc-1"] = { id: "ntc-1", messageId: "1794474032.795939", text: "通知正文" };
-  core.state.convs["loop-fake-1-r8"] = { session: "fs-3", rootText: "空轮", lastMsgTs: null, messageId: null, activeJob: null };
+  core.state.convs["loop-fake-1-r7"] = { session: "fs-1", rootText: "round", lastMsgTs: null, messageId: "1794981707.262569", activeJob: null };
+  core.state.convs["notice-ntc-1"] = { session: "fs-2", rootText: "notice", lastMsgTs: null, messageId: null, activeJob: null };
+  core.state.notices["ntc-1"] = { id: "ntc-1", messageId: "1794474032.795939", text: "notice body" };
+  core.state.convs["loop-fake-1-r8"] = { session: "fs-3", rootText: "empty round", lastMsgTs: null, messageId: null, activeJob: null };
 
   for (const [key, name] of [["loop-fake-1-r7", "round"], ["notice-ntc-1", "notice"], ["loop-fake-1-r8", "bare"]]) {
-    const made = await core.scheduleJob({ op: "schedule", key, name, prompt: "看进度", dueAt: null, graceMs: 6 * 3_600_000 });
+    const made = await core.scheduleJob({ op: "schedule", key, name, prompt: "check progress", dueAt: null, graceMs: 6 * 3_600_000 });
     assert.ok(made.job, `${name} scheduled`);
     await tick();
   }
@@ -354,8 +354,8 @@ test("TC-SJ17 a key that is already a message id needs no recorded message", asy
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, replies, adapter } = harness({ clock, sessions: ["th-1", "1794206521.110229"] });
   adapter.resolveThread = (key) => (/^\d{10}\.\d+$/.test(String(key)) ? String(key) : null);
-  core.state.convs["1794206521.110229"] = { ...core.state.convs["1794206521.110229"], session: "1794206521.110229", rootText: "真人线程", lastMsgTs: null, messageId: null, activeJob: null };
-  await core.scheduleJob({ op: "schedule", key: "1794206521.110229", name: "human", prompt: "看进度", dueAt: null, graceMs: 6 * 3_600_000 });
+  core.state.convs["1794206521.110229"] = { ...core.state.convs["1794206521.110229"], session: "1794206521.110229", rootText: "human thread", lastMsgTs: null, messageId: null, activeJob: null };
+  await core.scheduleJob({ op: "schedule", key: "1794206521.110229", name: "human", prompt: "check progress", dueAt: null, graceMs: 6 * 3_600_000 });
   await tick();
   assert.equal(replies[0].replyTo, "1794206521.110229", "a user thread's key is a message id, so it is used as-is");
 });
@@ -364,9 +364,9 @@ test("TC-SJ18 a job scheduled before the fix still lands on the round's message 
   const clock = { value: Date.parse("2026-11-16T21:56:00+08:00") };
   const seed = emptyState();
   seed.meta.schemaVersion = 3;
-  seed.convs["sentry-fixer-slack-r2"] = { session: "fs-r2", rootText: "第 2 轮", lastMsgTs: null, activeJob: null };
+  seed.convs["sentry-fixer-slack-r2"] = { session: "fs-r2", rootText: "round 2", lastMsgTs: null, activeJob: null };
   seed.notices["ntc-84"] = { id: "ntc-84", messageId: "1794812345.000100", sentAt: "2026-11-09T10:00:00.000Z", reply: { mode: "conversation", key: "sentry-fixer-slack-r2" } };
-  const legacy = createJob(seed, { key: "sentry-fixer-slack-r2", session: "fs-r2", dedupeId: "sentry-recheck-legacy", text: "复核", channel: "c1", replyTo: "sentry-fixer-slack-r2" });
+  const legacy = createJob(seed, { key: "sentry-fixer-slack-r2", session: "fs-r2", dedupeId: "sentry-recheck-legacy", text: "recheck", channel: "c1", replyTo: "sentry-fixer-slack-r2" });
   legacy.status = "scheduled";
   legacy.dueAt = new Date(clock.value - 60_000).toISOString();
   legacy.expiresAt = new Date(clock.value + 6 * 3_600_000).toISOString();
@@ -401,7 +401,7 @@ test("TC-SC2 without --join the turn stays scheduled and waits its turn", async 
   assert.equal(core.state.jobs[job.job].kind, "scheduled");
 });
 
-function rpcChild({ answer = "答案" } = {}) {
+function rpcChild({ answer = "answer" } = {}) {
   const child = new EventEmitter();
   child.pid = 770001;
   child.written = [];
@@ -445,7 +445,7 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
   const { core, replies, adapter } = harness({ spawn: () => child, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", channel: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "first question", channel: "c1", authorId: "u-ok" });
   await tick();
   assert.equal(child.prompted, 1, "the first message started the turn");
   const before = Object.keys(core.state.jobs).length;
@@ -479,7 +479,7 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   const made = await core.scheduleJob({ ...brief({ name: "due-wake" }), dueAt: new Date(clock.value + 1000).toISOString(), join: true });
-  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "第一问", channel: "c1", authorId: "u-ok" });
+  await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "first question", channel: "c1", authorId: "u-ok" });
   await tick();
   clock.value += 3000;
   await core.startDueJobs();
@@ -494,7 +494,7 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
 test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a fresh common block", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core, prompts, replies } = harness({ clock, sessions: [] });
-  core.state.convs["th-1"] = { session: "th-1", rootText: "起点", lastMsgTs: null, messageId: "1796000000.000001", activeJob: null };
+  core.state.convs["th-1"] = { session: "th-1", rootText: "start point", lastMsgTs: null, messageId: "1796000000.000001", activeJob: null };
   const made = await core.scheduleJob({ ...brief({ name: "gone" }), dueAt: null });
   assert.ok(made.job, "the job is accepted");
   await tick();
@@ -515,20 +515,20 @@ test("TC-DB29 a scheduled turn writes its row with the name and the due time", a
     op: "schedule",
     key,
     name: "db-check-1",
-    prompt: "到点看一眼",
+    prompt: "take a look at the time",
     dueAt: new Date(Date.now() + 3_600_000).toISOString(),
   });
   assert.equal(sent.rejected, undefined);
   const row = db.query("SELECT * FROM jobs WHERE name = 'db-check-1'").get();
-  assert.ok(row, "排程在开跑之前就要有行");
+  assert.ok(row, "The schedule must have a row before it starts running");
   assert.equal(row.status, "scheduled");
-  assert.equal(row.text, "到点看一眼");
+  assert.equal(row.text, "take a look at the time");
 });
 
 test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation", async () => {
   const db = openStateDb(":memory:");
   const { core } = harness({ deps: { db } });
-  // 父行与轮次由跑过的一轮 loop 提供
+  // The parent row and round are provided by a loop round that has run
   db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake-slack", "0 9 * * *", "armed", Date.now());
   db.query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES ('loop','done',?,?,?,?,?)")
     .run(Date.now(), Date.now(), "r2", "r", "r");
@@ -536,9 +536,9 @@ test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation"
   db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "intake-slack", 2, Date.now());
   const round = db.query("SELECT id FROM loop_rounds").get().id;
 
-  const sent = await core.scheduleJob({ key: "", name: "round-check-1", prompt: "七天后复查", dueAt: new Date(Date.now() + 86_400_000).toISOString(), targetRoundId: round });
-  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
-  assert.equal(sent.rejected, undefined, "有轮次整数时不该因为会话 key 不存在被拒");
+  const sent = await core.scheduleJob({ key: "", name: "round-check-1", prompt: "recheck in seven days", dueAt: new Date(Date.now() + 86_400_000).toISOString(), targetRoundId: round });
+  assert.equal(sent.rejected, undefined, "With an integer round, it shouldn't be rejected because the conversation key doesn't exist");
+  assert.equal(sent.rejected, undefined, "With an integer round, it shouldn't be rejected because the conversation key doesn't exist");
   const row = db.query("SELECT * FROM jobs WHERE name = 'round-check-1'").get();
   assert.equal(row.conversation_id, null);
   assert.equal(row.target_loop_round_id, round);
@@ -546,6 +546,6 @@ test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation"
 
 test("TC-DB31 a round id without a database is refused, not thrown", async () => {
   const { core } = harness();
-  const sent = await core.scheduleJob({ key: "", name: "no-db-round", prompt: "看一眼", dueAt: null, targetRoundId: 7 });
-  assert.equal(sent.rejected, "no-state-db", "没有库就别解析轮次");
+  const sent = await core.scheduleJob({ key: "", name: "no-db-round", prompt: "take a look", dueAt: null, targetRoundId: 7 });
+  assert.equal(sent.rejected, "no-state-db", "Without a DB, don't parse the round");
 });

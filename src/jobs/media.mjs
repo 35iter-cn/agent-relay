@@ -33,7 +33,7 @@ export function extractMedia(answer, { maxBytes = MAX_MEDIA_BYTES } = {}) {
   }
   if (!stripped && !linked) return { text: source, files: [], invalid: [] };
   const notes = [];
-  if (invalid.length) notes.push(`（${invalid.length} 个附件引用无法读取，未发送）`);
+  if (invalid.length) notes.push(`(${invalid.length} attachment references could not be read; not sent)`);
   const text = [...kept, ...notes].join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return { text, files, invalid };
 }

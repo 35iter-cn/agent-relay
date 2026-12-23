@@ -261,7 +261,7 @@ test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer
   const events = [];
   pool.onEvent(sessionId, (record) => events.push(record));
   const worker = pool.sessionWorker(sessionId, "k-cancel");
-  const running = worker.prompt({ text: "跑一下" });
+  const running = worker.prompt({ text: "run it" });
   await new Promise((r) => setTimeout(r, 20));
   await worker.abort();
   await running;
@@ -284,7 +284,7 @@ test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", 
   const { sessionId } = await pool.open({ key: "k-quota" });
   const events = [];
   pool.onEvent(sessionId, (record) => events.push(record));
-  await pool.prompt({ sessionId, text: "还有额度吗" });
+  await pool.prompt({ sessionId, text: "any quota left?" });
 
   const settled = events.filter((record) => record.type === "agent_settled").at(-1);
   assert.equal(settled?.stopReason, "rate_limit");
@@ -313,7 +313,7 @@ test("TC-AP20 the pool answers a grok ask, because grok runs pooled in productio
       params: {
         sessionId,
         toolCallId: "toolu_pool_ask",
-        questions: [{ id: "q1", question: "加不加参数？", options: [{ id: "add", label: "加" }, { id: "skip", label: "不加" }] }],
+        questions: [{ id: "q1", question: "add the parameter or not?", options: [{ id: "add", label: "add" }, { id: "skip", label: "don't add" }] }],
       },
     })}\n`,
   );
@@ -380,10 +380,10 @@ test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => 
   });
   const { sessionId } = await pool.open({ key: "k-img" });
   const worker = pool.sessionWorker(sessionId, "k-img");
-  await worker.prompt({ text: "看图", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  await worker.prompt({ text: "look at the image", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
   const sent = child.written.find((msg) => msg.method === "session/prompt");
   assert.deepEqual(sent.params.prompt, [
-    { type: "text", text: "看图" },
+    { type: "text", text: "look at the image" },
     { type: "image", data: "aGk=", mimeType: "image/png" },
   ]);
 });
@@ -397,13 +397,13 @@ test("TC-AP24 a pooled steer carries image blocks into _session/steering", async
   });
   const { sessionId } = await pool.open({ key: "k-steer-img" });
   const worker = pool.sessionWorker(sessionId, "k-steer-img");
-  const running = worker.prompt({ text: "先答着" });
+  const running = worker.prompt({ text: "answering already" });
   await new Promise((r) => setTimeout(r, 20));
-  const disposition = await worker.steer({ text: "补一句", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  const disposition = await worker.steer({ text: "add a note", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
   assert.equal(disposition, "steered");
   const sent = child.written.find((msg) => msg.method === "_session/steering");
   assert.deepEqual(sent.params.prompt, [
-    { type: "text", text: "补一句" },
+    { type: "text", text: "add a note" },
     { type: "image", data: "aGk=", mimeType: "image/png" },
   ]);
   await worker.abort();
@@ -429,7 +429,7 @@ test("TC-AP25 a pooled permission request selects an offered option and journals
   const events = [];
   pool.onEvent(sessionId, (record) => events.push(record));
   const worker = pool.sessionWorker(sessionId, "k-perm");
-  const running = worker.prompt({ text: "跑一下" });
+  const running = worker.prompt({ text: "run it" });
   await new Promise((r) => setTimeout(r, 20));
   child.stdout.emit(
     "data",

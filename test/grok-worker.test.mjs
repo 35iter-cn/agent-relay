@@ -31,7 +31,7 @@ function fakeAcpChild() {
             `${JSON.stringify({
               jsonrpc: "2.0",
               method: "session/update",
-              params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "你好来自 grok" } } },
+              params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "hello from grok" } } },
             })}\n`,
           );
           child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
@@ -95,10 +95,10 @@ test("TC-MB53 an ACP prompt carries image content blocks", async () => {
   });
   await worker.state();
   const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
-  await worker.prompt({ text: "看图", images });
+  await worker.prompt({ text: "look at the image", images });
   const prompt = child.written.find((m) => m.method === "session/prompt");
   assert.deepEqual(prompt.params.prompt, [
-    { type: "text", text: "看图" },
+    { type: "text", text: "look at the image" },
     { type: "image", data: "aGk=", mimeType: "image/png" },
   ], "the image block reaches the wire; the carrier path stays behind");
 });
@@ -144,11 +144,11 @@ function fakeAcpChildWithFrames(frames) {
 
 test("TC-MB13d text before a tool call closes as toolUse, so only the closing message reaches Slack", async () => {
   const child = fakeAcpChildWithFrames([
-    { sessionUpdate: "agent_thought_chunk", content: { text: "先想想" } },
-    { sessionUpdate: "agent_message_chunk", content: { text: "先跑一下本机时间。" } },
+    { sessionUpdate: "agent_thought_chunk", content: { text: "let me think first" } },
+    { sessionUpdate: "agent_message_chunk", content: { text: "let me check the local time first." } },
     { sessionUpdate: "tool_call", toolCallId: "c1", title: "date" },
     { sessionUpdate: "tool_call_update", toolCallId: "c1" },
-    { sessionUpdate: "agent_message_chunk", content: { text: "现在是下午 3:09。" } },
+    { sessionUpdate: "agent_message_chunk", content: { text: "It's 3:09 PM now." } },
   ]);
   const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
   const ends = [];
@@ -156,13 +156,13 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
     if (record.type === "message_end") ends.push(record.message);
   });
   await worker.state();
-  await worker.prompt({ text: "现在几点" });
+  await worker.prompt({ text: "what time is it" });
   assert.equal(ends.length, 2, "one message per tool-call boundary plus the closing one");
   assert.equal(ends[0].stopReason, "toolUse", "the pre-tool narration is dropped by core");
-  assert.equal(ends[0].content[0].text, "先跑一下本机时间。");
+  assert.equal(ends[0].content[0].text, "let me check the local time first.");
   assert.equal(ends[1].stopReason, "stop");
-  assert.equal(ends[1].content[0].text, "现在是下午 3:09。");
-  assert.ok(!JSON.stringify(ends).includes("先想想"), "thought chunks never become messages");
+  assert.equal(ends[1].content[0].text, "It's 3:09 PM now.");
+  assert.ok(!JSON.stringify(ends).includes("let me think first"), "thought chunks never become messages");
 });
 
 function fakeAcpHeldChild() {
@@ -176,7 +176,7 @@ function fakeAcpHeldChild() {
       queueMicrotask(() =>
         child.stdout.emit(
           "data",
-          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "半截" } } } })}\n`,
+          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "half" } } } })}\n`,
         ),
       );
       return true;
@@ -202,7 +202,7 @@ test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer"
     if (record.type === "agent_settled") settled.push(record);
   });
   await worker.state();
-  const running = worker.prompt({ text: "跑一下" });
+  const running = worker.prompt({ text: "run it" });
   await new Promise((r) => setTimeout(r, 20));
   await worker.abort();
   await running;
@@ -224,10 +224,10 @@ function askRequest({ id = 1, sessionId = "sess-grok-1", toolCallId = "toolu_ask
       questions: [
         {
           id: "deploy",
-          question: "重启后要不要加 --conversation-cache-mib 8192？",
+          question: "After restart, should we add --conversation-cache-mib 8192?",
           options: [
-            { id: "add", label: "加上", description: "" },
-            { id: "skip", label: "不加", description: "" },
+            { id: "add", label: "add it", description: "" },
+            { id: "skip", label: "don't add", description: "" },
           ],
           multiSelect: false,
         },
