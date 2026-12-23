@@ -2,13 +2,9 @@
 
 A loop is a prompt that runs on a clock: every round opens a fresh conversation, reads the rules in the loop directory, does the work, reports, and ends. This document covers how the loop directory is organized, how to write the main entry, and how to change things once it is running. For the commands themselves, see `agent-relay loop --help`.
 
-Contents: additional rules · directory layout · writing the main entry · delivery and quiet rounds · iterate per round · lifecycle
+Contents: directory layout · writing the main entry · delivery and quiet rounds · iterate per round · lifecycle
 
-## Additional rules
-
-Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists (the `prompt:` section of `agent-relay loop --help` prints its absolute path and whether it is there). If it does, read it and follow it: it is the local conventions this machine's user wrote for agents, and it can override this document's writing conventions — including how changes land in the "Iterate per round" section.
-
-It cannot override the kernel's hard rules: where the prompt lives, the shape of delivery, the meaning of `NOOP`. Those are enforced by code; writing them into local rules does nothing.
+Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists (the `prompt:` section of `agent-relay loop --help` prints its absolute path and whether it is there). If it does, follow it: it is the local conventions this machine's user wrote for agents, and it can override this document's writing conventions. It cannot override the kernel's hard rules — where the prompt lives, the shape of delivery, the meaning of `NOOP`.
 
 ## Directory layout
 
@@ -58,9 +54,9 @@ Write only the skill name and which part of its flow to run: `REQUIRED SUB-SKILL
 
 ## Delivery and quiet rounds
 
-These are enforced by the kernel; the main entry only needs to cooperate:
+The kernel carries delivery and quiet; the main entry only needs to cooperate:
 
-- The first message of a round that then stops calling tools is that round's main report: it posts at once to the loop group under the round title. Later settle messages of the same round — and what background tasks started by this round say when they wake it — all go into the main report's thread. Process narration is not posted.
+- The first message of a round that then stops calling tools is that round's main report, posted at once to the loop group under the round title; later settle messages and background-task wake-ups go into its thread, and process narration is not posted.
 - A message that is exactly `NOOP` after trimming is not posted; if the whole round is like that, the round is quiet. `NOOP` anywhere else in a body is ordinary text.
 - So the main entry must state clearly what counts as "nothing worth reporting" — this wording is enough; do not invent your own quiet rules. When a script or data happens to carry a marker also named `NOOP`, say the report should use a different phrasing ("nothing new" and the like) instead of copying it verbatim.
 
@@ -69,13 +65,9 @@ These are enforced by the kernel; the main entry only needs to cooperate:
 A loop's rules are not written once and finished. The first version usually misses cases and has awkward steps; they surface after a few rounds. The round they surface in is the round to change it:
 
 - What to change: cases you did not consider, steps that do not work or take a detour, newly stepped-on pitfalls, details of the criteria; add `references/` and `scripts/` when needed.
-- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what you changed and why. When the additional rules ask for something else (e.g. going through a PR), follow them.
+- How to change it: by default, edit the files under the loop directory right in that round, and say in that round's report what you changed and why. When the local rules ask for something else (e.g. going through a PR), follow them.
 - Never changed inside iteration: the task goal, the authorized scope. To change either, ask a person first.
 
 ## Lifecycle
 
-1. Write the directory: at least `prompt.md`.
-2. `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`: looks up `prompt.md` by id; refuses when it is missing or empty.
-3. `agent-relay loop run <id>` runs one round first; `agent-relay loop log <id>` shows what it actually said; then trust the clock.
-4. Every later round re-reads the files at open; edits take effect the next round; when a file cannot be read, that round is recorded failed, and three consecutive failures pause the loop automatically.
-5. `agent-relay loop delete <id>`: deletes the loop, its rounds, and the round history; the id is released and the same slug can be reused. Refuses (`busy`) while a round — or a schedule pointing at one of its rounds — is still unfinished. The loop directory is not deleted; remove it yourself if you want.
+Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `loop log <id>` shows what it said, then trust the clock. Every later round re-reads the files at open; edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the full command set.
