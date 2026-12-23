@@ -26,7 +26,7 @@ The recording runs in real time; the 24 s clip is a preview cut of the full take
 | 0:00–0:04 | `#agents` is open; compose and send `@pi 你好` |
 | 0:04–0:08 | Compose and send `@claude 你好` |
 | 0:08–0:12 | Compose and send `@omp 你好`; all three messages show one thread reply |
-| 0:12–0:16 | Open pi's thread: `你好！我是 pi-demo，很高兴见到你。有什么我可以帮忙的吗？` |
+| 0:12–0:16 | Open pi's thread: `你好！我是 pi，很高兴见到你。有什么我可以帮忙的吗？` |
 | 0:16–0:20 | Open claude's thread: it introduces itself as claude and offers help with code, research, files, or the project |
 | 0:20–0:24 | Open omp's thread: `你好，Hao！我是 omp，有什么可以帮你的？` |
 

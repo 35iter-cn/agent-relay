@@ -155,7 +155,7 @@ test("TC-SVC3b the boot task XML uses an AtStartup S4U principal bound to the re
   assert.match(xml, /<Principal id="Author">\s*<UserId>MACBOOK\\alice<\/UserId>\s*<LogonType>S4U<\/LogonType>\s*<RunLevel>LeastPrivilege<\/RunLevel>\s*<\/Principal>/);
   assert.doesNotMatch(xml, /<LogonTrigger>/);
   assert.doesNotMatch(xml, /InteractiveToken/);
-  assert.doesNotMatch(xml, /WIN-DESKTOP|\\hao\b/);
+  assert.doesNotMatch(xml, /WORKSTATION-01|\\bob\b/);
 });
 
 test("TC-SVC4 the task XML is written UTF-16LE behind a BOM, as its declaration promises", () => {
@@ -389,8 +389,8 @@ test("TC-SVC14 the task adapter registers a logon task and writes the XML UTF-16
 test("TC-SVC15 a WORKGROUP ssh session names the local machine, not WORKGROUP\\user", async () => {
   const written = new Map();
   const adapter = taskSchedulerAdapter(configFor("/home/x"), {
-    xmlPath: "C:/Users/hao/agent-relay-task.xml",
-    env: { USERDOMAIN: "WORKGROUP", USERNAME: "hao", COMPUTERNAME: "WIN-DESKTOP" },
+    xmlPath: "C:/Users/bob/agent-relay-task.xml",
+    env: { USERDOMAIN: "WORKGROUP", USERNAME: "bob", COMPUTERNAME: "WORKSTATION-01" },
     selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\cli.mjs"],
     exists: (p) => written.has(p),
     write: (p, content) => written.set(p, content),
@@ -399,8 +399,8 @@ test("TC-SVC15 a WORKGROUP ssh session names the local machine, not WORKGROUP\\u
     run: async () => ({ code: 0, stdout: "", stderr: "" }),
   });
   await adapter.install();
-  const xml = written.get("C:/Users/hao/agent-relay-task.xml").subarray(2).toString("utf16le");
-  assert.match(xml, /<UserId>WIN-DESKTOP\\hao<\/UserId>/);
+  const xml = written.get("C:/Users/bob/agent-relay-task.xml").subarray(2).toString("utf16le");
+  assert.match(xml, /<UserId>WORKSTATION-01\\bob<\/UserId>/);
   assert.doesNotMatch(xml, /WORKGROUP/);
 });
 
@@ -444,7 +444,7 @@ test("TC-SVC17 Windows elevated install registers a boot S4U task for the dynami
   assert.match(xml, /<BootTrigger>/);
   assert.match(xml, /<LogonType>S4U<\/LogonType>/);
   assert.match(xml, /<UserId>LAPTOP-ALICE\\alice<\/UserId>/);
-  assert.doesNotMatch(xml, /WIN-DESKTOP|\\hao\b/);
+  assert.doesNotMatch(xml, /WORKSTATION-01|\\bob\b/);
   assert.ok(calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML C:/Users/alice/agent-relay-task.xml /F`));
 });
 

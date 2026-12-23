@@ -2245,10 +2245,10 @@ test("TC-ST23 an rpc worker's open tool carries the command head, so the notice 
   const { core } = harness({ spawn: () => child, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await core.handle(inbound({ text: "run it" }));
   await tick();
-  child.stdout.emit("data", `${JSON.stringify({ type: "tool_execution_start", toolName: "bash", toolCallId: "c1", args: { command: "md run --stack hao-local-debug\n--watch" } })}\n`);
+  child.stdout.emit("data", `${JSON.stringify({ type: "tool_execution_start", toolName: "bash", toolCallId: "c1", args: { command: "docker compose up\n--watch" } })}\n`);
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
-  assert.equal(job.activity.open.head, "md run --stack hao-local-debug");
+  assert.equal(job.activity.open.head, "docker compose up");
   child.settle();
   await tick();
 });
