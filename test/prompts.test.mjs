@@ -183,19 +183,13 @@ test("TC-P25 the cold-start note says the context is dropped and rebuilds from t
   assert.ok(text.indexOf("</developer>") < text.indexOf('<developer kind="identity">'), "the note comes before the developer blocks");
   assert.ok(text.length <= FIRST_TURN_PROMPT_BUDGET, `rendered ${text.length} characters`);
 
-  // a reload the person explicitly asked for (or an identity switch) has no "idle" half; the rest is the same
+  // one generic note for every reload reason: no reason- or session-specific halves
   const manual = render("slack", "conversation", { reload: { reason: "reset", previous: "ses-old" } });
-  assert.doesNotMatch(manual, /idle for more than 30 minutes/);
-  assert.match(manual, /The previous harness session was ses-old/);
-
-  // when the handle is unknown the whole sentence drops; no empty id is left behind
-  const unknown = render("slack", "conversation", { reload: { reason: "idle", previous: null } });
-  assert.doesNotMatch(unknown, /The previous harness session was/);
-  assert.match(unknown, /your old context has been dropped/);
+  assert.equal(manual, text);
 
   // no reload, no block
   assert.doesNotMatch(render("slack", "conversation"), /<developer kind="reload"/);
-  assert.doesNotMatch(text + manual + unknown, /\{\{/);
+  assert.doesNotMatch(text + manual, /\{\{/);
 });
 
 test("TC-P7 notice uses integer id and never embeds the notice body", () => {

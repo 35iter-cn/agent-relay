@@ -74,9 +74,9 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   mkdirSync(messagesDir, { recursive: true });
   writeFileSync(join(messagesDir, "stall-notice.md"), "⏸ Task \"{{task}}\" has gone quiet: {{stuck}}.\n{{identity_line}}\nA reply won't resume this round — \"kill\" only stops; \"continue <what to change>\" stops and reopens.\n{{disposition}}");
   writeFileSync(join(messagesDir, "restart.md"), "The previous round was terminated. Continue from where it stopped: don't redo finished work, don't repeat what failed.");
-  writeFileSync(join(messagesDir, "reload.md"), '<relay_note kind="reload">RELOAD idle={{reload_idle_minutes}}previous={{reload_previous}}</relay_note>');
+  writeFileSync(join(messagesDir, "reload.md"), '<developer kind="reload">RELOAD</developer>');
   writeFileSync(join(messagesDir, "empty-retry.md"), "RETRY the previous answer, complete, without explaining this line.");
-  writeFileSync(join(messagesDir, "ask-unavailable.md"), '<relay_note kind="ask-unavailable">ASK-UNAVAILABLE</relay_note>');
+  writeFileSync(join(messagesDir, "ask-unavailable.md"), '<developer kind="ask-unavailable">ASK-UNAVAILABLE</developer>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
   writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
@@ -3003,8 +3003,8 @@ test("TC-RPC45 a steer reaches the worker inside a message block naming the send
   assert.match(steer.message, /username: Hao\nuser_id: u-ok\nuser_type: human/);
   assert.match(steer.message, /<ts>m-2<\/ts>/);
   assert.match(steer.message, /<content>\nchime in\n {2}<\/content>/);
-  assert.match(steer.message, /<relay_note kind="steer">/, "the note says it joined a round already running");
-  assert.doesNotMatch(steer.message, /<developer/, "a steer carries no rule blocks");
+  assert.match(steer.message, /<developer kind="steer">/, "the note says it joined a round already running");
+  assert.doesNotMatch(steer.message, /<developer kind="identity"/, "a steer carries no rule blocks");
   child.settle();
 });
 
@@ -3804,7 +3804,7 @@ test("TC-ASK1 an ask with no UI to answer it gets the kernel's own note, and pos
   const job = Object.values(core.state.jobs)[0];
   assert.equal(job.askDeclines, 1, "the ask is counted on the round that made it");
   assert.equal(worker.steers.length, 1, "a worker with a native steer is told in the same turn");
-  assert.match(worker.steers[0], /<relay_note kind="ask-unavailable">/);
+  assert.match(worker.steers[0], /<developer kind="ask-unavailable">/);
   assert.equal(replies.length, 0, "the ask is a note to the model, not a message to the thread");
 });
 
@@ -4189,8 +4189,8 @@ test("TC-CV11 idle past the threshold reloads instead of resuming, and the first
   assert.equal(seen[0].resumeSessionId, undefined, "No resume: the old handle was dropped");
   const prompt = sent()[0];
   assert.match(prompt, /COMMON/, "The cold start gets the full first-round prompt");
-  assert.match(prompt, /<relay_note kind="reload">/);
-  assert.match(prompt, /RELOAD idle=30previous=ses-old/, "The note carries the idle minutes and the dropped session handle");
+  assert.match(prompt, /<developer kind="reload">/);
+  assert.match(prompt, /RELOAD/, "The cold start carries the reload note");
   assert.match(prompt, /back after half an hour/);
   assert.notEqual(db.query("SELECT agent_session_id s FROM conversations").get().s, "ses-old", "The DB was swapped to the new session's handle");
 });
@@ -4205,7 +4205,7 @@ test("TC-CV12 a conversation inside the idle window resumes quietly, with no col
   assert.equal(seen[0].resumeSessionId, "ses-old", "Resumes as usual within the window");
   const prompt = sent()[0];
   assert.match(prompt, /^<message>/);
-  assert.doesNotMatch(prompt, /COMMON|<relay_note/);
+  assert.doesNotMatch(prompt, /COMMON|<developer kind="reload"/);
   assert.match(prompt, /just over five minutes/);
 });
 

@@ -14,7 +14,7 @@ export function seedPromptTree(promptsDir, {
   scheduled = "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
   loopPromptBody = null,
   soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
-  steer = "<relay_note kind=\"steer\">\nSTEER-NOTE text={{text}}\n</relay_note>",
+  steer = "<developer kind=\"steer\">\nSTEER-NOTE text={{text}}\n</developer>",
 } = {}) {
   mkdirSync(promptsDir, { recursive: true });
   writeFileSync(join(promptsDir, "message.md"), message);
