@@ -2,8 +2,6 @@
 
 A loop is a prompt that runs on a clock: every round opens a fresh conversation, reads the rules in the loop directory, does the work, reports, and ends. This document covers how the loop directory is organized, how to write the main entry, and how to change things once it is running. For the commands themselves, see `agent-relay loop --help`.
 
-Contents: directory layout · writing the main entry · delivery and quiet rounds · iterate per round · lifecycle
-
 Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists (the `prompt:` section of `agent-relay loop --help` prints its absolute path and whether it is there). If it does, follow it: it is the local conventions this machine's user wrote for agents, and it can override this document's writing conventions. It cannot override the kernel's hard rules — where the prompt lives, the shape of delivery, the meaning of `NOOP`.
 
 ## Directory layout
@@ -42,15 +40,9 @@ Take what you need; when you cannot fill one, write fewer sections — do not pa
 | Method | Commands, order, time limits, what to do on failure, what may and may not be written |
 | What is forbidden | Over-boundary actions, known pitfalls; one sentence per item |
 
-### Calling a skill
+### Skills carry the generic parts
 
-Write only the skill name and which part of its flow to run: `REQUIRED SUB-SKILL: use \`<name>\``, followed by one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
-
-### Format
-
-- Over fifty lines: add a one-line contents header at the top (`Contents: …`, separated by `·`).
-- Do not name a second rules file. Rules from elsewhere get merged in; if merging them would distort them, they do not belong here.
-- One directory serves one thing.
+The loop prompt is read every round and holds only what this round does. Generic capabilities belong in skills — written for this loop, or an existing skill called. The main entry keeps only the reference: the skill name and which part of its flow to run, e.g. `REQUIRED SUB-SKILL: use \`<name>\`` plus one sentence making the flow clear. Do not explain why it is used; do not restate the skill's steps.
 
 ## Delivery and quiet rounds
 
