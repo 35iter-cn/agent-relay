@@ -10,9 +10,9 @@
     "bun": ">=1.1"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --parallel",
     "start": "bun src/cli/index.mjs serve",
-    "e2e": "for f in test/e2e/*.e2e.mjs; do bun \"$f\" || exit 1; done",
+    "e2e": "printf '%s\n' test/e2e/*.e2e.mjs | xargs -P 8 -I{} bun {}",
     "bench:state": "bun scripts/bench-state-save.mjs"
   },
   "license": "MIT",
