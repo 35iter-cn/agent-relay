@@ -50,7 +50,7 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
   seedPromptTree(promptsDir, {
     message: "CONV {{text}}",
     identity: "COMMON",
-    scheduled: "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
+    scheduled: "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
   });
   mkdirSync(join(promptsDir, "messages"), { recursive: true });
   writeFileSync(join(promptsDir, "messages", "restart.md"), "RESTART");
@@ -276,13 +276,13 @@ test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template"
   core.scheduleJob({ ...brief({ name: "render", prompt: "read the line count of /tmp/x" }), dueAt: null });
   await tick();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /^<relay_task kind="scheduled">\n<name>render<\/name>\n<at>/);
+  assert.match(prompts[0], /^<message kind="scheduled">\n<name>render<\/name>\n<at>/);
   assert.match(prompts[0], /read the line count of \/tmp\/x/);
   assert.doesNotMatch(prompts[0], /\{\{/);
   assert.doesNotMatch(prompts[0], /COMMON|CONV/);
 });
 
-test("TC-SJ11 scheduled prompts stay relay_task-only; full no longer splices developer rules", () => {
+test("TC-SJ11 scheduled prompts stay message-only; full no longer splices developer rules", () => {
   const promptsLib = createPrompts({ dir: join(process.cwd(), "src/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
@@ -292,7 +292,7 @@ test("TC-SJ11 scheduled prompts stay relay_task-only; full no longer splices dev
     brief: "a round pushed from outside",
     full: true,
   });
-  assert.match(text, /^<relay_task kind="scheduled">/);
+  assert.match(text, /^<message kind="scheduled">/);
   assert.match(text, /a round pushed from outside/);
   assert.doesNotMatch(text, /<developer|Hard rules:/);
   assert.doesNotMatch(text, /\{\{/);

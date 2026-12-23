@@ -132,7 +132,7 @@ test("TC-P24 every turn carries this round's message ts", () => {
     brief: "check it",
     full: true,
   });
-  assert.match(scheduled, /^<relay_task kind="scheduled">/);
+  assert.match(scheduled, /^<message kind="scheduled">/);
   assert.doesNotMatch(scheduled, /<developer|Hard rules:/);
 });
 
@@ -208,7 +208,7 @@ test("TC-P8 loop carries NOOP and delivery, and points at the prompt file; skips
   assert.match(loop, /NOOP/);
   assert.match(loop, /Slack MCP is connected to a different workspace/);
   assert.doesNotMatch(loop, /Hard rules:|thread read/);
-  assert.match(loop, /^<message>\nloop: signals-slack\nround: 3\nlast: -\nprompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md\n<\/message>\n/);
+  assert.match(loop, /^<message>\nloop: signals-slack\nround: 3\nlast: -\nprompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md — read it and follow it for this round\n<\/message>\n/);
   assert.match(loop, /<developer kind="loop-delivery">/);
   assert.match(loop, /<developer kind="delivery">/);
   for (const kind of ["conversation", "notice"]) {
@@ -216,13 +216,13 @@ test("TC-P8 loop carries NOOP and delivery, and points at the prompt file; skips
   }
 });
 
-test("TC-P9 a scheduled round is only the relay_task, even when full was requested", () => {
+test("TC-P9 a scheduled round is only the message, even when full was requested", () => {
   const prompts = builtin();
   const base = { platform: "slack", adapter, inbound: { ...inbound, text: "VPS report" } };
   const warm = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", brief: "VPS report", full: false });
   const cold = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", brief: "VPS report", full: true });
   assert.equal(warm, cold);
-  assert.match(warm, /^<relay_task kind="scheduled">\n<name>vps<\/name>/m);
+  assert.match(warm, /^<message kind="scheduled">\n<name>vps<\/name>/m);
   assert.doesNotMatch(warm, /<developer|Hard rules:/);
 });
 
@@ -243,7 +243,7 @@ test("TC-P12 a user prompt directory overrides the built-in file", () => {
   const userDir = join(root, "user");
   mkdirSync(dir, { recursive: true });
   mkdirSync(userDir, { recursive: true });
-  for (const name of ["developer-identity.md", "developer-delivery.md", "developer-conversation.md", "message.md", "developer-notice.md", "relay-loop.md", "relay-task.md", "developer-loop-delivery.md"]) {
+  for (const name of ["developer-identity.md", "developer-delivery.md", "developer-conversation.md", "message.md", "developer-notice.md", "relay-loop.md", "developer-loop-delivery.md"]) {
     writeFileSync(join(dir, name), `BUILTIN-${name}`);
   }
   writeFileSync(join(userDir, "developer-identity.md"), "USER-IDENTITY");
@@ -416,15 +416,15 @@ test("TC-P30 the loop message points at the loop's own prompt file", () => {
   assert.match(loop, /prompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md/);
 });
 
-test("TC-P29 scheduled and wake render the relay_task with kind, name, at, late", () => {
+test("TC-P29 scheduled and wake render the message with kind, name, at, late", () => {
   const prompts = builtin();
   const base = { platform: "slack", adapter, inbound: { ...inbound, text: "check it" } };
   const full = prompts.scheduled({ ...base, task_kind: "scheduled", schedule_name: "vps", schedule_at: "2026-12-20T09:00:00+08:00", schedule_late_seconds: "3", brief: "check it" });
-  assert.equal(full, `<relay_task kind="scheduled">\n<name>vps</name>\n<at>2026-12-20T09:00:00+08:00</at>\n<late>3s</late>\n\ncheck it\n</relay_task>`);
+  assert.equal(full, `<message kind="scheduled">\n<name>vps</name>\n<at>2026-12-20T09:00:00+08:00</at>\n<late>3s</late>\n\ncheck it\n</message>`);
 
   const bare = prompts.scheduled({ ...base, task_kind: "scheduled", brief: "check it" });
-  assert.equal(bare, `<relay_task kind="scheduled">\n\ncheck it\n</relay_task>`);
+  assert.equal(bare, `<message kind="scheduled">\n\ncheck it\n</message>`);
 
   const wake = prompts.scheduled({ ...base, task_kind: "wake", schedule_name: "watcher", brief: "wake up" });
-  assert.equal(wake, `<relay_task kind="wake">\n<name>watcher</name>\n\nwake up\n</relay_task>`);
+  assert.equal(wake, `<message kind="wake">\n<name>watcher</name>\n\nwake up\n</message>`);
 });

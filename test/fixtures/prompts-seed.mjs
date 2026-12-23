@@ -9,7 +9,7 @@ export function seedPromptTree(promptsDir, {
   conversation = "CONVERSATION",
   notice = "NOTICE id={{notice_id}} user={{text}}",
   loopDelivery = "LOOP-DELIVERY NOOP",
-  scheduled = "<relay_task kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</relay_task>",
+  scheduled = "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
   soul = "<soul name=\"{{soul_name}}\">\n{{soul_content}}\n</soul>",
   steer = "<developer kind=\"steer\">\nSTEER-NOTE text={{text}}\n</developer>",
 } = {}) {
