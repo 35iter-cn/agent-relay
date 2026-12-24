@@ -1,13 +1,9 @@
 import { createPiWorker } from "./pi.ts";
-import { expandAttachments } from "../../infra/shared/attachments.ts";
 import { createGrokWorker } from "./grok.ts";
 import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode-server.ts";
 import { createGrokPool } from "./acp-pool.ts";
-import { isPoolableKind, workerKindFromBin } from "../../ports/worker.ts";
-
-export { expandAttachments, createGrokPool, isPoolableKind, workerKindFromBin };
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
 export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}) {
