@@ -250,7 +250,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
     const limit = Number(flags.limit ?? 20);
     const rounds = listRounds(config.loopHistoryDir, id, { limit: Number.isFinite(limit) ? limit : 20 });
     const lines = rounds.map(
-      (round) => `${round.runId}\t${localStamp(Date.parse(round.at))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
+      (round) => `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
     );
     process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;

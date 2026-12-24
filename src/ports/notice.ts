@@ -4,9 +4,10 @@ export interface Notice {
   messageId: string | null;
   sentAt: string;
   code?: string;
+  botId?: string | null;
   text: string;
   prompt: string;
-  boundConversationId: number | null;
+  boundConversationId?: number | null;
 }
 
 export interface NoticeEmitInput {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { BOT_ID_PATTERN, PLATFORM } from "../../infra/config.ts";
+import type { Loop, LoopMap } from "../../ports/loop.ts";
 import { cronNext, parseCron } from "./cron.ts";
 import { validatePromptFile } from "./prompt.ts";
 
@@ -27,7 +28,7 @@ export function loopIdForSlug(slug: unknown): string {
   return `${value}-${PLATFORM}`;
 }
 
-export function nextLoopId(loops: any): string {
+export function nextLoopId(loops: LoopMap | null | undefined): string {
   const prefix = `loop-${PLATFORM}-`;
   let max = 0;
   for (const id of Object.keys(loops ?? {})) {
@@ -38,8 +39,8 @@ export function nextLoopId(loops: any): string {
   return `${prefix}${max + 1}`;
 }
 
-export function activeLoopCount(loops: any): number {
-  return (Object.values(loops ?? {}) as any[]).filter((loop) => loop && loop.state !== "deleted").length;
+export function activeLoopCount(loops: LoopMap | null | undefined): number {
+  return Object.values(loops ?? {}).filter((loop) => loop.state !== "deleted").length;
 }
 
 export function validateSchedule({ cron }: { cron?: unknown } = {}) {
@@ -73,7 +74,7 @@ export function validateLoopPrompt({ id, configDir }: { id?: unknown; configDir?
   return validatePromptFile(canonicalPromptPath(configDir, id));
 }
 
-export function loopBotId(loop: any): string {
+export function loopBotId(loop: Pick<Loop, "botId"> | null | undefined): string {
   const id = String(loop?.botId ?? "pi").trim();
   return id || "pi";
 }

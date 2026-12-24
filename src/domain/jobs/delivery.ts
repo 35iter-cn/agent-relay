@@ -1,19 +1,25 @@
 import { createHash } from "node:crypto";
 import { chunkText } from "../../infra/shared/chunk.ts";
+import type { JobPart, MediaPayload } from "../../ports/job.ts";
 import { mediaHash } from "./media.ts";
 
 export function hashOf(text: unknown): string {
   return createHash("sha256").update(String(text)).digest("hex").slice(0, 16);
 }
 
-export function deliveryError(message: unknown, { retryable = true, code = null }: { retryable?: boolean; code?: unknown } = {}) {
-  const error = new Error(String(message));
-  (error as any).retryable = retryable;
-  (error as any).code = code;
+export interface DeliveryError extends Error {
+  retryable?: boolean;
+  code?: unknown;
+}
+
+export function deliveryError(message: unknown, { retryable = true, code = null }: { retryable?: boolean; code?: unknown } = {}): DeliveryError {
+  const error = new Error(String(message)) as DeliveryError;
+  error.retryable = retryable;
+  error.code = code;
   return error;
 }
 
-export function isRetryable(error: any): boolean {
+export function isRetryable(error: { retryable?: boolean } | null | undefined): boolean {
   return error?.retryable !== false;
 }
 
@@ -24,11 +30,22 @@ export const DELIVERY_RETRY_INTERVAL_MS = 30_000;
 export const MEDIA_RETRY_WINDOW_MS = 15 * 60_000;
 export const MEDIA_RETRY_INTERVAL_MS = 60_000;
 
-export function planParts({ answer, parts = [], chunkLimit, canEdit = false, media = null }: { answer?: unknown; parts?: any[]; chunkLimit: number; canEdit?: boolean; media?: any }) {
+export interface DeliveryStep {
+  i: number;
+  text?: string;
+  action: "send" | "locate-or-send" | "edit" | "skip";
+  messageId?: string;
+  since?: number;
+  kind?: "media";
+  files?: MediaPayload["files"];
+  hash?: string;
+}
+
+export function planParts({ answer, parts = [], chunkLimit, canEdit = false, media = null }: { answer?: unknown; parts?: JobPart[]; chunkLimit: number; canEdit?: boolean; media?: MediaPayload | null }): DeliveryStep[] {
   if (answer == null) return [];
   const files = media?.files ?? [];
   const chunks = chunkText(String(answer), chunkLimit).filter((text) => !files.length || text.trim());
-  const steps: any[] = chunks.map((text, i) => {
+  const steps: DeliveryStep[] = chunks.map((text, i) => {
     const sent = parts.find((part) => part.i === i);
     if (!sent) return { i, text, action: "send" };
     if (sent.hash === hashOf(text)) return sent.uncertainSince ? { i, text, action: "locate-or-send", since: sent.uncertainSince } : { i, action: "skip" };

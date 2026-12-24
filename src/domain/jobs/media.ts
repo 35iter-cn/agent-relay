@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { mimeForExt } from "../../infra/shared/mime.ts";
+import type { MediaFile } from "../../ports/job.ts";
 
 export const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 const LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
@@ -9,7 +10,7 @@ const REMOTE = /^https?:\/\//;
 
 export function extractMedia(answer: unknown, { maxBytes = MAX_MEDIA_BYTES }: { maxBytes?: number } = {}) {
   const source = String(answer ?? "");
-  const files: any[] = [];
+  const files: MediaFile[] = [];
   const invalid: string[] = [];
   const kept: string[] = [];
   let stripped = 0;
@@ -38,12 +39,12 @@ export function extractMedia(answer: unknown, { maxBytes = MAX_MEDIA_BYTES }: { 
   return { text, files, invalid };
 }
 
-export function mediaHash(files: any[]): string {
+export function mediaHash(files: MediaFile[]): string {
   const text = files.map((file) => `${file.path}:${file.size}:${file.mtimeMs}`).join("|");
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
-function acceptMedia(ref: string, maxBytes: number) {
+function acceptMedia(ref: string, maxBytes: number): MediaFile | null {
   if (!isAbsolute(ref)) return null;
   const mime = mimeForExt(ref.split(".").pop());
   if (!mime) return null;

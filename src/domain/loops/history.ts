@@ -5,6 +5,12 @@ import { ensurePrivateDir } from "../../infra/shared/fs.ts";
 export const MAX_ROUNDS_KEPT = 50;
 export const HISTORY_RETENTION_MS = 90 * 86_400_000;
 
+export interface RoundEntry {
+  runId?: string;
+  at?: string;
+  [key: string]: unknown;
+}
+
 export function loopHistoryFile(dir: string, loopId: string): string {
   return join(dir, `${loopId}.jsonl`);
 }
@@ -14,26 +20,26 @@ export function appendRound(dir: string, loopId: string, entry: unknown): void {
   appendFileSync(loopHistoryFile(dir, loopId), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
 }
 
-export function readRoundLines(file: string): any[] {
+export function readRoundLines(file: string): RoundEntry[] {
   if (!existsSync(file)) return [];
   return readFileSync(file, "utf8")
     .split("\n")
     .filter((line) => line.trim())
     .map((line) => {
       try {
-        return JSON.parse(line);
+        return JSON.parse(line) as RoundEntry | null;
       } catch {
         return null;
       }
     })
-    .filter(Boolean);
+    .filter((entry): entry is RoundEntry => Boolean(entry));
 }
 
-export function listRounds(dir: string, loopId: string, { limit = 20 }: { limit?: number } = {}): any[] {
+export function listRounds(dir: string, loopId: string, { limit = 20 }: { limit?: number } = {}): RoundEntry[] {
   return readRoundLines(loopHistoryFile(dir, loopId)).slice(-limit).reverse();
 }
 
-export function findRound(dir: string, runId: unknown): any {
+export function findRound(dir: string, runId: unknown): RoundEntry | null {
   const id = String(runId ?? "");
   if (!id) return null;
   const loopId = id.replace(/-r\d+$/, "");
