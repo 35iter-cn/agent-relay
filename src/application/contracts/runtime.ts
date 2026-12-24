@@ -16,7 +16,6 @@ export interface MapOps {
   mapDelete<T>(map: Map<unknown, T>, key: unknown, job?: unknown): void;
   slotFor(key: unknown, job?: unknown): unknown;
 }
-
 export type InboundRecord = Job["inbound"];
 export type JobInboundRecord = JobInboundInput & Partial<InboundRecord>;
 export type JobInbound = InboundRecord & { key?: string | null; session?: string | null; noticeId?: number | null };
@@ -28,7 +27,6 @@ export interface JobReceipt {
   name?: string | null;
   botId?: string | null;
 }
-
 export interface JobSteer {
   ts: number;
   messageId: string | null;
@@ -39,12 +37,10 @@ export interface JobSteer {
   consumed: boolean;
   kind?: string;
 }
-
 export interface JobActivity {
   at: number;
   open: unknown;
 }
-
 export interface JobRecord extends Job {
   inbound: JobInbound;
   conversationId?: number | null;
@@ -100,7 +96,6 @@ export interface JobRecord extends Job {
   promptFile?: string | null;
   rootText?: string;
 }
-
 export interface DeliveryContext {
   channel?: string | null;
   replyTo?: string | null;
@@ -110,7 +105,6 @@ export interface DeliveryContext {
   authorId?: string | null;
   channelPost?: string | null;
 }
-
 export interface ConversationRecord {
   key: string;
   conversationId?: number | null;
@@ -132,7 +126,6 @@ export interface ConversationRecord {
   resetReason?: string | null;
   resetSession?: unknown;
 }
-
 export interface RoundLoop {
   id: string;
   title?: string | null;
@@ -150,12 +143,10 @@ export interface RoundLoop {
   lastOutcome?: string | null;
   failStreak?: number;
 }
-
 export type LoopRecord = Loop & {
   lastMessageId?: string | null;
   createdBy?: unknown;
 };
-
 export interface JobStore {
   get(id: string): JobRecord | null;
   list(): JobRecord[];
@@ -169,27 +160,23 @@ export interface JobStore {
   findByName(name: string): JobRecord | null;
   delete(id: string): void;
 }
-
 export interface ConversationStore {
   get(key: string): ConversationRecord;
   ensure(key: string, opts?: Record<string, unknown>): ConversationRecord;
   channelMap(): Record<string, string>;
   prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
 }
-
 export interface LoopStore {
   get(id: string): LoopRecord | null;
   list(): LoopRecord[];
   add(loop: LoopRecord): LoopRecord | null;
   purge(loopId: string, jobIds?: string[]): void;
 }
-
 export interface BootNoticeRecord {
   bootId: string | null;
   at: string | null;
   noticeId: string | null;
 }
-
 export interface MetaStore {
   get(key: string): string | null;
   set(key: string, value: unknown): void;
@@ -198,7 +185,6 @@ export interface MetaStore {
   addRoundStamp(atMs: number): void;
   roundStamps(): string[];
 }
-
 export interface SeenStore {
   get(key: string): string | null;
   has(key: string): boolean;
@@ -206,7 +192,6 @@ export interface SeenStore {
   delete(key: string): void;
   prune(): void;
 }
-
 export interface NoticeRecord {
   id: string;
   platform: string;
@@ -217,13 +202,11 @@ export interface NoticeRecord {
   text: string;
   prompt: string;
 }
-
 export interface NoticeRepositoryPort {
   get(id: string): NoticeRecord | null;
   byMessageId(messageId: string): NoticeRecord | null;
   all(): Record<string, NoticeRecord>;
 }
-
 export type SpawnFn = (...args: never[]) => unknown;
 export type WorkerFactory = (options: Record<string, unknown>) => WorkerHandle;
 export type PoolFactory = (options: Record<string, unknown>) => PoolHandle;
@@ -234,7 +217,6 @@ export interface RuntimeDeps {
   fetch?: (...args: unknown[]) => Promise<unknown>;
   [key: string]: unknown;
 }
-
 export interface WorkerStateSnapshot {
   isStreaming?: boolean;
   pendingMessageCount?: number;
@@ -242,12 +224,10 @@ export interface WorkerStateSnapshot {
   sessionFile?: string | null;
   [key: string]: unknown;
 }
-
 export interface WorkerExit {
   code: number | null;
   signal: string | null;
 }
-
 export interface WorkerHandle {
   mode?: string;
   kind?: string;
@@ -273,7 +253,6 @@ export interface WorkerHandle {
   command?: (type: string) => Promise<unknown>;
   [key: string]: unknown;
 }
-
 export interface PoolHandle {
   exited(): boolean;
   slots: Map<string, unknown>;
@@ -288,18 +267,15 @@ export interface PoolHandle {
   maxSessions: number;
   [key: string]: unknown;
 }
-
 export interface ProbeResult {
   kind: string;
   pending: number;
 }
-
 export interface DeliverySegment {
   index: number;
   text: string;
   stopReason: string | null;
 }
-
 export interface TurnRunRecord {
   text: string;
   stopReason: string | null;
@@ -308,7 +284,6 @@ export interface TurnRunRecord {
   sending: Promise<void>;
   index: number;
 }
-
 export interface RoundState {
   loop: RoundLoop | null;
   posted: boolean;
@@ -316,7 +291,6 @@ export interface RoundState {
   messageId: string | null;
   channel: string | null;
 }
-
 export type TimerHandle = ReturnType<typeof setTimeout>;
 export type IdleTimerMap = Map<unknown, TimerHandle>;
 export type StallTimerMap = Map<unknown, ReturnType<typeof setInterval>>;
@@ -348,7 +322,6 @@ export interface KeyBusy {
 export interface JobDelivery {
   (job: JobRecord): Promise<unknown>;
 }
-
 export type AcceptJobFn = (inbound: JobInboundInput, opts?: { notice?: unknown }, overrides?: Record<string, unknown>) => JobRecord;
 export type InterruptFn = (job: JobRecord, opts?: unknown) => Promise<unknown> | unknown;
 export type PruneSeenFn = () => void;
