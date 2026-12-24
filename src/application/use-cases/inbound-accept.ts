@@ -4,7 +4,11 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
 import { createTurnWorker } from "./turn-run.ts";
 
-export function createTurn(input: any) {
+export interface TurnDeps {
+  [key: string]: any;
+}
+
+export function createTurn(input: TurnDeps) {
   const {
     services, adapter, now, isoNow, instanceId, log, appendLog, notices, running, runtimeInbounds,
     workers, mapGet, backlogLimit, jobs, convs, seen, startProgress, pruneSeen, roundStartedAt,

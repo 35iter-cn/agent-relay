@@ -9,7 +9,11 @@ import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 const DEFER_RETRY_MS = 30_000;
 const NO_QUOTA_STOP = "rate_limit";
 
-export function createTurnWorker(input: any) {
+export interface TurnWorkerDeps {
+  [key: string]: any;
+}
+
+export function createTurnWorker(input: TurnWorkerDeps) {
   const { acquireWorker, armStallTimer, clearProgress, clearSyntheticBuffer, clearTurnWaiting, deliver, deliverRound, deliverRoundMessage, disarmStallTimer, finishRound, identifierLine, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, pruneSeen, rememberDeliveryCtx, roundStartedAt, roundTargetOf, scheduleIdleClose, scheduledBrief, scheduledFields, sendAnswerSegment, settleRoundDelivery, startProgress } = input;
   const {
     services, adapter, config, deps, now, instanceId, log, timings, db,

@@ -11,7 +11,11 @@ const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-export function createScheduler(deps: any) {
+export interface SchedulerDeps {
+  [key: string]: any;
+}
+
+export function createScheduler(deps: SchedulerDeps) {
   const { acceptJob, drainInbox, keyIsBusy, steerIntoRunning } = deps;
   const { services, db, adapter, notices, log, appendLog, isoNow, now, config, sessionBound, botIdOfJob, jobs, convs, seen, noticeRepo } = deps;
 

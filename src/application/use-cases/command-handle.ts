@@ -6,7 +6,11 @@ import type { Command, CommandExactOp, CommandPrefix } from "../models/command.t
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
-export function createCommands(deps: any) {
+export interface CommandHandlerDeps {
+  [key: string]: any;
+}
+
+export function createCommands(deps: CommandHandlerDeps) {
   const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
   const { services, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
 
