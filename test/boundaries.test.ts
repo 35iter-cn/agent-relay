@@ -71,11 +71,7 @@ function scan(): Violation[] {
         violations.push({ key: `${rel}::builtin`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden builtin)` });
         continue;
       }
-      if (layer === "domain" && !spec.startsWith(".") && spec !== "croner") {
-        violations.push({ key: `${rel}::package`, detail: `${rel}:${line} -> ${spec} (domain forbidden package)` });
-        continue;
-      }
-      if (purityLayers.has(layer) && !spec.startsWith(".") && spec !== "croner") {
+      if (purityLayers.has(layer) && !spec.startsWith(".")) {
         violations.push({ key: `${rel}::package`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden package)` });
         continue;
       }
