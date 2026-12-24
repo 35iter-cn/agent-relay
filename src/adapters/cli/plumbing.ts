@@ -1,6 +1,5 @@
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePrivateDir } from "../../infra/fs/fs.ts";
 import { parseDurationMs } from "../../domain/shared/duration.ts";
 import { ioOf } from "./io.ts";
 
@@ -36,7 +35,8 @@ export function promptPath(config: any, name: any) {
 }
 
 export async function sendCommand(config: any, command: any, { waitMs = COMMAND_WAIT_MS, sleep = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms)) }: any = {}) {
-  const dir = ensurePrivateDir(config.commandDir());
+  const dir = config.commandDir();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${Date.now()}-${process.pid}.json`);
   const resultFile = `${file}.result`;
   writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, { encoding: "utf8", mode: 0o600 });

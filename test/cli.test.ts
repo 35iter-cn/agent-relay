@@ -15,7 +15,8 @@ import { handleConversationCommand } from "../src/adapters/cli/commands/conversa
 import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
 import { serve } from "../src/bootstrap/serve.ts";
 import { serveDescriptor, registerDaemonStarter } from "../src/adapters/cli/commands/serve.ts";
-import { COMMANDS, main } from "../src/adapters/cli/index.ts";
+import { COMMANDS } from "../src/adapters/cli/index.ts";
+import { main } from "../src/bootstrap/main.ts";
 import { createProgram, parseCommand, runMain } from "../src/adapters/cli/engine.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { selfCommand } from "../src/infra/process/self.ts";

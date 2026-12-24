@@ -1,7 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { deliveryError } from "../../domain/jobs/delivery.ts";
-import { ensurePrivateDir } from "../../infra/fs/fs.ts";
 import { normalizeSlackMarkdown } from "./presenter.ts";
 import { unquoteMentions } from "./mentions.ts";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor } from "./uploads.ts";
@@ -305,7 +304,7 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
         const { bytes, type } = await fetchBytes(item.url as string);
         const mime = item.mime || type;
         const target = join(dir, `${item.key.slice(0, 12)}.${extFor(mime, item.name)}`);
-        ensurePrivateDir(dir);
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
         writeFileSync(target, bytes, { mode: 0o600 });
         // mime rides with the attachment: the worker side decides image-ness from it
         // (and job_attachments has no mime column, so a restored attachment leans on kind).
