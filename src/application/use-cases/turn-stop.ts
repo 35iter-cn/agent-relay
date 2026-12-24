@@ -1,7 +1,7 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { createJob, isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -15,11 +15,11 @@ export interface StopDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
-  children: any;
+  children: WorkerRegistry;
   clearProgress: JobVoidCallback;
   clearSyntheticBuffer: any;
   clearTurnWaiting: any;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   drainInbox: () => void;
   dropQueued: any;
@@ -27,25 +27,25 @@ export interface StopDeps {
   identifierLine: JobCallback;
   isScheduled: any;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   kill: any;
-  latestJobFor: any;
+  latestJobFor: LatestJobLookup;
   log: Log;
   loopOfRound: any;
   mapGet: MapOps["mapGet"];
   mapHas: MapOps["mapHas"];
   notRunningText: any;
-  notes: any;
+  notes: RuntimeMap;
   notices: NoticeService;
   now: () => number;
   probeAlive: any;
   prompts: PromptLibrary;
   replyToJob: any;
-  running: any;
+  running: RunningSet;
   sendContext: any;
   services: ApplicationServices;
   stallGraceMs: number;
-  workers: any;
+  workers: WorkerRegistry;
 }
 
 export function createStop(deps: StopDeps) {

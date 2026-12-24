@@ -1,7 +1,7 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -14,12 +14,12 @@ export interface TurnDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   backlogLimit: number;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   instanceId: string;
   interrupt: any;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   log: Log;
   mapGet: MapOps["mapGet"];
   notices: NoticeService;
@@ -27,12 +27,12 @@ export interface TurnDeps {
   prompts: PromptLibrary;
   pruneSeen: any;
   roundStartedAt: any;
-  running: any;
-  runtimeInbounds: any;
-  seen: any;
+  running: RunningSet;
+  runtimeInbounds: RuntimeMap;
+  seen: SeenStore;
   services: ApplicationServices;
   startProgress: JobVoidCallback;
-  workers: any;
+  workers: WorkerRegistry;
 }
 
 export function createTurn(input: TurnDeps) {

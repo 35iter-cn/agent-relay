@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -16,18 +16,18 @@ export interface LoopRunnerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   drainInbox: () => void;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   log: Log;
   loopHistoryDir: string;
-  loops: any;
-  meta: any;
+  loops: LoopStore;
+  meta: MetaStore;
   notices: NoticeService;
   now: () => number;
-  running: any;
+  running: RunningSet;
   services: ApplicationServices;
 }
 
@@ -166,7 +166,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     let started = 0;
     for (const loop of loops.list()) {
       const reason = roundSkipReason({
-        loop,
+        loop: loop as any,
         nowMs: at,
         openJob: openRoundJob(loop),
         running: running.size,

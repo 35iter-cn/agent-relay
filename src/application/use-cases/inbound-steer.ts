@@ -1,6 +1,6 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -11,20 +11,20 @@ export interface TurnSteerDeps {
   acceptJob: any;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   drainInbox: () => void;
   guardBacklog: any;
   interrupt: any;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   log: Log;
   mapGet: MapOps["mapGet"];
   prompts: PromptLibrary;
-  seen: any;
+  seen: SeenStore;
   services: ApplicationServices;
   startProgress: JobVoidCallback;
-  workers: any;
+  workers: WorkerRegistry;
 }
 
 export function createTurnSteer(input: TurnSteerDeps) {
@@ -81,7 +81,8 @@ export function createTurnSteer(input: TurnSteerDeps) {
     const activeId = convs.get(key)?.activeJob;
     if (!activeId) return false;
     const holder = jobs.get(activeId);
-    return Boolean(holder) && !isFinished(holder) && holder.id !== job?.id;
+    if (!holder) return false;
+    return !isFinished(holder) && holder.id !== job?.id;
   }
 
   async function handleNoticeReply(inbound: any, notice: any) {

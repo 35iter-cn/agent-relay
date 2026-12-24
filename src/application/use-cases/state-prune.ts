@@ -1,3 +1,4 @@
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
@@ -9,7 +10,7 @@ const COMMAND_TTL_MS = 10 * 60_000;
 export interface StatePruneDeps {
   adapter: PlatformAdapter;
   commandDir: string;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   log: Log;
   logDir: any;

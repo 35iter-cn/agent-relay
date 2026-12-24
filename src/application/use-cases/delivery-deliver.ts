@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import {
@@ -28,16 +28,16 @@ export interface DeliveryDeps {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   clearProgress: JobVoidCallback;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   deliveryBackoff: number[];
   isoNow: () => string;
-  jobs: any;
-  keyIsBusy: any;
-  lastDeliveredText: any;
-  latestJobFor: any;
+  jobs: JobStore;
+  keyIsBusy: KeyBusy;
+  lastDeliveredText: RuntimeMap;
+  latestJobFor: LatestJobLookup;
   log: Log;
-  noticeRepo: any;
+  noticeRepo: NoticeRepositoryPort;
   notices: NoticeService;
   now: () => number;
   services: ApplicationServices;
@@ -65,7 +65,7 @@ export function createDelivery(deps: DeliveryDeps) {
     // nothing to do is a rejection, not a success: for the CLI, refused is the only honest channel.
     if (!target || !target.answer) return { rejected: "nothing-to-redeliver", job: target?.id ?? null, key: String(key || jobId || "") };
     target.status = "answered";
-    target.error = undefined;
+    target.error = null;
     target.deliveryAttempts = 0;
     target.updatedAt = isoNow();
     const status = await deliver(target);

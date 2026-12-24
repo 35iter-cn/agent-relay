@@ -62,7 +62,7 @@ export function validateLoopTitle(title: unknown): string | null {
   return Buffer.byteLength(value) > MAX_TITLE_BYTES ? "title-too-long" : null;
 }
 
-export function loopBotId(loop: Pick<Loop, "botId"> | null | undefined): string {
+export function loopBotId(loop: { botId?: unknown } | null | undefined): string {
   const id = String(loop?.botId ?? "pi").trim();
   return id || "pi";
 }
