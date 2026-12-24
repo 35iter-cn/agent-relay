@@ -39,6 +39,40 @@ export function createStateStore({ file, db = null, log = () => {}, flushMs = ST
     if (boot?.noticeId) meta.run("boot_notice_id", String(boot.noticeId));
     meta.run("notice_seq", String(Number(state.meta?.noticeSeq ?? 0)));
     meta.run("job_seq", String(Number(state.meta?.jobSeq ?? 0)));
+    if (state.meta?.loopThrottleAt) meta.run("loop_throttle_at", String(state.meta.loopThrottleAt));
+    else db.query("DELETE FROM meta WHERE k = 'loop_throttle_at'").run();
+    if (state.meta?.crossHostNotices) meta.run("cross_host_notices", JSON.stringify(state.meta.crossHostNotices));
+    else db.query("DELETE FROM meta WHERE k = 'cross_host_notices'").run();
+    db.query("DELETE FROM loop_round_stamps").run();
+    const stamp = db.prepare("INSERT OR IGNORE INTO loop_round_stamps (at) VALUES (?)");
+    for (const value of state.meta?.loopRoundStamps ?? []) {
+      const at = Date.parse(String(value ?? ""));
+      if (Number.isFinite(at)) stamp.run(at);
+    }
+    db.query("DELETE FROM thread_relay_hops").run();
+    const hop = db.prepare("INSERT OR REPLACE INTO thread_relay_hops (thread_ts,count,ts) VALUES (?,?,?)");
+    for (const [threadTs, value] of Object.entries(state.meta?.threadRelayHops ?? {}) as [string, any][]) {
+      if (value) hop.run(String(threadTs), Number(value.count ?? 0), Number(Date.parse(String(value.ts ?? "")) || 0));
+    }
+    for (const [key, entry] of Object.entries(state.convs ?? {}) as [string, any][]) {
+      if (!entry) continue;
+      const slack = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(key);
+      const roundKey = /^(.+)-r(\d+)$/.exec(key);
+      if (slack) {
+        const threadTs = `${slack[1].slice(0, 10)}.${slack[1].slice(10)}`;
+        const row = db.query("SELECT c.id, c.thread_id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?").get(threadTs, slack[2]);
+        if (row) {
+          db.query(`UPDATE conversations SET harness_session_file = ?, delivery_ctx = ?, notice_id = ?, reset_reason = ?, reset_session = ?, root_message_id = ? WHERE id = ?`)
+            .run(entry.harnessSessionFile ?? null, entry.deliveryCtx ? JSON.stringify(entry.deliveryCtx) : null,
+              entry.noticeId ?? null, entry.resetReason ?? null, entry.resetSession ?? null, entry.messageId ?? null, row.id);
+          db.query("UPDATE threads SET channel = COALESCE(?, channel), root_text = COALESCE(?, root_text), last_msg_at = COALESCE(?, last_msg_at) WHERE id = ?")
+            .run(entry.channel ?? null, entry.rootText ?? null, Date.parse(String(entry.lastMsgTs ?? "")) || null, row.thread_id);
+        }
+      } else if (roundKey) {
+        const row = db.query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = ?").get(roundKey[1], Number(roundKey[2]));
+        if (row) db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(entry.harnessSessionFile ?? null, row.id);
+      }
+    }
     db.query("DELETE FROM restart").run();
     if (state.restart) {
       db.query("INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)")
