@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/domain/notices/service.ts";
 import { channelForThread, resolveNoticeTarget } from "../src/infra/notices/target.ts";
 import { withHead } from "../src/domain/notices/title.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
 
+
+const store = () => createRepositories(openStateDb(":memory:")).notices;
 const now = () => Date.parse("2026-10-26T12:00:00Z");
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -24,11 +26,9 @@ test("matchNotice resolves a reply id to the newest matching notice only", () =>
 });
 
 test("TC-NT3 a notice keeps its body and its prompt", async () => {
-  const state = emptyState();
   const posted = [];
   const service = createNoticeService({
-    state,
-    save: () => {},
+    store: store(),
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
@@ -50,8 +50,7 @@ test("TC-NT3 a notice keeps its body and its prompt", async () => {
 test("TC-NT4 a conversation binding is gone: the key is ignored and the body is kept", async () => {
   const posted = [];
   const service = createNoticeService({
-    state: emptyState(),
-    save: () => {},
+    store: store(),
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
@@ -62,14 +61,13 @@ test("TC-NT4 a conversation binding is gone: the key is ignored and the body is 
 });
 
 test("TC-NT5 notices are never pruned on their own", () => {
-  assert.equal(typeof createNoticeService({ state: emptyState(), save: () => {}, adapter: { name: "fake", postNotice: async () => ({}) } }).prune, "undefined");
+  assert.equal(typeof createNoticeService({ store: store(), adapter: { name: "fake", postNotice: async () => ({}) } }).prune, "undefined");
 });
 
 test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", async () => {
   const options = [];
   const service = createNoticeService({
-    state: emptyState(),
-    save: () => {},
+    store: store(),
     adapter: {
       name: "fake",
       postNotice: async (text, opts = {}) => {
@@ -89,8 +87,7 @@ test("TC-NT6 the head is the first line and the payload stays below it", async (
   assert.equal(withHead("N1001:… Relay started", "  "), "N1001:… Relay started");
   const posted = [];
   const service = createNoticeService({
-    state: emptyState(),
-    save: () => {},
+    store: store(),
     adapter: { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length}` }) },
     now: () => now(),
   });
@@ -109,9 +106,9 @@ test("a prompt over the limit is cut without splitting a multi-byte character", 
 
 test("emit posts the text, keeps the prompt and survives a restart", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-notices-"));
-  const file = join(dir, "relay-fake.json");
-  const state = emptyState();
-  writeJsonAtomic(file, state);
+  const file = join(dir, "relay-fake.db");
+  const db = openStateDb(file);
+  const repos = createRepositories(db);
   const posted = [];
   const adapter = {
     name: "fake",
@@ -120,28 +117,26 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
       return { messageId: "m-42" };
     },
   };
-  const service = createNoticeService({ state, save: () => {}, adapter, now });
+  const service = createNoticeService({ store: repos.notices, adapter, now });
   const notice = await service.emit({ head: "N2001:2026-10-26T20:00:00+08:00 Loop paused", text: "stuck", prompt: "kill or continue" });
   assert.deepEqual(posted, ["N2001:2026-10-26T20:00:00+08:00 Loop paused\nstuck"]);
   assert.equal(notice.id, "ntc-1");
   assert.equal(notice.messageId, "m-42");
   assert.equal(notice.prompt, "kill or continue");
   assert.equal(notice.code, "N2001");
-  assert.deepEqual(Object.keys(state.notices["ntc-1"]).sort(), ["code", "id", "messageId", "platform", "prompt", "sentAt", "text"]);
   assert.equal(notice.channel, null);
   assert.equal(service.match(["m-42"]).id, "ntc-1");
 
-  writeJsonAtomic(file, state);
-  const reloaded = JSON.parse(readFileSync(file, "utf8"));
-  const restarted = createNoticeService({ state: reloaded, save: () => {}, adapter, now });
+  const restarted = createNoticeService({ store: createRepositories(openStateDb(file)).notices, adapter, now });
   assert.equal(restarted.match(["m-42"]).text, "N2001:2026-10-26T20:00:00+08:00 Loop paused\nstuck");
-  assert.equal(Object.keys(reloaded.notices).length, 1);
+  assert.equal(db.query("SELECT count(*) AS c FROM notices").get().c, 1);
+  db.close();
 });
 
 test("emit without text is rejected and an over-long prompt is truncated and logged", async () => {
   const logs = [];
   const adapter = { name: "fake", postNotice: async () => ({ messageId: "m-1" }) };
-  const service = createNoticeService({ state: emptyState(), save: () => {}, adapter, now, log: (level, ...parts) => logs.push([level, ...parts].join(" ")) });
+  const service = createNoticeService({ store: store(), adapter, now, log: (level, ...parts) => logs.push([level, ...parts].join(" ")) });
   await assert.rejects(() => service.emit({ text: "   " }), /needs head or text/);
   const notice = await service.emit({ head: "N1001:2026-10-26T20:00:00+08:00 Relay started", prompt: "y".repeat(MAX_PROMPT_BYTES + 100) });
   assert.ok(Buffer.byteLength(notice.prompt) <= MAX_PROMPT_BYTES);
@@ -149,7 +144,6 @@ test("emit without text is rejected and an over-long prompt is truncated and log
 });
 
 test("TC-NT9 a root notice keeps its own ts as the reply target; threading is opt-in", async () => {
-  const state = emptyState();
   const calls = [];
   const adapter = {
     name: "slack",
@@ -158,7 +152,7 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
       return { messageId: `m-${calls.length}` };
     },
   };
-  const service = createNoticeService({ state, save: () => {}, adapter, now });
+  const service = createNoticeService({ store: store(), adapter, now });
   const notice = await service.emit({ text: "stuck" });
   assert.deepEqual(calls[0][1], { group: "", thread: null });
   assert.equal(notice.thread, undefined);
@@ -211,8 +205,7 @@ test("TC-NT14 a notice target is a configured group, a channel id, or the thread
 test("TC-NT15 emit forwards channel to postNotice and stores the posted channel", async () => {
   const options = [];
   const service = createNoticeService({
-    state: emptyState(),
-    save: () => {},
+    store: store(),
     adapter: {
       name: "slack",
       postNotice: async (text, opts = {}) => {

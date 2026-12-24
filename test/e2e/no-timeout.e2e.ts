@@ -9,6 +9,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
+const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 
 const KEY = "slack-1796633842660941-pi";
 const SESSION = KEY;
@@ -68,7 +69,7 @@ const config = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
-const core = createCore({
+const rawCore = createCore({
   adapter,
   config,
   deps: {
@@ -80,6 +81,7 @@ const core = createCore({
     spawn,
   },
 });
+const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 writeFileSync(

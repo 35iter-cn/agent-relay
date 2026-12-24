@@ -16,6 +16,8 @@ import { normalizeConfig } from "../src/infra/config.ts";
 import { createPlatform as createSlack } from "../src/adapters/platforms/slack.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -67,10 +69,12 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const stateFile = config.stateFile();
-  writeJsonAtomic(stateFile, state);
+  const db = deps.db ?? openStateDb(":memory:");
+  seedState(db, state);
   const replies = [];
   const logs = [];
   const prompts = [];
@@ -102,23 +106,24 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
           return worker;
         },
       };
-  const core = createCore({
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
     deps: {
       ...workerDeps,
       ...deps,
+      db,
       log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
       now: clock ? () => clock.value : undefined,
     },
-  });
+  }), db);
   core.state.convs["th-1"] = { ...core.state.convs["th-1"], session: "th-1", rootText: "start point", lastMsgTs: null, activeJob: null };
   function command(payload) {
     const dirPath = config.commandDir();
     mkdirSync(dirPath, { recursive: true });
     writeFileSync(join(dirPath, `${Date.now()}-1.json`), JSON.stringify({ at: new Date().toISOString(), ...payload }));
   }
-  return { core, config, replies, logs, prompts, stateFile, command, adapter };
+  return { core, config, replies, logs, prompts, stateFile, command, adapter, db };
 }
 
 const brief = (over = {}) => ({ op: "schedule", key: "th-1", name: "d1", prompt: "check progress", dueAt: null, graceMs: 6 * 3_600_000, ...over });
@@ -360,31 +365,6 @@ test("TC-SJ17 a key that is already a message id needs no recorded message", asy
   assert.equal(replies[0].replyTo, "1794206521.110229", "a user thread's key is a message id, so it is used as-is");
 });
 
-test("TC-SJ18 a job scheduled before the fix still lands on the round's message after the upgrade", async () => {
-  const clock = { value: Date.parse("2026-11-16T21:56:00+08:00") };
-  const seed = emptyState();
-  seed.meta.schemaVersion = 3;
-  seed.convs["sentry-fixer-slack-r2"] = { session: "fs-r2", rootText: "round 2", lastMsgTs: null, activeJob: null };
-  seed.notices["ntc-84"] = { id: "ntc-84", messageId: "1794812345.000100", sentAt: "2026-11-09T10:00:00.000Z", reply: { mode: "conversation", key: "sentry-fixer-slack-r2" } };
-  const legacy = createJob(seed, { key: "sentry-fixer-slack-r2", session: "fs-r2", dedupeId: "sentry-recheck-legacy", text: "recheck", channel: "c1", replyTo: "sentry-fixer-slack-r2" });
-  legacy.status = "scheduled";
-  legacy.dueAt = new Date(clock.value - 60_000).toISOString();
-  legacy.expiresAt = new Date(clock.value + 6 * 3_600_000).toISOString();
-  seed.jobs[legacy.id] = legacy;
-  seed.seen[legacy.inbound.dedupeId] = legacy.id;
-
-  const { core, replies } = harness({ clock, state: seed });
-  assert.equal(core.state.convs["sentry-fixer-slack-r2"].messageId, "1794812345.000100", "the bound notice backfills the conversation's message");
-  assert.equal(core.state.jobs[legacy.id].inbound.boundKey, "sentry-fixer-slack-r2", "the legacy reply target becomes the bound key");
-  assert.equal(core.state.jobs[legacy.id].inbound.replyTo, null);
-
-  await core.startDueJobs();
-  await tick();
-  assert.equal(replies.length, 1);
-  assert.equal(replies[0].replyTo, "1794812345.000100", "the redelivery lands in the round's thread");
-  assert.equal(core.state.jobs[legacy.id].status, "done");
-});
-
 test("TC-SC1 --join turns a scheduled turn into a wake turn", async () => {
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const { core } = harness({ clock, spawn: () => fakeChild({ stdout: "" }) });
@@ -544,8 +524,8 @@ test("TC-DB30 a --loop-round schedule lands on the round, not on a conversation"
   assert.equal(row.target_loop_round_id, round);
 });
 
-test("TC-DB31 a round id without a database is refused, not thrown", async () => {
+test("TC-DB31 a round id with no matching round is refused, not thrown", async () => {
   const { core } = harness();
   const sent = await core.scheduleJob({ key: "", name: "no-db-round", prompt: "take a look", dueAt: null, targetRoundId: 7 });
-  assert.equal(sent.rejected, "no-state-db", "Without a DB, don't parse the round");
+  assert.equal(sent.rejected, "unknown-round", "A missing round is a refusal, never a throw");
 });

@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { createCore } from "../src/kernel/core.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack.ts";
 
@@ -93,9 +95,11 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  writeJsonAtomic(config.stateFile(), emptyState());
+  const db = openStateDb(":memory:");
+  seedState(db, emptyState());
   const reactions = [];
   const w = controllableWorker({ steerable });
   const adapter = {
@@ -127,17 +131,18 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
       if (progress) reactions.push({ op: "remove", name: progress.name ?? PROGRESS_EMOJI, messageId: progress.messageId });
     },
   };
-  const core = createCore({
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
     deps: {
       workerFactory: () => w,
       log: () => {},
       workerIdleMs: 60_000,
+      db,
       ...(backlogLimit !== undefined ? { backlogLimit } : {}),
     },
-  });
-  return { core, reactions, worker: w };
+  }), db);
+  return { core, reactions, worker: w, db };
 }
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));

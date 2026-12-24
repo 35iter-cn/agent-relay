@@ -44,7 +44,6 @@ export async function serve(config: any, log: any, deps: any = {}) {
   let core: any = null;
   let watcher: any = null;
   const shutdown = () => {
-    core?.flushState?.();
     watcher?.close?.();
     release();
   };

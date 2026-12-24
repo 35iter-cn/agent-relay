@@ -147,8 +147,8 @@ export function taskSchedulerAdapter(config: any, deps: any = {}) {
       const installed = res.code === 0;
       let active = false;
       if (installed) {
-        const state = await run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`]);
-        active = state.code === 0 && /^Running$/i.test(state.stdout.trim());
+        const sessionState = await run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`]);
+        active = sessionState.code === 0 && /^Running$/i.test(sessionState.stdout.trim());
       }
       return { kind: "task-scheduler", installed, active };
     },

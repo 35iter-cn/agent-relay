@@ -5,7 +5,6 @@ import { resolveNoticeTarget } from "../infra/notices/target.ts";
 import { validateSoulContent, validateSoulName } from "../domain/souls/model.ts";
 import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../domain/loops/model.ts";
 import { conversationById } from "../infra/state/queries.ts";
-import { saveLoop } from "../infra/state/write.ts";
 import {
   conversationSoulId,
   conversationsUsingSoul,
@@ -23,7 +22,7 @@ import { isoAt } from "../domain/shared/time.ts";
 const COMMAND_TTL_MS = 10 * 60_000;
 
 export function createCommands(rt: any) {
-  const { state, config, notices, log, appendLog, now, flush, exitProcess, commandDir, db, isoNow, save } = rt;
+  const { config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = rt;
 
   async function drainCommands() {
     let names = [];
@@ -54,7 +53,7 @@ export function createCommands(rt: any) {
           const target = resolveNoticeTarget(config, {
             channel: command.channel || command.group || "",
             thread,
-            state,
+            state: { convs: convs.channelMap() },
           });
           if (target.refused) {
             result = { ok: false, refused: target.refused };
@@ -74,10 +73,10 @@ export function createCommands(rt: any) {
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "loop-list") {
-          result = { ok: true, loops: state.loops ?? {} };
+          result = { ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop])) };
         } else if (command.op === "list-jobs") {
           const scheduledOnly = command.scheduledOnly === true;
-          const rows = (Object.values(state.jobs ?? {}) as any[])
+          const rows = jobs.list()
             .filter((job: any) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
             .filter((job: any) => !command.key || job.key === command.key)
             .sort((a: any, b: any) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
@@ -102,7 +101,7 @@ export function createCommands(rt: any) {
           const outcome = rt.cancelRestart(command);
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "restart-status") {
-          result = { ok: true, restart: state.restart ?? null };
+          result = { ok: true, restart: restartRepo.get() };
         } else if (command.op === "stop") {
           result = { ok: true };
         } else if (command.op === "redeliver") {
@@ -130,7 +129,6 @@ export function createCommands(rt: any) {
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
-        flush();
         writeFileSync(`${file}.result`, JSON.stringify(result), { mode: 0o600 });
       } catch (error: any) {
         log("warn", "command-result", String(error?.message ?? error));
@@ -139,7 +137,6 @@ export function createCommands(rt: any) {
         // `down` without a supervisor: the receipt is on disk and the state is
         // flushed, so the daemon leaves through the front door. Exit 0 — no
         // supervisor pulls a plain exit up, and nothing should.
-        flush();
         exitProcess(0);
       }
     }
@@ -271,7 +268,7 @@ export function createCommands(rt: any) {
 
   async function applyLoopCommand(command: any) {
     const op = String(command.op ?? "");
-    const loops = state.loops;
+    const loops = Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop]));
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {
       const table = rt.adapter.bots;
@@ -300,9 +297,7 @@ export function createCommands(rt: any) {
         createdBy: command.createdBy ?? null,
         nowIso: isoNow(),
       });
-      loops[id] = created;
-      if (db) saveLoop(db, created, now());
-      save();
+      loopsRepo.add(created);
       return { op, id };
     }
     if (op === "loop-run") {
@@ -325,8 +320,6 @@ export function createCommands(rt: any) {
       if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next;
       if (next === "armed") loop.failStreak = 0;
-      if (db) saveLoop(db, loop, now());
-      save();
       return { op, id: loop.id, state: loop.state };
     }
     if (op === "loop-update") {
@@ -353,8 +346,6 @@ export function createCommands(rt: any) {
           appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }
-      if (db) saveLoop(db, loop, now());
-      save();
       return { op, id: loop.id };
     }
     return { op, refused: "unknown-op" };

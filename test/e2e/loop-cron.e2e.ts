@@ -11,6 +11,7 @@ const { handleLoopCommand } = await import("../../src/cli/loops.ts");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
 const { listRounds } = await import("../../src/infra/loops/history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
+const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "relay-loop-cron-e2e-"));
 const configDir = join(dir, ".config/agent-relay");
@@ -64,7 +65,8 @@ const adapter = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
-const core = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) } });
+const rawCore = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) } });
+const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 const failures = [];
 const check = (name, ok, detail = "") => {
@@ -96,7 +98,6 @@ check("the CLI command file creates a cron loop in the daemon", created?.cron ==
 check("the cron loop carries no interval and no one-shot moment", created?.every === undefined && created?.at === undefined);
 
 core.state.loops["probe-slack"].lastRunAt = new Date(Date.now() - 5 * 60_000).toISOString();
-core.save();
 const firstTick = await core.startDueLoops();
 await wait(1500);
 check("a due cron loop starts exactly one round", firstTick === 1, `started=${firstTick}`);
@@ -117,7 +118,6 @@ check(
 );
 // A quiet tick pins lastRunAt separately, avoiding the cron minute-boundary race
 afterRound.lastRunAt = new Date().toISOString();
-core.save();
 const secondTick = await core.startDueLoops();
 check("a tick before the next match starts nothing", secondTick === 0, `started=${secondTick}`);
 

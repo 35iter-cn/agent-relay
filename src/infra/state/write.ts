@@ -80,9 +80,13 @@ export function touchThread(db: any, threadId: any, at: number = Date.now()): vo
  * `slack-<ts>-<bot>`: loop rounds and notices land via their own paths, so this skips them as-is.
  */
 export function rememberConversation(db: any, job: any, { origin = "user" }: { origin?: string } = {}): { threadId: number; conversationId: number } | null {
-  const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(job?.key ?? ""));
-  if (!match) return null;
-  const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
+  const key = String(job?.key ?? "");
+  if (!key) return null;
+  const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(key);
+  const round = /^(.+)-r(\d+)$/.exec(key);
+  if (round) return null;
+  const threadTs = match ? `${match[1].slice(0, 10)}.${match[1].slice(10)}` : key;
+  const botId = match ? match[2] : (/^slack-\d+-([a-z][a-z0-9-]*)$/.exec(key)?.[1] ?? String(job?.inbound?.botId ?? "pi"));
   const at = Date.parse(String(job?.createdAt ?? "")) || Date.now();
   const inbound = job?.inbound ?? {};
   const threadId = ensureThread(db, {
@@ -93,7 +97,7 @@ export function rememberConversation(db: any, job: any, { origin = "user" }: { o
     at,
   });
   touchThread(db, threadId, at);
-  const conversationId = ensureConversation(db, { threadId, botId: match[2], at });
+  const conversationId = ensureConversation(db, { threadId, botId, at });
   return { threadId, conversationId };
 }
 
@@ -108,7 +112,7 @@ const JOB_COLUMNS = [
   "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "delivery_error", "delivery_retry_at", "error_code", "error_text",
   "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
   "key", "raw", "cutoff_at", "cutoff_basis", "auto_terminated", "stall_cancelled", "merged_into",
-  "turn_started_at", "channel_post", "last_activity_at", "budget_ms", "prompt_file", "bound_key",
+  "turn_started_at", "channel_post", "last_activity_at", "budget_ms", "prompt_file", "bound_key", "session", "run_started_at",
 ];
 
 const ms = (value: any): number | null => {
@@ -191,6 +195,8 @@ export function saveJob(db: any, job: any, { conversationId = null, targetRoundI
     budget_ms: Number.isFinite(Number(job.budgetMs)) ? Number(job.budgetMs) : null,
     prompt_file: opt(inbound.promptFile ?? job.promptFile),
     bound_key: opt(inbound.boundKey ?? job.boundKey),
+    session: opt(job.session ?? job.key),
+    run_started_at: Number.isFinite(Number(job.startedAt)) ? Number(job.startedAt) : null,
     target_loop_round_id: targetRoundId,
   };
   // Foreign keys not passed this time keep the db's values. Must read before the INSERT: the CHECK
@@ -208,24 +214,26 @@ export function saveJob(db: any, job: any, { conversationId = null, targetRoundI
   ).run(...columns.map((name) => row[name]));
   if (Array.isArray(job.parts)) {
     db.query("DELETE FROM job_parts WHERE job_id = ?").run(id);
-    const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
-    for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
+    const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at,located,uncertain_since,kind) VALUES (?,?,?,?,?,?,?,?)");
+    for (const item of job.parts) {
+      insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt), item.located ? 1 : 0, Number.isFinite(Number(item.uncertainSince)) ? Number(item.uncertainSince) : null, opt(item.kind));
+    }
   }
   if (Array.isArray(job.receipts)) {
     db.query("DELETE FROM job_receipts WHERE job_id = ?").run(id);
-    const insertReceipt = db.prepare("INSERT INTO job_receipts (job_id,seq,channel,message_id,at) VALUES (?,?,?,?,?)");
+    const insertReceipt = db.prepare("INSERT INTO job_receipts (job_id,seq,channel,message_id,at,name,bot_id) VALUES (?,?,?,?,?,?,?)");
     job.receipts.forEach((item: any, seq: any) => {
-      insertReceipt.run(id, seq, opt(item.channel), opt(item.messageId), ms(item.at));
+      insertReceipt.run(id, seq, opt(item.channel), opt(item.messageId), ms(item.at), opt(item.name), opt(item.botId));
     });
   }
   saveJobRuntime(db, job);
   // Inbound attachments: rewritten wholesale, same shape as job_parts. mime is not stored (the table
   // has no such column) — kind=image plus the extension is enough to rebuild on read (expandAttachments infers it).
   db.query("DELETE FROM job_attachments WHERE job_id = ?").run(id);
-  const insertAttachment = db.prepare("INSERT INTO job_attachments (job_id,seq,kind,path,name) VALUES (?,?,?,?,?)");
+  const insertAttachment = db.prepare("INSERT INTO job_attachments (job_id,seq,kind,path,name,mime) VALUES (?,?,?,?,?,?)");
   (Array.isArray(inbound.attachments) ? inbound.attachments : []).forEach((file: any, seq: any) => {
     if (!file?.path) return;
-    insertAttachment.run(id, seq, opt(file.kind), String(file.path), opt(file.name));
+    insertAttachment.run(id, seq, opt(file.kind), String(file.path), opt(file.name), opt(file.mime));
   });
   // Words inserted during a round: rewritten wholesale. A steer only has single-digit rows, so
   // DELETE + INSERT is simpler than diffing by seq and leaves no leftover rows from the previous
@@ -301,8 +309,9 @@ export function saveJobRuntime(db: any, job: any): void {
     pid_start_ticks: lease?.startTicks ?? null,
     pool_id: lease?.poolId ?? null,
     pool_session_id: lease?.sessionId ?? null,
-    started_at: lease?.startedAt ?? (Number.isFinite(Number(job.startedAt)) ? Number(job.startedAt) : null),
-    activity_open: activity?.open ? JSON.stringify({ ...activity.open, at: activity.at ?? null }) : null,
+    started_at: lease?.startedAt ?? null,
+    activity_at: activity ? (Number.isFinite(Number(activity.at)) ? Number(activity.at) : ms(activity.at)) : null,
+    activity_open: activity?.open ? JSON.stringify(activity.open) : null,
     turn_waiting_at: Number.isFinite(Number(job.turnWaitingAt)) ? Number(job.turnWaitingAt) : null,
     waiting_first_frame: job.waitingFirstFrame ? 1 : 0,
     progress_mode: progress?.mode ?? null,
@@ -351,7 +360,7 @@ export function saveLoop(db: any, loop: any, at: number = Date.now()): string {
               prompt=excluded.prompt, prompt_file=excluded.prompt_file, prompt_inline=excluded.prompt_inline,
               last_run_at=excluded.last_run_at, last_run_id=excluded.last_run_id, last_round=excluded.last_round,
               last_outcome=excluded.last_outcome, last_skip_at=excluded.last_skip_at, fail_streak=excluded.fail_streak,
-              last_message_id=excluded.last_message_id`)
+              last_message_id=excluded.last_message_id, created_at=excluded.created_at`)
     .run(id, loop.title ?? null, String(loop.cron ?? ""), String(loop.state ?? "armed"), loop.botId ?? null,
       loop.prompt ?? null, loop.promptFile ?? null, loop.promptInline ? 1 : 0,
       Date.parse(String(loop.createdAt ?? "")) || at,
@@ -391,7 +400,7 @@ export function purgeLoop(db: any, loopId: unknown, jobIds: any[] = []): void {
 export function saveConversationFields(db: any, conversationId: any, fields: Record<string, any>): boolean {
   const id = Number(conversationId);
   if (!Number.isFinite(id)) return false;
-  const allowed = ["agent_session_id", "harness_session_file", "delivery_ctx", "notice_id", "reset_reason", "reset_session", "root_message_id"];
+  const allowed = ["agent_session_id", "harness_session_file", "delivery_ctx", "notice_id", "reset_reason", "reset_session", "root_message_id", "session"];
   const names = Object.keys(fields).filter((name) => allowed.includes(name));
   if (!names.length) return false;
   const values = names.map((name) => {
@@ -460,8 +469,10 @@ export function appendLoopRoundStamp(db: any, atMs: number): void {
 export function saveThreadRelayHop(db: any, threadTs: any, hop: any): void {
   const ts = String(threadTs ?? "");
   if (!ts || !hop) return;
-  db.query("INSERT OR REPLACE INTO thread_relay_hops (thread_ts,count,ts) VALUES (?,?,?)")
-    .run(ts, Number(hop.count ?? 0), Number(hop.ts ?? 0));
+  const text = hop.ts == null ? null : String(hop.ts);
+  const numeric = Number.isInteger(Number(text)) ? Number(text) : 0;
+  db.query("INSERT OR REPLACE INTO thread_relay_hops (thread_ts,count,ts,ts_text,noticed) VALUES (?,?,?,?,?)")
+    .run(ts, Number(hop.count ?? 0), numeric, text, hop.noticed ? 1 : 0);
 }
 
 export function deleteThreadRelayHop(db: any, threadTs: any): void {

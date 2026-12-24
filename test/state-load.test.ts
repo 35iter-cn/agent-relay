@@ -13,6 +13,7 @@ import { ensureConversation, ensureThread, saveJob, saveNotice } from "../src/in
 
 const freshDb = () => openStateDb(":memory:");
 import { openStateDb } from "../src/infra/state/db.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/migrate-state-sqlite.mjs", import.meta.url));
 
@@ -73,29 +74,24 @@ test("TC-DB34 a turn in retry still holds its conversation after a reload", () =
 test("TC-DB37 a restart keeps notice ids whole: the seq comes back from the rows and old notices are not overwritten", async () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-seq-"));
   const dbPath = join(dir, "relay-slack.db");
-  const stateFile = join(dir, "relay-fake.json");
   const seed = openStateDb(dbPath);
   const insert = seed.prepare("INSERT INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)");
   insert.run(1, "m-1", Date.now(), "pi", "N1001", "old boot notice", "");
   insert.run(860, "m-860", Date.now(), "pi", "N9000", "old notice", "");
+  seed.close();
 
   const db = openStateDb(dbPath);
-  const store = createStateStore({ file: stateFile, db, flushMs: 60_000 });
-  assert.equal(store.state.meta.noticeSeq, 860, "seq takes the max notice id from the DB, doesn't restart from 0");
-  assert.equal(store.state.meta.jobSeq, 0, "starts from 0 when there are no job rows");
-
+  const repos = createRepositories(db);
   const posted = [];
   const adapter = { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length + 861}` }) };
-  const service = createNoticeService({ state: store.state, save: store.save, flush: store.flush, db: { insert: (notice, sentAtMs) => saveNotice(db, notice, sentAtMs) }, adapter, now: () => Date.now() });
+  const service = createNoticeService({ store: repos.notices, adapter, now: () => Date.now() });
   const notice = await service.emit({ head: "N9000:2026-12-12T21:00:00+08:00 new notice", text: "body" });
   assert.equal(notice.id, "ntc-861", "the new notice continues from the max id");
   assert.equal(db.query("SELECT text FROM notices WHERE id = 1").get().text, "old boot notice", "the old row with id=1 is not overwritten");
-  assert.equal(seed.query("SELECT text FROM notices WHERE id = 860").get().text, "old notice");
+  assert.equal(db.query("SELECT text FROM notices WHERE id = 860").get().text, "old notice");
 
-  store.state.meta.jobSeq = 42;
-  store.save();
-  store.flush();
-  const reopened = createStateStore({ file: stateFile, db: openStateDb(dbPath), flushMs: 60_000 });
-  assert.equal(reopened.state.meta.noticeSeq, 861, "notice_seq is restored on next start after the row is stored");
-  assert.equal(reopened.state.meta.jobSeq, 42, "job_seq is restored on next start after the row is stored");
+  const reopened = createRepositories(openStateDb(dbPath));
+  assert.equal(reopened.notices.nextSeq(), 862, "the next id is restored on the reopened database");
+  assert.equal(reopened.notices.get("ntc-861").text, "N9000:2026-12-12T21:00:00+08:00 new notice\nbody");
+  db.close();
 });

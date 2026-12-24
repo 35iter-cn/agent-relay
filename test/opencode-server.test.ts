@@ -10,6 +10,8 @@ import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeS
 import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/adapters/workers/index.ts";
 import { createCore } from "../src/kernel/core.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
@@ -572,10 +574,12 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
     ...(relay ? { options: { relay } } : {}),
   };
-  writeJsonAtomic(config.stateFile(), emptyState());
+  const db = deps?.db ?? openStateDb(":memory:");
+  seedState(db, emptyState());
   const replies = [];
   const adapter = {
     ...adapterSurface(),
@@ -596,7 +600,7 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     ...adapterOverrides,
   };
   const facade = manager ? manager.sessionWorker(sessionId, "th-abc") : null;
-  const core = createCore({
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
     deps: {
@@ -604,10 +608,11 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
       log: () => {},
       syntheticSettleMs: 30,
       workerIdleMs: 60_000,
+      db,
       ...deps,
     },
-  });
-  return { core, replies, facade, config, dir };
+  }), db);
+  return { core, replies, facade, config, dir, db };
 }
 
 function inbound(overrides = {}) {

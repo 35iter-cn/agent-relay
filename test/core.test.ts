@@ -14,6 +14,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.ts";
 
@@ -100,10 +101,12 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const stateFile = config.stateFile();
-  writeJsonAtomic(stateFile, state);
+  const db = deps.db ?? openStateDb(":memory:");
+  seedState(db, state);
   const adapter = {
     ...adapterSurface(),
     name: "fake",
@@ -132,12 +135,12 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
         },
       }
     : { spawn: spawnFn };
-  const core = createCore({
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
-    deps: { ...workerDeps, log: (level, ...parts) => logs.push([level, ...parts].join(" ")), ...deps },
-  });
-  return { core, adapter, replies, logs, dir, stateFile, sessionsDir, config, prompts: () => spawned.flatMap((worker) => worker.prompts) };
+    deps: { ...workerDeps, db, log: (level, ...parts) => logs.push([level, ...parts].join(" ")), ...deps },
+  }), db);
+  return { core, adapter, replies, logs, dir, stateFile, sessionsDir, config, db, prompts: () => spawned.flatMap((worker) => worker.prompts) };
 }
 
 function inbound(overrides = {}) {
@@ -258,12 +261,13 @@ test("AC-2 a two-hundred-message backlog breaks once, then again after it recove
 });
 
 test("TC-6 state writes are atomic and leave no temp files behind", async () => {
-  const { core, dir, stateFile } = harness();
+  const { core, dir, db } = harness();
   await core.handle(inbound());
   await tick();
   const leftovers = readdirSync(dir).filter((name) => name.includes(".tmp-"));
   assert.deepEqual(leftovers, []);
-  assert.deepEqual(Object.keys(readJson(stateFile, {})), ["cursor", "seen", "convs", "threadSpeak", "alerts", "jobs", "inbox", "notices", "loops", "meta"]);
+  assert.equal(existsSync(join(dir, ".config/agent-relay/relay-fake.json")), false, "no JSON snapshot is written any more");
+  assert.ok(db.query("SELECT 1 FROM jobs").get(), "the job lives in SQLite");
 });
 
 test("TC-7b pruneLogs drops stale commands, old finished jobs and asks the platform to prune", async () => {
@@ -327,12 +331,12 @@ test("TC-24 a duplicate for a finished job is dropped", async () => {
   assert.equal(await core.handle(inbound()), "duplicate");
 });
 
-test("legacy seen values are treated as already answered", async () => {
-  const { core } = harness({ state: { cursor: null, seen: { old: "2026-01-01T00:00:00.000Z" }, convs: {}, alerts: {}, meta: {} } });
-  assert.equal(core.state.seen.old, "legacy");
-  assert.equal(core.state.meta.schemaVersion, SCHEMA_VERSION);
-  assert.equal(await core.handle(inbound({ dedupeId: "old" })), "duplicate");
-  assert.deepEqual(core.state.jobs, {});
+test("legacy seen values are gone: only job rows carry dedupe", async () => {
+  const { core } = harness({ state: { cursor: null, seen: {}, convs: {}, alerts: {}, meta: {} } });
+  assert.equal(core.state.seen.old, undefined);
+  assert.equal(await core.handle(inbound({ dedupeId: "old" })), "accepted");
+  await tick();
+  assert.equal(Object.values(core.state.jobs).length, 1);
 });
 
 test("TC-25 two messages in one conversation never run at the same time", async () => {
@@ -448,15 +452,15 @@ test("TC-20 a queued job walks queued → running → answered → done", async 
 });
 
 test("TC-27 a done job drops the answer body but keeps its parts", async () => {
-  const { core, stateFile } = harness();
+  const { core, db } = harness();
   await core.handle(inbound());
   await tick();
   const job = core.state.jobs[core.state.seen.m1];
   assert.equal(job.status, "done");
   assert.equal(job.answer, undefined);
   assert.ok(Array.isArray(job.parts));
-  const onDisk = readJson(stateFile, {});
-  assert.equal(onDisk.jobs[core.state.seen.m1].answer, undefined);
+  const onDisk = db.query("SELECT answer FROM jobs WHERE id = ?").get(Number(job.id.replace("job-", "")));
+  assert.equal(onDisk.answer, null);
 });
 
 test("TC-27 a failed job keeps its code and the exit in the log", async () => {
@@ -859,7 +863,7 @@ test("TC-MS2 a reply that never arrived and its attachment are both named", asyn
 test("TC-RT3 a delivery waits while the same key is busy", async () => {
   const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
   let broken = true;
-  const { core, replies } = harness({
+  const { core, replies, db } = harness({
     spawn: () => fakeChild({ stdout: "answer" }),
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
@@ -874,14 +878,14 @@ test("TC-RT3 a delivery waits while the same key is busy", async () => {
   const job = core.state.jobs[core.state.seen.m1];
   const sentBefore = replies.length;
 
-  core.state.convs["th-abc"].activeJob = "job-busy";
-  core.state.jobs["job-busy"] = { id: "job-busy", key: "th-abc", status: "running", lease: null, updatedAt: new Date(clock.now).toISOString() };
+  db.query("UPDATE jobs SET conversation_id = NULL WHERE dedupe_id = 'm1'").run();
+  core.state.jobs["job-2"] = { id: "job-2", key: "th-abc", status: "running", lease: null, updatedAt: new Date(clock.now).toISOString() };
   clock.now += 60_000;
   assert.equal(await core.startDueDeliveries(), 0, "Yields when a job is running");
   assert.equal(replies.length, sentBefore);
 
   broken = false;
-  core.state.jobs["job-busy"].status = "done";
+  core.state.jobs["job-2"].status = "done";
   assert.equal(await core.startDueDeliveries(), 1);
   assert.equal(job.status, "done");
 });
@@ -1585,7 +1589,6 @@ test("TC-BOOT a restart on the same boot id stays silent; only a new boot id ann
   const dbPath = join(dir, "relay-slack.db");
   const first = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b1" } });
   assert.equal(await first.core.onReady(), true);
-  first.core.flushState();
   const second = harness({ deps: { db: openStateDb(dbPath), readBootId: () => "b1" } });
   assert.equal(await second.core.onReady(), false, "A restart with the same boot id no longer broadcasts N1001");
   assert.equal(second.replies.length, 0, "No notice is sent");
@@ -2737,8 +2740,8 @@ test("TC-ST24 an empty round is not retried when the key moved, the worker is bu
   const movedRun = harness({ spawn: () => moved, adapterOverrides: { worker: "pi", workerMode: "rpc" } });
   await movedRun.core.handle(inbound({ text: "do something" }));
   await tick();
-  const key = "th-abc";
-  movedRun.core.state.convs[key].activeJob = "job-other";
+  const movedJob = Object.values(movedRun.core.state.jobs)[0];
+  movedJob.status = "done";
   moved.settle();
   await tick();
   await tick();
@@ -4282,6 +4285,7 @@ test("TC-CMD2 loop-list and restart-status answer from the live state", async ()
   state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *" } };
   state.restart = { seq: 3, status: "pending", requestedAt: new Date().toISOString() };
   const built = harness({ state });
+  const db = built.db;
   const drain = wireDrain(built);
 
   const loops = await drain({ op: "loop-list" });
@@ -4289,9 +4293,12 @@ test("TC-CMD2 loop-list and restart-status answer from the live state", async ()
   assert.deepEqual(Object.keys(loops.loops), ["loop-slack-1"], "the daemon answers with the loops it holds");
 
   const slot = await drain({ op: "restart-status" });
-  assert.deepEqual(slot, { ok: true, restart: state.restart });
+  assert.equal(slot.ok, true);
+  assert.equal(slot.restart.seq, 3);
+  assert.equal(slot.restart.status, "pending");
+  assert.equal(slot.restart.requestedAt, state.restart.requestedAt);
 
-  delete built.core.state.restart;
+  built.db.query("DELETE FROM restart").run();
   const empty = await drain({ op: "restart-status" });
   assert.deepEqual(empty, { ok: true, restart: null }, "no slot is an answer, not a silence");
 });
