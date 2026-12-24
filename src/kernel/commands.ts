@@ -1,0 +1,363 @@
+import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveNoticeTarget } from "../domain/notices/target.ts";
+import { validateSoulContent, validateSoulName } from "../domain/souls/model.ts";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopPrompt, validateLoopTitle, validateSchedule } from "../domain/loops/model.ts";
+import { conversationById } from "../infra/state/queries.ts";
+import { saveLoop } from "../infra/state/write.ts";
+import {
+  conversationSoulId,
+  conversationsUsingSoul,
+  deleteSoul,
+  listSouls,
+  markSoulChanged,
+  requestConversationReset,
+  setConversationSoul,
+  soulByName,
+  soulForConversation,
+  upsertSoul,
+} from "../infra/state/souls.ts";
+import { isoAt } from "../infra/shared/time.ts";
+
+const COMMAND_TTL_MS = 10 * 60_000;
+
+export function createCommands(rt: any) {
+  const { state, config, notices, log, appendLog, now, flush, exitProcess, commandDir, db, isoNow, save } = rt;
+
+  async function drainCommands() {
+    let names = [];
+    try {
+      names = readdirSync(commandDir).filter((name) => name.endsWith(".json")).sort();
+    } catch {
+      return 0;
+    }
+    let handled = 0;
+    for (const name of names) {
+      const file = join(commandDir, name);
+      let command = null;
+      try {
+        command = JSON.parse(readFileSync(file, "utf8"));
+      } catch {}
+      try {
+        unlinkSync(file);
+      } catch {}
+      if (!command) continue;
+      const writtenAt = Date.parse(command.at ?? "");
+      if (!Number.isFinite(writtenAt) || now() - writtenAt > COMMAND_TTL_MS) continue;
+      let result: any = { ok: true };
+      try {
+        if (command.op === "emit") {
+          const thread = String(command.thread ?? "").trim() || null;
+          // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
+          // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
+          const target = resolveNoticeTarget(config, {
+            channel: command.channel || command.group || "",
+            thread,
+            state,
+          });
+          if (target.refused) {
+            result = { ok: false, refused: target.refused };
+          } else {
+            await notices.emit({
+              head: command.head ?? "",
+              text: command.text ?? "",
+              prompt: command.prompt ?? "",
+              channel: target.channel ?? null,
+              group: target.group ?? "",
+              thread,
+              at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
+            });
+          }
+        } else if (command.op === "schedule") {
+          const outcome = await rt.scheduleJob(command);
+          appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "loop-list") {
+          result = { ok: true, loops: state.loops ?? {} };
+        } else if (command.op === "list-jobs") {
+          const scheduledOnly = command.scheduledOnly === true;
+          const rows = (Object.values(state.jobs ?? {}) as any[])
+            .filter((job: any) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+            .filter((job: any) => !command.key || job.key === command.key)
+            .sort((a: any, b: any) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+            .map((job: any) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+          result = { ok: true, rows };
+        } else if (command.op === "cancel-schedule") {
+          const outcome = rt.cancelScheduled(command);
+          appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "cancel-job") {
+          const outcome = await rt.cancelJob(command);
+          appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "restart-job") {
+          const outcome = await rt.restartJob(command);
+          appendLog({ event: "command-restart-job", ...outcome, job: String(command.job ?? "") });
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "restart") {
+          const outcome = rt.requestRestart(command);
+          result = { ok: true, ...outcome };
+        } else if (command.op === "restart-cancel") {
+          const outcome = rt.cancelRestart(command);
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (command.op === "restart-status") {
+          result = { ok: true, restart: state.restart ?? null };
+        } else if (command.op === "stop") {
+          result = { ok: true };
+        } else if (command.op === "redeliver") {
+          const outcome = await rt.redeliver(command);
+          appendLog({ event: "command-redeliver", ...outcome });
+          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("soul-")) {
+          const outcome = applySoulCommand(command);
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("conversation-")) {
+          const outcome = applyConversationCommand(command);
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        } else if (String(command.op ?? "").startsWith("loop-")) {
+          const outcome = await applyLoopCommand(command);
+          appendLog({ event: command.op, ...outcome });
+          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        } else {
+          log("warn", "command-unknown", String(command.op ?? ""), "ignored");
+          result = { ok: false, refused: "unknown-command" };
+        }
+        handled += 1;
+      } catch (error: any) {
+        log("error", "command", String(error?.message ?? error));
+        result = { ok: false, refused: "failed" };
+      }
+      try {
+        // The CLI reads this file after the result lands: flush before publishing it.
+        flush();
+        writeFileSync(`${file}.result`, JSON.stringify(result), { mode: 0o600 });
+      } catch (error: any) {
+        log("warn", "command-result", String(error?.message ?? error));
+      }
+      if (command.op === "stop") {
+        // `down` without a supervisor: the receipt is on disk and the state is
+        // flushed, so the daemon leaves through the front door. Exit 0 — no
+        // supervisor pulls a plain exit up, and nothing should.
+        flush();
+        exitProcess(0);
+      }
+    }
+    return handled;
+  }
+
+  /**
+   * Who is calling: in a round, look at this round's job author_type; in the terminal, only trust command.terminal (the CLI has
+   * verified stdin is a TTY). No db, no session, or no running round in the session — none of these is a
+   * legitimate write.
+   */
+  function soulCaller(command: any) {
+    const conversationId = Number(command.conversationId);
+    if (Number.isFinite(conversationId) && conversationId > 0) {
+      const row = conversationById(db, conversationId);
+      if (!row) return { refused: "not-in-turn" };
+      const job = db
+        .query(`SELECT author_type, bot_id FROM jobs
+                 WHERE conversation_id = ? AND status IN ('running','retrying','answered')
+                 ORDER BY id DESC LIMIT 1`)
+        .get(conversationId);
+      if (!job) return { refused: "not-in-turn" };
+      return { conversationId, human: String(job.author_type ?? "") === "human", botId: job.bot_id ?? row.bot_id };
+    }
+    if (command.terminal === true) return { conversationId: null, human: true, botId: "terminal" };
+    return { refused: "human-only" };
+  }
+
+  /**
+   * soul's six actions. Write operations re-verify the human on the daemon side: the CLI's latch only proves "it is the terminal" or
+   * "it carries some round's id", not that the round was human-triggered.
+   */
+  function applySoulCommand(command: any) {
+    const op = String(command.op ?? "");
+    if (!db) return { op, refused: "no-state" };
+    const caller = soulCaller(command);
+    if (caller.refused) return { op, refused: caller.refused };
+    if (op === "soul-set") {
+      if (!caller.human) return { op, refused: "human-only" };
+      const name = String(command.name ?? "");
+      const refused = validateSoulName(name) ?? validateSoulContent(command.content);
+      if (refused) return { op, refused };
+      const soul = upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
+      const reload = soul.created || !soul.changed ? [] : markSoulChanged(db, soul.id);
+      appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
+      return { op, name, created: soul.created, reload };
+    }
+    if (op === "soul-list") {
+      const activeId = caller.conversationId == null ? null : conversationSoulId(db, caller.conversationId);
+      const rows = listSouls(db).map((row: any) => ({
+        name: row.name,
+        bytes: Buffer.byteLength(row.content),
+        edited: isoAt(row.updated_at),
+        active: activeId != null && row.id === activeId,
+      }));
+      return { op, rows };
+    }
+    if (op === "soul-show") {
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      return { op, name: row.name, content: row.content };
+    }
+    if (op === "soul-delete") {
+      if (!caller.human) return { op, refused: "human-only" };
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      const inUse = conversationsUsingSoul(db, row.id);
+      if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item: any) => item.id) };
+      deleteSoul(db, row.id);
+      appendLog({ event: "soul-delete", name: row.name });
+      return { op, name: row.name };
+    }
+    if (op === "soul-load") {
+      if (caller.conversationId == null) return { op, refused: "not-in-turn" };
+      const row = soulByName(db, command.name);
+      if (!row) return { op, refused: "not-found" };
+      const current = conversationSoulId(db, caller.conversationId);
+      if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
+      setConversationSoul(db, caller.conversationId, row.id);
+      appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
+      return { op, name: row.name, content: row.content, reset: true };
+    }
+    if (op === "soul-unload") {
+      if (caller.conversationId == null) return { op, refused: "not-in-turn" };
+      if (conversationSoulId(db, caller.conversationId) == null) return { op, refused: "no-soul" };
+      setConversationSoul(db, caller.conversationId, null);
+      appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
+      return { op, reset: true };
+    }
+    return { op, refused: "unknown-command" };
+  }
+
+  /**
+   * `conversation reload` and `conversation status`. They act on exactly one session: the caller comes in with
+   * its own round's conversation id, and the kernel does not guess another for it. No session means not-in-turn.
+   *
+   * reload only sets the mark; it does not close the worker or cancel the running round: it takes effect at the start of the next ordinary
+   * message (prepareTurn). scheduled / loop rounds do not consume it; the mark stays on the session waiting for that ordinary message.
+   * The identity (`soul_id`) does not move: a reload clears the context, not the person.
+   */
+  function applyConversationCommand(command: any) {
+    const op = String(command.op ?? "");
+    if (!db) return { op, refused: "no-state" };
+    const caller = soulCaller(command);
+    if (caller.refused) return { op, refused: caller.refused };
+    const row = conversationById(db, caller.conversationId);
+    if (!row) return { op, refused: "not-in-turn" };
+    const conversationId = row.id;
+    if (op === "conversation-status") {
+      const soul = soulForConversation(db, conversationId);
+      return {
+        op,
+        conversation: conversationId,
+        agent_session_id: row.agent_session_id ?? null,
+        reset_pending: Number(row.reset_pending ?? 0) === 1,
+        soul: soul?.name ?? null,
+      };
+    }
+    if (op === "conversation-reload") {
+      if (!caller.human) return { op, refused: "human-only" };
+      // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
+      const session = row.agent_session_id ?? null;
+      requestConversationReset(db, conversationId);
+      appendLog({ event: "conversation-reload", conversation: conversationId, session });
+      return { op, conversation: conversationId, session, takesEffect: "next-message" };
+    }
+    return { op, refused: "unknown-command" };
+  }
+
+  async function applyLoopCommand(command: any) {
+    const op = String(command.op ?? "");
+    const loops = state.loops;
+    /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
+    const botTable = (() => {
+      const table = rt.adapter.bots;
+      return table && typeof table === "object" && Object.keys(table).length ? table : null;
+    })();
+    const botProblem = (botId: any) => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
+    if (op === "loop-create") {
+      const id = String(command.id ?? "");
+      if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
+      const refused =
+        validateSchedule({ cron: command.cron }) ??
+        validateLoopTitle(command.title) ??
+        validateLoopPrompt({ id, configDir: config.configDir });
+      if (refused) return { op, refused };
+      if (loops[id]) return { op, refused: "duplicate", id };
+      if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
+      const botId = String(command.botId ?? "").trim();
+      const botRefused = botProblem(botId);
+      if (botRefused) return { op, refused: botRefused };
+      const created = createLoop({
+        id,
+        configDir: config.configDir,
+        cron: command.cron ?? null,
+        title: command.title ?? null,
+        botId,
+        createdBy: command.createdBy ?? null,
+        nowIso: isoNow(),
+      });
+      loops[id] = created;
+      if (db) saveLoop(db, created, now());
+      save();
+      return { op, id };
+    }
+    if (op === "loop-run") {
+      const loop = loops[command.id];
+      if (!loop) return { op, refused: "not-found" };
+      if (loop.state === "deleted") return { op, refused: "deleted" };
+      if (rt.openRoundJob(loop)) return { op, refused: "busy" };
+      const job = await rt.runLoopRound(loop, { trigger: "manual" });
+      return { op, id: loop.id, job: job.id };
+    }
+    const loop = loops[command.id];
+    if (!loop) return { op, refused: "not-found" };
+    if (op === "loop-delete") {
+      if (rt.loopBusy(loop.id)) return { op, refused: "busy" };
+      rt.purgeLoopEverywhere(loop.id);
+      return { op, id: loop.id, deleted: true };
+    }
+    if (op === "loop-state") {
+      const next = String(command.state ?? "");
+      if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
+      loop.state = next;
+      if (next === "armed") loop.failStreak = 0;
+      if (db) saveLoop(db, loop, now());
+      save();
+      return { op, id: loop.id, state: loop.state };
+    }
+    if (op === "loop-update") {
+      if (command.cron !== undefined) {
+        const refused = validateSchedule({ cron: command.cron });
+        if (refused) return { op, refused };
+        loop.cron = command.cron;
+        loop.lastSkipAt = null;
+      }
+      if (command.title !== undefined) {
+        const refused = validateLoopTitle(command.title);
+        if (refused) return { op, refused };
+        loop.title = normalizeLoopTitle(command.title);
+      }
+      if (command.botId !== undefined) {
+        const botId = String(command.botId ?? "").trim();
+        const botRefused = botProblem(botId);
+        if (botRefused) return { op, refused: botRefused };
+        // A round already in flight keeps the bot it was accepted with; this lands on the next one.
+        const from = loopBotId(loop);
+        if (from !== botId) {
+          loop.botId = botId;
+          loop.failStreak = 0;
+          appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
+        }
+      }
+      if (db) saveLoop(db, loop, now());
+      save();
+      return { op, id: loop.id };
+    }
+    return { op, refused: "unknown-op" };
+  }
+
+  return { drainCommands, soulCaller, applySoulCommand, applyConversationCommand, applyLoopCommand };
+}
