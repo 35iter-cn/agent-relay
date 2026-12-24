@@ -1,5 +1,6 @@
 import { existsSync, watch } from "node:fs";
-import { MIGRATE_STATE_COMMAND, PLATFORM } from "../infra/config.ts";
+import { MIGRATE_STATE_COMMAND } from "../infra/config.ts";
+import { PLATFORM } from "../ports/config.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { createCore } from "../kernel/core.ts";
 import { acquireInstanceLock } from "../kernel/instance-lock.ts";

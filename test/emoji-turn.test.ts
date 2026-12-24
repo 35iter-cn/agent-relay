@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { createCore } from "../src/kernel/core.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack.ts";
 
 configureTimeZone("Asia/Shanghai");

@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { localStamp } from "../infra/shared/time.ts";
+import { localStamp } from "../domain/shared/time.ts";
 import { LOOP_DOC, configDirOf } from "../infra/config.ts";
-import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopPrompt, validateLoopTitle, validateSchedule, validateSlug } from "../domain/loops/model.ts";
+import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopTitle, validateSchedule, validateSlug } from "../domain/loops/model.ts";
 import { loopDueAt } from "../domain/loops/schedule.ts";
-import { validatePromptFile } from "../domain/loops/prompt.ts";
-import { findRound, listRounds } from "../domain/loops/history.ts";
+import { validateLoopPrompt, validatePromptFile } from "../infra/loops/prompt.ts";
+import { findRound, listRounds } from "../infra/loops/history.ts";
 import { refuse } from "../infra/shared/refuse.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";

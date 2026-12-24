@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
 import { createCore } from "../src/kernel/core.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { listRounds } from "../src/domain/loops/history.ts";
+import { listRounds } from "../src/infra/loops/history.ts";
 import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/domain/loops/schedule.ts";
 import { cronNext, parseCron } from "../src/domain/loops/cron.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chunkText } from "../../infra/shared/chunk.ts";
+import { chunkText } from "../../domain/shared/chunk.ts";
 import { deliveryError } from "../../domain/jobs/delivery.ts";
 import { groupChannel } from "../../infra/config.ts";
 import { ensurePrivateDir } from "../../infra/shared/fs.ts";
@@ -11,7 +11,7 @@ import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "
 import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.ts";
 import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../infra/shared/limits.ts";
 import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.ts";
-import { createIdentityResolver } from "../../domain/threads/identity.ts";
+import { createIdentityResolver } from "../../infra/identity.ts";
 import { replyText } from "../../domain/replies.ts";
 
 export { routeInbound, classifyMentions, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.ts";

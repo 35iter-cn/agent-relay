@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cronNext, parseCron } from "../src/domain/loops/cron.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 
 configureTimeZone("Asia/Shanghai");
 const at = (iso) => Date.parse(iso);

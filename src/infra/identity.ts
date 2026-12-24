@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { BotConfig, Log } from "../../ports/config.ts";
-import type { FetchLike } from "./slack.ts";
+import type { BotConfig, Log } from "../ports/config.ts";
+import type { FetchLike } from "../domain/threads/slack.ts";
 
 const MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/g;
 const BARE = /(^|[^<\w])@([UW][A-Z0-9]{6,})/g;

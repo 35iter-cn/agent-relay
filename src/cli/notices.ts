@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { withHead } from "../domain/notices/title.ts";
-import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "../domain/notices/target.ts";
+import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "../infra/notices/target.ts";
 import { messageText } from "../domain/replies.ts";
 import { createPlatform } from "../adapters/platforms/slack.ts";
 import { createLog } from "../infra/shared/log.ts";

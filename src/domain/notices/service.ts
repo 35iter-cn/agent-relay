@@ -1,4 +1,4 @@
-import { isoAt } from "../../infra/shared/time.ts";
+import { isoAt } from "../../domain/shared/time.ts";
 import type { Log } from "../../ports/config.ts";
 import type { PlatformAdapter } from "../../ports/platform.ts";
 import type { Notice, NoticeEmitInput, NoticeMap } from "../../ports/notice.ts";

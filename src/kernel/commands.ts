@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveNoticeTarget } from "../domain/notices/target.ts";
+import { validateLoopPrompt } from "../infra/loops/prompt.ts";
+import { resolveNoticeTarget } from "../infra/notices/target.ts";
 import { validateSoulContent, validateSoulName } from "../domain/souls/model.ts";
-import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopPrompt, validateLoopTitle, validateSchedule } from "../domain/loops/model.ts";
+import { activeLoopCount, createLoop, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../domain/loops/model.ts";
 import { conversationById } from "../infra/state/queries.ts";
 import { saveLoop } from "../infra/state/write.ts";
 import {
@@ -17,7 +18,7 @@ import {
   soulForConversation,
   upsertSoul,
 } from "../infra/state/souls.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
 

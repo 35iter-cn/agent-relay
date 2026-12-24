@@ -1,7 +1,7 @@
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PLATFORM } from "../infra/config.ts";
+import { PLATFORM } from "../ports/config.ts";
 import { readProcStartTicks } from "../infra/proc.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 

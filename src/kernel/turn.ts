@@ -1,14 +1,14 @@
 import { expandAttachments } from "../infra/shared/attachments.ts";
 import { INTERACTION_REQUEST } from "../ports/worker.ts";
 import { createJob, isConversationCategory, isFinished, kindOf } from "../domain/jobs/model.ts";
-import { headOfArgs } from "../domain/jobs/signals.ts";
+import { headOfArgs } from "../infra/jobs/signals.ts";
 import { messageText, replyText } from "../domain/replies.ts";
 import { addressOfJob } from "../infra/state/address.ts";
 import { addressBusy, conversationIdForKey, lastTurnEndedAt, parseRoundKey, pendingSteers, queuedJobs, roundFor } from "../infra/state/queries.ts";
 import { consumeSteers, rememberConversation, saveJob, setAgentSession } from "../infra/state/write.ts";
 import { clearResetPending, conversationNeedsReset, soulForConversation } from "../infra/state/souls.ts";
 import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../infra/shared/limits.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "./consts.ts";
 
 const DEFER_RETRY_MS = 30_000;

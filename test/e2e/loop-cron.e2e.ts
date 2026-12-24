@@ -9,7 +9,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { handleLoopCommand } = await import("../../src/cli/loops.ts");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
-const { listRounds } = await import("../../src/domain/loops/history.ts");
+const { listRounds } = await import("../../src/infra/loops/history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "relay-loop-cron-e2e-"));

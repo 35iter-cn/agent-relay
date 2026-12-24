@@ -3,7 +3,7 @@
 // Only the IM delivery is faked; everything else is real.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { isoAt } from "../../src/infra/shared/time.ts";
+import { isoAt } from "../../src/domain/shared/time.ts";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 

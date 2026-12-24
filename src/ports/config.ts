@@ -2,6 +2,9 @@
 
 export type Log = (...args: unknown[]) => void;
 
+/** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
+export const PLATFORM = "slack";
+
 export interface BotConfig {
   name: string;
   appToken: string;

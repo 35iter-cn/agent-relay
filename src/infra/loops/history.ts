@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePrivateDir } from "../../infra/shared/fs.ts";
+import { ensurePrivateDir } from "../shared/fs.ts";
 
 export const MAX_ROUNDS_KEPT = 50;
 export const HISTORY_RETENTION_MS = 90 * 86_400_000;

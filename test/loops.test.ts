@@ -13,16 +13,15 @@ import {
   nextLoopId,
   validateBotId,
   loopDir,
-  validateLoopPrompt,
   validateLoopTitle,
   validateSchedule,
   validateSlug,
 } from "../src/domain/loops/model.ts";
-import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validatePromptFile } from "../src/domain/loops/prompt.ts";
+import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validateLoopPrompt, validatePromptFile } from "../src/infra/loops/prompt.ts";
 import { loopDueAt, loopLateMs, roundSkipReason, roundsInLastHour } from "../src/domain/loops/schedule.ts";
 import { roundKeyFor, roundTitle, truncateOutput } from "../src/domain/loops/round.ts";
-import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/domain/loops/history.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/infra/loops/history.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 
 configureTimeZone("Asia/Shanghai");
 const nowIso = () => new Date().toISOString();

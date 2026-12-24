@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { RawMessage, ThreadMessage } from "./model.ts";
-import { mergeMessages } from "./model.ts";
+import type { RawMessage, ThreadMessage } from "../../domain/threads/model.ts";
+import { mergeMessages } from "../../domain/threads/model.ts";
 
 export interface ThreadStoreFile {
   channel?: string | null;

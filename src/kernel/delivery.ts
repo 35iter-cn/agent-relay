@@ -8,12 +8,13 @@ import {
   isRetryable,
   planParts,
 } from "../domain/jobs/delivery.ts";
-import { extractMedia, mediaHash } from "../domain/jobs/media.ts";
+import { extractMedia } from "../infra/jobs/media.ts";
+import { mediaHash } from "../domain/jobs/media.ts";
 import { ctxOf } from "../domain/jobs/model.ts";
 import { messageText, replyText } from "../domain/replies.ts";
 import { roundTitle } from "../domain/loops/round.ts";
 import { attachRoundThread } from "../infra/state/write.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { LOOP_GROUP, SYSTEM_GROUP } from "./consts.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;

@@ -1,8 +1,8 @@
 import { statSync } from "node:fs";
 import { ctxOf, kindOf } from "../domain/jobs/model.ts";
-import { declaredTimeoutMs, readSessionSignal, TOOL_GRACE_MS } from "../domain/jobs/signals.ts";
+import { declaredTimeoutMs, readSessionSignal, TOOL_GRACE_MS } from "../infra/jobs/signals.ts";
 import { messageText } from "../domain/replies.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
 const BUDGET_OVERRIDE_CAP = 2;

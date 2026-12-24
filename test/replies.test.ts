@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MESSAGES, messageText, replyText } from "../src/domain/replies.ts";
-import { configureTimeZone, localIso } from "../src/infra/shared/time.ts";
+import { configureTimeZone, localIso } from "../src/domain/shared/time.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
