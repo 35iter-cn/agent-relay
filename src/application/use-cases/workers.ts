@@ -12,6 +12,7 @@ export type { WorkersDeps } from "../contracts/workers-deps.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
 import { createWorkerRuntime } from "./worker-runtime.ts";
 import { createWorkerPools } from "./worker-pools.ts";
+import { createWorkerIdle } from "./worker-idle.ts";
 
 
 
@@ -23,18 +24,6 @@ export function createWorkers(input: WorkersDeps) {
     syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
     workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
   } = input;
-
-  function clearIdleTimer(key: any, job: any = null) {
-    const timer = mapGet(idleTimers, key, job);
-    if (timer) clearTimeout(timer);
-    mapDelete(idleTimers, key, job);
-  }
-
-  function clearSyntheticBuffer(key: any) {
-    const buf = syntheticBuffers.get(key);
-    if (buf?.timer) clearTimeout(buf.timer);
-    syntheticBuffers.delete(key);
-  }
 
   function attachSessionDelivery(key: any, worker: any) {
     // One durable consumer per key. A pooled session gets a fresh facade on every acquire,
@@ -317,47 +306,9 @@ export function createWorkers(input: WorkersDeps) {
     armSyntheticSettle(key);
   }
 
-  function scheduleIdleClose(key: any) {
-    clearIdleTimer(key);
-    const timer = setTimeout(async () => {
-      mapDelete(idleTimers, key);
-      const probed = await probe(key).catch(() => ({ kind: "stale" }));
-      if (probed.kind === "busy") return scheduleIdleClose(key);
-      if (keyIsBusy(key)) return scheduleIdleClose(key);
-      const worker = mapGet(workers, key);
-      if (!worker) return;
-      mapDelete(workers, key);
-      mapDelete(children, key);
-      const binding = mapGet(poolByKey, key);
-      if (binding) {
-        const pool = pools.get(binding.poolId);
-        const closed = await pool?.closeSession(binding.sessionId);
-        appendLog({
-          event: "pool-slot-close",
-          key,
-          poolId: binding.poolId,
-          sessionId: binding.sessionId,
-          closed: Boolean(closed?.closed),
-          supported: Boolean(closed?.supported),
-        });
-        mapDelete(poolByKey, key);
-        sweepPoolAge();
-      } else {
-        worker.close().catch((error: any) => log("warn", "idle-close", String(error?.message ?? error)));
-      }
-      sessionDelivery.get(key)?.off?.();
-      sessionDelivery.delete(key);
-      sessionJobHandlers.delete(key);
-      clearSyntheticBuffer(key);
-    }, workerIdleMs);
-    timer.unref?.();
-    mapSet(idleTimers, key, timer);
-  }
-
   const { workerFactoryFor, poolFactoryFor, sweepPoolAge, findPoolWithSlot } = createWorkerPools(input);
-
-  /** The current round's row identity in the db: for the child process schedule, no longer injecting AGENT_RELAY_KEY. */
   const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
+  const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, { sweepPoolAge });
 
   async function acquirePooledSession(key: any, session: any, chain: any, inbound: any, kind: any, bin: any, resumeSessionId: any, job: any = null) {
     const existing = mapGet(poolByKey, key, job);
