@@ -1,4 +1,4 @@
-import { getOpencodeServerManager } from "./opencode-server.ts";
+import { getOpencodeServerManager } from "./opencode-managers.ts";
 
 /**
  * Worker factory entry used by core for the `opencode` kind.
