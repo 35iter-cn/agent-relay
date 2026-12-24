@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { conversationDescriptor, handleConversationCommand } from "../src/cli/conversations.ts";
 import { parseCommand } from "../src/cli/command.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-convcli-"));
@@ -13,23 +14,11 @@ function makeConfig() {
 }
 
 async function run(rest, { config = makeConfig(), env = {}, result = { ok: true } } = {}) {
-  const out = [];
+  const cli = makeCliIo();
   const sent = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (out.push(String(chunk)), true);
-  process.exitCode = 0;
   const dispatch = async (_config, command) => (sent.push(command), { delivered: true, result: typeof result === "function" ? result(command) : result });
-  try {
-    await handleConversationCommand(rest, config, () => {}, { sendCommand: dispatch, env });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join(""), sent };
+  await handleConversationCommand(rest, config, () => {}, { sendCommand: dispatch, env, io: cli.io });
+  return { code: cli.code(), out: [...cli.out, ...cli.err].join(""), sent };
 }
 
 const IN_TURN = { AGENT_RELAY_CONVERSATION_ID: "810" };

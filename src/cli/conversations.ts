@@ -1,4 +1,4 @@
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { sendCommand } from "./plumbing.ts";
@@ -51,7 +51,7 @@ function conversationHelp() {
 }
 
 export async function handleConversationCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(conversationDescriptor, rest);
+  const parsed = parseCommand(conversationDescriptor, rest, deps);
   if (!parsed) return;
   return conversationCommand(parsed, config, log, deps);
 }
@@ -62,28 +62,30 @@ export async function handleConversationCommand(rest: any, config: any, log: any
  * (whether this round is human-triggered); the CLI's latch only proves "it carries some round's id".
  */
 async function conversationCommand({ verb }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
+  const reject = (reason: any) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
-  if (!verb) return refuse("action-required");
-  if (!CONVERSATION_ACTIONS.has(verb)) return refuse("unknown-verb");
+  if (!verb) return reject("action-required");
+  if (!CONVERSATION_ACTIONS.has(verb)) return reject("unknown-verb");
   const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
-  if (!Number.isFinite(conversationId) || conversationId <= 0) return refuse("not-in-turn");
+  if (!Number.isFinite(conversationId) || conversationId <= 0) return reject("not-in-turn");
   const sent = await dispatch(config, { op: verb === "reload" ? "conversation-reload" : "conversation-status", conversationId });
   const payload = sent?.result ?? null;
-  if (payload?.refused) return refuse(payload.refused);
+  if (payload?.refused) return reject(payload.refused);
   if (!sent?.delivered) {
-    process.stdout.write("pending\n");
-    process.exitCode = 1;
+    io.stdout.write("pending\n");
+    io.setExitCode(1);
     return;
   }
   const conversation = payload?.conversation ?? conversationId;
   if (verb === "reload") {
-    process.stdout.write(
+    io.stdout.write(
       `${JSON.stringify({ ok: true, conversation, session: payload?.session ?? null, takesEffect: payload?.takesEffect ?? "next-message" })}\n`,
     );
     return;
   }
-  process.stdout.write(
+  io.stdout.write(
     `${JSON.stringify({
       ok: true,
       conversation,

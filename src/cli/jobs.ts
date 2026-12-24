@@ -1,5 +1,5 @@
 import { PLATFORM } from "../ports/config.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { parseDurationMs } from "../infra/shared/duration.ts";
@@ -133,90 +133,92 @@ const STALL_PAGE = [
 ].join("\n");
 
 export async function handleJobCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(jobDescriptor, rest);
+  const parsed = parseCommand(jobDescriptor, rest, deps);
   if (!parsed) return;
   return jobCommand(parsed, config, log, deps);
 }
 
 async function jobCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
-  if (!verb) return refuse("action-required");
-  if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb");
+  if (!verb) return refuse("action-required", { io });
+  if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb", { io });
   if (verb === "list") {
     const sent = await dispatch(config, { op: "list-jobs", key: typeof flags.key === "string" ? flags.key : null });
-    reportRows(sent);
+    reportRows(sent, io);
     return;
   }
   if (verb === "redeliver") {
     const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
-    if (!target) return refuse("target-required");
+    if (!target) return refuse("target-required", { io });
     // hand the target to the daemon as-is: it can resolve by job id or key, and the snapshot in the CLI's hand is only staler.
     const sent = await dispatch(config, { op: "redeliver", job: target });
-    reportSent(sent, (payload: any) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${payload?.outcome ?? "scheduled"}`));
+    reportSent(sent, (payload: any) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${payload?.outcome ?? "scheduled"}`), io);
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
-  if (!id) return refuse("missing-id");
+  if (!id) return refuse("missing-id", { io });
   if (verb === "cancel") {
     const sent = await dispatch(config, { op: "cancel-job", job: id });
-    reportSent(sent, "cancelled");
+    reportSent(sent, "cancelled", io);
     return;
   }
   const text = positional.slice(1).join(" ").trim();
   const sent = await dispatch(config, { op: "restart-job", job: id, text });
-  reportSent(sent, "restarted");
+  reportSent(sent, "restarted", io);
 }
 
 export async function handleScheduleCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(scheduleDescriptor, rest);
+  const parsed = parseCommand(scheduleDescriptor, rest, deps);
   if (!parsed) return;
   return scheduleCommand(parsed, config, log, deps);
 }
 
 async function scheduleCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
   const action = verb || "create";
   const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   if (action === "list") {
-    if (!active) return refuse("bad-platform");
+    if (!active) return refuse("bad-platform", { io });
     const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
-    reportRows(sent);
+    reportRows(sent, io);
     return;
   }
   if (action === "cancel") {
     const name = jobCancelName(flags, positional);
-    if (!active) return refuse("bad-platform");
-    if (!name) return refuse("name-required");
+    if (!active) return refuse("bad-platform", { io });
+    if (!name) return refuse("name-required", { io });
     const sent = await dispatch(config, { op: "cancel-schedule", name });
-    reportSent(sent, "cancelled");
+    reportSent(sent, "cancelled", io);
     return;
   }
-  if (action !== "create") return refuse("unknown-verb");
+  if (action !== "create") return refuse("unknown-verb", { io });
   // the target comes only from the env this round's spawn injected: schedule only schedules for the current session/round, it does not accept another id from the CLI
   const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID)) ? Number(env.AGENT_RELAY_CONVERSATION_ID) : null;
   const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID)) ? Number(env.AGENT_RELAY_LOOP_ROUND_ID) : null;
   const name = jobCancelName(flags, []);
-  if (!active) return refuse("bad-platform");
-  if (!conversationId && !targetRoundId) return refuse("missing-target");
-  if (conversationId && targetRoundId) return refuse("two-targets");
-  if (!name) return refuse("name-required");
+  if (!active) return refuse("bad-platform", { io });
+  if (!conversationId && !targetRoundId) return refuse("missing-target", { io });
+  if (conversationId && targetRoundId) return refuse("two-targets", { io });
+  if (!name) return refuse("name-required", { io });
   const stdin = deps.stdin ?? process.stdin;
   if (deps.isTTY ?? stdin.isTTY) {
-    process.stderr.write("refused: stdin-is-tty\n");
-    process.exitCode = 3;
+    io.stderr.write("refused: stdin-is-tty\n");
+    io.setExitCode(3);
     return;
   }
   const dueAt = dueFrom(flags);
-  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time");
+  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time", { io });
   const graceMs = flags.grace === undefined ? DEFAULT_GRACE_MS : parseDurationMs(flags.grace);
-  if (graceMs === null) return refuse("bad-grace");
+  if (graceMs === null) return refuse("bad-grace", { io });
   const read = await readStdinText(PROMPT_MAX_BYTES, stdin);
   const prompt = read.text.trim();
   // all validation is on the daemon (the db is truth); here we only stop the one thing the CLI itself knows: "what was read is already over".
   if (read.overflow) {
-    process.stderr.write("refused: too-long\n");
-    process.exitCode = 3;
+    io.stderr.write("refused: too-long\n");
+    io.setExitCode(3);
     return;
   }
   const sent = await dispatch(config, {
@@ -229,15 +231,16 @@ async function scheduleCommand({ verb, positional, flags }: any, config: any, lo
     join: flags.join === true || flags.join === "true",
     graceMs,
   });
-  reportSent(sent, `scheduled\t${promptPath(config, name)}`);
+  reportSent(sent, `scheduled\t${promptPath(config, name)}`, io);
 }
 
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
 // wrong command should point at the right one.
-function stallCommand() {
-  process.stderr.write("refused: unknown-command\n");
-  process.stderr.write("use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n");
-  process.exitCode = 3;
+function stallCommand(_parsed: any, _config: any, _log: any, deps: any = {}) {
+  const io = ioOf(deps);
+  io.stderr.write("refused: unknown-command\n");
+  io.stderr.write("use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n");
+  io.setExitCode(3);
 }
 
 export const jobDescriptor = {

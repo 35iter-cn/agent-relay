@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/cli/jobs.ts";
 import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/cli/jobs.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-jobhelp-"));
@@ -19,23 +20,10 @@ function makeConfig() {
 }
 
 async function run(argv, config, sent = [], { result = null } = {}) {
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
+  const cli = makeCliIo();
   const dispatch = async (cfg, command) => (sent.push({ command }), result ? { delivered: true, result } : { delivered: true, result: { ok: true } });
-  try {
-    await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join("") };
+  await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 
 test("TC-JH1 the job page lists every verb and the timing rules", async () => {
@@ -105,24 +93,12 @@ test("TC-JH3 bare job is its page, and an unknown verb is refused with the hint"
 
 test("TC-JH5 schedule takes --help as a question, not as a create", async () => {
   const config = makeConfig();
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
+  const cli = makeCliIo();
   const sent = [];
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  let code = null;
-  try {
-    await handleScheduleCommand(["--help"], config, () => {}, { sendCommand: dispatch, env: {} });
-    code = process.exitCode;
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-    process.exitCode = 0;
-  }
+  await handleScheduleCommand(["--help"], config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  const code = cli.code();
+  const out = [...cli.out, ...cli.err];
   assert.equal(code, 0);
   assert.equal(out.join(""), scheduleHelp(), "--help answers with the schedule help");
   assert.doesNotMatch(out.join(""), /agent-relay serve/, "not the global usage");
@@ -193,22 +169,10 @@ test("TC-RD4 nothing to resend is the daemon's refusal, not a local guess", asyn
 
 test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
   const config = makeConfig();
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
-  let code = null;
-  try {
-    await handleScheduleCommand(["--name", "n1"], config, () => {}, { env: {} });
-    code = process.exitCode;
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-    process.exitCode = 0;
-  }
+  const cli = makeCliIo();
+  await handleScheduleCommand(["--name", "n1"], config, () => {}, { env: {}, io: cli.io });
+  const code = cli.code();
+  const out = [...cli.out, ...cli.err];
   assert.equal(code, 3, "a schedule outside a daemon turn is refused");
   assert.match(out.join(""), /refused: bad-platform/);
   assert.doesNotMatch(scheduleHelp(), /--platform/, "no flag can carry a platform");
@@ -216,25 +180,14 @@ test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async (
 
 test("TC-SJ21 schedule without a row id in the env is refused as missing-target", async () => {
   const config = makeConfig();
+  const cli = makeCliIo();
   const sent = [];
   const dispatch = async (_cfg, command) => (sent.push(command), { delivered: true, result: { ok: true } });
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
-  try {
-    await handleScheduleCommand(["--name", "n1"], config, () => {}, {
-      sendCommand: dispatch,
-      env: { AGENT_RELAY_PLATFORM: "slack" },
-    });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-    process.exitCode = 0;
-  }
-  assert.match(out.join(""), /refused: missing-target/);
+  await handleScheduleCommand(["--name", "n1"], config, () => {}, {
+    sendCommand: dispatch,
+    env: { AGENT_RELAY_PLATFORM: "slack" },
+    io: cli.io,
+  });
+  assert.match([...cli.out, ...cli.err].join(""), /refused: missing-target/);
   assert.equal(sent.length, 0);
 });

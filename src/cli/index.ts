@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createConfig } from "../infra/config.ts";
 import { createLog } from "../infra/shared/log.ts";
 import { runMain } from "./command.ts";
+import { ioOf } from "./io.ts";
 import { serveDescriptor } from "./serve.ts";
 import { downDescriptor, serviceDescriptor, statusDescriptor, upDescriptor } from "./service.ts";
 import { jobDescriptor, scheduleDescriptor, stallDescriptor } from "./jobs.ts";
@@ -45,15 +46,15 @@ function readPackageVersion() {
   }
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), io: any = {}) {
   const log = createLog();
   const config = createConfig();
-  await runMain(argv, COMMANDS, { config, log, deps: {}, version: readPackageVersion() });
+  await runMain(argv, COMMANDS, { config, log, deps: {}, version: readPackageVersion(), io });
 }
 
 if (import.meta.main) {
   main().catch((error) => {
     createLog()("error", "fatal", String(error?.stack ?? error));
-    process.exit(1);
+    ioOf().exit(1);
   });
 }

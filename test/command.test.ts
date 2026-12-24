@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { EXIT_CODES, createProgram, indexHelp } from "../src/cli/command.ts";
 import { handleRestartCommand } from "../src/cli/restart.ts";
 import { COMMANDS, main } from "../src/cli/index.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 // One flag, two pages: the index and one page per command. Everything below is a
 // command line a person or an agent actually types.
@@ -18,28 +19,18 @@ function sandbox() {
 }
 
 async function cli(argv, box = sandbox()) {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
+  const cliIo = makeCliIo();
   const saved = { HOME: process.env.HOME, AGENT_RELAY_CONFIG_DIR: process.env.AGENT_RELAY_CONFIG_DIR };
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
   process.env.HOME = box.root;
   process.env.AGENT_RELAY_CONFIG_DIR = box.configDir;
   try {
-    await main(argv);
+    await main(argv, cliIo.io);
   } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
     process.env.HOME = saved.HOME;
     if (saved.AGENT_RELAY_CONFIG_DIR === undefined) delete process.env.AGENT_RELAY_CONFIG_DIR;
     else process.env.AGENT_RELAY_CONFIG_DIR = saved.AGENT_RELAY_CONFIG_DIR;
   }
-  const code = process.exitCode ?? 0;
-  process.exitCode = 0;
-  return { code, out: out.join(""), err: err.join(""), box };
+  return { code: cliIo.code(), out: cliIo.out.join(""), err: cliIo.err.join(""), box };
 }
 
 test("TC-CL1 a bare agent-relay and -h both answer with the index, on stdout, exit 0", async () => {
@@ -71,12 +62,13 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const box = sandbox();
   const sent = [];
   const config = { options: {}, commandDir: () => join(box.configDir, "cmd") };
+  const cliIo = makeCliIo();
   await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
     sendCommand: async (cfg, command) => (sent.push({ command }), { delivered: true, result: { request: 1 } }),
     service: { kind: "systemd", status: async () => ({ kind: "systemd", installed: true, active: true }) },
+    io: cliIo.io,
   });
-  assert.equal(process.exitCode, 0);
-  process.exitCode = 0;
+  assert.equal(cliIo.code(), 0);
   assert.deepEqual(sent.map(({ command }) => ({ op: command.op, waitMs: command.waitMs, reason: command.reason })), [
     { op: "restart", waitMs: 1800000, reason: "smoke" },
   ], "the request goes to the daemon; the daemon owns the slot");

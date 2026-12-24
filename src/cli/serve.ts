@@ -8,6 +8,7 @@ import { createPoolFactory, createWorkerFactory } from "../adapters/workers/inde
 import { openStateDb } from "../infra/state/db.ts";
 import { createRepositories } from "../infra/state/repositories.ts";
 import { ConfigError } from "../ports/config.ts";
+import { ioOf } from "./io.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
@@ -19,7 +20,8 @@ export async function serve(config: any, log: any, deps: any = {}) {
   // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
   if (!env.AGENT_RELAY_PLATFORM) env.AGENT_RELAY_PLATFORM = PLATFORM;
   const on = deps.on ?? ((event: any, handler: any) => process.on(event, handler));
-  const exit = deps.exit ?? ((code: any) => process.exit(code));
+  const io = ioOf(deps);
+  const exit = deps.exit ?? ((code: any) => io.exit(code));
   const every = deps.setInterval ?? setInterval;
   const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
   const watchDir = deps.watch ?? watch;
@@ -131,5 +133,5 @@ export const serveDescriptor = {
   usage: "serve",
   summary: "run the daemon, started by the supervisor",
   page: SERVE_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => serve(config, log, deps.serve),
+  run: (parsed: any, config: any, log: any, deps: any) => serve(config, log, { ...(deps.serve ?? {}), io: deps.io }),
 };

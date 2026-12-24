@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
-import { HELP_HINT, refuse } from "../infra/shared/refuse.ts";
+import { HELP_HINT } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 
 // The engine knows no individual command: it is handed a list of descriptors, each one
 // carrying everything about its command (page, actions, options, handler). Two pages and
@@ -51,7 +52,7 @@ export function indexHelp(descriptors: any) {
   return `${lines.join("\n")}\n`;
 }
 
-function addCommand(program: any, descriptor: any, { config, log, deps, capture }: any) {
+function addCommand(program: any, descriptor: any, { config, log, deps, capture, io }: any) {
   const command = program.command(descriptor.name);
   if (descriptor.actions) {
     command.argument("[action]", descriptor.actions.join("|"));
@@ -71,7 +72,7 @@ function addCommand(program: any, descriptor: any, { config, log, deps, capture 
         (program as any).captured = parsed;
         return;
       }
-      return descriptor.run(parsed, config, log, deps);
+      return descriptor.run(parsed, config, log, { ...(deps ?? {}), io });
     });
     return command;
   }
@@ -83,16 +84,17 @@ function addCommand(program: any, descriptor: any, { config, log, deps, capture 
       (program as any).captured = parsed;
       return;
     }
-    return descriptor.run(parsed, config, log, deps);
+    return descriptor.run(parsed, config, log, { ...(deps ?? {}), io });
   });
   return command;
 }
 
-export function createProgram({ descriptors, config, log, deps, capture = null, stdout = process.stdout, stderr = process.stderr, version = "" }: any = {}) {
+export function createProgram({ descriptors, config, log, deps, capture = null, stdout, stderr, io, version = "" }: any = {}) {
+  const resolvedIo = ioOf({ io: { ...(io ?? deps?.io ?? {}), ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}) } });
   const program = new Command("agent-relay")
     .helpCommand(false)
     .showHelpAfterError(HELP_HINT)
-    .configureOutput({ writeOut: (text) => stdout.write(text), writeErr: (text) => stderr.write(text) })
+    .configureOutput({ writeOut: (text) => resolvedIo.stdout.write(text), writeErr: (text) => resolvedIo.stderr.write(text) })
     .configureHelp({ formatHelp: () => indexHelp(descriptors) });
   if (version) program.version(version);
   program.exitOverride();
@@ -103,35 +105,37 @@ export function createProgram({ descriptors, config, log, deps, capture = null, 
     // `this.args` holds the operands the root took; anything there is a command it
     // does not know.
     const operands = Array.isArray(this.args) ? this.args.filter((word: any) => typeof word === "string" && word) : [];
-    if (operands.length) return refuse("unknown-verb");
+    if (operands.length) return refuse("unknown-verb", { io: resolvedIo });
     return this.help({ error: false });
   });
   for (const descriptor of descriptors) {
-    addCommand(program, descriptor, { config, log, deps, capture: capture === descriptor.name ? true : null });
+    addCommand(program, descriptor, { config, log, deps, capture: capture === descriptor.name ? true : null, io: resolvedIo });
   }
   return program;
 }
 
 // The argv entry points (`handleJobCommand(["list", …])`) parse through the same tree the
 // dispatcher builds, so a flag the command declares is the only flag it accepts.
-export function parseCommand(descriptor: any, rest: any = []) {
-  const program = createProgram({ descriptors: [descriptor], capture: descriptor.name });
+export function parseCommand(descriptor: any, rest: any = [], deps: any = {}) {
+  const io = ioOf(deps);
+  const program = createProgram({ descriptors: [descriptor], capture: descriptor.name, io });
   try {
     program.parse([descriptor.name, ...rest], { from: "user" });
   } catch (error: any) {
     if (!(error instanceof CommanderError)) throw error;
-    process.exitCode = EXIT_CODES[error.code] ?? 3;
+    io.setExitCode(EXIT_CODES[error.code] ?? 3);
     return null;
   }
   return (program as any).captured ?? { verb: "", positional: [], flags: {} };
 }
 
-export async function runMain(argv: any, descriptors: any, io: any = {}) {
-  const program = createProgram({ descriptors, ...io });
+export async function runMain(argv: any, descriptors: any, options: any = {}) {
+  const io = ioOf(options);
+  const program = createProgram({ descriptors, ...options, io, deps: { ...(options.deps ?? {}), io } });
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (error: any) {
     if (!(error instanceof CommanderError)) throw error;
-    process.exitCode = EXIT_CODES[error.code] ?? 3;
+    io.setExitCode(EXIT_CODES[error.code] ?? 3);
   }
 }
