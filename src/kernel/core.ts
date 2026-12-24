@@ -19,6 +19,7 @@ import {
   STALL_SILENCE_MS,
   STALL_TOOL_MS,
   SYNTHETIC_SETTLE_MS,
+  THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "../infra/shared/limits.ts";
 import { isoAt } from "../domain/shared/time.ts";
@@ -107,7 +108,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
       : DELIVERY_BACKOFF_MS;
   const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
   const db = deps.db ?? openStateDb(stateDbFile ?? join(config.configDir, "relay-slack.db"));
-  const repos = createRepositories(db);
+  const repos = deps.repos ?? createRepositories(db);
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const notices = deps.notices ?? createNoticeService({ store: noticeRepo, adapter, now, log });
@@ -441,6 +442,10 @@ export function createCore({ adapter, config, deps = {} }: any) {
       pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
       const roundsHistory = pruneHistory(loopHistoryDir, now());
       const prunedJobs = pruneStateDb(db, now());
+      const prunedConvs = convs.prune(now(), THREAD_RETENTION_MS);
+      if (prunedConvs.dropped > 0 || prunedConvs.threads > 0) {
+        log("info", "convs-pruned", `dropped=${prunedConvs.dropped}`, `threadSpeak=${prunedConvs.threads}`);
+      }
       try {
         const pruned = adapter.prune();
         if (pruned && typeof pruned.catch === "function") pruned.catch((error: any) => log("warn", "prune", String(error?.message ?? error)));

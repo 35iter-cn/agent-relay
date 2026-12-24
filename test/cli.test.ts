@@ -18,6 +18,7 @@ import { createProgram, parseCommand, runMain } from "../src/cli/command.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { selfCommand } from "../src/infra/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
+import { ConfigError } from "../src/ports/config.ts";
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);
@@ -660,9 +661,9 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
   const exits = [];
   let ready = null;
   let inbound = null;
+  let platformDeps = null;
   const platform = {
-    start: async ({ onMessage, onReady, core: given }) => {
-      assert.equal(given, core);
+    start: async ({ onMessage, onReady }) => {
       onMessage({ key: "th-1" });
       ready = onReady;
       onReady();
@@ -677,10 +678,14 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
       return { unref() {} };
     },
     acquireLock: () => lock,
-    createPlatform: () => platform,
+    createPlatform: ({ deps: given }) => {
+      platformDeps = given;
+      return platform;
+    },
     createCore: () => core,
   });
   assert.equal(built.core, core);
+  assert.ok(platformDeps?.repos, "the adapter receives the repository from the composition root");
   await settle();
   assert.deepEqual(calls, ["prune", ["handle", "th-1"], "ready", "recover", "drain", "restart", "jobs", "deliveries", "loops"]);
   assert.deepEqual(intervals.map((entry) => entry.ms), [86_400_000, 15_000], "the prune interval and the tick interval");
@@ -747,6 +752,22 @@ test("TC-SV5 a command file landing wakes a drain before the next tick", async (
   const deadline = Date.now() + 500;
   while (calls.filter((call) => call === "drain").length <= drainsBefore && Date.now() < deadline) await settle();
   assert.ok(calls.filter((call) => call === "drain").length > drainsBefore, "the watch wakes a drain without waiting for the 15s tick");
+});
+
+test("TC-SV6 serve logs a platform ConfigError and exits 1", async () => {
+  const config = makeConfig();
+  const exits = [];
+  const logs = [];
+  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+    on: () => {},
+    exit: (code) => exits.push(code),
+    setInterval: () => ({ unref() {} }),
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async () => { throw new ConfigError("missing-config: no bots"); } }),
+    createCore: () => coreStub([]),
+  });
+  assert.deepEqual(exits, [1]);
+  assert.match(logs.join(""), /config missing-config: no bots/);
 });
 
 // ── the plumbing under the commands ───────────────────────────────────────────────
