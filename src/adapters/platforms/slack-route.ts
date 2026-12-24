@@ -61,7 +61,6 @@ export function repliesToBotMessage(event: any, botId: string, { threadOwner }: 
  * person's message clears the budget in the adapter. The number lives in
  * `src/infra/shared/limits.ts`.
  */
-export { MAX_RELAY_HOPS };
 
 export function relayHopVerdict(held: { count?: number; ts?: string; noticed?: boolean } | null | undefined, { ts, max = MAX_RELAY_HOPS }: { ts?: string; max?: number } = {}) {
   if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };

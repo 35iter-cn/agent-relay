@@ -40,5 +40,3 @@ export function serviceFor(config: any, deps: any = {}) {
   if (platform === "win32") return taskSchedulerAdapter(config, deps);
   return noneAdapter();
 }
-
-export { systemdAdapter, launchdAdapter, taskSchedulerAdapter };

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
-import { durationMs, parseDurationMs } from "../infra/shared/duration.ts";
+import { parseDurationMs } from "../infra/shared/duration.ts";
 import { ioOf } from "./io.ts";
 
 const COMMAND_WAIT_MS = 20_000;
@@ -10,7 +10,6 @@ const COMMAND_POLL_MS = 500;
 export const PROMPT_MAX_BYTES = 8 * 1024;
 export const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
-export { durationMs };
 
 export function jobCancelName(flags: any, positional: any) {
   if (typeof flags.name === "string") return flags.name;

@@ -51,10 +51,6 @@ import { createTurn } from "./turn.ts";
 import { createWatch } from "./watch.ts";
 import { createWorkers } from "./workers.ts";
 
-/** Re-exported for the tests that pin the worker idle policy; the values live in limits. */
-export { SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS };
-export { ASK_DECLINE_LIMIT, DELIVERY_BACKOFF_MS, LOOP_GROUP, SYSTEM_GROUP };
-
 const RETENTION_MS = 72 * 3_600_000;
 const COMMAND_TTL_MS = 10 * 60_000;
 

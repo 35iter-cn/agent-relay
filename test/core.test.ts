@@ -5,7 +5,8 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore, DELIVERY_BACKOFF_MS } from "../src/kernel/core.ts";
+import { createCore } from "../src/kernel/core.ts";
+import { DELIVERY_BACKOFF_MS } from "../src/kernel/consts.ts";
 import { renderPrompt } from "../src/infra/shared/prompt.ts";
 import { pruneOldFiles } from "../src/infra/shared/retention.ts";
 import { readJson, writeJsonAtomic } from "../src/infra/shared/json.ts";

@@ -29,4 +29,3 @@ export const ASK_DECLINE_OUTCOME = "chat_about_this";
  * has already answered the harness by the time this is emitted; the event is what lets the
  * kernel say so in its own voice and stop a round that keeps asking.
  */
-export { INTERACTION_REQUEST } from "../../ports/worker.ts";
