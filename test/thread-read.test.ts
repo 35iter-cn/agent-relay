@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/domain/threads/model.ts";
-import { threadStoreFile } from "../src/infra/state/threads.ts";
-import { fetchThreadReplies } from "../src/domain/threads/slack.ts";
-import { handleThreadCommand, readThread } from "../src/cli/threads.ts";
+import { threadStoreFile } from "../src/infra/fs/thread-store.ts";
+import { fetchThreadReplies } from "../src/adapters/slack/thread-reader.ts";
+import { handleThreadCommand, readThread } from "../src/adapters/cli/commands/threads.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const BOT = "UBOTPI";

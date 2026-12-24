@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../src/domain/souls/model.ts";
 import {
   clearResetPending,
@@ -15,7 +15,7 @@ import {
   soulByName,
   soulForConversation,
   upsertSoul,
-} from "../src/infra/state/souls.ts";
+} from "../src/adapters/persistence/souls.ts";
 
 function seeds(db) {
   db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")

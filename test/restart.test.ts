@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createCore } from "../src/kernel/core.ts";
-import { handleRestartCommand, restartHelp } from "../src/cli/restart.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { createCore } from "../src/bootstrap/wire.ts";
+import { handleRestartCommand, restartHelp } from "../src/adapters/cli/commands/restart.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 

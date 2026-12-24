@@ -1,4 +1,4 @@
-import type { Loop } from "../../ports/loop.ts";
+import type { Loop } from "./types.ts";
 import { cronNext, parseCron } from "./cron.ts";
 
 export const LOOP_ROUNDS_PER_HOUR = 20;

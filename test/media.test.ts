@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { extractMedia } from "../src/infra/jobs/media.ts";
+import { extractMedia } from "../src/infra/fs/media.ts";
 import { mediaHash } from "../src/domain/jobs/media.ts";
 
 function sandbox() {

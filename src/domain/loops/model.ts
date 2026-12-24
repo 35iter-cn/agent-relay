@@ -1,20 +1,20 @@
-import { join } from "node:path";
-import { PLATFORM } from "../../ports/config.ts";
-import type { Loop, LoopMap } from "../../ports/loop.ts";
+import type { Loop, LoopMap } from "./types.ts";
 import { cronNext, parseCron } from "./cron.ts";
+
+const DEFAULT_PLATFORM = "slack";
 
 export const MAX_LOOPS = 20;
 export const MAX_TITLE_BYTES = 80;
 
 export const BOT_ID_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 
-const ID_PATTERN = new RegExp(`^loop-${PLATFORM}-(\\d+)$`);
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
-const SLUG_ID_PATTERN = new RegExp(`^([a-z][a-z0-9-]{0,31})-${PLATFORM}$`);
 
-export function isLoopId(id: unknown): boolean {
+export function isLoopId(id: unknown, platform: string = DEFAULT_PLATFORM): boolean {
   const value = String(id ?? "");
-  return ID_PATTERN.test(value) || SLUG_ID_PATTERN.test(value);
+  const idPattern = new RegExp(`^loop-${platform}-(\\d+)$`);
+  const slugPattern = new RegExp(`^([a-z][a-z0-9-]{0,31})-${platform}$`);
+  return idPattern.test(value) || slugPattern.test(value);
 }
 
 export function validateSlug(slug: unknown): string | null {
@@ -23,14 +23,14 @@ export function validateSlug(slug: unknown): string | null {
   return null;
 }
 
-export function loopIdForSlug(slug: unknown): string {
+export function loopIdForSlug(slug: unknown, platform: string = DEFAULT_PLATFORM): string {
   const value = String(slug ?? "").trim();
   if (!value || validateSlug(value)) return "";
-  return `${value}-${PLATFORM}`;
+  return `${value}-${platform}`;
 }
 
-export function nextLoopId(loops: LoopMap | null | undefined): string {
-  const prefix = `loop-${PLATFORM}-`;
+export function nextLoopId(loops: LoopMap | null | undefined, platform: string = DEFAULT_PLATFORM): string {
+  const prefix = `loop-${platform}-`;
   let max = 0;
   for (const id of Object.keys(loops ?? {})) {
     if (!id.startsWith(prefix)) continue;
@@ -62,14 +62,6 @@ export function validateLoopTitle(title: unknown): string | null {
   return Buffer.byteLength(value) > MAX_TITLE_BYTES ? "title-too-long" : null;
 }
 
-export function loopDir(configDir: unknown, id: unknown): string {
-  return join(String(configDir ?? ""), "prompts", "loops", String(id ?? ""));
-}
-
-export function canonicalPromptPath(configDir: unknown, id: unknown): string {
-  return join(loopDir(configDir, id), "prompt.md");
-}
-
 export function loopBotId(loop: Pick<Loop, "botId"> | null | undefined): string {
   const id = String(loop?.botId ?? "pi").trim();
   return id || "pi";
@@ -82,24 +74,4 @@ export function validateBotId(botId: unknown): string | null {
   return BOT_ID_PATTERN.test(value) ? null : "bad-bot";
 }
 
-export function createLoop({ id, configDir, cron = null, title = null, botId = "pi", createdBy = null, nowIso }: { id: string; configDir: unknown; cron?: unknown; title?: unknown; botId?: string; createdBy?: unknown; nowIso: string }) {
-  return {
-    id,
-    title: normalizeLoopTitle(title),
-    prompt: "",
-    promptFile: canonicalPromptPath(configDir, id),
-    promptInline: false,
-    cron,
-    botId: loopBotId({ botId }),
-    state: "armed",
-    createdAt: nowIso,
-    createdBy,
-    lastRunAt: null,
-    lastRunId: null,
-    lastRound: 0,
-    lastMessageId: null,
-    lastOutcome: null,
-    lastSkipAt: null,
-    failStreak: 0,
-  };
-}
+

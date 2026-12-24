@@ -5,7 +5,7 @@ import { serviceFor } from "../src/adapters/service/index.ts";
 import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/adapters/service/systemd.ts";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/adapters/service/launchd.ts";
 import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/adapters/service/task-scheduler.ts";
-import { handleServiceCommand } from "../src/cli/service.ts";
+import { handleServiceCommand } from "../src/adapters/cli/commands/service.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const EXEC = "/opt/bun/bin/bun";

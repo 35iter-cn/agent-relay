@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/infra/state/address.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { addressBusy, conversationBusy, roundBusy } from "../src/infra/state/queries.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
+import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/adapters/persistence/address.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { addressBusy, conversationBusy, roundBusy } from "../src/adapters/persistence/queries.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 
 const now = Date.now();
 

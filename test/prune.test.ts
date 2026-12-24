@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { JOB_RETENTION_MS, MAX_JOBS, pruneStateDb } from "../src/infra/state/prune.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { JOB_RETENTION_MS, MAX_JOBS, pruneStateDb } from "../src/infra/sqlite/prune.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 
 const now = Date.parse("2026-10-26T12:00:00Z");
 const ago = (ms) => now - ms;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { conversationFor, jobById, lastTurnEndedAt, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/infra/state/queries.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { conversationFor, jobById, lastTurnEndedAt, nameTaken, openRoundJob, parseRoundKey, queuedJobs, roundFor } from "../src/adapters/persistence/queries.ts";
 
 const now = Date.now();
 

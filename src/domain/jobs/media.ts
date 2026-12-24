@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { MediaFile } from "../../ports/job.ts";
+import type { MediaFile } from "./types.ts";
 
 export function mediaHash(files: MediaFile[]): string {
   const text = files.map((file) => `${file.path}:${file.size}:${file.mtimeMs}`).join("|");

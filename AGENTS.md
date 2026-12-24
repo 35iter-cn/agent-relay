@@ -22,14 +22,7 @@ changes. The code is the source of truth: this file points at it, it does not re
 
 ## Where the code lives
 
-`src/` is split into five layers: `kernel/` (the core loop: job lifecycle, stall, termination,
-delivery, reload, restart, prompts, replies), `domain/` (models and logic only: jobs, loops,
-notices, souls, threads), `adapters/` (the Slack platform, the worker harnesses, the startup
-service), `infra/` (the state store, shared helpers, config, the prompt templates), and `cli/`
-(the entry `index.mjs`, the engine `command.mjs`, and one file per command — each file carries
-that command's help page, options and handler as a single descriptor). `docs/` holds the Slack
-manifest template and how to write a loop; `test/` holds one `*.test.mjs` per module and
-`test/e2e/` the process-level suites.
+`src/` is split into Clean Architecture layers: `domain/` (entities and pure rules), `application/` (use cases, models, contracts, prompt assembly), `adapters/` (Slack, worker harnesses, persistence, CLI commands, startup service), `infra/` (SQLite, filesystem, process, logging, config, prompt templates), and `bootstrap/` (composition root, daemon serve, CLI entry). `docs/` holds the Slack manifest template and how to write a loop; `test/` holds one `*.test.ts` per module and `test/e2e/` the process-level suites.
 
 ## Conventions that keep the design intact
 
@@ -40,13 +33,13 @@ manifest template and how to write a loop; `test/` holds one `*.test.mjs` per mo
   never through a platform name.
 - **What the relay says on its own initiative goes through the notice entry**, and a notice
   posted at the channel top hands the thread to the bot that posted it.
-- **One prompt, one file.** `src/kernel/prompts.mjs` only assembles; a template used by more
+- **One prompt, one file.** `src/application/prompts/assemble.ts` only assembles; a template used by more
   than one prompt lives in its own file.
 - **A rule the kernel can enforce belongs in code; a rule that needs a guess belongs in the
   prompt.** `NOOP` is a loop-round rule only: a round whose message is exactly `NOOP` after
   trimming is dropped whole; the word anywhere else in a body is text. Conversation-category
   replies are never filtered on it.
-- **Delivery has two categories, decided by `isConversationCategory` (`src/domain/jobs/model.mjs`).**
+- **Delivery has two categories, decided by `isConversationCategory` (`src/domain/jobs/model.ts`).**
   Conversation, scheduled, wake, and auto-wake turns share one policy: every answer segment and
   every narration of `NARRATION_MIN_CHARS` or more posts as it ends, an empty turn is retried
   once, and a restart resumes the turn. A loop round drops narration and posts its first settle
@@ -59,21 +52,21 @@ manifest template and how to write a loop; `test/` holds one `*.test.mjs` per mo
 
 ## Tests
 
-`bun test` runs `test/<module>.test.mjs`, one file per module. Name cases `TC-<group><n>` and
+`bun test` runs `test/<module>.test.ts`, one file per module. Name cases `TC-<group><n>` and
 never renumber or reuse an id. Assert the behaviour, not the existence — when a fix involves a
-number the user sees, assert that number. `test/fixtures/rpc-stub.mjs` is the in-process
-worker double; `test/fixtures/rpc-hold.mjs` is the real child the e2e suites spawn.
-`bun run e2e` runs `test/e2e/*.e2e.mjs`: real processes, real state, only the IM delivery
+number the user sees, assert that number. `test/fixtures/rpc-stub.ts` is the in-process
+worker double; `test/fixtures/rpc-hold.ts` is the real child the e2e suites spawn.
+`bun run e2e` runs `test/e2e/*.e2e.ts`: real processes, real state, only the IM delivery
 faked.
 
-The first-turn prompt has a budget (`test/prompts.test.mjs`, `FIRST_TURN_PROMPT_BUDGET`).
+The first-turn prompt has a budget (`test/prompts.test.ts`, `FIRST_TURN_PROMPT_BUDGET`).
 Adding a capability the model must know about means raising that number on purpose and saying
 why in the PR.
 
 ## Shipping
 
 The daemon runs from an installed package, not a checkout, and bun is the prerequisite —
-`src/cli/index.mjs`'s shebang is `#!/usr/bin/env bun`.
+`src/bootstrap/main.ts`'s shebang is `#!/usr/bin/env bun`.
 
 ```bash
 bun add -g github:35iter-cn/agent-relay#<commit-sha>   # install; the sha is the version

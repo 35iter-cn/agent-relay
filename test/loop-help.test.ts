@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, LOOP_ACTIONS } from "../src/cli/loops.ts";
-import { LOOP_VERBS, loopHelp } from "../src/cli/loops.ts";
+import { handleLoopCommand, LOOP_ACTIONS } from "../src/adapters/cli/commands/loops.ts";
+import { LOOP_VERBS, loopHelp } from "../src/adapters/cli/commands/loops.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

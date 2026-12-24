@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { conversationDescriptor, handleConversationCommand } from "../src/cli/conversations.ts";
-import { parseCommand } from "../src/cli/command.ts";
+import { conversationDescriptor, handleConversationCommand } from "../src/adapters/cli/commands/conversations.ts";
+import { parseCommand } from "../src/adapters/cli/engine.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

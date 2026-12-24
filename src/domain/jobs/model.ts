@@ -1,4 +1,4 @@
-import type { Job, JobInboundInput, JobKind, JobStatus, ReplyContext } from "../../ports/job.ts";
+import type { Job, JobInboundInput, JobKind, JobStatus, ReplyContext } from "./types.ts";
 
 export const KINDS = new Set<JobKind>(["conversation", "scheduled", "wake", "loop"]);
 

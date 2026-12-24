@@ -1,5 +1,5 @@
-import { openStateDb } from "../../src/infra/state/db.ts";
-import { createRepositories } from "../../src/infra/state/repositories.ts";
+import { openStateDb } from "../../src/infra/sqlite/db.ts";
+import { createRepositories } from "../../src/adapters/persistence/repositories.ts";
 import {
   ensureConversation,
   ensureLoop,
@@ -9,7 +9,7 @@ import {
   saveLoop,
   saveRestartRow,
   touchThread,
-} from "../../src/infra/state/write.ts";
+} from "../../src/adapters/persistence/write.ts";
 
 export function emptyState() {
   return {

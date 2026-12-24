@@ -1,24 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { ensureConversation, ensureThread } from "../src/infra/state/write.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { ensureConversation, ensureThread } from "../src/adapters/persistence/write.ts";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCore } from "../src/kernel/core.ts";
-import { createPrompts } from "../src/kernel/prompts.ts";
-import { pruneStateDb } from "../src/infra/state/prune.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
+import { createCore } from "../src/bootstrap/wire.ts";
+import { createPrompts } from "../src/application/prompts/assemble.ts";
+import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
+import { pruneStateDb } from "../src/infra/sqlite/prune.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 import { createJob } from "../src/domain/jobs/model.ts";
-import { normalizeConfig } from "../src/infra/config.ts";
-import { createPlatform as createSlack } from "../src/adapters/platforms/slack.ts";
+import { normalizeConfig } from "../src/infra/config/config.ts";
+import { createPlatform as createSlack } from "../src/adapters/slack/platform.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { writeJsonAtomic } from "../src/infra/fs/json.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/index.ts";
+import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -286,7 +287,7 @@ test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template"
 });
 
 test("TC-SJ11 scheduled prompts stay message-only; full no longer splices developer rules", () => {
-  const promptsLib = createPrompts({ dir: join(process.cwd(), "src/infra/prompts"), userDir: "/nonexistent", configDir: undefined });
+  const promptsLib = createPrompts({ store: createPromptStore({ dir: join(process.cwd(), "src/infra/prompts"), userDir: "/nonexistent" }), dir: join(process.cwd(), "src/infra/prompts"), userDir: "/nonexistent", configDir: undefined });
   const text = promptsLib.scheduled({
     platform: "slack",
     adapter: { name: "slack", surface: "this session", chunkLimit: 8000, identityFor: () => null, workspaceFor: () => "" },

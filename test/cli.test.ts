@@ -4,23 +4,26 @@ import { chmodSync, mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { DEFAULT_GRACE_MS, dueFrom, jobCancelName, readNoticeText, reportSent, sendCommand } from "../src/cli/plumbing.ts";
-import { durationMs } from "../src/infra/shared/duration.ts";
-import { emitNotice, handleNoticeCommand, parseNoticeId, readNotice, unknownNoticeFlag } from "../src/cli/notices.ts";
-import { JOB_ACTIONS, handleJobCommand, handleScheduleCommand, jobDescriptor, scheduleDescriptor } from "../src/cli/jobs.ts";
-import { LOOP_ACTIONS, handleLoopCommand, loopCommand } from "../src/cli/loops.ts";
-import { handleRestartCommand } from "../src/cli/restart.ts";
-import { handleSoulCommand } from "../src/cli/souls.ts";
-import { handleConversationCommand } from "../src/cli/conversations.ts";
-import { downCommand, statusCommand, upCommand } from "../src/cli/service.ts";
-import { serve, serveDescriptor } from "../src/cli/serve.ts";
-import { COMMANDS, main } from "../src/cli/index.ts";
-import { createProgram, parseCommand, runMain } from "../src/cli/command.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { selfCommand } from "../src/infra/shared/self.ts";
+import { DEFAULT_GRACE_MS, dueFrom, jobCancelName, readNoticeText, reportSent, sendCommand } from "../src/adapters/cli/plumbing.ts";
+import { durationMs } from "../src/domain/shared/duration.ts";
+import { emitNotice, handleNoticeCommand, parseNoticeId, readNotice, unknownNoticeFlag } from "../src/adapters/cli/commands/notices.ts";
+import { JOB_ACTIONS, handleJobCommand, handleScheduleCommand, jobDescriptor, scheduleDescriptor } from "../src/adapters/cli/commands/jobs.ts";
+import { LOOP_ACTIONS, handleLoopCommand, loopCommand } from "../src/adapters/cli/commands/loops.ts";
+import { handleRestartCommand } from "../src/adapters/cli/commands/restart.ts";
+import { handleSoulCommand } from "../src/adapters/cli/commands/souls.ts";
+import { handleConversationCommand } from "../src/adapters/cli/commands/conversations.ts";
+import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
+import { serve } from "../src/bootstrap/serve.ts";
+import { serveDescriptor, registerDaemonStarter } from "../src/adapters/cli/commands/serve.ts";
+import { COMMANDS, main } from "../src/adapters/cli/index.ts";
+import { createProgram, parseCommand, runMain } from "../src/adapters/cli/engine.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { selfCommand } from "../src/infra/process/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
-import { ConfigError } from "../src/ports/config.ts";
+import { ConfigError } from "../src/application/contracts/config.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
+
+registerDaemonStarter(serve);
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);

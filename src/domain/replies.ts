@@ -1,7 +1,7 @@
 // The only place relay writes its own words. A message is `{code}:{localIso} {body}`;
 // the code says what kind of event it was, the time names this occurrence, and the
 // body is one short sentence. Reasons and next steps live in logs and the CLI.
-import { localIso } from "../domain/shared/time.ts";
+import { localIso } from "./shared/time.ts";
 
 export const MESSAGES = {
   E1001: () => "Setup is incomplete",

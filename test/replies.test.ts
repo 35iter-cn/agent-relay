@@ -64,9 +64,9 @@ test("TC-REPLY3 a body is one short sentence without variables, paths, commands 
 test("TC-REPLY4 every code in the table is used by a caller", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/kernel")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/kernel/${name}`)),
-    read("src/adapters/platforms/slack.ts"),
-    read("src/cli/notices.ts"),
+    ...readdirSync(join(ROOT, "src/application/use-cases")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/application/use-cases/${name}`)),
+    read("src/adapters/slack/platform.ts"),
+    read("src/adapters/cli/commands/notices.ts"),
   ].join("\n");
   for (const code of Object.keys(MESSAGES)) {
     assert.equal(sources.includes(`"${code}"`), true, `${code} has a call site`);
@@ -76,9 +76,9 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
 test("TC-REPLY5 no code leaks the old marker or a second time", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/kernel")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/kernel/${name}`)),
-    read("src/cli/notices.ts"),
-    read("src/domain/notices/service.ts"),
+    ...readdirSync(join(ROOT, "src/application/use-cases")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/application/use-cases/${name}`)),
+    read("src/adapters/cli/commands/notices.ts"),
+    read("src/application/use-cases/notice-emit.ts"),
     read("src/domain/notices/title.ts"),
   ].join("\n");
   assert.equal(sources.includes("[no output]"), false);
