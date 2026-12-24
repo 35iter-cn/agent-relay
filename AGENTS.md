@@ -15,8 +15,13 @@ changes. The code is the source of truth: this file points at it, it does not re
   `AGENT_RELAY_SESSIONS_DIR`, `AGENT_RELAY_PLATFORM`, and the per-turn
   `AGENT_RELAY_SELF_CHAIN` plus exactly one of `AGENT_RELAY_CONVERSATION_ID` /
   `AGENT_RELAY_LOOP_ROUND_ID`.
-- **`bun test` green before a push.** `bun run e2e` green when the change touches stall
-  handling or termination.
+- **`bun run lint` and `bun test` green before a push.** `bun run e2e` green when the change
+  touches stall handling or termination.
+- **No `any` in `src/` or `test/`.** `bun run lint` is the gate: oxlint reports an explicit
+  `any` as an error in both trees, and any warning fails the run too. Name the value instead — a
+  record type, `unknown` plus a narrowing check, or a single `as` at the boundary where a fixture
+  seeds a partial row. `bun run typecheck` covers `src/` only, so the linter is what watches
+  `test/`.
 - **Source text is English.** Prompts, user-facing strings, and code comments are written in
   English; anything new or changed follows the same standard.
 
@@ -58,6 +63,11 @@ number the user sees, assert that number. `test/fixtures/rpc-stub.ts` is the in-
 worker double; `test/fixtures/rpc-hold.ts` is the real child the e2e suites spawn.
 `bun run e2e` runs `test/e2e/*.e2e.ts`: real processes, real state, only the IM delivery
 faked.
+
+`bun run lint` runs oxlint over `src/` and `test/` with `.oxlintrc.json`: `correctness` rules and
+`typescript/no-explicit-any` are errors, and unused-variable plus the redundant-spread lints are
+off — the snapshot idiom `for (const x of [...collection])` is how listener loops guard against a
+callback that unsubscribes while the loop is still walking it.
 
 The first-turn prompt has a budget (`test/prompts.test.ts`, `FIRST_TURN_PROMPT_BUDGET`).
 Adding a capability the model must know about means raising that number on purpose and saying
