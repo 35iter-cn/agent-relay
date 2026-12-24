@@ -1,7 +1,7 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "../use-cases/notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, JobRecord, JobInboundRecord, DeliverySegment, TurnRunRecord, RoundState, RoundLoop, ProbeResult } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, JobRecord, JobInboundRecord, DeliverySegment, TurnRunRecord, RoundState, RoundLoop, ProbeResult, RuntimeDeps } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
@@ -32,7 +32,7 @@ export interface TurnWorkerDeps {
   deliver: (job: JobRecord) => Promise<string | undefined>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
   deliverRoundMessage: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord, state: RoundState) => Promise<void>;
-  deps: Record<string, any>;
+  deps: RuntimeDeps;
   disarmStallTimer: (job: JobRecord) => void;
   drainInbox: () => void;
   dropReceipts: (job: JobRecord) => Promise<unknown>;

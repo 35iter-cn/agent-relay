@@ -1,64 +1,139 @@
+import type { MediaPayload } from "../../domain/jobs/types.ts";
+
+export interface RowAddress {
+  conversationId?: number | null;
+  loopRoundId?: number | null;
+}
+
+export interface ParsedRoundKey {
+  loopId: string;
+  round: number;
+}
+
+export interface AttachmentFile {
+  path?: string;
+  mime?: string | null;
+  kind?: string | null;
+}
+
+export interface ExpandedAttachments {
+  text: string;
+  images: Array<{ type: string; data: string; mimeType: string; path: string }>;
+}
+
+export interface ConversationRow {
+  id: number;
+  thread_id: number;
+  bot_id: string;
+  agent_session_id?: string | null;
+  reset_pending?: number | null;
+  soul_id?: number | null;
+  [key: string]: unknown;
+}
+
+export interface RoundRow {
+  id: number;
+  loop_id: string;
+  round: number;
+  agent_session_id?: string | null;
+  harness_session_file?: string | null;
+  thread_id?: number | null;
+  started_at?: number | null;
+  [key: string]: unknown;
+}
+
+export interface SoulRow {
+  id: number;
+  name: string;
+  content: string;
+  updated_at: number;
+  [key: string]: unknown;
+}
+
+export interface SavedSoul {
+  id: number;
+  created: boolean;
+  changed: boolean;
+}
+
+export interface CommandFile {
+  at?: string;
+  op?: string;
+  [key: string]: unknown;
+}
+
+export interface LoopPrompt {
+  text?: string;
+  error?: string;
+}
+
+export interface NoticeTarget {
+  refused?: string;
+  channel?: string | null;
+  group?: string;
+}
+
 export interface ApplicationServices {
   TOOL_GRACE_MS: number;
-  addressBusy: (...args: any[]) => any;
-  addressKey: (...args: any[]) => any;
-  addressOfJob: (...args: any[]) => any;
-  agentSessionIdForConversation: (...args: any[]) => any;
-  appendRound: (...args: any[]) => any;
-  attachRoundThread: (...args: any[]) => any;
-  canonicalPromptPath: (...args: any[]) => any;
-  clearResetPending: (...args: any[]) => any;
-  commandFilePath: (...args: any[]) => any;
-  consumeSteers: (...args: any[]) => any;
-  conversationById: (...args: any[]) => any;
-  conversationIdForKey: (...args: any[]) => any;
-  conversationNeedsReset: (...args: any[]) => any;
-  conversationSoulId: (...args: any[]) => any;
-  conversationsUsingSoul: (...args: any[]) => any;
-  declaredTimeoutMs: (...args: any[]) => any;
-  deleteSoul: (...args: any[]) => any;
-  ensureLoop: (...args: any[]) => any;
-  expandAttachments: (...args: any[]) => any;
-  extractMedia: (...args: any[]) => any;
-  fileMtimeMs: (...args: any[]) => any;
-  headOfArgs: (...args: any[]) => any;
-  jobPromptPath: (...args: any[]) => any;
-  lastTurnEndedAt: (...args: any[]) => any;
-  latestJobSender: (...args: any[]) => any;
-  listCommandFiles: (...args: any[]) => any;
-  listSouls: (...args: any[]) => any;
-  loopDir: (...args: any[]) => any;
-  markSoulChanged: (...args: any[]) => any;
-  parseRoundKey: (...args: any[]) => any;
-  pendingSteers: (...args: any[]) => any;
-  promptFileExists: (...args: any[]) => any;
-  pruneHistory: (...args: any[]) => any;
-  pruneOldFiles: (...args: any[]) => any;
-  pruneStateDb: (...args: any[]) => any;
-  readCommandJson: (...args: any[]) => any;
-  readPromptText: (...args: any[]) => any;
-  readSessionSignal: (...args: any[]) => any;
-  rememberConversation: (...args: any[]) => any;
-  rememberRound: (...args: any[]) => any;
-  removeCommandFile: (...args: any[]) => any;
-  removeLoopHistory: (...args: any[]) => any;
-  requestConversationReset: (...args: any[]) => any;
-  resolveLoopPrompt: (...args: any[]) => any;
-  resolveNoticeTarget: (...args: any[]) => any;
-  roundById: (...args: any[]) => any;
-  roundFor: (...args: any[]) => any;
+  addressBusy(db: unknown, address: RowAddress | null, options?: unknown): boolean;
+  addressKey(address: RowAddress | null | undefined): string | null;
+  addressOfJob(job: unknown): RowAddress | null;
+  agentSessionIdForConversation(db: unknown, conversationId: unknown): string | null;
+  appendRound(dir: string, loopId: string, entry: unknown): void;
+  attachRoundThread(db: unknown, input?: { loopId?: unknown; round?: unknown; messageTs?: unknown; channel?: unknown; at?: number }): number | null;
+  canonicalPromptPath(configDir: unknown, id: unknown): string;
+  clearResetPending(db: unknown, conversationId: unknown): void;
+  commandFilePath(dir: string, name: string): string;
+  consumeSteers(db: unknown, jobId: unknown, seqs: unknown): number;
+  conversationById(db: unknown, id: unknown): ConversationRow | null;
+  conversationIdForKey(db: unknown, key: unknown): number | null;
+  conversationNeedsReset(db: unknown, conversationId: unknown): boolean;
+  conversationSoulId(db: unknown, conversationId: unknown): number | null;
+  conversationsUsingSoul(db: unknown, soulId: unknown): Array<{ id: number }>;
+  declaredTimeoutMs(open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined): number | null;
+  deleteSoul(db: unknown, id: unknown): boolean;
+  ensureLoop(db: unknown, loop: unknown, at?: number): string;
+  expandAttachments(input: { prompt: string; attachments?: AttachmentFile[]; includeText?: boolean }): ExpandedAttachments;
+  extractMedia(answer: unknown, options?: { maxBytes?: number }): MediaPayload;
+  fileMtimeMs(file: string): number;
+  headOfArgs(args: unknown): string;
+  jobPromptPath(userPromptsDir: unknown, name: unknown): string;
+  lastTurnEndedAt(db: unknown, conversationId: unknown, options?: { excludeJobId?: unknown }): number | null;
+  latestJobSender(db: unknown, conversationId: unknown): { author_type?: string | null; bot_id?: string | null } | null;
+  listCommandFiles(dir: string): string[];
+  listSouls(db: unknown): SoulRow[];
+  loopDir(configDir: unknown, id: unknown): string;
+  markSoulChanged(db: unknown, soulId: unknown): number[];
+  parseRoundKey(key: unknown): ParsedRoundKey | null;
+  pendingSteers(db: unknown, jobId: unknown): unknown[];
+  promptFileExists(file: string): boolean;
+  pruneHistory(dir: string, nowMs?: number, options?: { retentionMs?: number; maxRounds?: number }): number;
+  pruneOldFiles(dir: string, retentionMs: number, nowMs?: number): string[];
+  pruneStateDb(db: unknown, nowMs?: number, options?: { jobRetentionMs?: number; maxJobs?: number }): number;
+  readCommandJson(file: string): CommandFile | null;
+  readPromptText(file: string): string;
+  readSessionSignal(file: string, options?: { tailBytes?: number; maxBytes?: number }): unknown;
+  rememberConversation(db: unknown, job: unknown, options?: { origin?: string }): { threadId: number; conversationId: number } | null;
+  rememberRound(db: unknown, input?: { loopId?: unknown; round?: unknown; jobId?: unknown; sessionId?: unknown; startedAt?: number }): number;
+  removeCommandFile(file: string): void;
+  removeLoopHistory(dir: string, loopId: string): void;
+  requestConversationReset(db: unknown, conversationId: unknown): boolean;
+  resolveLoopPrompt(file: string): LoopPrompt;
+  resolveNoticeTarget(config: unknown, input?: { channel?: unknown; thread?: unknown; state?: unknown }): NoticeTarget;
+  roundById(db: unknown, id: unknown): RoundRow | null;
+  roundFor(db: unknown, loopId: unknown, round: unknown): RoundRow | null;
   selfChain: () => string | undefined;
-  setAgentSession: (...args: any[]) => any;
-  setConversationSoul: (...args: any[]) => any;
-  setRoundAgentSession: (...args: any[]) => any;
-  shouldAnnounceBoot: (...args: any[]) => any;
-  soulByName: (...args: any[]) => any;
-  soulForConversation: (...args: any[]) => any;
-  threadTsForConversation: (...args: any[]) => any;
-  touchLoop: (...args: any[]) => any;
-  upsertSoul: (...args: any[]) => any;
-  validateLoopPrompt: (...args: any[]) => any;
-  workerEnvWithShim: (configDir: string, env?: NodeJS.ProcessEnv) => Record<string, string>;
-  writeCommandResult: (...args: any[]) => any;
-  writeJobPromptFile: (...args: any[]) => any;
+  setAgentSession(db: unknown, conversationId: unknown, sessionId: unknown): boolean;
+  setConversationSoul(db: unknown, conversationId: unknown, soulId: unknown): boolean;
+  setRoundAgentSession(db: unknown, roundId: unknown, sessionId: unknown): boolean;
+  shouldAnnounceBoot(previousId: string | null, currentId: string | null): boolean;
+  soulByName(db: unknown, name: unknown): SoulRow | null;
+  soulForConversation(db: unknown, conversationId: unknown): SoulRow | null;
+  threadTsForConversation(db: unknown, threadId: unknown): string | null;
+  touchLoop(db: unknown, input?: { loopId?: unknown; round?: unknown; runId?: unknown; at?: number }): void;
+  upsertSoul(db: unknown, input: { name: string; content: string; createdBy?: unknown; at?: number }): SavedSoul;
+  validateLoopPrompt(input?: { id?: unknown; configDir?: unknown }): string | null;
+  workerEnvWithShim(configDir: string, env?: NodeJS.ProcessEnv): Record<string, string>;
+  writeCommandResult(file: string, result: unknown): void;
+  writeJobPromptFile(userPromptsDir: unknown, name: unknown, prompt: unknown): string;
 }
