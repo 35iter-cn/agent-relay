@@ -16,10 +16,6 @@ const forbidden: Record<string, string[]> = {
 };
 const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite"]);
 
-const allowedViolations = new Set([
-  "src/kernel/workers.ts::adapters",
-]);
-
 function walk(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -88,16 +84,14 @@ function scan(): Violation[] {
 
 test("layer boundaries: no new cross-layer imports", () => {
   const violations = scan();
-  const fresh = violations.filter((v) => !allowedViolations.has(v.key));
   assert.deepEqual(
-    fresh.map((v) => v.detail),
+    violations.map((v) => v.detail),
     [],
-    `new layer-boundary violations:\n${fresh.map((v) => v.detail).join("\n")}`,
+    `new layer-boundary violations:\n${violations.map((v) => v.detail).join("\n")}`,
   );
 });
 
 test("layer boundaries: kernel does not import adapters", () => {
   const violations = scan().filter((v) => v.key.endsWith("::adapters") && v.key.startsWith("src/kernel/"));
-  const fresh = violations.filter((v) => !allowedViolations.has(v.key));
-  assert.deepEqual(fresh.map((v) => v.detail), [], `kernel -> adapters violations:\n${fresh.map((v) => v.detail).join("\n")}`);
+  assert.deepEqual(violations.map((v) => v.detail), [], `kernel -> adapters violations:\n${violations.map((v) => v.detail).join("\n")}`);
 });

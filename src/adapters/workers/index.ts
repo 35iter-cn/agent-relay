@@ -5,8 +5,9 @@ import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode-server.ts";
 import { createGrokPool } from "./acp-pool.ts";
+import { isPoolableKind, workerKindFromBin } from "../../ports/worker.ts";
 
-export { expandAttachments, createGrokPool };
+export { expandAttachments, createGrokPool, isPoolableKind, workerKindFromBin };
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
 export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}) {
@@ -32,17 +33,4 @@ export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}) {
 export function createPoolFactory({ kind }: { kind?: string } = {}) {
   if (kind === "grok") return (opts: any) => createGrokPool(opts);
   throw new Error(`pool kind not registered: ${kind}`);
-}
-
-export function isPoolableKind(kind: unknown): boolean {
-  return kind === "grok";
-}
-
-export function workerKindFromBin(bin: unknown): string {
-  const name = String(bin ?? "").split(/[/\\]/).pop() ?? "";
-  if (name === "opencode" || name.startsWith("opencode")) return "opencode";
-  if (name === "omp" || name.startsWith("omp")) return "omp";
-  if (name === "grok" || name.startsWith("grok")) return "grok";
-  if (name === "claude" || name.startsWith("claude")) return "claude";
-  return "pi";
 }

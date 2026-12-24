@@ -18,6 +18,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
+import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/index.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -107,6 +108,8 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     adapter,
     config,
     deps: {
+      workerFactoryForKind: createWorkerFactory,
+      poolFactoryForKind: createPoolFactory,
       ...workerDeps,
       ...deps,
       db,

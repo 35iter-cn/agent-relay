@@ -1,4 +1,4 @@
-import { createPoolFactory, createWorkerFactory, isPoolableKind, workerKindFromBin } from "../adapters/workers/index.ts";
+import { isPoolableKind, workerKindFromBin } from "../ports/worker.ts";
 import { INTERACTION_REQUEST } from "../ports/worker.ts";
 import type { JobInboundInput } from "../ports/job.ts";
 import { createJob, isFinished } from "../domain/jobs/model.ts";
@@ -348,11 +348,13 @@ export function createWorkers(input: any) {
 
   function workerFactoryFor(kind: any) {
     if (deps.workerFactory) return deps.workerFactory;
-    return createWorkerFactory({ kind });
+    if (typeof deps.workerFactoryForKind === "function") return deps.workerFactoryForKind({ kind });
+    throw new Error(`worker factory not configured: ${kind}`);
   }
 
   function poolFactoryFor(kind: any) {
-    return createPoolFactory({ kind });
+    if (typeof deps.poolFactoryForKind === "function") return deps.poolFactoryForKind({ kind });
+    throw new Error(`pool factory not configured: ${kind}`);
   }
 
   function sweepPoolAge() {

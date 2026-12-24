@@ -4,6 +4,7 @@ import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { createCore } from "../kernel/core.ts";
 import { acquireInstanceLock } from "../kernel/instance-lock.ts";
 import { createPlatform } from "../adapters/platforms/slack.ts";
+import { createPoolFactory, createWorkerFactory } from "../adapters/workers/index.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
@@ -46,7 +47,11 @@ export async function serve(config: any, log: any, deps: any = {}) {
     });
   }
   const adapter = (deps.createPlatform ?? createPlatform)({ config, log });
-  core = (deps.createCore ?? createCore)({ adapter, config });
+  core = (deps.createCore ?? createCore)({
+    adapter,
+    config,
+    deps: { workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory },
+  });
   core.pruneLogs();
   every(() => core.pruneLogs(), 86_400_000).unref();
   const tick = () =>
