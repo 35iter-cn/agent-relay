@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore } from "../src/bootstrap/wire.ts";
+import { createCore } from "../src/wire.ts";
 import { DELIVERY_BACKOFF_MS } from "../src/application/shared/consts.ts";
 import { renderPrompt } from "../src/domain/shared/prompt.ts";
 import { pruneOldFiles } from "../src/infra/fs/retention.ts";

@@ -4,7 +4,7 @@ import { adapterSurface } from "./fixtures/adapter-surface.ts";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createCore } from "../src/bootstrap/wire.ts";
+import { createCore } from "../src/wire.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";

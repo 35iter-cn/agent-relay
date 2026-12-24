@@ -6,14 +6,13 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcRoot = join(repoRoot, "src");
-const layers = ["domain", "application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"];
+const layers = ["domain", "application", "adapters", "infra", "cli", "ports", "kernel"];
 
 const forbidden: Record<string, string[]> = {
-  domain: ["application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
-  application: ["adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
-  adapters: ["infra", "bootstrap", "cli", "ports", "kernel"],
-  infra: ["adapters", "bootstrap", "cli", "ports", "kernel"],
-  bootstrap: [],
+  domain: ["application", "adapters", "infra", "cli", "ports", "kernel"],
+  application: ["adapters", "infra", "cli", "ports", "kernel"],
+  adapters: ["infra", "cli", "ports", "kernel"],
+  infra: ["adapters", "cli", "ports", "kernel"],
 };
 const purityLayers = new Set(["domain", "application"]);
 
@@ -97,7 +96,7 @@ test("layer boundaries: no cross-layer imports beyond the dependency rule", () =
 });
 
 test("legacy layer directories are gone", () => {
-  for (const name of ["kernel", "ports", "cli"]) {
+  for (const name of ["kernel", "ports", "cli", "bootstrap"]) {
     assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);
   }
 });

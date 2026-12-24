@@ -11,7 +11,7 @@ import { getOpencodeServerManager, resetOpencodeServerManagers } from "../src/ad
 import { createOpencodeServerWorker } from "../src/adapters/workers/opencode-worker.ts";
 import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { isPoolableKind } from "../src/application/contracts/workers.ts";
-import { createCore } from "../src/bootstrap/wire.ts";
+import { createCore } from "../src/wire.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";

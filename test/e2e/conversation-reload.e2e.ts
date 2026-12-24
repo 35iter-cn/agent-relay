@@ -7,7 +7,7 @@ import { isoAt } from "../../src/domain/shared/time.ts";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const { createCore } = await import("../../src/bootstrap/wire.ts");
+const { createCore } = await import("../../src/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
@@ -124,7 +124,7 @@ const otherRow = () => db.query("SELECT agent_session_id, reset_pending FROM con
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/bootstrap/main.ts"), ...args], {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/main.ts"), ...args], {
       env: { ...process.env, AGENT_RELAY_CONFIG_DIR: configDir, AGENT_RELAY_CONVERSATION_ID: String(conversationId) },
     });
     let out = "";
