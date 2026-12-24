@@ -4,7 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "../logging/log.ts";
 import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
-import { PLATFORM } from "../../application/contracts/config.ts";
+import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
+export { groupChannel };
 import { BOT_ID_PATTERN } from "../../domain/loops/model.ts";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,6 @@ export const CONFIG_FILE = "config.json";
 export const PACKAGE_DIR = resolve(SRC_DIR, "..", "..", "..");
 export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 
-export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
 
 const TOP_KEYS = new Set(["bots", "groups"]);
@@ -115,17 +115,6 @@ export function normalizeConfig(raw: any, { defaultAgent = DEFAULT_WORKER_BIN }:
   }
 
   return { bots, groups, problems };
-}
-
-export function groupChannel(config: any, group: unknown) {
-  const groups = Array.isArray(config?.groups) ? config.groups : [];
-  const fallback = groups[0] ?? null;
-  const name = String(group ?? "").trim();
-  if (!name) return { channel: fallback?.channel ?? null, group: fallback?.name ?? null };
-  if (!GROUP_PATTERN.test(name)) return { refused: "bad-group" };
-  const hit = groups.find((entry: any) => entry.name === name);
-  if (hit) return { channel: hit.channel, group: hit.name };
-  return { channel: fallback?.channel ?? null, group: fallback?.name ?? null, unmapped: name };
 }
 
 export function readConfigFile(file: string) {
