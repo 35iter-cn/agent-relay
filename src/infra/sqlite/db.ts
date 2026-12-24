@@ -45,19 +45,28 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
     .filter((entry): entry is { name: string; number: number } => entry.number !== null)
     .sort((a, b) => a.number - b.number);
   let version = Number((db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0);
-  for (const file of files) {
-    if (file.number <= version) continue;
-    const sql = readFileSync(join(migrationsDir, file.name), "utf8");
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      db.exec(sql);
-      db.exec(`PRAGMA user_version = ${file.number}`);
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw new Error(`migration ${file.name} failed: ${error instanceof Error ? errorMessage(error) : String(error)}`);
+  const pending = files.filter((file) => file.number > version);
+  if (pending.length === 0) return version;
+  const foreignKeys = Number((db.query("PRAGMA foreign_keys").get() as { foreign_keys?: number } | null)?.foreign_keys ?? 0);
+  db.exec("PRAGMA foreign_keys = OFF");
+  try {
+    for (const file of pending) {
+      const sql = readFileSync(join(migrationsDir, file.name), "utf8");
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        db.exec(sql);
+        const violations = db.query("PRAGMA foreign_key_check").all().length;
+        if (violations > 0) throw new Error(`${violations} foreign key violation(s)`);
+        db.exec(`PRAGMA user_version = ${file.number}`);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw new Error(`migration ${file.name} failed: ${error instanceof Error ? errorMessage(error) : String(error)}`);
+      }
+      version = file.number;
     }
-    version = file.number;
+  } finally {
+    db.exec(`PRAGMA foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
   }
   return version;
 }

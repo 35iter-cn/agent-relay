@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { applyMigrations, openStateDb, schemaVersion, migrationNumber } from "../src/infra/sqlite/db.ts";
+import { applyMigrations, openStateDb, schemaVersion, migrationNumber, MIGRATIONS_DIR } from "../src/infra/sqlite/db.ts";
 
 const DAY = 86_400_000;
 
@@ -166,4 +166,41 @@ test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evict
   const kept = db.query("SELECT job_id FROM loop_rounds WHERE id = ?").get(round);
   assert.equal(kept?.job_id ?? null, null, "the loop job itself was evicted");
   assert.equal(db.query("SELECT count(*) c FROM loop_rounds WHERE id = ?").get(round).c, 1, "the round stays for the follow-up");
+});
+
+test("TC-DB39 rebuilding jobs in 005 keeps every child row and loop round link of a version-4 database", () => {
+  const root = mkdtempSync(join(tmpdir(), "relay-db-"));
+  const upTo4 = join(root, "migrations");
+  mkdirSync(upTo4);
+  for (const name of readdirSync(MIGRATIONS_DIR)) {
+    const number = migrationNumber(name);
+    if (number !== null && number <= 4) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo4, name));
+  }
+  const db = openStateDb(join(root, "relay-slack.db"), { migrationsDir: upTo4 });
+  assert.equal(schemaVersion(db), 4);
+  const now = Date.now();
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake-slack", "0 9 * * *", "armed", now);
+  const conv = conversation(db, thread(db));
+  const turn = job(db, { conversation_id: conv, status: "running" });
+  const loopJob = job(db, { kind: "loop", status: "done" });
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJob, "intake-slack", 1, now);
+  db.query("INSERT INTO job_runtime (job_id,instance_id) VALUES (?,?)").run(turn, "i-1");
+  db.query("INSERT INTO job_attachments (job_id,seq,path) VALUES (?,?,?)").run(turn, 0, "/tmp/a.png");
+  db.query("INSERT INTO job_parts (job_id,seq,message_id) VALUES (?,?,?)").run(turn, 0, "1796633842.000001");
+  db.query("INSERT INTO job_parts (job_id,seq,message_id) VALUES (?,?,?)").run(turn, 1, "1796633842.000002");
+  db.query("INSERT INTO job_receipts (job_id,seq) VALUES (?,?)").run(turn, 0);
+  db.query("INSERT INTO job_steers (job_id,seq,text) VALUES (?,?,?)").run(turn, 0, "steer");
+
+  assert.equal(applyMigrations(db), 5);
+
+  const count = (table) => db.query(`SELECT count(*) c FROM ${table}`).get().c;
+  assert.equal(count("job_runtime"), 1);
+  assert.equal(count("job_attachments"), 1);
+  assert.equal(count("job_parts"), 2);
+  assert.equal(count("job_receipts"), 1);
+  assert.equal(count("job_steers"), 1);
+  assert.equal(db.query("SELECT job_id FROM loop_rounds WHERE round = 1").get().job_id, loopJob);
+  assert.equal(db.query("SELECT key FROM jobs WHERE id = ?").get(turn).key, `slack-1796633842660939-pi`);
+  assert.equal(db.query("PRAGMA foreign_keys").get().foreign_keys, 1, "the connection keeps foreign keys on after migrating");
+  assert.equal(db.query("PRAGMA foreign_key_check").all().length, 0);
 });
