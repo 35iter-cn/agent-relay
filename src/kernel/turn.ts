@@ -20,14 +20,15 @@ const PROBE_TIMEOUT_MS = 2_000;
  */
 const NO_QUOTA_STOP = "rate_limit";
 
-export function createTurn(rt: any) {
+export function createTurn(input: any) {
+  const { acquireWorker, armStallTimer, clearProgress, clearSyntheticBuffer, clearTurnWaiting, deliver, deliverRound, deliverRoundMessage, disarmStallTimer, finishRound, identifierLine, interrupt, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, pruneSeen, rememberDeliveryCtx, roundStartedAt, roundTargetOf, scheduleIdleClose, scheduledBrief, scheduledFields, sendAnswerSegment, settleRoundDelivery, startProgress } = input;
   const {
     adapter, config, deps, now, instanceId, spawn, log, timings, db,
     notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
     sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
     mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
     botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
-  } = rt;
+  } = input;
 
   let backlogNotified = false;
 
@@ -83,7 +84,7 @@ export function createTurn(rt: any) {
     if (!db) return null;
     // schedule / wake are rounds that "continue the previous session": they do not carry a cold start, and should not
     // lose memory because of one reload (after #135 scheduled has no cold prompt). The mark stays on the session, landing on the next ordinary message.
-    if (rt.isScheduledLike(job) || kindOf(job) === "loop") return null;
+    if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversationIdForKey(db, job.key);
     if (conversationId == null) return null;
     // the set ones (identity swap / `conversation reload`) go first: that is a cold start the person explicitly asked for.
@@ -153,7 +154,7 @@ export function createTurn(rt: any) {
       if (job.loop.resume && !full) return prompts.turnMessage({ adapter, inbound });
       return prompts.loopRound({ ...base, loop: job.loop });
     }
-    if (rt.isScheduledLike(job)) return prompts.scheduled({ ...base, ...rt.scheduledFields(job), brief: rt.scheduledBrief(job), full });
+    if (isScheduledLike(job)) return prompts.scheduled({ ...base, ...scheduledFields(job), brief: scheduledBrief(job), full });
     if (job.noticeId) {
       const notice = notices.get(job.noticeId);
       if (notice) return prompts.noticeReply({ ...base, notice });
@@ -169,12 +170,12 @@ export function createTurn(rt: any) {
 
   function runTurn(job: any, entry: any): any {
     if (!job.loop && job.targetRoundId != null) {
-      const loop = rt.loopOfRound(job);
+      const loop = loopOfRound(job);
       if (loop) job.loop = { ...loop, resume: true };
     }
     const inbound = runtimeInbound(job);
     const full = !sessionBound(entry);
-    if (rt.isScheduledLike(job) || kindOf(job) === "loop") {
+    if (isScheduledLike(job) || kindOf(job) === "loop") {
       const built = buildPrompt(job, entry, full);
       const render = (prompt: string) => {
         if (kindOf(job) === "loop" && !String(prompt ?? "").trim()) {
@@ -183,7 +184,7 @@ export function createTurn(rt: any) {
           job.error = "empty-prompt";
           job.loopRoundStatus = "failed";
           job.updatedAt = isoNow();
-          return rt.finishRound(job);
+          return finishRound(job);
         }
         return spawnWorker(job, entry, inbound, prompt, false);
       };
@@ -268,7 +269,7 @@ export function createTurn(rt: any) {
     inbound: any,
     { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, delivered = false, handled = false }: { code?: string | null; raw?: string | null; text?: string | null; status: string; started: number; mode?: string; exit?: number; killed?: boolean; delivered?: boolean; handled?: boolean },
   ): Promise<void> {
-    rt.disarmStallTimer(inbound.key);
+    disarmStallTimer(inbound.key);
     mapDelete(children, inbound.key);
     notes.delete(job.id);
     // A turn that was stopped on purpose still settles: its unfinished text must not be
@@ -296,7 +297,7 @@ export function createTurn(rt: any) {
     });
     // A pi extension command answers through its own output; the round is simply done.
     if (handled) {
-      await rt.clearProgress(job);
+      await clearProgress(job);
       job.answer = null;
       job.status = "done";
       job.lease = null;
@@ -308,7 +309,7 @@ export function createTurn(rt: any) {
     // A terminated loop round has no result to deliver: it becomes one E5002 in the
     // system group, and the loop channel stays empty for that round.
     if (kindOf(job) === "loop" && code) {
-      await rt.clearProgress(job);
+      await clearProgress(job);
       job.answer = null;
       job.raw = record || job.raw || null;
       job.code = code;
@@ -321,7 +322,7 @@ export function createTurn(rt: any) {
         const at = now();
         await notices.emit({
           head: messageText(code, at),
-          text: rt.identifierLine(job),
+          text: identifierLine(job),
           group: SYSTEM_GROUP,
           botId: botIdOfJob(job),
           at,
@@ -330,7 +331,7 @@ export function createTurn(rt: any) {
         log("warn", "round-terminated-notice", String(error?.message ?? error));
       }
       runtimeInbounds.delete(job.id);
-      await rt.finishRound(job);
+      await finishRound(job);
       return;
     }
     job.answer = code ? replyText(code, now()) : text;
@@ -343,11 +344,11 @@ export function createTurn(rt: any) {
       job.loopOutput = text;
       job.loopRoundStatus = status;
     }
-    if (rt.roundTargetOf(job)) await rt.settleRoundDelivery(job, delivered);
-    else if (isConversationCategory(job)) await rt.deliver(job);
-    else await rt.deliverRound(job);
+    if (roundTargetOf(job)) await settleRoundDelivery(job, delivered);
+    else if (isConversationCategory(job)) await deliver(job);
+    else await deliverRound(job);
     await dropReceipts(job);
-    if (kindOf(job) === "loop") await rt.finishRound(job);
+    if (kindOf(job) === "loop") await finishRound(job);
     runtimeInbounds.delete(job.id);
   }
 
@@ -357,10 +358,10 @@ export function createTurn(rt: any) {
     return (async () => {
       let worker;
       try {
-        worker = await rt.acquireWorker(key, entry.session, job.chain, inbound, job);
+        worker = await acquireWorker(key, entry.session, job.chain, inbound, job);
       } catch (error: any) {
         log("error", "rpc-handshake", String(error?.message ?? error));
-        rt.scheduleIdleClose(key);
+        scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
           code: "E2001",
           raw: String(error?.message ?? error),
@@ -370,7 +371,7 @@ export function createTurn(rt: any) {
         });
       }
       const run: { text: string; stopReason: string | null; segments: any[]; undelivered: any[]; sending: Promise<void>; index: number } = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
-      const roundState = { loop: rt.roundTargetOf(job), posted: false, sent: false, messageId: null as string | null, channel: null as string | null };
+      const roundState = { loop: roundTargetOf(job), posted: false, sent: false, messageId: null as string | null, channel: null as string | null };
       if (roundState.loop) {
         const recorded = convs.get(key);
         roundState.posted = Boolean(recorded?.messageId);
@@ -380,11 +381,11 @@ export function createTurn(rt: any) {
       const deliverSegments = isConversationCategory(job) && !roundState.loop;
       let settle: ((value: any) => void) | undefined;
       let settled = new Promise<any>((resolve) => (settle = resolve));
-      rt.clearSyntheticBuffer(key);
-      rt.rememberDeliveryCtx(key, inbound);
+      clearSyntheticBuffer(key);
+      rememberDeliveryCtx(key, inbound);
       const onJobEvent = (record: any) => {
         if (record.type === "agent_settled") {
-          rt.clearTurnWaiting(job);
+          clearTurnWaiting(job);
           // The turn's shape at the moment it settled: how much of the answer the
           // harness actually put on the wire, and which path ended it. Without this
           // a silent round leaves nothing behind to tell "no frames" from "frames lost".
@@ -403,11 +404,11 @@ export function createTurn(rt: any) {
           return;
         }
         if (record.type === "turn_waiting") {
-          rt.markTurnWaiting(job);
+          markTurnWaiting(job);
           return;
         }
         if (record.type === "turn_start") {
-          void rt.markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+          void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
           return;
         }
         if (record.type === INTERACTION_REQUEST) {
@@ -415,7 +416,7 @@ export function createTurn(rt: any) {
           return;
         }
         if (record.type === "tool_execution_start") {
-          if (job.waitingFirstFrame) void rt.markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+          if (job.waitingFirstFrame) void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
           job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: headOfArgs(record.args), tools: [] } };
           return;
         }
@@ -430,7 +431,7 @@ export function createTurn(rt: any) {
         }
         if (record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
           if (job.waitingFirstFrame && (record.type === "message_start" || record.type === "message_update")) {
-            void rt.markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+            void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
           } else {
             job.activity = { at: now(), open: job.activity?.open ?? null };
           }
@@ -447,10 +448,10 @@ export function createTurn(rt: any) {
             const segment = { index: run.index, text, stopReason: reason };
             run.segments.push(segment);
             appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
-            run.sending = run.sending.then(() => rt.sendAnswerSegment(job, segment, run));
+            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
             return;
           }
-          if (!rt.isAnswerSegment(reason, text)) {
+          if (!isAnswerSegment(reason, text)) {
             if (reason) {
               run.text = text;
               run.stopReason = reason;
@@ -465,11 +466,11 @@ export function createTurn(rt: any) {
           appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
           if (reason === "length") appendLog({ event: "answer-truncated", job: job.id, key: job.key, index: segment.index });
           if (deliverSegments) {
-            run.sending = run.sending.then(() => rt.sendAnswerSegment(job, segment, run));
+            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
             return;
           }
           if (roundState.loop) {
-            run.sending = run.sending.then(() => rt.deliverRoundMessage(job, segment, run, roundState));
+            run.sending = run.sending.then(() => deliverRoundMessage(job, segment, run, roundState));
           }
         }
       };
@@ -486,11 +487,11 @@ export function createTurn(rt: any) {
       };
       job.startedAt = started;
       job.updatedAt = isoNow();
-      rt.armStallTimer(job, key);
+      armStallTimer(job, key);
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
       // get it here. Do not set waitingFirstFrame here — only turn_waiting does.
-      if (!progressPromises.has(job.id)) rt.startProgress(job);
+      if (!progressPromises.has(job.id)) startProgress(job);
 
       let disposition = "started";
       try {
@@ -499,7 +500,7 @@ export function createTurn(rt: any) {
         if (isBusyError(error)) return deferJob(job);
         sessionJobHandlers.delete(key);
         offExit();
-        rt.scheduleIdleClose(key);
+        scheduleIdleClose(key);
         const note = takeNote(job);
         if (note) return applyWorkerResult(job, entry, inbound, { code: note, status: "cancelled", started, mode: "rpc" });
         return applyWorkerResult(job, entry, inbound, {
@@ -578,7 +579,7 @@ export function createTurn(rt: any) {
       // Drop the job handler but keep the durable session delivery listener for auto-wake.
       sessionJobHandlers.delete(key);
       offExit();
-      rt.scheduleIdleClose(key);
+      scheduleIdleClose(key);
       const note = takeNote(job);
       await drainUnconsumedSteers(job, worker);
       // Why the harness stopped lives on the settled record, not always on a frame: a
@@ -740,7 +741,7 @@ export function createTurn(rt: any) {
       })
       .finally(async () => {
         running.delete(job.id);
-        job.elapsedMs = now() - rt.roundStartedAt(job);
+        job.elapsedMs = now() - roundStartedAt(job);
         if (entry?.activeJob === job.id) entry.activeJob = null;
         await dropReceipts(job);
         job.updatedAt = isoNow();
@@ -841,7 +842,7 @@ export function createTurn(rt: any) {
       seen.delete(keyed.dedupeId);
       return "backlog";
     }
-    rt.startProgress(job);
+    startProgress(job);
     drainInbox();
     return "accepted";
   }
@@ -923,7 +924,7 @@ export function createTurn(rt: any) {
     // its final message_end and agent_settled, and the stale result must find a
     // finished job, not a live one.
     // No "reply to continue" notice: the message that caused the stop is already here.
-    await rt.interrupt(active, { notice: false });
+    await interrupt(active, { notice: false });
     try {
       await worker.abort?.();
     } catch (error: any) {
@@ -998,7 +999,7 @@ export function createTurn(rt: any) {
     if (probed.kind === "busy") {
       job.waitFor = "settled";
     }
-    rt.startProgress(job);
+    startProgress(job);
     drainInbox();
     return "accepted";
   }
@@ -1012,7 +1013,7 @@ export function createTurn(rt: any) {
       if (!entry.rootText) entry.rootText = job.inbound.rootText;
       if (notice) entry.noticeId = notice.id;
     }
-    rt.pruneSeen();
+    pruneSeen();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });
     return job;
   }

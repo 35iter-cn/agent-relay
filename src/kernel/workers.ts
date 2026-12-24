@@ -7,13 +7,14 @@ import { rememberConversation, setAgentSession, setRoundAgentSession } from "../
 import { NARRATION_MIN_CHARS } from "../infra/shared/limits.ts";
 import { ensureRelayShim, pathWith } from "../infra/shared/relay-bin.ts";
 
-export function createWorkers(rt: any) {
+export function createWorkers(input: any) {
+  const { drainInbox, isAnswerSegment, keyIsBusy, probe, releaseWaiter, sendAnswerSegment } = input;
   const {
     adapter, config, deps, now, spawn, log, timings, db,
     workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
     syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
     workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
-  } = rt;
+  } = input;
 
   function clearIdleTimer(key: any, job: any = null) {
     const timer = mapGet(idleTimers, key, job);
@@ -44,7 +45,7 @@ export function createWorkers(rt: any) {
         }
         return;
       }
-      if (record?.type === "agent_settled" && rt.releaseWaiter(key)) setTimeout(rt.drainInbox, 0);
+      if (record?.type === "agent_settled" && releaseWaiter(key)) setTimeout(drainInbox, 0);
       const handler = sessionJobHandlers.get(key);
       if (handler) {
         handler(record);
@@ -112,7 +113,7 @@ export function createWorkers(rt: any) {
   function openSyntheticJob(key: any) {
     const existing = syntheticJobFor(key);
     if (existing) return existing;
-    if (rt.keyIsBusy(key)) return null;
+    if (keyIsBusy(key)) return null;
     const inbound = deliveryInboundFor(key);
     const worker = mapGet(workers, key);
     const created = jobs.build(inbound, isoNow, {
@@ -163,7 +164,7 @@ export function createWorkers(rt: any) {
             appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
           }
           run.index += 1;
-          await rt.sendAnswerSegment(job, { index: run.index, text, stopReason: "stop" }, run);
+          await sendAnswerSegment(job, { index: run.index, text, stopReason: "stop" }, run);
         }
         if (run.undelivered.length) {
           job.answer = run.undelivered.join("\n\n");
@@ -186,7 +187,7 @@ export function createWorkers(rt: any) {
       job.elapsedMs = now() - (job.startedAt ?? now());
       appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       scheduleIdleClose(key);
-      rt.drainInbox();
+      drainInbox();
     }
   }
 
@@ -260,7 +261,7 @@ export function createWorkers(rt: any) {
     if (type === "message_end" && record.message?.role === "assistant") {
       const reason = record.message?.stopReason ?? null;
       const body = assistantTextOf(record);
-      if (!rt.isAnswerSegment(reason, body)) {
+      if (!isAnswerSegment(reason, body)) {
         // A tool boundary ends a message but not the turn. Substantial narration posts now
         // as its own message; short narration is dropped.
         if (reason === "toolUse") {
@@ -278,7 +279,7 @@ export function createWorkers(rt: any) {
           run.index += 1;
           const segment = { index: run.index, text: body, stopReason: reason };
           appendLog({ event: "answer-segment", job: job.id, key, index: segment.index, chars: body.length, stopReason: reason });
-          run.sending = run.sending.then(() => rt.sendAnswerSegment(job, segment, run));
+          run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
           armSyntheticSettle(key);
         }
         return;
@@ -312,9 +313,9 @@ export function createWorkers(rt: any) {
     clearIdleTimer(key);
     const timer = setTimeout(async () => {
       mapDelete(idleTimers, key);
-      const probed = await rt.probe(key).catch(() => ({ kind: "stale" }));
+      const probed = await probe(key).catch(() => ({ kind: "stale" }));
       if (probed.kind === "busy") return scheduleIdleClose(key);
-      if (rt.keyIsBusy(key)) return scheduleIdleClose(key);
+      if (keyIsBusy(key)) return scheduleIdleClose(key);
       const worker = mapGet(workers, key);
       if (!worker) return;
       mapDelete(workers, key);

@@ -21,11 +21,11 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 const QUIET_WORD = "NOOP";
 const QUIET_DECORATION = /[`*_~]/g;
 
-export function createDelivery(rt: any) {
+export function createDelivery(deps: any) {
   const {
     adapter, notices, log, appendLog, isoNow, now, latestJobFor,
     lastDeliveredText, deliveryBackoff, botIdOfJob, clearProgress, keyIsBusy, db, jobs, convs, noticeRepo,
-  } = rt;
+  } = deps;
 
   async function replyToJob(job: any, text: any) {
     if (!job) return false;

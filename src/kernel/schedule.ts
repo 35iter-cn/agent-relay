@@ -20,8 +20,9 @@ const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-export function createSchedule(rt: any) {
-  const { db, adapter, notices, log, appendLog, isoNow, now, config, running, sessionBound, botIdOfJob, loopHistoryDir, jobs, convs, loops, seen, meta, noticeRepo } = rt;
+export function createSchedule(deps: any) {
+  const { acceptJob, drainInbox, keyIsBusy, steerIntoRunning } = deps;
+  const { db, adapter, notices, log, appendLog, isoNow, now, config, running, sessionBound, botIdOfJob, loopHistoryDir, jobs, convs, loops, seen, meta, noticeRepo } = deps;
 
   function migrateScheduledPrompts() {
     let moved = 0;
@@ -177,7 +178,7 @@ export function createSchedule(rt: any) {
     // A --join wake goes into the turn that is already running on the key it was
     // scheduled from; only a wake that finds nothing running resolves its target.
     if (job.kind === "wake") {
-      const steered = await rt.steerIntoRunning({ ...job.inbound, key: job.key, kind: "wake" }, "wake");
+      const steered = await steerIntoRunning({ ...job.inbound, key: job.key, kind: "wake" }, "wake");
       if (steered) {
         job.status = "done";
         job.answer = null;
@@ -200,7 +201,7 @@ export function createSchedule(rt: any) {
         replyTo: target.thread,
       };
     }
-    if (rt.keyIsBusy(job.key, job)) {
+    if (keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
         job.waitLoggedAt = isoNow();
         appendLog({ event: "job-waiting-key", job: job.id, key: job.key, lateMs: now() - Date.parse(job.dueAt ?? "") });
@@ -261,7 +262,7 @@ export function createSchedule(rt: any) {
     // A --join wake that fires now goes straight into the turn already running on this
     // key; nothing is created when it lands.
     if (at <= now() && join) {
-      const steered = await rt.steerIntoRunning({ ...inbound, key, kind: "wake" }, "wake");
+      const steered = await steerIntoRunning({ ...inbound, key, kind: "wake" }, "wake");
       if (steered) return steered;
     }
     const created = jobs.build(inbound, isoNow, {
@@ -280,7 +281,7 @@ export function createSchedule(rt: any) {
     appendLog({ event: "job-scheduled", job: job.id, key, due: job.dueAt, chain: job.chain });
     if (at <= now()) {
       await fireDueJob(job);
-      rt.drainInbox();
+      drainInbox();
     }
     return { job: job.id };
   }
@@ -322,7 +323,7 @@ export function createSchedule(rt: any) {
       const outcome = await fireDueJob(job);
       if (outcome !== "waiting") touched += 1;
     }
-    rt.drainInbox();
+    drainInbox();
     return touched;
   }
 
@@ -392,7 +393,7 @@ export function createSchedule(rt: any) {
     const source = resolveLoopPrompt(promptFile);
     const ownerBot = loopBotId(loop);
     ensureLoop(db, loop, at);
-    const job = rt.acceptJob({
+    const job = acceptJob({
       key: runId,
       session: adapter.sessionFor(runId, ownerBot),
       dedupeId: runId,
@@ -438,7 +439,7 @@ export function createSchedule(rt: any) {
       await finishRound(job);
       return job;
     }
-    rt.drainInbox();
+    drainInbox();
     return job;
   }
 

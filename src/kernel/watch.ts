@@ -8,8 +8,9 @@ import { SYSTEM_GROUP } from "./consts.ts";
 const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
 
-export function createWatch(rt: any) {
-  const { convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = rt;
+export function createWatch(deps: any) {
+  const { terminate } = deps;
+  const { convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
 
   function sessionFileFor(key: any) {
     const file = convs.get(key)?.harnessSessionFile ?? null;
@@ -139,7 +140,7 @@ export function createWatch(rt: any) {
     job.parkedRoundMinutes = billedMinutes;
     job.cutoffAt = isoAt(lastAt);
     appendLog({ event: "loop-parked", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, minutes: billedMinutes });
-    await rt.terminate(job.key, "E5002", job);
+    await terminate(job.key, "E5002", job);
     return "parked";
   }
 
@@ -185,7 +186,7 @@ export function createWatch(rt: any) {
     job.autoTerminated = isoNow();
     job.cutoffAt = isoAt(now());
     appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
-    await rt.terminate(job.key, "E5001", job);
+    await terminate(job.key, "E5001", job);
     return "terminated";
   }
 

@@ -4,8 +4,8 @@ import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../infra/shared/limits
 import { isoAt } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
-export function createRestart(rt: any) {
-  const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = rt;
+export function createRestart(deps: any) {
+  const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = deps;
 
   function busyCounts() {
     let running = 0;

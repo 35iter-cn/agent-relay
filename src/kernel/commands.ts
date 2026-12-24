@@ -21,8 +21,9 @@ import { isoAt } from "../domain/shared/time.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
-export function createCommands(rt: any) {
-  const { config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = rt;
+export function createCommands(deps: any) {
+  const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
+  const { config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
 
   async function drainCommands() {
     let names = [];
@@ -69,7 +70,7 @@ export function createCommands(rt: any) {
             });
           }
         } else if (command.op === "schedule") {
-          const outcome = await rt.scheduleJob(command);
+          const outcome = await scheduleJob(command);
           appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "loop-list") {
@@ -83,29 +84,29 @@ export function createCommands(rt: any) {
             .map((job: any) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
           result = { ok: true, rows };
         } else if (command.op === "cancel-schedule") {
-          const outcome = rt.cancelScheduled(command);
+          const outcome = cancelScheduled(command);
           appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "cancel-job") {
-          const outcome = await rt.cancelJob(command);
+          const outcome = await cancelJob(command);
           appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "restart-job") {
-          const outcome = await rt.restartJob(command);
+          const outcome = await restartJob(command);
           appendLog({ event: "command-restart-job", ...outcome, job: String(command.job ?? "") });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "restart") {
-          const outcome = rt.requestRestart(command);
+          const outcome = requestRestart(command);
           result = { ok: true, ...outcome };
         } else if (command.op === "restart-cancel") {
-          const outcome = rt.cancelRestart(command);
+          const outcome = cancelRestart(command);
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (command.op === "restart-status") {
           result = { ok: true, restart: restartRepo.get() };
         } else if (command.op === "stop") {
           result = { ok: true };
         } else if (command.op === "redeliver") {
-          const outcome = await rt.redeliver(command);
+          const outcome = await redeliver(command);
           appendLog({ event: "command-redeliver", ...outcome });
           result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
         } else if (String(command.op ?? "").startsWith("soul-")) {
@@ -269,7 +270,7 @@ export function createCommands(rt: any) {
     const loops = Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop]));
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {
-      const table = rt.adapter.bots;
+      const table = adapter.bots;
       return table && typeof table === "object" && Object.keys(table).length ? table : null;
     })();
     const botProblem = (botId: any) => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
@@ -302,15 +303,15 @@ export function createCommands(rt: any) {
       const loop = loops[command.id];
       if (!loop) return { op, refused: "not-found" };
       if (loop.state === "deleted") return { op, refused: "deleted" };
-      if (rt.openRoundJob(loop)) return { op, refused: "busy" };
-      const job = await rt.runLoopRound(loop, { trigger: "manual" });
+      if (openRoundJob(loop)) return { op, refused: "busy" };
+      const job = await runLoopRound(loop, { trigger: "manual" });
       return { op, id: loop.id, job: job.id };
     }
     const loop = loops[command.id];
     if (!loop) return { op, refused: "not-found" };
     if (op === "loop-delete") {
-      if (rt.loopBusy(loop.id)) return { op, refused: "busy" };
-      rt.purgeLoopEverywhere(loop.id);
+      if (loopBusy(loop.id)) return { op, refused: "busy" };
+      purgeLoopEverywhere(loop.id);
       return { op, id: loop.id, deleted: true };
     }
     if (op === "loop-state") {
