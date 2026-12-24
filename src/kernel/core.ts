@@ -32,6 +32,7 @@ import { nextAction } from "../domain/jobs/next-action.ts";
 import { createStateStore } from "../infra/state/store.ts";
 import { openStateDb } from "../infra/state/db.ts";
 import { rememberConversation, saveJob } from "../infra/state/write.ts";
+import { saveNotice } from "../infra/state/write.ts";
 import { addressKey, addressOfJob } from "../infra/state/address.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/queries.ts";
 import { messageText } from "../domain/replies.ts";
@@ -146,7 +147,8 @@ export function createCore({ adapter, config, deps = {} }: any) {
   const flush = () => {
     store.flush?.();
   };
-  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log, db });
+  const noticeRowStore = db ? { insert: (notice: any, sentAtMs: any) => saveNotice(db, notice, sentAtMs) } : null;
+  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log, db: noticeRowStore });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
   const children = new Map();
   const stallTimers = new Map();

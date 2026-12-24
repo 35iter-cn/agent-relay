@@ -37,8 +37,9 @@ export interface NoticesState {
   meta?: { noticeSeq?: number };
 }
 
-export interface NoticeDbWriter {
-  query(sql: string): { run(...params: unknown[]): unknown };
+/** The row store this notice must reach before the flush makes it survive; null in tests. */
+export interface NoticeRowStore {
+  insert: (notice: Notice, sentAtMs: number) => void;
 }
 
 export interface NoticeServiceDeps {
@@ -48,7 +49,7 @@ export interface NoticeServiceDeps {
   adapter: PlatformAdapter;
   now?: () => number;
   log?: Log;
-  db?: NoticeDbWriter | null;
+  db?: NoticeRowStore | null;
 }
 
 export interface NoticeService {
@@ -61,10 +62,6 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
   const notices = (state.notices ??= {});
   const meta = (state.meta ??= {});
 
-  function post(text: string, { channel = null, group = "", botId = null, thread = null }: { channel?: string | null; group?: string; botId?: string | null; thread?: string | null } = {}) {
-    return adapter.postNotice(text, { ...(channel ? { channel } : {}), group, thread, ...(botId ? { botId } : {}) });
-  }
-
   async function emit({ head = "", text = "", prompt = "", channel = null, group = "", botId = null, thread = null, at = null }: NoticeEmitInput = {}) {
     const body = String(text ?? "").trim();
     if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
@@ -76,7 +73,7 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     // The relay is about to put something on the platform that only this state can
     // explain later; whatever the state decided before that is written first.
     flush();
-    const sent = await post(shown, { channel, group, botId: owner, thread });
+    const sent = await adapter.postNotice(shown, { ...(channel ? { channel } : {}), group, thread, ...(owner ? { botId: owner } : {}) });
     const seq = Number(meta.noticeSeq ?? 0) + 1;
     meta.noticeSeq = seq;
     const code = headCode(head);
@@ -91,11 +88,7 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
       prompt: kept.prompt,
     };
     notices[notice.id] = notice;
-    if (db) {
-      const rowNum = Number(String(notice.id).replace(/^ntc-/, ""));
-      db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
-        .run(rowNum, String(notice.messageId ?? ""), Date.parse(String(notice.sentAt ?? "")) || now(), owner, code || null, notice.text ?? null, notice.prompt ?? null);
-    }
+    db?.insert(notice, sentAtMs);
     save();
     // The message is already in the channel. If this record were still only in memory
     // when the process died, the notice would come back with a reused id and a match

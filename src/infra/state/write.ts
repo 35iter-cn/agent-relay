@@ -33,6 +33,27 @@ export function ensureConversation(db: any, { threadId, botId, at = Date.now() }
   );
 }
 
+import type { Notice } from "../../ports/notice.ts";
+
+/**
+ * The notice record, written before the flush that makes it survive: the platform
+ * message is already out when the relay stores it, so a crash between the two must
+ * leave a row, not a reused id.
+ */
+export function saveNotice(db: any, notice: Notice, sentAt: number): void {
+  const rowNum = Number(String(notice.id).replace(/^ntc-/, ""));
+  db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
+    .run(
+      rowNum,
+      String(notice.messageId ?? ""),
+      Date.parse(String(notice.sentAt ?? "")) || sentAt,
+      notice.botId ?? null,
+      notice.code ?? null,
+      notice.text ?? null,
+      notice.prompt ?? null,
+    );
+}
+
 /** The session handle reported by the harness; changes only this row, never other conversations. */
 export function setAgentSession(db: any, conversationId: any, sessionId: any): boolean {
   const id = Number(conversationId);
