@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/infra/state/address.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { addressBusy, conversationBusy, roundBusy } from "../src/infra/state/queries.ts";
-import { loadState } from "../src/infra/state/load.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
 
 const now = Date.now();
 
@@ -75,7 +75,7 @@ test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () =
   assert.equal(roundBusy(db, roundId), false);
 });
 
-test("TC-ADDR4 loadState projects conversationId and targetRoundId onto jobs", () => {
+test("TC-ADDR4 repositories project conversationId and targetRoundId onto jobs", () => {
   const db = openStateDb(":memory:");
   db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
     .run("1796633842.660939", "C0", "user", "hi", now, now);
@@ -99,13 +99,13 @@ test("TC-ADDR4 loadState projects conversationId and targetRoundId onto jobs", (
   ).run(roundId, now, now, "d-follow");
   const followId = db.query("SELECT last_insert_rowid() AS id").get().id;
 
-  const state = loadState(db);
-  assert.equal(state.jobs[`job-${convJobId}`].conversationId, 1);
-  assert.equal(state.jobs[`job-${convJobId}`].targetRoundId, null);
-  assert.equal(state.jobs[`job-${convJobId}`].key, "slack-1796633842660939-pi");
-  assert.equal(state.jobs[`job-${followId}`].targetRoundId, roundId);
-  assert.equal(state.jobs[`job-${followId}`].conversationId, null);
-  assert.equal(state.jobs[`job-${followId}`].key, "intake-r2");
+  const repos = createRepositories(db);
+  assert.equal(repos.jobs.get(convJobId).conversationId, 1);
+  assert.equal(repos.jobs.get(convJobId).targetRoundId, null);
+  assert.equal(repos.jobs.get(convJobId).key, "slack-1796633842660939-pi");
+  assert.equal(repos.jobs.get(followId).targetRoundId, roundId);
+  assert.equal(repos.jobs.get(followId).conversationId, null);
+  assert.equal(repos.jobs.get(followId).key, "intake-r2");
 });
 
 test("TC-ADDR5 the row asking about its own address is not busy on itself", () => {

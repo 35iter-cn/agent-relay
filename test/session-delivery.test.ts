@@ -7,10 +7,9 @@ import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/kernel/core.ts";
 import { MAX_WORKERS } from "../src/infra/shared/limits.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
@@ -101,8 +100,6 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
-    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const db = openStateDb(":memory:");

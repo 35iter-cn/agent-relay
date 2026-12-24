@@ -52,7 +52,6 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: () => join(configDir, "relay-fake.json"),
   stateDb: () => join(configDir, "relay-e2e.db"),
   // The real CLI's createConfig computes this path: change it and it won't reach the same daemon.
   commandDir: () => join(configDir, "relay-slack.cmd"),

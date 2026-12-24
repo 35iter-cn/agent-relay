@@ -171,7 +171,6 @@ export function createCommands(rt: any) {
    */
   function applySoulCommand(command: any) {
     const op = String(command.op ?? "");
-    if (!db) return { op, refused: "no-state" };
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
     if (op === "soul-set") {
@@ -239,7 +238,6 @@ export function createCommands(rt: any) {
    */
   function applyConversationCommand(command: any) {
     const op = String(command.op ?? "");
-    if (!db) return { op, refused: "no-state" };
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
     const row = conversationById(db, caller.conversationId);

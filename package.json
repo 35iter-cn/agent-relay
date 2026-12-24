@@ -13,8 +13,7 @@
     "test": "bun test --parallel",
     "typecheck": "tsc --noEmit",
     "start": "bun src/cli/index.ts serve",
-    "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}",
-    "bench:state": "bun scripts/bench-state-save.mjs"
+    "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
   },
   "license": "MIT",
   "dependencies": {

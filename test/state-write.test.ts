@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { loadState } from "../src/infra/state/load.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
 import { conversationFor } from "../src/infra/state/queries.ts";
 import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/infra/state/write.ts";
 
@@ -227,9 +227,7 @@ test("TC-DB38 saveJob persists inbound attachments and load reads them back", ()
   assert.equal(rows[1].kind, "file");
   assert.equal(rows[1].name, "b.pdf");
 
-  // Read back: restart rebuilds the job, attachments remain. mime isn't stored; kind and path are enough to rebuild.
-  const state = loadState(db);
-  const restored = state.jobs["job-37"];
+  const restored = createRepositories(db).jobs.get("job-37");
   assert.deepEqual(restored.inbound.attachments.map((a) => ({ kind: a.kind, path: a.path, name: a.name })), [
     { kind: "image", path: "/tmp/uploads/a.png", name: "a.png" },
     { kind: "file", path: "/tmp/uploads/b.pdf", name: "b.pdf" },

@@ -15,7 +15,6 @@ function makeConfig() {
     configDir,
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
-    stateFile: () => join(configDir, "relay-fake.json"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }

@@ -223,7 +223,6 @@ function makeConfig(overrides = {}) {
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
     userPromptsDir: join(configDir, "prompts"),
-    stateFile: () => join(configDir, "relay-fake.json"),
     stateDb: () => join(configDir, "relay-slack.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
     bots: { pi: { name: "pi", botToken: "x", botUser: "UPI", agent: "pi" } },
@@ -614,29 +613,22 @@ function coreStub(calls, overrides = {}) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-test("TC-SV1 serve refuses to start when the database is missing but the JSON snapshot is there", async () => {
+test("TC-SV1 serve starts on a missing database and ignores a leftover JSON snapshot", async () => {
   const config = makeConfig();
-  writeFileSync(config.stateFile(), JSON.stringify({ convs: {} }));
+  mkdirSync(config.configDir, { recursive: true });
+  writeFileSync(join(config.configDir, "relay-slack.json"), JSON.stringify({ convs: {} }));
   const exits = [];
   const started = [];
-  const stderr = process.stderr.write;
-  const err = [];
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  try {
-    await serve(config, () => {}, {
-      exit: (code) => exits.push(code),
-      on: () => {},
-      setInterval: () => ({ unref() {} }),
-      acquireLock: () => ({ release() {} }),
-      createPlatform: () => ({ start: async () => started.push("start") }),
-      createCore: () => coreStub([]),
-    });
-  } finally {
-    process.stderr.write = stderr;
-  }
-  assert.deepEqual(exits, [1]);
-  assert.deepEqual(started, [], "a daemon that would start on an empty database never starts");
-  assert.match(err.join(""), /state database missing: .*relay-slack\.db\nrun: bun .*migrate-state-sqlite\.mjs/);
+  await serve(config, () => {}, {
+    exit: (code) => exits.push(code),
+    on: () => {},
+    setInterval: () => ({ unref() {} }),
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async () => started.push("start") }),
+    createCore: () => coreStub([]),
+  });
+  assert.deepEqual(exits, []);
+  assert.deepEqual(started, ["start"], "a missing database is a fresh database, never a refusal");
 });
 
 test("TC-SV2 serve refuses a second instance instead of racing it", async () => {
@@ -954,11 +946,8 @@ test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache 
   assert.equal(posted[0].channel, "C0CACHE");
 });
 
-test("TC-GATE1 no read command touches the state document — the daemon is the only source", async () => {
-  // The config here has no `stateFile()` at all: any handler that still reads the
-  // document throws a TypeError instead of quietly printing a frozen answer.
+test("TC-GATE1 no read command touches a state document — the daemon is the only source", async () => {
   const config = makeConfig();
-  delete config.stateFile;
   const daemon = (result) => async () => ({ delivered: true, result: { ok: true, ...result } });
   const job = await invoke(handleJobCommand, ["list"], config, { sendCommand: daemon({ rows: ["running\tjob-1\tth-1\t-\t-\tdemo"] }) });
   assert.equal(job.code, 0);

@@ -14,7 +14,6 @@ function makeConfig() {
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
-    stateFile: () => join(configDir, "relay-fake.json"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }
@@ -138,11 +137,8 @@ test("TC-JH4 the job page and the dispatch table hold the same verbs", () => {
   for (const verb of helpVerbs) assert.ok(page.includes(`job ${verb}`), `${verb} is on the page`);
 });
 
-function stateWith(jobs) {
-  const config = makeConfig();
-  mkdirSync(config.configDir, { recursive: true });
-  writeFileSync(config.stateFile(), JSON.stringify({ jobs }));
-  return config;
+function stateWith(_jobs) {
+  return makeConfig();
 }
 
 test("TC-RD3 redeliver passes the target through and reports what the daemon did", async () => {

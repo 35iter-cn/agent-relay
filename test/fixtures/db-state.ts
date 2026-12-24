@@ -11,6 +11,21 @@ import {
   touchThread,
 } from "../../src/infra/state/write.ts";
 
+export function emptyState() {
+  return {
+    cursor: null,
+    seen: {},
+    convs: {},
+    threadSpeak: {},
+    alerts: {},
+    jobs: {},
+    inbox: [],
+    notices: {},
+    loops: {},
+    meta: { schemaVersion: 7, jobSeq: 0, noticeSeq: 0, loopRoundStamps: [] },
+  };
+}
+
 const SLACK_KEY = /^slack-(\d+)-([a-z][a-z0-9-]*)$/;
 const ROUND_KEY = /^(.+)-r(\d+)$/;
 

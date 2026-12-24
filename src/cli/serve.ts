@@ -1,5 +1,4 @@
-import { existsSync, watch } from "node:fs";
-import { MIGRATE_STATE_COMMAND } from "../infra/config.ts";
+import { watch } from "node:fs";
 import { PLATFORM } from "../ports/config.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { createCore } from "../kernel/core.ts";
@@ -22,14 +21,6 @@ export async function serve(config: any, log: any, deps: any = {}) {
   const watchDir = deps.watch ?? watch;
   ensureDir(config.configDir);
   ensureDir(config.logDir);
-  // the db is truth: before the first start the JSON must be imported first, otherwise it restarts from an empty db
-  if (config.stateDb && !existsSync(config.stateDb())) {
-    if (existsSync(config.stateFile())) {
-      process.stderr.write(`state database missing: ${config.stateDb()}\nrun: ${MIGRATE_STATE_COMMAND}\n`);
-      exit(1);
-      return;
-    }
-  }
   const lock = (deps.acquireLock ?? acquireInstanceLock)({ dir: config.configDir });
   if (!lock) {
     log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);

@@ -37,7 +37,6 @@ export interface RelayConfig {
   uploadsDir: string;
   loopHistoryDir: string;
   cli: string;
-  stateFile: () => string;
   stateDb: () => string;
   commandDir: () => string;
   log: Log;
