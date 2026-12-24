@@ -66,6 +66,7 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
   const sources = [
     ...readdirSync(join(ROOT, "src/application/use-cases")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/application/use-cases/${name}`)),
     read("src/adapters/slack/platform.ts"),
+    read("src/adapters/slack/platform-hops.ts"),
     read("src/adapters/cli/commands/notices.ts"),
   ].join("\n");
   for (const code of Object.keys(MESSAGES)) {
