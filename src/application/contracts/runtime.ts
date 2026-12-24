@@ -1,3 +1,4 @@
+import type { MediaPayload } from "../../domain/jobs/types.ts";
 export type Now = () => number;
 export type IsoNow = () => string;
 export type AppendLog = (record: Record<string, unknown>) => void;
@@ -93,3 +94,30 @@ export type RoundStartedAtFn = (job: JobRecord) => number;
 export type GuardBacklogFn = (job: JobRecord) => boolean;
 export type ProbeFn = (key: string, job?: JobRecord) => Promise<unknown>;
 export type DropReceiptsFn = (job: JobRecord) => Promise<unknown> | void;
+
+export interface DeliveryOps {
+  deliver(job: JobRecord): Promise<unknown>;
+  mediaFor(job: JobRecord): MediaPayload | null;
+}
+export interface RestartOps {
+  closeRestartSlot(): Promise<unknown>;
+}
+export interface ScheduleOps {
+  migrateScheduledPrompts(): void;
+  loopBusy(id: string): boolean;
+  purgeLoopEverywhere(id: string): void;
+}
+export interface StopOps {
+  interrupt(job: JobRecord, opts?: unknown): Promise<unknown> | unknown;
+  reapWorker(pid: unknown): Promise<unknown>;
+  spawnSuccessor(job: JobRecord, key: string, raw: string): JobRecord;
+}
+export interface TurnOps {
+  dropReceipts(job: JobRecord): Promise<unknown>;
+  drainInbox(): void;
+}
+export interface RestartRepoOps {
+  get(): LooseRecord | null;
+  save(value: unknown): void;
+  set(value: unknown): LooseRecord | null;
+}
