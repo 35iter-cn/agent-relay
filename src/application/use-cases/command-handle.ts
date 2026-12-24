@@ -5,14 +5,17 @@ import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
 import { activeLoopCount, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../../domain/loops/model.ts";
+import type { LoopState } from "../../domain/loops/types.ts";
+import type { LoopRecord } from "../contracts/runtime.ts";
 import { createLoop } from "./loop-create.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import type { Command, CommandExactOp, CommandPrefix } from "../models/command.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
 type CommandInput = Record<string, unknown>;
-type CommandOutcome = { rejected?: string } & Record<string, unknown>;
+type CommandOutcome = { rejected?: string; [key: string]: unknown };
 export interface CommandHandlerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
@@ -31,13 +34,13 @@ export interface CommandHandlerDeps {
   loops: LoopStore;
   notices: NoticeService;
   now: () => number;
-  openRoundJob: (loop: unknown) => JobRecord | null;
+  openRoundJob: (loop: LoopRecord) => JobRecord | null;
   purgeLoopEverywhere: (id: string) => void;
   redeliver: (command: CommandInput) => Promise<CommandOutcome>;
   requestRestart: (command: CommandInput) => CommandOutcome;
   restartJob: (command: CommandInput) => Promise<CommandOutcome>;
   restartRepo: RestartRepoOps;
-  runLoopRound: (loop: unknown, opts?: { trigger?: string }) => Promise<{ id: string } & Record<string, unknown>>;
+  runLoopRound: (loop: LoopRecord, opts?: { trigger?: string }) => Promise<JobRecord>;
   scheduleJob: (command: CommandInput) => Promise<CommandOutcome>;
   services: ApplicationServices;
 }
@@ -46,7 +49,7 @@ export function createCommands(deps: CommandHandlerDeps) {
   const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
   const { services, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
 
-  type Handler = (command: any, writtenAt?: number) => any;
+  type Handler = (command: CommandInput, writtenAt?: number) => CommandOutcome | Promise<CommandOutcome>;
   type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
   const _commandUnionExhaustive: MissingCommandOp extends never ? true : never = true;
   void _commandUnionExhaustive;
@@ -63,9 +66,9 @@ export function createCommands(deps: CommandHandlerDeps) {
       });
       if (target.refused) return { ok: false, refused: target.refused };
       await notices.emit({
-        head: command.head ?? "",
-        text: command.text ?? "",
-        prompt: command.prompt ?? "",
+        head: String(command.head ?? ""),
+        text: String(command.text ?? ""),
+        prompt: String(command.prompt ?? ""),
         channel: target.channel ?? null,
         group: target.group ?? "",
         thread,
@@ -78,14 +81,14 @@ export function createCommands(deps: CommandHandlerDeps) {
       appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
       return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
     },
-    "loop-list": () => ({ ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop])) }),
+    "loop-list": () => ({ ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop])) }),
     "list-jobs": (command) => {
       const scheduledOnly = command.scheduledOnly === true;
       const rows = jobs.list()
-        .filter((job: any) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
-        .filter((job: any) => !command.key || job.key === command.key)
-        .sort((a: any, b: any) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
-        .map((job: any) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+        .filter((job) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+        .filter((job) => !command.key || job.key === command.key)
+        .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+        .map((job) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
       return { ok: true, rows };
     },
     "cancel-schedule": (command) => {
@@ -156,7 +159,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (!command) continue;
       const writtenAt = Date.parse(command.at ?? "");
       if (!Number.isFinite(writtenAt) || now() - writtenAt > COMMAND_TTL_MS) continue;
-      let result: any;
+      let result: CommandOutcome;
       try {
         const op = String(command.op ?? "");
         if (Object.prototype.hasOwnProperty.call(exactHandlers, op)) {
@@ -171,15 +174,15 @@ export function createCommands(deps: CommandHandlerDeps) {
           }
         }
         handled += 1;
-      } catch (error: any) {
-        log("error", "command", String(error?.message ?? error));
+      } catch (error) {
+        log("error", "command", errorMessage(error));
         result = { ok: false, refused: "failed" };
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
         services.writeCommandResult(file, result);
-      } catch (error: any) {
-        log("warn", "command-result", String(error?.message ?? error));
+      } catch (error) {
+        log("warn", "command-result", errorMessage(error));
       }
       if (command.op === "stop") {
         // `down` without a supervisor: the receipt is on disk and the state is
@@ -196,7 +199,7 @@ export function createCommands(deps: CommandHandlerDeps) {
    * verified stdin is a TTY). No db, no session, or no running round in the session — none of these is a
    * legitimate write.
    */
-  function soulCaller(command: any) {
+  function soulCaller(command: CommandInput) {
     const conversationId = Number(command.conversationId);
     if (Number.isFinite(conversationId) && conversationId > 0) {
       const row = services.conversationById(db, conversationId);
@@ -213,7 +216,7 @@ export function createCommands(deps: CommandHandlerDeps) {
    * soul's six actions. Write operations re-verify the human on the daemon side: the CLI's latch only proves "it is the terminal" or
    * "it carries some round's id", not that the round was human-triggered.
    */
-  function applySoulCommand(command: any) {
+  function applySoulCommand(command: CommandInput) {
     const op = String(command.op ?? "");
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
@@ -222,14 +225,14 @@ export function createCommands(deps: CommandHandlerDeps) {
       const name = String(command.name ?? "");
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
-      const soul = services.upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
+      const soul = services.upsertSoul(db, { name, content: String(command.content ?? ""), createdBy: caller.botId, at: now() });
       const reload = soul.created || !soul.changed ? [] : services.markSoulChanged(db, soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }
     if (op === "soul-list") {
       const activeId = caller.conversationId == null ? null : services.conversationSoulId(db, caller.conversationId);
-      const rows = services.listSouls(db).map((row: any) => ({
+      const rows = services.listSouls(db).map((row) => ({
         name: row.name,
         bytes: Buffer.byteLength(row.content),
         edited: isoAt(row.updated_at),
@@ -247,7 +250,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       const row = services.soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
       const inUse = services.conversationsUsingSoul(db, row.id);
-      if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item: any) => item.id) };
+      if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
       services.deleteSoul(db, row.id);
       appendLog({ event: "soul-delete", name: row.name });
       return { op, name: row.name };
@@ -280,7 +283,7 @@ export function createCommands(deps: CommandHandlerDeps) {
    * message (prepareTurn). scheduled / loop rounds do not consume it; the mark stays on the session waiting for that ordinary message.
    * The identity (`soul_id`) does not move: a reload clears the context, not the person.
    */
-  function applyConversationCommand(command: any) {
+  function applyConversationCommand(command: CommandInput) {
     const op = String(command.op ?? "");
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
@@ -308,15 +311,15 @@ export function createCommands(deps: CommandHandlerDeps) {
     return { op, refused: "unknown-command" };
   }
 
-  async function applyLoopCommand(command: any) {
+  async function applyLoopCommand(command: CommandInput) {
     const op = String(command.op ?? "");
-    const loops = Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop]));
+    const loops = Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop]));
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {
       const table = adapter.bots;
       return table && typeof table === "object" && Object.keys(table).length ? table : null;
     })();
-    const botProblem = (botId: any) => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
+    const botProblem = (botId: unknown): string | null => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
     if (op === "loop-create") {
       const id = String(command.id ?? "");
       if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
@@ -344,14 +347,14 @@ export function createCommands(deps: CommandHandlerDeps) {
       return { op, id };
     }
     if (op === "loop-run") {
-      const loop = loops[command.id];
+      const loop = loops[String(command.id ?? "")];
       if (!loop) return { op, refused: "not-found" };
       if (loop.state === "deleted") return { op, refused: "deleted" };
       if (openRoundJob(loop)) return { op, refused: "busy" };
       const job = await runLoopRound(loop, { trigger: "manual" });
-      return { op, id: loop.id, job: (job as { id: string }).id };
+      return { op, id: loop.id, job: job.id };
     }
-    const loop = loops[command.id];
+    const loop = loops[String(command.id ?? "")];
     if (!loop) return { op, refused: "not-found" };
     if (op === "loop-delete") {
       if (loopBusy(loop.id)) return { op, refused: "busy" };
@@ -361,7 +364,7 @@ export function createCommands(deps: CommandHandlerDeps) {
     if (op === "loop-state") {
       const next = String(command.state ?? "");
       if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
-      loop.state = next;
+      loop.state = next as LoopState;
       if (next === "armed") loop.failStreak = 0;
       return { op, id: loop.id, state: loop.state };
     }
@@ -369,7 +372,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (command.cron !== undefined) {
         const refused = validateSchedule({ cron: command.cron });
         if (refused) return { op, refused };
-        loop.cron = command.cron;
+        loop.cron = String(command.cron ?? "");
         loop.lastSkipAt = null;
       }
       if (command.title !== undefined) {

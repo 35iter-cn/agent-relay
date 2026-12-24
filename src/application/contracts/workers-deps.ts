@@ -20,7 +20,7 @@ export interface WorkersDeps {
   drainInbox: () => void;
   idleTimers: IdleTimerMap;
   instanceId: string;
-  isAnswerSegment: (reason: string, text: string) => boolean;
+  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
   isoNow: () => string;
   jobs: JobStore;
   keyIsBusy: KeyBusy;

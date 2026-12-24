@@ -7,6 +7,10 @@ import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, sendCommand } from "../plumbing.ts";
 import { parseNoticeId, readNotice } from "../../persistence/notices.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { PlatformAdapter } from "../../../application/contracts/messaging.ts";
+import type { CliFlags, CommandDeps, ParsedCommand, SendCommandFn } from "../types.ts";
+import { errorMessage } from "../../../domain/shared/errors.ts";
 export { parseNoticeId, readNotice } from "../../persistence/notices.ts";
 
 const NOTICE_VERBS = [
@@ -45,16 +49,35 @@ function noticeHelp() {
 /** Flags `notice emit` accepts; every other name is refused, not silently ignored. */
 const NOTICE_EMIT_FLAGS = new Set(["text", "title", "channel", "thread"]);
 
-export function unknownNoticeFlag(flags: any, allowed: any = NOTICE_EMIT_FLAGS) {
-  return Object.keys(flags ?? {}).find((name: any) => !allowed.has(name)) ?? null;
+export function unknownNoticeFlag(flags: CliFlags, allowed: Set<string> = NOTICE_EMIT_FLAGS): string | null {
+  return Object.keys(flags ?? {}).find((name) => !allowed.has(name)) ?? null;
 }
 
-export async function emitNotice(config: any, text: any, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = () => {}, adapter = null, dispatch = sendCommand }: any = {}) {
+export interface EmitNoticeOptions {
+  title?: string;
+  group?: string;
+  channel?: string | null;
+  thread?: string | null;
+  code?: string;
+  at?: number;
+  log?: Log;
+  adapter?: PlatformAdapter | null;
+  dispatch?: SendCommandFn;
+}
+
+export interface EmitNoticeResult {
+  delivered: boolean;
+  refused?: string;
+  messageId?: string | null;
+  channel?: string | null;
+}
+
+export async function emitNotice(config: RelayConfig, text: string, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = () => {}, adapter = null, dispatch = sendCommand }: EmitNoticeOptions = {}): Promise<EmitNoticeResult> {
   const head = messageText(code, at, title ? { title } : {});
   const sentAt = new Date(at).toISOString();
-  const sent = await dispatch(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error: any) => {
-    log("warn", "notice-command", String(error?.message ?? error));
-    return { delivered: false };
+  const sent = await dispatch(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error) => {
+    log("warn", "notice-command", errorMessage(error));
+    return { delivered: false, result: null, file: "" };
   });
   // A refusal is the daemon saying it did not post: posting it here anyway would send
   // the notice the daemon just rejected.
@@ -70,15 +93,15 @@ export async function emitNotice(config: any, text: any, { title = "", group = "
   return { delivered: false, messageId: posted?.messageId ?? null, channel: posted?.channel ?? null };
 }
 
-export async function handleNoticeCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleNoticeCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(noticeDescriptor, rest, deps);
   if (!parsed) return;
   return noticeCommand(parsed, config, log, deps);
 }
 
-async function noticeCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+async function noticeCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
-  const reject = (reason: any) => refuse(reason, { io });
+  const reject = (reason: string) => refuse(reason, { io });
   if (verb === "get") {
     const unknown = unknownNoticeFlag(flags, new Set());
     const id = positional[0] ?? "";
@@ -115,7 +138,7 @@ async function noticeCommand({ verb, positional, flags }: any, config: any, log:
   io.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
 }
 
-export const noticeDescriptor = {
+export const noticeDescriptor: import("../types.ts").CommandDescriptor = {
   name: "notice",
   usage: "notice <emit|get> …",
   summary: "post a notice, or read one back by id",

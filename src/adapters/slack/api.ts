@@ -5,6 +5,11 @@ import { normalizeSlackMarkdown } from "./presenter.ts";
 import { unquoteMentions } from "./mentions.ts";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor } from "./uploads.ts";
 import { replyText } from "../../domain/replies.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { Log, RelayConfig } from "../../application/contracts/config.ts";
+import type { MediaFile } from "../../domain/jobs/types.ts";
+import type { ProgressMark, Receipt } from "../../application/contracts/messaging.ts";
+import type { SlackApiFn, SlackApiResult, SlackContext, SlackFetch, SlackFile, SlackMessage, SlackProgress, SlackReplyReceipt, SlackUploaderCtx } from "./types.ts";
 
 export const CHUNK_LIMIT = 8_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
@@ -43,45 +48,45 @@ function slackFailure(message: string, slackError: unknown): Error & { slackErro
   return Object.assign(new Error(message), { slackError });
 }
 
-type UploaderCtx = { channel?: string; replyTo?: string };
-export function createMediaUploader({ defaultChannel, token, log = () => {}, reply, fetchFn = fetch, alertOnce = () => {} }: { defaultChannel: string | null; token: string | null; log?: (...args: any[]) => void; reply: (ctx: UploaderCtx, text: string) => Promise<any>; fetchFn?: (...args: any[]) => Promise<any>; alertOnce: (kind: string, text: string) => void }) {
-  async function form(method: string, body: URLSearchParams): Promise<any> {
+type UploaderCtx = SlackUploaderCtx;
+export function createMediaUploader({ defaultChannel, token, log = () => {}, reply, fetchFn = fetch, alertOnce = () => {} }: { defaultChannel: string | null; token: string | null; log?: Log; reply: (ctx: UploaderCtx, text: string) => Promise<{ messageId: string | null }>; fetchFn?: SlackFetch; alertOnce: (kind: string, text: string) => void }) {
+  async function form(method: string, body: URLSearchParams): Promise<SlackApiResult> {
     const res = await fetchFn(`https://slack.com/api/${method}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
-    return res.json().catch(() => ({ ok: false, error: "unreadable-body" }));
+    return (await res.json().catch(() => ({ ok: false, error: "unreadable-body" }))) as SlackApiResult;
   }
 
   async function uploadFile(file: { path: string; name: string }): Promise<string> {
     const bytes = readFileSync(file.path);
     const ticket = await form("files.getUploadURLExternal", new URLSearchParams({ filename: file.name, length: String(bytes.byteLength) }));
     if (!ticket?.ok) throw slackFailure(`getUploadURLExternal ${ticket?.error ?? "unknown"}`, ticket?.error);
-    const put = await fetchFn(ticket.upload_url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes });
+    const put = await fetchFn(String(ticket.upload_url ?? ""), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes });
     if (!put?.ok) throw new Error(`upload ${put?.status ?? "failed"}`);
-    return ticket.file_id;
+    return String(ticket.file_id ?? "");
   }
 
-  async function complete(ctx: UploaderCtx, ids: string[]): Promise<any> {
-    const body = new URLSearchParams({ files: JSON.stringify(ids.map((id) => ({ id }))), channel_id: (ctx?.channel ?? defaultChannel) as string });
+  async function complete(ctx: UploaderCtx, ids: string[]): Promise<SlackApiResult> {
+    const body = new URLSearchParams({ files: JSON.stringify(ids.map((id) => ({ id }))), channel_id: String(ctx?.channel ?? defaultChannel ?? "") });
     if (ctx?.replyTo) body.set("thread_ts", ctx.replyTo);
     const parsed = await form("files.completeUploadExternal", body);
     if (!parsed.ok) throw slackFailure(`completeUploadExternal ${parsed.error ?? "unknown"}`, parsed.error);
     return parsed;
   }
 
-  async function degrade(ctx: UploaderCtx, files: any[], reason: string): Promise<{ messageId: null; degraded: boolean }> {
+  async function degrade(ctx: UploaderCtx, files: MediaFile[], reason: string): Promise<{ messageId: null; degraded: boolean }> {
     alertOnce("media", MEDIA_ALERT);
     log("warn", "postMedia-degrade", `files=${files.length}`, reason);
     await reply(ctx, replyText("E4001", Date.now()));
     return { messageId: null, degraded: true };
   }
 
-  return async function postMedia(ctx: UploaderCtx, files: any[]): Promise<{ messageId: null; degraded: boolean }> {
+  return async function postMedia(ctx: UploaderCtx, files: MediaFile[]): Promise<{ messageId: null; degraded: boolean }> {
     if (!token) return degrade(ctx, files, "missing bot token");
     try {
-      const ids = [];
+      const ids: string[] = [];
       for (const file of files) ids.push(await uploadFile(file));
       await complete(ctx, ids);
       return { messageId: null, degraded: false };
@@ -95,20 +100,27 @@ export function createMediaUploader({ defaultChannel, token, log = () => {}, rep
 
 const MARKDOWN_REJECTED = new Set(["msg_too_long", "invalid_arguments", "invalid_blocks", "invalid_blocks_format", "msg_blocks_too_long"]);
 
-export async function sendMarkdown(api: (method: string, params: any) => Promise<any>, method: string, { text, ...rest }: { text: string; [key: string]: any }, log: (...args: any[]) => void = () => {}): Promise<any> {
+export async function sendMarkdown(api: SlackApiFn, method: string, { text, ...rest }: { text: string; [key: string]: unknown }, log: Log = () => {}): Promise<SlackApiResult> {
   const source = normalizeSlackMarkdown(unquoteMentions(text));
   const res = await api(method, { ...rest, markdown_text: source });
-  if (res.ok || !MARKDOWN_REJECTED.has(res.error)) return res;
-  log("warn", "markdown-rejected", method, res.error);
+  if (res.ok || !MARKDOWN_REJECTED.has(res.error ?? "")) return res;
+  log("warn", "markdown-rejected", method, res.error ?? "");
   return api(method, { ...rest, text: source });
 }
 
-export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI }: { api: ((method: string, params: any) => Promise<any>) | null; log: (...args: any[]) => void; defaultChannel: string | null; emoji?: string }) {
+export interface RuntimeDeps {
+  api: SlackApiFn | null;
+  log: Log;
+  defaultChannel: string | null;
+  emoji?: string;
+}
+
+export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI }: RuntimeDeps) {
   let effectiveEmoji = emoji;
   let fallbackLogged = false;
   let permissionLogged = false;
 
-  async function addReaction(ctx: any, name: string): Promise<{ res: any; name: string }> {
+  async function addReaction(ctx: SlackContext, name: string): Promise<{ res: SlackApiResult; name: string }> {
     const target = { channel: ctx?.channel ?? defaultChannel, timestamp: ctx.messageId, name };
     const res = await api!("reactions.add", target);
     if (!res.ok && res.error === "invalid_name" && name !== PROGRESS_EMOJI) {
@@ -132,73 +144,73 @@ export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI
     }
   }
 
-  async function postMessage(ctx: any, text: string): Promise<{ messageId: string }> {
+  async function postMessage(ctx: SlackContext, text: string): Promise<{ messageId: string }> {
     const target = ctx?.channel ?? defaultChannel;
     const params = { channel: target, text, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) };
     const res = await sendMarkdown(api!, "chat.postMessage", params, log);
-    if (!res.ok) throw deliveryError(`postMessage ${res.error ?? "failed"}`, { retryable: !PERMANENT_REPLY_ERRORS.has(res.error), code: res.error ?? null });
+    if (!res.ok) throw deliveryError(`postMessage ${res.error ?? "failed"}`, { retryable: !PERMANENT_REPLY_ERRORS.has(res.error ?? ""), code: res.error ?? null });
     if (!res.ts) throw deliveryError("postMessage returned no ts", { code: "no-ts" });
     return { messageId: res.ts };
   }
 
   return {
-    async reply(ctx: any, text: string) {
+    async reply(ctx: SlackContext, text: string): Promise<{ messageId: string }> {
       if (!api) throw deliveryError("no SLACK_BOT_TOKEN", { retryable: false, code: "no-token" });
       try {
         return await postMessage(ctx, text);
       } catch (error) {
-        log("warn", "postMessage", String(error instanceof Error ? error.message : error));
+        log("warn", "postMessage", errorMessage(error));
         throw error;
       }
     },
 
-    async edit(ctx: any, messageId: string | null, text: string) {
+    async edit(ctx: SlackContext, messageId: string | null, text: string): Promise<boolean> {
       if (!api || !messageId) return false;
       const res = await sendMarkdown(api, "chat.update", { channel: ctx?.channel ?? defaultChannel, ts: messageId, text }, log);
       if (res.ok) return true;
-      log("warn", "edit", res.error);
+      log("warn", "edit", res.error ?? "");
       return false;
     },
 
-    async onProgress(ctx: any) {
+    async onProgress(ctx: SlackContext): Promise<ProgressMark | null> {
       if (!api || !ctx.messageId) return null;
       const { res, name } = await addReaction(ctx, effectiveEmoji);
       const mode = decideProgressMode(res.ok ? null : res.error);
-      if (mode === "reaction") return { mode: "reaction", messageId: ctx.messageId, name };
+      if (mode === "reaction") return { mode: "reaction", messageId: String(ctx.messageId), name };
       if (mode === "denied") {
-        logDenied(res.error);
+        logDenied(res.error ?? "");
         return null;
       }
       log("warn", "progress-unavailable", res.error ?? "unknown");
       return null;
     },
 
-    async addReceipt(ctx: any) {
+    async addReceipt(ctx: SlackContext): Promise<Receipt | null> {
       if (!api || !ctx.messageId) return null;
       const { res, name } = await addReaction(ctx, effectiveEmoji);
-      if (!res.ok && !ALREADY_PROGRESSED.has(res.error) && !ALREADY_CLEANED.has(res.error)) {
-        if (PERMISSION_ERRORS.has(res.error)) logDenied(res.error);
-        else log("warn", "receipt-add", res.error);
+      if (!res.ok && !ALREADY_PROGRESSED.has(res.error ?? "") && !ALREADY_CLEANED.has(res.error ?? "")) {
+        if (PERMISSION_ERRORS.has(res.error ?? "")) logDenied(res.error ?? "");
+        else log("warn", "receipt-add", res.error ?? "");
         return null;
       }
       // The receipt remembers where it was put: it is removed long after the inbound
       // context is gone, and the fallback channel is the default group, not this message's.
-      return { messageId: ctx.messageId, name, channel: ctx?.channel ?? defaultChannel };
+      return { messageId: String(ctx.messageId), name, channel: ctx?.channel ?? defaultChannel };
     },
 
-    async removeReceipt(ctx: any) {
-      const receipt = ctx.receipt;
+    async removeReceipt(ctx: SlackContext): Promise<void> {
+      const receipt = ctx.receipt as SlackReplyReceipt | null | undefined;
       if (!api || !receipt?.messageId) return;
       const res = await api("reactions.remove", { channel: ctx?.channel ?? receipt.channel ?? defaultChannel, timestamp: receipt.messageId, name: receipt.name ?? effectiveEmoji });
-      if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "receipt-remove", res.error);
+      if (!res.ok && !ALREADY_CLEANED.has(res.error ?? "")) log("warn", "receipt-remove", res.error ?? "");
     },
 
-    async onProgressDone(ctx: any) {
-      const entry = ctx.progress;
+    async onProgressDone(ctx: SlackContext): Promise<void> {
+      const entry = ctx.progress as SlackProgress | null | undefined;
       if (!api || !entry) return;
       if (entry.mode === "reaction") {
         const res = await api("reactions.remove", { channel: ctx?.channel ?? defaultChannel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? effectiveEmoji });
-        if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "progress-remove", res.error);
+        if (!res.ok && !ALREADY_CLEANED.has(res.error ?? "")) log("warn", "progress-remove", res.error ?? "");
       }
     },
   };
@@ -208,8 +220,8 @@ export function normalizeForMatch(text: unknown): string {
   return String(text ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, fetchFn = fetch }: { defaultChannel: string | null; tokenFor: (ctx: any) => string | null; log?: (...args: any[]) => void; fetchFn?: (...args: any[]) => Promise<any> }) {
-  async function threadMessages(thread: string, oldest: number, channel: string | null = defaultChannel, token?: string): Promise<any[]> {
+export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, fetchFn = fetch }: { defaultChannel: string | null; tokenFor: (ctx: SlackContext) => string | null; log?: Log; fetchFn?: SlackFetch }) {
+  async function threadMessages(thread: string, oldest: number, channel: string | null = defaultChannel, token?: string): Promise<SlackMessage[]> {
     const res = await fetchFn("https://slack.com/api/conversations.replies", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
@@ -221,12 +233,12 @@ export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, f
         limit: String(LOCATE_LIMIT),
       }).toString(),
     });
-    const body = (await res.json().catch(() => null)) ?? { ok: false, error: "unreadable-body" };
+    const body = ((await res.json().catch(() => null)) ?? { ok: false, error: "unreadable-body" }) as SlackApiResult;
     if (!body.ok) throw new Error(`replies ${body.error ?? "unreadable-body"}`);
     return body.messages ?? [];
   }
 
-  return async function locateReply(ctx: any, { text, since }: { text?: string; since?: number } = {}): Promise<string | null> {
+  return async function locateReply(ctx: SlackContext, { text, since }: { text?: string; since?: number } = {}): Promise<string | null> {
     const thread = ctx?.replyTo ?? ctx?.thread ?? ctx?.messageId ?? null;
     const wanted = normalizeForMatch(text);
     if (!thread || wanted.length < LOCATE_MIN_CHARS) return null;
@@ -242,37 +254,40 @@ export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, f
       const hit = messages.find((message) => message?.bot_id && normalizeForMatch(message.text) === wanted);
       return hit?.ts ?? null;
     } catch (error) {
-      log("warn", "locate-reply", String(error instanceof Error ? error.message : error));
+      log("warn", "locate-reply", errorMessage(error));
       return null;
     }
   };
 }
 
 
-export function fileOf(file: any): { key: string; url: string | null; name: string | null; mime: string; size: number } {
+export function fileOf(file: unknown): { key: string; url: string | null; name: string | null; mime: string; size: number } {
+  const source = (file ?? {}) as SlackFile;
   return {
-    key: String(file?.id ?? ""),
-    url: file?.url_private_download ?? file?.url_private ?? null,
-    name: file?.name ?? null,
-    mime: String(file?.mimetype ?? "").split(";")[0].trim(),
-    size: Number(file?.size ?? 0),
+    key: String(source?.id ?? ""),
+    url: source?.url_private_download ?? source?.url_private ?? null,
+    name: typeof source?.name === "string" ? source.name : null,
+    mime: String(source?.mimetype ?? "").split(";")[0].trim(),
+    size: Number(source?.size ?? 0),
   };
 }
 
-export function composeText(stripped: string, parsed: { saved: any[]; failed: any[]; truncated: number }, limit: number = MAX_ATTACHMENTS): string {
-  const notes = [];
+export function composeText(stripped: string, parsed: { saved: unknown[]; failed: unknown[]; truncated: number }, limit: number = MAX_ATTACHMENTS): string {
+  const notes: string[] = [];
   if (!stripped) notes.push(`(sent ${parsed.saved.length} attachments, no text)`);
   if (parsed.failed.length) notes.push(`(${parsed.failed.length} attachments failed to download and could not be viewed)`);
   if (parsed.truncated) notes.push(`(${parsed.truncated} more attachments were not processed; the per-message limit is ${limit})`);
   return [stripped, ...notes].filter(Boolean).join("\n");
 }
 
-export function shouldAlertFiles(parsed: { failed: any[]; saved: any[] }): boolean {
+export function shouldAlertFiles(parsed: { failed: unknown[]; saved: unknown[] }): boolean {
   return parsed.failed.length > 0 && parsed.saved.length === 0;
 }
 
-export function createAttachmentDownloader({ config, log, defaultChannel, token, api, fetchFn = fetch }: { config: any; log: (...args: any[]) => void; defaultChannel: string | null; token: string | null; api: ((method: string, params: any) => Promise<any>) | null; fetchFn?: (...args: any[]) => Promise<any> }) {
-  async function resolveFile(file: any): Promise<{ key: string; url: string | null; name: string | null; mime: string; size: number }> {
+export interface AttachmentDownload { kind: string; path: string; name: string | null; mime: string }
+
+export function createAttachmentDownloader({ config, log, defaultChannel, token, api, fetchFn = fetch }: { config: RelayConfig; log: Log; defaultChannel: string | null; token: string | null; api: SlackApiFn | null; fetchFn?: SlackFetch }) {
+  async function resolveFile(file: unknown): Promise<{ key: string; url: string | null; name: string | null; mime: string; size: number; file?: SlackFile }> {
     const base = fileOf(file);
     if (base.url) return base;
     const res = await api!("files.info", { file: base.key });
@@ -285,18 +300,18 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    const type = String(res.headers.get("content-type") ?? "").split(";")[0].trim();
+    const type = String(res.headers?.get("content-type") ?? "").split(";")[0].trim();
     if (!res.ok) throw new Error(`download ${res.status}`);
     if (type === "text/html") throw new Error("download html: bot is missing files:read");
     return { bytes: Buffer.from(await res.arrayBuffer()), type };
   }
 
-  return async function downloadAttachments(files: any[], channel: string | null = defaultChannel): Promise<{ saved: any[]; failed: any[]; truncated: number }> {
+  return async function downloadAttachments(files: unknown[], channel: string | null = defaultChannel): Promise<{ saved: AttachmentDownload[]; failed: unknown[]; truncated: number }> {
     const all = Array.isArray(files) ? files.slice() : [];
     const picked = all.slice(0, MAX_ATTACHMENTS);
-    const dir = uploadDirFor(config.configDir, (channel ?? defaultChannel) as string);
-    const saved = [];
-    const failed = [];
+    const dir = uploadDirFor(config.configDir, String(channel ?? defaultChannel ?? ""));
+    const saved: AttachmentDownload[] = [];
+    const failed: unknown[] = [];
     for (const file of picked) {
       try {
         const item = await resolveFile(file);
@@ -310,7 +325,7 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
         // (and job_attachments has no mime column, so a restored attachment leans on kind).
         saved.push({ kind: mime.startsWith("image/") ? "image" : "file", path: target, name: item.name, mime });
       } catch (error) {
-        log("error", "attachment", String(file?.id ?? ""), String(error instanceof Error ? error.message : error));
+        log("error", "attachment", String((file as { id?: unknown } | null)?.id ?? ""), errorMessage(error));
         failed.push(file);
       }
     }
@@ -319,27 +334,27 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
 }
 
 
-export function createSlackApi(fetchFn: (...args: any[]) => Promise<any>) {
-  function apiFor(token: string) {
-    return async (method: string, params: any): Promise<any> => {
+export function createSlackApi(fetchFn: SlackFetch) {
+  function apiFor(token: string): SlackApiFn {
+    return async (method: string, params: Record<string, unknown>): Promise<SlackApiResult> => {
       const res = await fetchFn(`https://slack.com/api/${method}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
         body: JSON.stringify(params),
       });
-      const body = await res.json().catch(() => null);
+      const body = (await res.json().catch(() => null)) as SlackApiResult | null;
       return body ?? { ok: false, error: "unreadable-body" };
     };
   }
 
-  function apiFormFor(token: string) {
-    return async (method: string, params: any): Promise<any> => {
+  function apiFormFor(token: string): SlackApiFn {
+    return async (method: string, params: Record<string, unknown>): Promise<SlackApiResult> => {
       const res = await fetchFn(`https://slack.com/api/${method}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
-        body: new URLSearchParams(params ?? {}).toString(),
+        body: new URLSearchParams(Object.entries(params ?? {}).map(([k, v]) => [k, String(v ?? "")] as [string, string])).toString(),
       });
-      const body = await res.json().catch(() => null);
+      const body = (await res.json().catch(() => null)) as SlackApiResult | null;
       return body ?? { ok: false, error: "unreadable-body" };
     };
   }

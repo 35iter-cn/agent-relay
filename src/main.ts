@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { createConfig } from "./infra/config/config.ts";
 import { createLog } from "./infra/logging/log.ts";
 import { runMain } from "./adapters/cli/engine.ts";
-import { ioOf } from "./adapters/cli/io.ts";
+import { ioOf, type CliIo } from "./adapters/cli/io.ts";
+import { errorStack } from "./domain/shared/errors.ts";
 import { COMMANDS } from "./adapters/cli/index.ts";
 import { registerDaemonStarter } from "./adapters/cli/commands/serve.ts";
 import { serve } from "./serve.ts";
@@ -21,7 +22,7 @@ function readPackageVersion() {
   }
 }
 
-export async function main(argv = process.argv.slice(2), io: any = {}) {
+export async function main(argv: string[] = process.argv.slice(2), io: Partial<CliIo> = {}) {
   const log = createLog();
   const config = createConfig();
   await runMain(argv, COMMANDS, { config, log, deps: {}, version: readPackageVersion(), io });
@@ -29,7 +30,7 @@ export async function main(argv = process.argv.slice(2), io: any = {}) {
 
 if (import.meta.main) {
   main().catch((error) => {
-    createLog()("error", "fatal", String(error?.stack ?? error));
+    createLog()("error", "fatal", errorStack(error));
     ioOf().exit(1);
   });
 }

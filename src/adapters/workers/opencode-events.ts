@@ -1,7 +1,22 @@
+import type { Log } from "../../application/contracts/config.ts";
 import type { SessionState, TurnState } from "./opencode-protocol.ts";
 import { ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, stepStopReason } from "./opencode-protocol.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { WorkerRecord } from "./types.ts";
 
-export function createOpencodeEvents(ctx: any) {
+type Frame = Record<string, unknown>;
+const rec = (value: unknown): Frame => (value && typeof value === "object" ? (value as Frame) : {});
+
+export interface OpencodeEventsContext {
+  ownedSessions: Set<string>;
+  sessions: Map<string, SessionState>;
+  seenMessages: Set<string>;
+  now: () => number;
+  armIdle: () => void;
+  log: Log;
+}
+
+export function createOpencodeEvents(ctx: OpencodeEventsContext) {
   const { ownedSessions, sessions, seenMessages, now, armIdle, log } = ctx;
 
 function touch(sessionState: SessionState, { activity = false }: { activity?: boolean } = {}): void {
@@ -14,22 +29,25 @@ function touch(sessionState: SessionState, { activity = false }: { activity?: bo
   emitFor(sessionState, { type: "session_activity" });
 }
 
-function emitFor(sessionState: SessionState, record: any): void {
+function emitFor(sessionState: SessionState, record: WorkerRecord): void {
   for (const listener of [...sessionState.listeners]) {
     try {
       listener(record);
     } catch (error) {
-      log("warn", "opencode-server-listener", String(error instanceof Error ? error.message : error));
+      log("warn", "opencode-server-listener", errorMessage(error));
     }
   }
 }
 
-function remember(sessionState: SessionState, messageId: any): boolean {
+function remember(sessionState: SessionState, messageId: unknown): boolean {
   if (!messageId) return true;
-  const key = `${sessionState.sessionId}\u0000${messageId}`;
+  const key = `${sessionState.sessionId}\u0000${String(messageId)}`;
   if (seenMessages.has(key)) return false;
   seenMessages.add(key);
-  if (seenMessages.size > SEEN_CAP) seenMessages.delete(seenMessages.values().next().value as string);
+  if (seenMessages.size > SEEN_CAP) {
+    const first = seenMessages.values().next().value;
+    if (typeof first === "string") seenMessages.delete(first);
+  }
   return true;
 }
 
@@ -49,14 +67,6 @@ function beginTurn(sessionState: SessionState, emitStart: boolean): void {
   }
 }
 
-/**
- * One message_end per assistant message: the step's non-empty `session.text.ended`
- * blocks joined in arrival order, emitted when `session.step.ended` closes the step, or
- * at execution end for whatever is still held. Blocks accumulate under their own identity
- * (assistantMessageID + ordinal — the block key in OpenCode's event schema), so a
- * replayed block updates in place instead of joining a second copy. The last block's
- * assistantMessageID remains the delivery dedupe key: a replay never emits a second frame.
- */
 function flushMessages(sessionState: SessionState, turn: TurnState, reason: string): boolean {
   const text = [...turn.texts.values()].join("\n\n");
   turn.texts.clear();
@@ -82,7 +92,6 @@ function finishTurn(sessionState: SessionState, reason: string): void {
   }
   turn.settled = true;
   if (turn.replayed || !flushMessages(sessionState, turn, reason)) {
-    // A replay of an already-emitted message must not settle a newer turn either.
     settleWaiters(sessionState);
     armIdle();
     return;
@@ -92,12 +101,14 @@ function finishTurn(sessionState: SessionState, reason: string): void {
   armIdle();
 }
 
-function handleEvent(event: any): void {
-  const type = String(event?.type ?? "");
-  const data = event?.data;
-  if (!data || typeof data !== "object") return;
-  const sessionId = data.sessionID ?? data.session?.id ?? null;
-  if (!sessionId || !ownedSessions.has(sessionId)) return;
+function handleEvent(rawEvent: unknown): void {
+  const event = rec(rawEvent);
+  const type = String(event.type ?? "");
+  const data = rec(event.data);
+  if (!event.data || typeof event.data !== "object") return;
+  const sessionIdValue = data.sessionID ?? rec(data.session).id ?? null;
+  if (!sessionIdValue || !ownedSessions.has(String(sessionIdValue))) return;
+  const sessionId = String(sessionIdValue);
   const sessionState = sessions.get(sessionId);
   if (!sessionState) return;
 
@@ -112,7 +123,7 @@ function handleEvent(event: any): void {
     const text = typeof data.text === "string" ? data.text : "";
     if (text.trim()) {
       const messageId = data.assistantMessageID ? String(data.assistantMessageID) : null;
-      const key = messageId ? `${messageId}\u0000${data.ordinal ?? ""}` : `anon\u0000${(sessionState.turn!.seq += 1)}`;
+      const key = messageId ? `${messageId}\u0000${String(data.ordinal ?? "")}` : `anon\u0000${(sessionState.turn!.seq += 1)}`;
       sessionState.turn!.texts.set(key, text);
       if (messageId) sessionState.turn!.messageId = messageId;
     }
@@ -138,13 +149,11 @@ function handleEvent(event: any): void {
     return;
   }
   if (type === "session.idle") {
-    // An interrupt without an explicit interrupted frame must not deliver half a turn.
     finishTurn(sessionState, sessionState.aborting ? "aborted" : "stop");
     return;
   }
   if (type === "session.tool.input.started") {
-    // The call's name lives here; `session.tool.called` carries the input but not the name.
-    if (data.id) sessionState.toolNames.set(String(data.id), data.name ?? null);
+    if (data.id) sessionState.toolNames.set(String(data.id), data.name == null ? null : String(data.name));
     touch(sessionState, { activity: true });
     return;
   }
@@ -180,12 +189,12 @@ function handleSseBlock(block: string): void {
     .filter((line) => line.startsWith("data:"))
     .map((line) => line.slice(5).replace(/^ /, ""))
     .join("\n");
-  if (!data) return; // comment, id or event-only frame
-  let event;
+  if (!data) return;
+  let event: unknown;
   try {
     event = JSON.parse(data);
   } catch (error) {
-    log("warn", "opencode-server-frame", String(error instanceof Error ? error.message : error));
+    log("warn", "opencode-server-frame", errorMessage(error));
     return;
   }
   handleEvent(event);

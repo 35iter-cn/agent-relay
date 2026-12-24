@@ -1,6 +1,6 @@
 // Runtime limits: how the relay behaves, not how a deployment differs.
 //
-// These were `relay.*` keys in config.json. They are not tuning knobs any more:
+// These were `relay.*` keys in config.json. They are no longer tuning knobs:
 // changing one is a code change with a test, not a config edit. Deployment
 // identity (tokens, bots, groups) stays in config.json.
 
@@ -52,7 +52,7 @@ export const RESTART_SETTLE_MS = 15_000;
 /**
  * The one cross-platform restart contract: a daemon that was asked to restart exits
  * with this code once it has flushed. systemd's Restart=always, launchd's KeepAlive
- * and the Windows task's wrapper loop all pull it back up; the wrapper ends on any
+ * and the Windows task's wrapper loop all pull it back up; the wrapper ends on every
  * other code, which is why `down` without a supervisor exits 0.
  */
 export const RESTART_EXIT_CODE = 75;

@@ -1,38 +1,19 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn,} from "../contracts/runtime.ts";
+import type { ConversationStore, InterruptFn, JobRecord, JobStore, JobVoidCallback, MapOps, NoticeRecord, PruneSeenFn, RoundStartedAtFn, RunningSet, RuntimeInboundMap, SeenStore, TurnInbound, WorkerRegistry } from "../contracts/runtime.ts";
+import type { Notice } from "../../domain/notices/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
 import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
 
-export interface TurnDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  backlogLimit: number;
-  convs: ConversationStore;
-  db: unknown;
-  instanceId: string;
+export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
   interrupt: InterruptFn;
-  isoNow: () => string;
-  jobs: JobStore;
-  log: Log;
-  mapGet: MapOps["mapGet"];
-  notices: NoticeService;
-  now: () => number;
-  prompts: PromptLibrary;
-  pruneSeen: PruneSeenFn;
-  roundStartedAt: RoundStartedAtFn;
-  running: RunningSet;
-  runtimeInbounds: RuntimeMap;
-  seen: SeenStore;
-  services: ApplicationServices;
-  startProgress: JobVoidCallback;
-  workers: WorkerRegistry;
 }
 
 export function createTurn(input: TurnDeps) {
@@ -47,7 +28,7 @@ export function createTurn(input: TurnDeps) {
    * A backlog is a circuit breaker, not a tuning knob: normal bursts never reach it.
    * The incident drops exactly one message and tells the system group once.
    */
-  function guardBacklog(job: any): boolean {
+  function guardBacklog(job: JobRecord): boolean {
     const pending = jobs.queuedCount();
     if (pending < backlogLimit) {
       backlogNotified = false;
@@ -57,8 +38,8 @@ export function createTurn(input: TurnDeps) {
     if (!backlogNotified) {
       backlogNotified = true;
       const at = now();
-      void notices.emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at }).catch((error: any) =>
-        log("warn", "queue-backlog-notice", String(error instanceof Error ? error.message : error)),
+      void notices.emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at }).catch((error) =>
+        log("warn", "queue-backlog-notice", errorMessage(error)),
       );
     }
     return true;
@@ -75,11 +56,11 @@ export function createTurn(input: TurnDeps) {
     probe: steer.probe,
     dropReceipts: steer.dropReceipts,
     drainInbox: () => drainInbox(),
-  } as unknown as TurnWorkerDeps);
+  });
 
-  function startJob(job: any) {
-    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText });
-    if (entry) {
+  function startJob(job: JobRecord) {
+    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? { key: job.key, session: job.session ?? job.key };
+    {
       entry.channel = job.inbound.channel ?? entry.channel ?? null;
       entry.activeJob = job.id;
     }
@@ -90,10 +71,10 @@ export function createTurn(input: TurnDeps) {
     job.updatedAt = isoNow();
     running.add(job.id);
     worker.execute(job, entry)
-      .catch((error: any) => {
-        log("error", "execute", String(error?.message ?? error));
+      .catch((error) => {
+        log("error", "execute", errorMessage(error));
         job.status = "failed";
-        job.error = String(error?.message ?? error);
+        job.error = errorMessage(error);
       })
       .finally(async () => {
         running.delete(job.id);
@@ -108,7 +89,7 @@ export function createTurn(input: TurnDeps) {
 
   function drainInbox() {
     while (running.size < adapter.maxWorkers) {
-      const pick = jobs.queued(now()).find((job: any) => {
+      const pick = jobs.queued(now()).find((job) => {
         if (job.waitFor === "settled") return false;
         const retryAt = Date.parse(job.retryAt ?? "");
         if (Number.isFinite(retryAt) && retryAt > now()) return false;
@@ -119,7 +100,7 @@ export function createTurn(input: TurnDeps) {
     }
   }
 
-  async function handle(inbound: any) {
+  async function handle(inbound: TurnInbound) {
     const known = seen.get(inbound.dedupeId);
     // A root notice's owner is already in threadSpeak (the adapter writes it when
     // posting). An explicit @ or a bot handoff must not inherit an older round key.
@@ -139,7 +120,7 @@ export function createTurn(input: TurnDeps) {
       // Fall through: the new message becomes its own round, and the worker is idle now.
     } else if (await steer.deliveredAsSteer(inbound)) return "steered";
 
-    const job = acceptJob(inbound) as any;
+    const job = acceptJob(inbound);
     // Guard before the probe: acceptJob and guardBacklog are synchronous, so no other
     // handler can run drainInbox and start this job before the backlog decision.
     if (guardBacklog(job)) {
@@ -159,11 +140,11 @@ export function createTurn(input: TurnDeps) {
     return "accepted";
   }
 
-  function acceptJob(inbound: any, { notice = null }: any = {}, overrides: Record<string, any> = {}) {
-    const created = jobs.build(inbound, isoNow, overrides) as any;
+  function acceptJob(inbound: TurnInbound, { notice = null }: { notice?: Notice | null } = {}, overrides: Record<string, unknown> = {}) {
+    const created = jobs.build(inbound, isoNow, overrides);
     const job = jobs.add(created);
-    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText });
-    if (entry) {
+    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? { key: job.key, session: job.session ?? job.key };
+    {
       entry.lastMsgTs = job.createdAt;
       if (!entry.rootText) entry.rootText = job.inbound.rootText;
       if (notice) entry.noticeId = notice.id;

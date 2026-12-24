@@ -1,9 +1,11 @@
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
+import type { JobInboundRecord, JobRecord, TurnInbound } from "../contracts/runtime.ts";
+import type { RowAddress } from "../contracts/services.ts";
 
 export function createWorkerRuntime(input: WorkersDeps) {
   const { services, config, db, convs } = input;
 
-function rowIdentityFor(job: any, key: any) {
+function rowIdentityFor(job: JobRecord | null | undefined, key: string): RowAddress {
   if (!db) return {};
   if (job?.targetRoundId != null) return { loopRoundId: Number(job.targetRoundId) };
   if (job?.loop) {
@@ -23,7 +25,7 @@ function rowIdentityFor(job: any, key: any) {
  * changing only memory would be lost on a restart.
  * Returns whether the handle changed (decides whether to log acp-session / pi-session).
  */
-function recordHarnessSession(key: any, sessionId: any) {
+function recordHarnessSession(key: string, sessionId: string | null | undefined): boolean {
   if (!sessionId) return false;
   const entry = convs.get(key) ?? convs.ensure(key, { session: key });
   if (entry) {
@@ -48,7 +50,7 @@ function recordHarnessSession(key: any, sessionId: any) {
   return false;
 }
 
-function workerEnv(key: any, chain: any, botId: any, inbound: any, identity: any = {}) {
+function workerEnv(key: unknown, chain: number, botId: string, inbound: TurnInbound | JobInboundRecord | null | undefined, identity: RowAddress = {}): Record<string, string> {
   const inherited = services.workerEnvWithShim(config.configDir);
   const env: Record<string, string> = {
     ...inherited,

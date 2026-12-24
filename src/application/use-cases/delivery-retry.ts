@@ -1,22 +1,26 @@
 import { DELIVERY_RETRY_INTERVAL_MS, DELIVERY_RETRY_WINDOW_MS, MEDIA_RETRY_INTERVAL_MS, MEDIA_RETRY_WINDOW_MS, deliveryError, isRetryable, planParts } from "../../domain/jobs/delivery.ts";
+import type { MediaPayload } from "../../domain/jobs/types.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import type { JobRecord } from "../contracts/runtime.ts";
+import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { DeliveryDeps } from "./delivery-deliver.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;
 
-export function createDeliveryRetry(deps: DeliveryDeps, hooks: { mediaFor: (job: any) => any; sendContext: (job: any) => any }) {
+export function createDeliveryRetry(deps: DeliveryDeps, hooks: { mediaFor: (job: { answer?: string | null }) => MediaPayload | null; sendContext: (job: JobRecord) => ReplyTarget }) {
   const { adapter, notices, log, now, isoNow, botIdOfJob, appendLog, deliveryBackoff } = deps;
   const { mediaFor, sendContext } = hooks;
 
-function uncertainPartOf(job: any) {
-  const uncertain = (job.parts ?? []).filter((part: any) => part.uncertainSince);
-  return uncertain.length ? Math.max(...uncertain.map((part: any) => part.i)) : null;
+function uncertainPartOf(job: JobRecord): number | null {
+  const uncertain = (job.parts ?? []).filter((part) => part.uncertainSince);
+  return uncertain.length ? Math.max(...uncertain.map((part) => part.i)) : null;
 }
 
 // What is still missing: the reply body, its attachments, or both. Read from the same
 // plan the delivery runs, so the notice can never disagree with the attempt.
-function missingParts(job: any) {
+function missingParts(job: JobRecord): string[] {
   if (job.answer == null) return [];
   const media = mediaFor(job);
   // The same input deliverParts uses: with an attachment the text is the stripped body,
@@ -28,7 +32,7 @@ function missingParts(job: any) {
     canEdit: true,
     media,
   });
-  const kinds = new Set();
+  const kinds = new Set<string>();
   for (const step of steps) {
     if (step.action === "skip") continue;
     kinds.add(step.kind === "media" ? "media" : "text");
@@ -38,7 +42,7 @@ function missingParts(job: any) {
 
 // An attachment that fails is an upload that failed, not a connection that blipped: give
 // it a longer, slower window than the body, which is cheap to re-send.
-function retryPolicy(job: any) {
+function retryPolicy(job: JobRecord) {
   const missing = missingParts(job);
   const mediaOnly = missing.length === 1 && missing[0] === "media";
   return mediaOnly
@@ -46,7 +50,7 @@ function retryPolicy(job: any) {
     : { windowMs: DELIVERY_RETRY_WINDOW_MS, intervalMs: DELIVERY_RETRY_INTERVAL_MS };
 }
 
-function deliveryRetryWindowLeft(job: any) {
+function deliveryRetryWindowLeft(job: JobRecord): number {
   const firstFailedAt = Date.parse(job.deliveryFailedAt ?? "");
   if (!Number.isFinite(firstFailedAt)) return 0;
   return retryPolicy(job).windowMs - (now() - firstFailedAt);
@@ -54,7 +58,7 @@ function deliveryRetryWindowLeft(job: any) {
 
 // E4001 goes into the conversation first; only a thread that cannot be reached
 // at all falls back to the system group.
-async function postUndelivered(job: any) {
+async function postUndelivered(job: JobRecord): Promise<"thread" | "system" | "none"> {
   const at = now();
   const text = replyText("E4001", at);
   try {
@@ -62,27 +66,27 @@ async function postUndelivered(job: any) {
     if (!sent?.messageId) throw deliveryError("reply returned no messageId", { code: "no-message-id" });
     job.code = "E4001";
     return "thread";
-  } catch (error: any) {
-    log("warn", "e4001-thread", String(error?.message ?? error));
+  } catch (error) {
+    log("warn", "e4001-thread", errorMessage(error));
     try {
       await notices.emit({ head: messageText("E4001", at), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
       job.code = "E4001";
       return "system";
-    } catch (noticeError: any) {
-      log("warn", "e4001-system", String(noticeError?.message ?? noticeError));
+    } catch (noticeError) {
+      log("warn", "e4001-system", errorMessage(noticeError));
       job.code = "E4001";
       return "none";
     }
   }
 }
 
-function deliveryScope(job: any) {
+function deliveryScope(job: JobRecord): string {
   const missing = missingParts(job);
   if (missing.includes("media") && missing.includes("text")) return "both";
   return missing[0] ?? "text";
 }
 
-async function announceUndelivered(job: any) {
+async function announceUndelivered(job: JobRecord): Promise<void> {
   const missing = missingParts(job);
   if (!missing.length) {
     appendLog({ event: "delivery-gave-up", code: "E4001", job: job.id, key: job.key, scope: "none", landed: "none", note: "nothing-missing" });
@@ -92,13 +96,13 @@ async function announceUndelivered(job: any) {
   appendLog({ event: "delivery-gave-up", code: "E4001", job: job.id, key: job.key, scope: deliveryScope(job), landed, error: job.deliveryError ?? null });
 }
 
-async function replyNow(job: any, text: any) {
-  let failure = null;
+async function replyNow(job: JobRecord, text: string): Promise<void> {
+  let failure: unknown = null;
   for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
     try {
       await adapter.reply(sendContext(job), text);
       return;
-    } catch (error: any) {
+    } catch (error) {
       failure = error;
       if (!isRetryable(error)) break;
       if (attempt < MAX_DELIVERY_ATTEMPTS) {

@@ -3,30 +3,49 @@ import { join } from "node:path";
 
 import { PLATFORM } from "../../application/contracts/config.ts";
 import { readProcStartTicks } from "./proc.ts";
+import { errorCode } from "../../domain/shared/errors.ts";
 
+export interface LockInfo {
+  pid: number;
+  startTicks: string | null;
+}
 
-export function lockFileFor(dir: any) {
+export interface InstanceLock {
+  file: string;
+  pid: number;
+  release: () => void;
+}
+
+type Probe = (target: number) => unknown;
+
+export function lockFileFor(dir: string): string {
   return join(dir, `serve-${PLATFORM}.pid`);
 }
 
-export function isProcessAlive(pid: any, probe: any = (target: any) => process.kill(target, 0)) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+export function isProcessAlive(pid: unknown, probe: Probe = (target) => process.kill(target, 0)): boolean {
+  const value = Number(pid);
+  if (!Number.isInteger(value) || value <= 0) return false;
   try {
-    probe(pid);
+    probe(value);
     return true;
-  } catch (error: any) {
-    return error?.code === "EPERM";
+  } catch (error) {
+    return errorCode(error) === "EPERM";
   }
 }
 
-export function parseLock(text: any) {
+export function parseLock(text: unknown): LockInfo | null {
   const [pidPart, ticksPart] = String(text ?? "").trim().split(/\s+/);
   const pid = Number(pidPart);
   if (!Number.isInteger(pid) || pid <= 0) return null;
   return { pid, startTicks: ticksPart || null };
 }
 
-export function isLockHolderAlive(holder: any, { probe = (target: any) => process.kill(target, 0), readStartTicks = readProcStartTicks }: any = {}) {
+export interface HolderCheckDeps {
+  probe?: Probe;
+  readStartTicks?: (pid: number) => string | null;
+}
+
+export function isLockHolderAlive(holder: LockInfo | null | undefined, { probe = (target) => process.kill(target, 0), readStartTicks = readProcStartTicks }: HolderCheckDeps = {}): boolean {
   if (!holder?.pid || !isProcessAlive(holder.pid, probe)) return false;
   if (holder.startTicks == null) return true;
   const ticks = readStartTicks(holder.pid);
@@ -34,7 +53,19 @@ export function isLockHolderAlive(holder: any, { probe = (target: any) => proces
   return String(ticks) === String(holder.startTicks);
 }
 
-export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHolderAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync, readStartTicks = readProcStartTicks }: any = {}) {
+export interface AcquireLockOptions {
+  dir: string;
+  pid?: number;
+  alive?: (holder: LockInfo | null | undefined) => boolean;
+  read?: (file: string, encoding: "utf8") => string;
+  remove?: (file: string) => void;
+  open?: (file: string, flags: string, mode?: number) => number;
+  write?: (fd: number, data: string) => void;
+  close?: (fd: number) => void;
+  readStartTicks?: (pid: unknown) => string | null;
+}
+
+export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHolderAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync, readStartTicks = readProcStartTicks }: AcquireLockOptions): InstanceLock | null {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = lockFileFor(dir);
   const own = { pid, startTicks: readStartTicks(pid) };
@@ -45,8 +76,8 @@ export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHold
       write(fd, text);
       close(fd);
       return { file, pid, release: () => { try { remove(file); } catch {} } };
-    } catch (error: any) {
-      if (error?.code !== "EEXIST") throw error;
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw error;
       const holder = parseLock(read(file, "utf8"));
       if (holder && holder.pid === pid) {
         if (holder.startTicks !== own.startTicks) writeFileSync(file, text);
@@ -60,7 +91,7 @@ export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHold
 }
 
 /** The pid and start time the lock names, or null when there is no lock to read. */
-export function readLock(dir: any) {
+export function readLock(dir: string): LockInfo | null {
   try {
     return parseLock(readFileSync(lockFileFor(dir), "utf8"));
   } catch {
@@ -68,10 +99,17 @@ export function readLock(dir: any) {
   }
 }
 
-const sleep = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise<unknown>((resolve) => setTimeout(resolve, ms));
+
+export interface WaitLockDeps {
+  sleep?: (ms: number) => Promise<unknown>;
+  pollMs?: number;
+  read?: (dir: string) => LockInfo | null;
+  alive?: (holder: LockInfo | null | undefined) => boolean;
+}
 
 /** The first live pid the lock names within the timeout, or null. */
-export async function waitForLock(dir: any, timeoutMs: any, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive }: any = {}) {
+export async function waitForLock(dir: string, timeoutMs: number, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive }: WaitLockDeps = {}): Promise<number | null> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const holder = read(dir);
@@ -82,7 +120,7 @@ export async function waitForLock(dir: any, timeoutMs: any, { sleep: wait = slee
 }
 
 /** True once the lock names nobody, within the timeout. */
-export async function waitLockGone(dir: any, timeoutMs: any, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive }: any = {}) {
+export async function waitLockGone(dir: string, timeoutMs: number, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive }: WaitLockDeps = {}): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const holder = read(dir);

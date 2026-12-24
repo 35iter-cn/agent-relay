@@ -1,4 +1,6 @@
 import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
+import type { WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
+import type { AcpHandshakeApi } from "./acp-contract.ts";
 
 
 /**
@@ -20,7 +22,7 @@ export function createClaudeWorker({
   args = null,
   /** Prior ACP session id to `session/load`; omit to `session/new`. */
   resumeSessionId = null,
-}: { bin?: string; session?: any; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: Record<string, any>; handshakeMs?: number; args?: string[] | null; resumeSessionId?: any } = {}) {
+}: WorkerFactoryOptions = {}) {
   return createAcpWorker({
     kind: "claude",
     bin,

@@ -3,6 +3,8 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, readStdinText, reportSent, sendCommand } from "../plumbing.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { CommandDeps, ParsedCommand } from "../types.ts";
 
 const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
 
@@ -33,7 +35,7 @@ const SOUL_VERBS = [
   {
     verb: "delete",
     usage: "soul delete <name>",
-    detail: ["remove one soul", "a soul any conversation is using is refused soul-in-use: unload it first"],
+    detail: ["remove one soul", "a soul another conversation is using is refused soul-in-use: unload it first"],
   },
   {
     verb: "load",
@@ -74,7 +76,7 @@ function soulHelp() {
 }
 
 /** The three forms of `--content` match notice's `--text`; stdin is read only up to the limit and stops. */
-async function readSoulContent(value: any, stdin: any) {
+async function readSoulContent(value: unknown, stdin: AsyncIterable<unknown>): Promise<{ text: string; error?: undefined } | { error: string; text?: undefined }> {
   if (typeof value === "string" && value === "-") {
     const { text, overflow } = await readStdinText(SOUL_MAX_BYTES + 1, stdin);
     return overflow ? { error: "content-too-long" } : { text: text.trim() };
@@ -82,15 +84,15 @@ async function readSoulContent(value: any, stdin: any) {
   return readNoticeText(value, { stdin });
 }
 
-export async function handleSoulCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleSoulCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(soulDescriptor, rest, deps);
   if (!parsed) return;
   return soulCommand(parsed, config, log, deps);
 }
 
-async function soulCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+async function soulCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
-  const reject = (reason: any) => refuse(reason, { io });
+  const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
   const stdin = deps.stdin ?? process.stdin;
@@ -131,7 +133,10 @@ async function soulCommand({ verb, positional, flags }: any, config: any, log: a
       io.setExitCode(1);
       return;
     }
-    const lines = (payload?.rows ?? []).map((row: any) => `${row.name}\t${row.bytes}B\t${row.edited}\t${row.active ? "active" : "-"}`);
+    const lines = (payload?.rows ?? []).map((raw) => {
+      const row = raw as { name?: unknown; bytes?: unknown; edited?: unknown; active?: unknown };
+      return `${String(row.name ?? "")}\t${String(row.bytes ?? "")}B\t${String(row.edited ?? "")}\t${row.active ? "active" : "-"}`;
+    });
     io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
@@ -171,7 +176,7 @@ async function soulCommand({ verb, positional, flags }: any, config: any, log: a
   return reportSent(sent, "unloaded", io);
 }
 
-export const soulDescriptor = {
+export const soulDescriptor: import("../types.ts").CommandDescriptor = {
   name: "soul",
   usage: "soul <action> …",
   summary: "identities by name: list, show, set, delete, load, unload",

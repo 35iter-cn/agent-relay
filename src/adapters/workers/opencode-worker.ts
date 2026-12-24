@@ -1,4 +1,5 @@
 import { getOpencodeServerManager } from "./opencode-managers.ts";
+import type { WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
 
 /**
  * Worker factory entry used by core for the `opencode` kind.
@@ -13,8 +14,9 @@ export function createOpencodeServerWorker({
   deps = {},
   resumeSessionId = null,
   idleMs,
-}: { bin?: string; session?: any; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: Record<string, any>; resumeSessionId?: any; idleMs?: number } = {}) {
+}: WorkerFactoryOptions = {}) {
   const manager = getOpencodeServerManager({ bin, cwd, env, log, deps, idleMs });
   // DB id → resume; no id → open() POSTs without id and takes whatever OpenCode returns.
-  return manager.sessionWorker(resumeSessionId, session, { resumeSessionId, title: session });
+  const sessionId = session == null ? null : String(session);
+  return manager.sessionWorker(resumeSessionId, sessionId, { resumeSessionId, title: sessionId });
 }

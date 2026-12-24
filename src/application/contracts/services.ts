@@ -1,4 +1,5 @@
 import type { MediaPayload } from "../../domain/jobs/types.ts";
+import type { PendingSteer, ToolActivity } from "./runtime.ts";
 
 export interface RowAddress {
   conversationId?: number | null;
@@ -73,6 +74,12 @@ export interface NoticeTarget {
   group?: string;
 }
 
+export interface SessionSignal {
+  ok?: boolean;
+  open?: ToolActivity | null;
+  lastEntryAt?: number | null;
+}
+
 export interface ApplicationServices {
   TOOL_GRACE_MS: number;
   addressBusy(db: unknown, address: RowAddress | null, options?: unknown): boolean;
@@ -93,7 +100,7 @@ export interface ApplicationServices {
   declaredTimeoutMs(open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined): number | null;
   deleteSoul(db: unknown, id: unknown): boolean;
   ensureLoop(db: unknown, loop: unknown, at?: number): string;
-  expandAttachments(input: { prompt: string; attachments?: AttachmentFile[]; includeText?: boolean }): ExpandedAttachments;
+  expandAttachments(input: { prompt: string; attachments?: unknown[]; includeText?: boolean }): ExpandedAttachments;
   extractMedia(answer: unknown, options?: { maxBytes?: number }): MediaPayload;
   fileMtimeMs(file: string): number;
   headOfArgs(args: unknown): string;
@@ -105,14 +112,14 @@ export interface ApplicationServices {
   loopDir(configDir: unknown, id: unknown): string;
   markSoulChanged(db: unknown, soulId: unknown): number[];
   parseRoundKey(key: unknown): ParsedRoundKey | null;
-  pendingSteers(db: unknown, jobId: unknown): unknown[];
+  pendingSteers(db: unknown, jobId: unknown): PendingSteer[];
   promptFileExists(file: string): boolean;
   pruneHistory(dir: string, nowMs?: number, options?: { retentionMs?: number; maxRounds?: number }): number;
   pruneOldFiles(dir: string, retentionMs: number, nowMs?: number): string[];
   pruneStateDb(db: unknown, nowMs?: number, options?: { jobRetentionMs?: number; maxJobs?: number }): number;
   readCommandJson(file: string): CommandFile | null;
   readPromptText(file: string): string;
-  readSessionSignal(file: string, options?: { tailBytes?: number; maxBytes?: number }): unknown;
+  readSessionSignal(file: string, options?: { tailBytes?: number; maxBytes?: number }): SessionSignal;
   rememberConversation(db: unknown, job: unknown, options?: { origin?: string }): { threadId: number; conversationId: number } | null;
   rememberRound(db: unknown, input?: { loopId?: unknown; round?: unknown; jobId?: unknown; sessionId?: unknown; startedAt?: number }): number;
   removeCommandFile(file: string): void;

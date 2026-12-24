@@ -1,14 +1,15 @@
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { IdleTimerMap, MapOps, PoolByKey, PoolRegistry, SessionDeliveryMap, SyntheticBufferMap, WorkerRegistry } from "../contracts/runtime.ts";
 
 export function createSessionRegistry(db: unknown, services: ApplicationServices) {
-  const workers = new Map();
-  const pools = new Map();
-  const poolByKey = new Map();
-  const idleTimers = new Map();
-  const sessionDelivery = new Map();
-  const syntheticBuffers = new Map();
+  const workers: WorkerRegistry = new Map();
+  const pools: PoolRegistry = new Map();
+  const poolByKey: PoolByKey = new Map();
+  const idleTimers: IdleTimerMap = new Map();
+  const sessionDelivery: SessionDeliveryMap = new Map();
+  const syntheticBuffers: SyntheticBufferMap = new Map();
 
-  function slotFor(key: any, job: any = null) {
+  function slotFor(key: unknown, job: unknown = null): unknown {
     if (!db) return key;
     let address = services.addressOfJob(job);
     if (!address && key) {
@@ -23,30 +24,31 @@ export function createSessionRegistry(db: unknown, services: ApplicationServices
     return services.addressKey(address) ?? key;
   }
 
-  function mapGet(map: Map<any, any>, key: any, job: any = null) {
+  function mapGet<T>(map: Map<unknown, T>, key: unknown, job: unknown = null): T | undefined {
     const slot = slotFor(key, job);
     if (map.has(slot)) return map.get(slot);
     if (slot !== key && map.has(key)) return map.get(key);
     return undefined;
   }
 
-  function mapHas(map: Map<any, any>, key: any, job: any = null) {
+  function mapHas<T>(map: Map<unknown, T>, key: unknown, job: unknown = null): boolean {
     const slot = slotFor(key, job);
     return map.has(slot) || (slot !== key && map.has(key));
   }
 
-  function mapSet(map: Map<any, any>, key: any, value: any, job: any = null) {
+  function mapSet<T>(map: Map<unknown, T>, key: unknown, value: T, job: unknown = null): unknown {
     const slot = slotFor(key, job);
     map.set(slot, value);
     if (slot !== key) map.delete(key);
     return slot;
   }
 
-  function mapDelete(map: Map<any, any>, key: any, job: any = null) {
+  function mapDelete<T>(map: Map<unknown, T>, key: unknown, job: unknown = null): void {
     const slot = slotFor(key, job);
     map.delete(slot);
     if (slot !== key) map.delete(key);
   }
 
-  return { workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers, slotFor, mapGet, mapHas, mapSet, mapDelete };
+  const ops: MapOps = { mapGet, mapHas, mapSet, mapDelete, slotFor };
+  return { workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers, ...ops };
 }

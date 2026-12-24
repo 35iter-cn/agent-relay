@@ -1,12 +1,15 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, SeenStore, ProgressPromises, StallTimerMap, WorkerRegistry, JobRecord} from "../contracts/runtime.ts";
+import type { ConversationStore, JobCallback, JobRecord, NoticeMap, ProgressPromises, StallTimerMap, ToolActivity } from "../contracts/runtime.ts";
+import type { Notice } from "../../domain/notices/types.ts";
+import type { ProgressMark } from "../contracts/messaging.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
@@ -32,12 +35,12 @@ export function createWatch(deps: WatchDeps) {
   const { terminate } = deps;
   const { services, convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
 
-  function sessionFileFor(key: any) {
+  function sessionFileFor(key: string): string | null {
     const file = convs.get(key)?.harnessSessionFile ?? null;
     return file || null;
   }
 
-  function fallbackActivityAt(job: any, key: any) {
+  function fallbackActivityAt(job: JobRecord, key: string): number {
     const file = sessionFileFor(key);
     if (file) {
       try {
@@ -47,20 +50,20 @@ export function createWatch(deps: WatchDeps) {
     return job.lease?.startedAt ?? Date.parse(job.createdAt);
   }
 
-  function progress(job: any, key: any) {
+  function progress(job: JobRecord, key: string): { kind: string; at: number; tool: ToolActivity | null } {
     const activity = job.activity;
     if (activity && Number.isFinite(activity.at)) {
       return activity.open ? { kind: "tool", at: activity.at, tool: activity.open } : { kind: "entry", at: activity.at, tool: null };
     }
-    const signal = services.readSessionSignal(sessionFileFor(key)!) as any;
+    const signal = services.readSessionSignal(sessionFileFor(key)!);
     if (signal.ok) {
-      if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: signal.open.startedAt, tool: signal.open };
-      if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: signal.lastEntryAt, tool: null };
+      if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: Number(signal.open.startedAt), tool: signal.open };
+      if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: Number(signal.lastEntryAt), tool: null };
     }
     return { kind: "fallback", at: fallbackActivityAt(job, key), tool: null };
   }
 
-  async function checkStall(job: any) {
+  async function checkStall(job: JobRecord): Promise<Notice | null> {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
     const activity = progress(job, job.key);
     // Before first content frame: firstFrameMs applies only when there is no real
@@ -85,8 +88,8 @@ export function createWatch(deps: WatchDeps) {
           botId: botIdOfJob(job),
           at: noticedAt,
         });
-      } catch (error: any) {
-        log("error", "stall-notify", String(error?.message ?? error));
+      } catch (error) {
+        log("error", "stall-notify", errorMessage(error));
         return null;
       }
     }
@@ -113,17 +116,17 @@ export function createWatch(deps: WatchDeps) {
         at: noticedAt,
       });
       return notice;
-    } catch (error: any) {
-      log("error", "stall-notify", String(error?.message ?? error));
+    } catch (error) {
+      log("error", "stall-notify", errorMessage(error));
       return null;
     }
   }
 
-  function roundStartedAt(job: any) {
+  function roundStartedAt(job: JobRecord): number {
     return job.lease?.startedAt ?? job.startedAt ?? Date.parse(job.createdAt);
   }
 
-  async function checkLoopHealth(job: any) {
+  async function checkLoopHealth(job: JobRecord): Promise<string | null> {
     if (kindOf(job) !== "loop" || job.status !== "running") return null;
     const elapsed = now() - roundStartedAt(job);
     if (!Number.isFinite(elapsed)) return null;
@@ -145,14 +148,14 @@ export function createWatch(deps: WatchDeps) {
         botId: botIdOfJob(job),
         at: noticedAt,
       });
-    } catch (error: any) {
-      log("error", "loop-running-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("error", "loop-running-notice", errorMessage(error));
       return null;
     }
     return "noticed";
   }
 
-  async function parkLoopRound(job: any, elapsed: any) {
+  async function parkLoopRound(job: JobRecord, elapsed: number): Promise<string | null> {
     if (job.loopParkedAt) return null;
     const { at: lastAt } = progress(job, job.key);
     const billedMinutes = Math.max(0, Math.round((lastAt - roundStartedAt(job)) / 60_000));
@@ -164,14 +167,14 @@ export function createWatch(deps: WatchDeps) {
     return "parked";
   }
 
-  function budgetOf(job: any) {
+  function budgetOf(job: JobRecord): number {
     if (kindOf(job) === "loop") return 0;
     const asked = Number(job.budgetMs);
     if (!Number.isFinite(asked) || asked <= 0) return timings.roundMaxMs;
     return Math.min(asked, timings.roundMaxMs * BUDGET_OVERRIDE_CAP);
   }
 
-  async function checkBudget(job: any) {
+  async function checkBudget(job: JobRecord): Promise<string | null> {
     if (job.status !== "running" || job.budgetEndedAt) return null;
     const budget = budgetOf(job);
     if (!(budget > 0)) return null;
@@ -188,8 +191,8 @@ export function createWatch(deps: WatchDeps) {
             group: SYSTEM_GROUP,
             at: noticedAt,
           });
-        } catch (error: any) {
-          log("error", "budget-notice", String(error?.message ?? error));
+        } catch (error) {
+          log("error", "budget-notice", errorMessage(error));
         }
       }
       return null;
@@ -210,34 +213,34 @@ export function createWatch(deps: WatchDeps) {
     return "terminated";
   }
 
-  function armStallTimer(job: any, key: any) {
+  function armStallTimer(job: JobRecord, key: string): void {
     const timer = setInterval(() => {
       checkStall(job)
         .then(() => checkBudget(job))
         .then(() => checkLoopHealth(job))
-        .catch((error: any) => log("warn", "stall", String(error?.message ?? error)));
+        .catch((error) => log("warn", "stall", errorMessage(error)));
     }, timings.checkMs);
     timer.unref?.();
     stallTimers.set(key, timer);
   }
 
-  function disarmStallTimer(key: any) {
+  function disarmStallTimer(key: string): void {
     clearInterval(stallTimers.get(key));
     stallTimers.delete(key);
   }
 
-  function startProgress(job: any) {
+  function startProgress(job: JobRecord): Promise<unknown> {
     const existing = progressPromises.get(job.id);
     if (existing) return existing;
-    const progressPromise = Promise.resolve(adapter.onProgress(ctxOf(job)))
-      .then((progress: any) => {
+    const progressPromise: Promise<unknown> = Promise.resolve(adapter.onProgress(ctxOf(job)))
+      .then((progress: ProgressMark | null) => {
         if (!progress) return null;
         job.progress = progress;
         job.updatedAt = isoNow();
         return progress;
       })
-      .catch((error: any) => {
-        log("warn", "progress", String(error?.message ?? error));
+      .catch((error) => {
+        log("warn", "progress", errorMessage(error));
         return null;
       });
     progressPromises.set(job.id, progressPromise);
@@ -246,27 +249,27 @@ export function createWatch(deps: WatchDeps) {
   }
 
   /** A fast turn can finish before `onProgress` resolves; wait for it before removing. */
-  async function clearProgress(job: any) {
+  async function clearProgress(job: JobRecord): Promise<void> {
     const pending = progressPromises.get(job.id);
     if (pending) await pending.catch(() => null);
     progressPromises.delete(job.id);
     try {
       await adapter.onProgressDone(ctxOf(job));
-    } catch (error: any) {
-      log("warn", "progress-done", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "progress-done", errorMessage(error));
     }
     job.progress = null;
   }
 
   /** Waiting for the first content frame. The reaction is already set at accept; this only gates stall. */
-  function markTurnWaiting(job: any) {
+  function markTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = true;
     job.turnWaitingAt = now();
     appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
   }
 
   /** Turn started: only updates activity. The reaction is set at accept and removed at settle. */
-  async function markTurnStarted(job: any) {
+  async function markTurnStarted(job: JobRecord): Promise<void> {
     const wasWaiting = Boolean(job.waitingFirstFrame);
     job.waitingFirstFrame = false;
     job.turnStartedAt = now();
@@ -274,7 +277,7 @@ export function createWatch(deps: WatchDeps) {
     job.activity = { at: now(), open: job.activity?.open ?? null };
   }
 
-  function clearTurnWaiting(job: any) {
+  function clearTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = false;
     job.turnWaitingAt = null;
   }

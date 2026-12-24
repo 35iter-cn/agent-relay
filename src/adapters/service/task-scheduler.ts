@@ -3,17 +3,18 @@ import { join } from "node:path";
 import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
 import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
+import type { RunCommand, ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, ServiceStatus } from "./types.ts";
 
 export const TASK_NAME = "agent-relay";
 const DEFAULT_COMSPEC = "C:\\Windows\\System32\\cmd.exe";
 
 export const WRAPPER_NAME = "agent-relay-task.cmd";
 
-function batchQuote(value: any) {
+function batchQuote(value: unknown): string {
   return `"${String(value ?? "").replace(/%/g, "%%")}"`;
 }
 
-export function wrapperScript({ execPath, cliPath }: any) {
+export function wrapperScript({ execPath, cliPath }: { execPath: string; cliPath: string }): string {
   return [
     "@echo off",
     "chcp 65001 >nul",
@@ -37,11 +38,11 @@ export function wrapperScript({ execPath, cliPath }: any) {
  * ends only the wrapper and leaves the daemon running, so `stop` kills the wrapper's whole
  * tree first. The file is written UTF-16LE + BOM to match the declaration schtasks expects.
  */
-function xmlEscape(value: any) {
+function xmlEscape(value: unknown): string {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = false }: any) {
+export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = false }: { wrapperPath: string; comspec?: string; user?: unknown; boot?: boolean }): string {
   const userXml = xmlEscape(user);
   const execXml = xmlEscape(comspec);
   const argsXml = xmlEscape(`/d /c "${wrapperPath}"`);
@@ -101,11 +102,11 @@ export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = f
 }
 
 /** UTF-16LE with a BOM, the encoding the task XML declaration promises. */
-export function taskXmlBytes(xml: any) {
+export function taskXmlBytes(xml: string): Buffer {
   return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
 }
 
-function currentUser(env: any) {
+function currentUser(env: NodeJS.ProcessEnv): string {
   const name = env.USERNAME ?? "";
   if (!name) return "";
   const domain = env.USERDOMAIN;
@@ -114,7 +115,7 @@ function currentUser(env: any) {
   return machine ? `${machine}\\${name}` : name;
 }
 
-async function isElevated(run: any) {
+async function isElevated(run: RunCommand): Promise<boolean> {
   const res = await run([
     "powershell",
     "-NoProfile",
@@ -125,7 +126,7 @@ async function isElevated(run: any) {
   return res.code === 0 && /^\s*true\s*$/i.test(res.stdout);
 }
 
-export function taskSchedulerAdapter(config: any, deps: any = {}) {
+export function taskSchedulerAdapter(config: ServiceConfig, deps: ServiceDeps = {}): ServiceAdapter {
   const xmlPath = deps.xmlPath ?? join(config.configDir, "agent-relay-task.xml");
   const wrapperPath = deps.wrapperPath ?? join(config.configDir, WRAPPER_NAME);
   const env = deps.env ?? process.env;
@@ -138,11 +139,11 @@ export function taskSchedulerAdapter(config: any, deps: any = {}) {
   const mkdir = deps.mkdir ?? mkdirSync;
   const remove = deps.remove ?? rmSync;
   const elevated = deps.elevated;
-  const schtasks = (...args: any[]) => run(["schtasks", ...args]);
+  const schtasks = (...args: string[]) => run(["schtasks", ...args]);
 
   return {
     kind: "task-scheduler",
-    async status() {
+    async status(): Promise<ServiceStatus> {
       const res = await schtasks("/Query", "/TN", TASK_NAME);
       const installed = res.code === 0;
       let active = false;
@@ -152,11 +153,11 @@ export function taskSchedulerAdapter(config: any, deps: any = {}) {
       }
       return { kind: "task-scheduler", installed, active };
     },
-    async start() {
+    async start(): Promise<ServiceAction> {
       const res = await schtasks("/Run", "/TN", TASK_NAME);
       return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /Run: ${res.stderr.trim() || res.code}` };
     },
-    async stop() {
+    async stop(): Promise<ServiceAction> {
       await run([
         "powershell",
         "-NoProfile",
@@ -167,7 +168,7 @@ export function taskSchedulerAdapter(config: any, deps: any = {}) {
       const res = await schtasks("/End", "/TN", TASK_NAME);
       return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /End: ${res.stderr.trim() || res.code}` };
     },
-    async install() {
+    async install(): Promise<ServiceAction> {
       const [execPath, cliPath] = self();
       const admin = typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
       mkdir(config.configDir, { recursive: true });
@@ -177,7 +178,7 @@ export function taskSchedulerAdapter(config: any, deps: any = {}) {
       if (res.code !== 0) return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
       return { ok: true, boot: Boolean(admin), user, startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}` };
     },
-    async uninstall() {
+    async uninstall(): Promise<ServiceAction> {
       const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");
       remove(xmlPath, { force: true });
       remove(wrapperPath, { force: true });

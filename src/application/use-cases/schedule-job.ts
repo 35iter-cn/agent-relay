@@ -1,12 +1,14 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, JobInboundRecord} from "../contracts/runtime.ts";
+import type { AcceptJobFn, BoolCallback, ConversationStore, JobCallback, JobInboundRecord, JobRecord, JobStore, KeyBusy, NoticeRepositoryPort, SeenStore, TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
+import type { JobKind } from "../../domain/jobs/types.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const RUNAWAY_PER_HOUR = 12;
 const SEEN_RETENTION_MS = 72 * 3_600_000;
@@ -35,7 +37,7 @@ export interface SchedulerDeps {
   seen: SeenStore;
   services: ApplicationServices;
   sessionBound: BoolCallback;
-  steerIntoRunning: (inbound: JobInboundRecord, kind: string) => Promise<{ job: string } | null>;
+  steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
 
 export function createScheduler(deps: SchedulerDeps) {
@@ -66,8 +68,8 @@ export function createScheduler(deps: SchedulerDeps) {
         inbound.promptFile = promptPathFor(name);
         jobs.save(job);
         moved += 1;
-      } catch (error: any) {
-        log("warn", "prompt-migrate", job.id, String(error?.message ?? error));
+      } catch (error) {
+        log("warn", "prompt-migrate", job.id, errorMessage(error));
       }
     }
     if (moved) log("info", "prompt-migrate", `${moved} scheduled jobs`);
@@ -77,22 +79,22 @@ export function createScheduler(deps: SchedulerDeps) {
     seen.prune();
   }
 
-  function isScheduled(job: any) {
+  function isScheduled(job: JobRecord): boolean {
     return kindOf(job) === "scheduled";
   }
 
-  function scheduledBrief(job: any) {
+  function scheduledBrief(job: JobRecord): string {
     const file = String(job.inbound?.promptFile ?? "").trim();
     if (file) {
       try {
         const text = services.readPromptText(file);
         if (text) return text;
-      } catch (error: any) {}
+      } catch (error) {}
     }
     return String(job.inbound?.text ?? "").trim();
   }
 
-  function scheduledFields(job: any) {
+  function scheduledFields(job: JobRecord): Record<string, string> {
     return {
       task_kind: kindOf(job),
       schedule_name: String(job.inbound?.name ?? "").trim(),
@@ -101,21 +103,21 @@ export function createScheduler(deps: SchedulerDeps) {
     };
   }
 
-  function isScheduledLike(job: any) {
+  function isScheduledLike(job: JobRecord): boolean {
     return isScheduled(job) || kindOf(job) === "wake";
   }
 
-  function promptPathFor(name: any) {
+  function promptPathFor(name: string): string {
     return services.jobPromptPath(config.userPromptsDir, name);
   }
 
-  function writePromptFile(name: any, prompt: any) {
+  function writePromptFile(name: string, prompt: string): string {
     return services.writeJobPromptFile(config.userPromptsDir, name, prompt);
   }
 
-  function recentlyScheduled(key: any) {
+  function recentlyScheduled(key: string): number {
     const since = now() - 3_600_000;
-    return jobs.list().filter((job: any) => job.key === key && kindOf(job) !== "conversation" && Date.parse(job.createdAt ?? "") > since).length;
+    return jobs.list().filter((job) => job.key === key && kindOf(job) !== "conversation" && Date.parse(job.createdAt ?? "") > since).length;
   }
 
   function callerChain() {
@@ -126,7 +128,16 @@ export function createScheduler(deps: SchedulerDeps) {
   // A scheduled job carries a round key. At fire time that key says where the round
   // belongs: the same conversation when it is that conversation's own session, otherwise
   // the thread whose last message the round posted (a loop round posts a notice).
-  function scheduledTarget(job: any) {
+  interface ScheduledTarget {
+    error?: string;
+    round?: boolean;
+    key?: string;
+    session?: string;
+    channel?: string | null;
+    thread?: string | null;
+  }
+
+  function scheduledTarget(job: JobRecord): ScheduledTarget {
     const entry = convs.get(job.key);
     const botId = job.inbound?.botId;
     if (job.targetRoundId != null) {
@@ -163,7 +174,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return { key, session: adapter.sessionFor(key, botId), channel: entry?.channel ?? null, thread };
   }
 
-  async function failScheduledRound(job: any, code: any) {
+  async function failScheduledRound(job: JobRecord, code: string) {
     job.status = "failed";
     job.code = code;
     job.error = code;
@@ -178,15 +189,15 @@ export function createScheduler(deps: SchedulerDeps) {
         botId: botIdOfJob(job),
         at,
       });
-    } catch (error: any) {
-      log("warn", "scheduled-failed-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "scheduled-failed-notice", errorMessage(error));
     }
     return "failed";
   }
 
   // Where a due job goes once it is due: resolve the target, merge a --join wake into a
   // running turn when it can, or queue it behind whatever is running on its key.
-  async function fireDueJob(job: any) {
+  async function fireDueJob(job: JobRecord): Promise<string> {
     // A --join wake goes into the turn that is already running on the key it was
     // scheduled from; only a wake that finds nothing running resolves its target.
     if (job.kind === "wake") {
@@ -203,14 +214,14 @@ export function createScheduler(deps: SchedulerDeps) {
     if (job.kind === "scheduled" || job.kind === "wake") {
       const target = scheduledTarget(job);
       if (target.error) return failScheduledRound(job, target.error);
-      job.key = target.key;
-      job.session = target.session;
+      job.key = target.key ?? job.key;
+      job.session = target.session ?? job.session;
       job.inbound = {
         ...job.inbound,
-        key: target.key,
-        session: target.session,
-        channel: target.round ? target.channel : target.channel ?? job.inbound?.channel ?? null,
-        replyTo: target.thread,
+        key: target.key ?? job.key,
+        session: target.session ?? job.session,
+        channel: (target.round ? target.channel : target.channel ?? job.inbound?.channel) ?? null,
+        replyTo: target.thread ?? null,
       };
     }
     if (keyIsBusy(job.key, job)) {
@@ -228,43 +239,54 @@ export function createScheduler(deps: SchedulerDeps) {
     return "queued";
   }
 
-  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null, conversationId = null }: any = {}) {
-    if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
-    let key2 = key;
+  interface ScheduleInput {
+    key?: string;
+    name?: string;
+    prompt?: string;
+    dueAt?: string | null;
+    join?: boolean;
+    graceMs?: number;
+    targetRoundId?: number | null;
+    conversationId?: number | null;
+  }
+
+  async function scheduleJob({ key, name, prompt, dueAt, join = false, graceMs = DEFAULT_GRACE_MS, targetRoundId = null, conversationId = null }: ScheduleInput = {}) {
+    const scheduleName = String(name ?? "");
+    if (!NAME_PATTERN.test(scheduleName)) return { rejected: "name-invalid" };
+    let scheduleKey = String(key ?? "");
     if (conversationId != null) {
       const conv = services.conversationById(db, conversationId);
       const threadTs = conv ? services.threadTsForConversation(db, conv.thread_id) : null;
       if (!conv || !threadTs) return { rejected: "unknown-conversation" };
-      key2 = `slack-${String(threadTs).replaceAll(".", "")}-${conv.bot_id}`;
+      scheduleKey = `slack-${String(threadTs).replaceAll(".", "")}-${conv.bot_id}`;
     } else if (targetRoundId != null) {
       const round = services.roundById(db, targetRoundId);
       if (!round) return { rejected: "unknown-round" };
-      key2 = `${round.loop_id}-r${round.round}`;
-    } else if (!convs.get(key)) return { rejected: "unknown-key" };
-    key = key2;
+      scheduleKey = `${round.loop_id}-r${round.round}`;
+    } else if (!scheduleKey || !convs.get(scheduleKey)) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
-    if (seen.has(name) || services.promptFileExists(promptPathFor(name))) return { rejected: "name-taken" };
-    if (recentlyScheduled(key) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
+    if (seen.has(scheduleName) || services.promptFileExists(promptPathFor(scheduleName))) return { rejected: "name-taken" };
+    if (recentlyScheduled(scheduleKey) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
     const parsed = Date.parse(dueAt ?? "");
     const at = Number.isFinite(parsed) ? parsed : now();
-    const context = adapter.selfContext(key);
+    const context = adapter.selfContext(scheduleKey);
     let promptFile;
     try {
-      promptFile = writePromptFile(String(name), body);
-    } catch (error: any) {
-      log("warn", "prompt-write", String(error?.message ?? error));
+      promptFile = writePromptFile(scheduleName, body);
+    } catch (error) {
+      log("warn", "prompt-write", errorMessage(error));
       return { rejected: "write-failed" };
     }
-    const inbound = {
-      key,
-      session: adapter.sessionFor(key),
-      dedupeId: name,
-      name,
+    const inbound: TurnInbound = {
+      key: scheduleKey,
+      session: adapter.sessionFor(scheduleKey),
+      dedupeId: scheduleName,
+      name: scheduleName,
       promptFile,
       text: body,
-      rootText: convs.get(key)?.rootText ?? body,
+      rootText: convs.get(scheduleKey)?.rootText ?? body,
       authorId: "self",
       messageId: null,
       ...context,
@@ -274,7 +296,7 @@ export function createScheduler(deps: SchedulerDeps) {
     // A --join wake that fires now goes straight into the turn already running on this
     // key; nothing is created when it lands.
     if (at <= now() && join) {
-      const steered = await steerIntoRunning({ ...inbound, key, kind: "wake" }, "wake");
+      const steered = await steerIntoRunning({ ...inbound, key: scheduleKey, kind: "wake" }, "wake");
       if (steered) return steered;
     }
     const created = jobs.build(inbound, isoNow, {
@@ -285,12 +307,12 @@ export function createScheduler(deps: SchedulerDeps) {
       dueAt: isoAt(at),
       expiresAt: isoAt(at + graceMs),
       status: "scheduled",
-    }) as any;
+    });
     const job = jobs.add(created);
-    const entry = convs.get(key);
+    const entry = convs.get(scheduleKey);
     if (entry && !entry.rootText) entry.rootText = job.inbound.rootText;
     pruneSeen();
-    appendLog({ event: "job-scheduled", job: job.id, key, due: job.dueAt, chain: job.chain });
+    appendLog({ event: "job-scheduled", job: job.id, key: scheduleKey, due: job.dueAt, chain: job.chain });
     if (at <= now()) {
       await fireDueJob(job);
       drainInbox();
@@ -298,7 +320,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return { job: job.id };
   }
 
-  function findJobByName(name: any) {
+  function findJobByName(name: string) {
     const id = seen.get(name);
     if (id) {
       const job = jobs.get(id);
@@ -307,7 +329,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return jobs.findByName(name);
   }
 
-  function cancelScheduled({ name }: any = {}) {
+  function cancelScheduled({ name }: { name?: string } = {}) {
     const job = findJobByName(String(name ?? ""));
     if (!job) return { rejected: "unknown" };
     if (job.status !== "scheduled") return { rejected: "already-started", job: job.id };

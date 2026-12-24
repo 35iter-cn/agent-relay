@@ -6,6 +6,7 @@ import { messageText } from "../../domain/replies.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 export interface RestartDeps {
   appendLog: (record: Record<string, unknown>) => void;
@@ -38,26 +39,26 @@ export function createRestart(deps: RestartDeps) {
     return { running, queued, fresh, active: running + queued };
   }
 
-  function finishedSince(requestedAt: any) {
-    const since = Date.parse(requestedAt ?? "");
+  function finishedSince(requestedAt: unknown): number {
+    const since = Date.parse(String(requestedAt ?? ""));
     if (!Number.isFinite(since)) return 0;
-    return jobs.list().filter((job: any) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
+    return jobs.list().filter((job) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
   }
 
-  async function noticeRestart(code: any, event: any, fields: any = {}) {
+  async function noticeRestart(code: string, event: string, fields: Record<string, unknown> = {}): Promise<void> {
     appendLog({ event, ...fields });
     try {
       const at = now();
       await notices.emit({ head: messageText(code, at), group: SYSTEM_GROUP, at });
-    } catch (error: any) {
-      log("warn", "restart-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "restart-notice", errorMessage(error));
     }
   }
 
   // A restart is a request the platform records, not a shell command: the daemon
   // knows when its own rounds are done, and the new instance closes the loop.
   // One slot, seq always grows: a newer request replaces the older one outright.
-  function requestRestart({ waitMs = restartOpts.waitMs, reason = "", by = "" }: any = {}) {
+  function requestRestart({ waitMs = restartOpts.waitMs, reason = "", by = "" }: { waitMs?: number; reason?: string; by?: string } = {}) {
     const previous = restartRepo.get();
     const seq = Number(previous?.seq ?? 0) + 1;
     const at = now();
@@ -84,7 +85,7 @@ export function createRestart(deps: RestartDeps) {
     return { request: seq, status: "pending", active: busy.active, queued: busy.queued, superseded: replaced, deadlineAt };
   }
 
-  function cancelRestart({ by = "" }: any = {}) {
+  function cancelRestart({ by = "" }: { by?: string } = {}) {
     const req = restartRepo.get();
     if (!req) return { rejected: "nothing-pending" };
     if (req.status === "stopping") return { rejected: "already-stopping" };
@@ -143,8 +144,8 @@ export function createRestart(deps: RestartDeps) {
     if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);
     try {
       await notices.emit({ head: messageText("N1002", at), text: parts.join(" · "), group: SYSTEM_GROUP, at });
-    } catch (error: any) {
-      log("warn", "restart-done-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "restart-done-notice", errorMessage(error));
     }
     return req;
   }

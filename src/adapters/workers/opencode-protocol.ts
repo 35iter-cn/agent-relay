@@ -1,4 +1,6 @@
 import { pathToFileURL } from "node:url";
+import type { WorkerExit, WorkerPromptInput } from "../../application/contracts/runtime.ts";
+import type { WorkerListener } from "./types.ts";
 
 export const SERVER_STARTUP_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -14,7 +16,7 @@ export const STOP_GRACE_MS = 5_000;
  * attachments on the same host, so a `file://` path is the carrier; an image without
  * a path falls back to its `data:` URI. Nothing is dropped.
  */
-export function filesOf(images?: any[]): any[] {
+export function filesOf(images?: WorkerPromptInput["images"]): Array<{ uri: string }> {
   return (images ?? []).map((image) => ({
     uri: image.path ? pathToFileURL(image.path).href : `data:${image.mimeType};base64,${image.data}`,
   }));
@@ -51,17 +53,17 @@ export function stepStopReason(finish: unknown): string {
 export type TurnState = { started: boolean; settled: boolean; replayed: boolean; texts: Map<string, string>; messageId: string | null; seq: number };
 export type SessionState = {
   sessionId: string;
-  key: any;
+  key: unknown;
   openedGeneration: number;
   promptBusy: boolean;
   wake: boolean;
   executing: boolean;
   aborting: boolean;
   turn: TurnState | null;
-  listeners: Set<(record: any) => void>;
-  exitListeners: Set<(exited: any) => void>;
-  waiters: Set<(value?: any) => void>;
-  toolNames: Map<string, any>;
+  listeners: Set<WorkerListener>;
+  exitListeners: Set<(exited: WorkerExit) => void>;
+  waiters: Set<(value?: boolean) => void>;
+  toolNames: Map<string, string | null>;
   lastActivityEmittedAt: number;
 };
 

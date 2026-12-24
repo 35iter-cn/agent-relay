@@ -11,13 +11,33 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { Loop } from "../../../domain/loops/types.ts";
+import type { CliIo } from "../io.ts";
+import type { CliFlags, CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand, SendCommandFn } from "../types.ts";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 
 import { LOOP_VERBS, loopHelp } from "./loops-help.ts";
 export { LOOP_VERBS, loopHelp } from "./loops-help.ts";
 
-function unknownBotProblem(config: any, botId: any) {
+interface LoopRow {
+  id: string;
+  state: string;
+  schedule: string;
+  due: number;
+  overMs: number;
+  lastOutcome: string;
+  prompt: string;
+}
+
+interface DoctorRow {
+  id: string;
+  level: string;
+  problems: string[];
+}
+
+function unknownBotProblem(config: Pick<RelayConfig, "bots"> | null | undefined, botId: unknown): string | null {
   const table = config?.bots;
   if (!table || typeof table !== "object") return null;
   const ids = Object.keys(table);
@@ -25,9 +45,9 @@ function unknownBotProblem(config: any, botId: any) {
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config: any, { nowMs = Date.now(), loops = {} }: any = {}) {
-  const rows = [];
-  for (const loop of Object.values(loops ?? {}) as any[]) {
+export function listLoopRows(config: RelayConfig, { nowMs = Date.now(), loops = {} }: { nowMs?: number; loops?: Record<string, Loop> } = {}): LoopRow[] {
+  const rows: LoopRow[] = [];
+  for (const loop of Object.values(loops ?? {})) {
     if (loop.state === "deleted") continue;
     const due = loopDueAt(loop);
     rows.push({
@@ -40,24 +60,24 @@ export function listLoopRows(config: any, { nowMs = Date.now(), loops = {} }: an
       prompt: canonicalPromptPath(config.configDir, loop.id),
     });
   }
-  return rows.sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)));
+  return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
 
-export function formatLoopRows(rows: any) {
-  return rows.map((row: any) => {
+export function formatLoopRows(rows: LoopRow[]): string[] {
+  return rows.map((row) => {
     const due = Number.isFinite(row.due) ? localStamp(row.due) : "-";
     const late = row.overMs > 60_000 ? ` overdue ${Math.round(row.overMs / 60_000)}m` : "";
     return `${row.id}\t${row.state}\t${row.schedule}\t${due}${late}\t${row.lastOutcome}\t${row.prompt}`;
   });
 }
 
-export function doctorLoopRows(config: any, { loops = {} }: any = {}) {
+export function doctorLoopRows(config: RelayConfig, { loops = {} }: { loops?: Record<string, Loop> } = {}): DoctorRow[] {
   const allowedWarnings = new Set(["legacy-id", "skip-recent"]);
-  const rows = [];
-  for (const loop of Object.values(loops ?? {}) as any[]) {
+  const rows: DoctorRow[] = [];
+  for (const loop of Object.values(loops ?? {})) {
     if (loop.state === "deleted") continue;
     const id = String(loop.id ?? "");
-    const problems = [];
+    const problems: string[] = [];
     if (!isLoopId(id)) problems.push("bad-loop-id");
     else if (/^loop-[a-z]+-\d+$/.test(id)) problems.push("legacy-id");
     const refused = validatePromptFile(canonicalPromptPath(config.configDir, id));
@@ -68,23 +88,23 @@ export function doctorLoopRows(config: any, { loops = {} }: any = {}) {
     if (botRefused) problems.push(botRefused);
     const skippedAt = Date.parse(loop.lastSkipAt ?? "");
     if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000) problems.push("skip-recent");
-    const level = !problems.length ? "ok" : problems.every((item: any) => allowedWarnings.has(item)) ? "warn" : "fail";
+    const level = !problems.length ? "ok" : problems.every((item) => allowedWarnings.has(item)) ? "warn" : "fail";
     rows.push({ id, level, problems });
   }
-  return rows.sort((a: any, b: any) => String(a.id).localeCompare(String(b.id)));
+  return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
 
 /**
  * Loops come from the daemon — the only writer. No daemon means no answer, and the
  * answer is said out loud instead of being replaced by a stale snapshot.
  */
-async function requireLoops(config: any, dispatch: any, io = ioOf()) {
-  const reject = (reason: any) => refuse(reason, { io });
-  let sent = null;
+async function requireLoops(config: RelayConfig, dispatch: SendCommandFn, io: CliIo = ioOf()): Promise<Record<string, Loop> | null> {
+  const reject = (reason: string) => refuse(reason, { io });
+  let sent: DispatchResult | null = null;
   try {
     sent = await dispatch(config, { op: "loop-list" });
   } catch {
-    sent = { delivered: false };
+    sent = { delivered: false, result: null, file: "" };
   }
   const payload = payloadOf(sent);
   if (payload?.refused) {
@@ -96,23 +116,23 @@ async function requireLoops(config: any, dispatch: any, io = ioOf()) {
     io.setExitCode(1);
     return null;
   }
-  return payload.loops;
+  return payload.loops as Record<string, Loop>;
 }
 
-export async function handleLoopCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleLoopCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(loopDescriptor, rest, deps);
   if (!parsed) return;
   return loopCommand(parsed, config, log, deps);
 }
 
-export async function loopCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+export async function loopCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
-  const reject = (reason: any) => refuse(reason, { io });
+  const reject = (reason: string) => refuse(reason, { io });
   const id = positional[0] ?? "";
   if (!verb) return reject("action-required");
   if (!LOOP_ACTIONS.has(verb)) return reject("unknown-verb");
   const dispatch = deps.sendCommand ?? sendCommand;
-  const send = async (command: any) => {
+  const send = async (command: Record<string, unknown>) => {
     const sent = await dispatch(config, command);
     reportSent(sent, "delivered", io);
   };
@@ -150,9 +170,9 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
   }
   if (verb === "doctor") {
     const rows = doctorLoopRows(config, { loops });
-    const lines = rows.map((row: any) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
+    const lines = rows.map((row) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
     io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
-    io.setExitCode(rows.some((row: any) => row.level === "fail") ? 3 : 0);
+    io.setExitCode(rows.some((row) => row.level === "fail") ? 3 : 0);
     return;
   }
   if (verb === "create" || verb === "update") {
@@ -186,7 +206,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
       reject(refused);
       return;
     }
-    const active = Object.values(loops).filter((loop: any) => loop.state !== "deleted").length;
+    const active = Object.values(loops).filter((loop) => loop.state !== "deleted").length;
     if (active >= MAX_LOOPS) {
       reject("too-many-loops");
       return;
@@ -225,7 +245,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
         `schedule: cron ${target.cron ?? "-"}`,
         `due: ${Number.isFinite(loopDueAt(target)) ? localStamp(loopDueAt(target)) : "-"}`,
         `rounds: ${target.lastRound ?? 0}  last: ${target.lastOutcome ?? "-"}  streak: ${target.failStreak ?? 0}`,
-        ...(Number.isFinite(Date.parse(target.lastSkipAt ?? "")) ? [`skipped: ${localStamp(Date.parse(target.lastSkipAt))}`] : []),
+        ...(Number.isFinite(Date.parse(target.lastSkipAt ?? "")) ? [`skipped: ${localStamp(Date.parse(String(target.lastSkipAt ?? "")))}`] : []),
         `prompt-file: ${canonicalPromptPath(config.configDir, target.id)}`,
         "",
       ].join("\n"),
@@ -245,7 +265,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
     return;
   }
   if (verb === "update") {
-    const command: any = { op: "loop-update", id };
+    const command: Record<string, unknown> = { op: "loop-update", id };
     if (flags.every !== undefined || flags.at !== undefined) {
       reject("cron-required");
       return;
@@ -283,7 +303,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
   reject("unknown-verb");
 }
 
-export const loopDescriptor = {
+export const loopDescriptor: CommandDescriptor = {
   name: "loop",
   usage: "loop <action> …",
   summary: "a prompt on a clock, a fresh session every round",

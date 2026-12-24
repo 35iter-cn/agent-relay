@@ -69,7 +69,7 @@ export interface Job {
   id: string;
   key: string;
   session: string | null;
-  noticeId: number | null;
+  noticeId: string | null;
   status: JobStatus;
   emptyRetryAt: string | null;
   inbound: Inbound;
@@ -77,7 +77,7 @@ export interface Job {
   chain: number;
   dueAt: string | null;
   expiresAt: string | null;
-  answer: string | null;
+  answer: string | null | undefined;
   parts: JobPart[];
   progress: unknown;
   lease: JobLease | null;
@@ -108,7 +108,7 @@ export interface JobInboundInput extends Partial<Inbound> {
   dedupeId: string;
   key?: string;
   session?: string | null;
-  noticeId?: number | null;
+  noticeId?: string | null;
   kind?: JobKind;
   chain?: number;
   dueAt?: string | null;

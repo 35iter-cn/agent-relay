@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, DeliveryOps, RestartOps, ScheduleOps, StopOps, TurnOps, RestartRepoOps} from "../contracts/runtime.ts";
+import type { DeliveryOps, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore, RestartOps, ScheduleOps, StopOps, TurnOps } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -8,6 +8,7 @@ import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
 import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 export interface BootRecoveryDeps {
   adapter: PlatformAdapter;
@@ -36,14 +37,14 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
   const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
 
   function pauseLegacySchedules() {
-    const legacy: any[] = loops.list().filter((loop: any) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
+    const legacy: LoopRecord[] = loops.list().filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
     if (!legacy.length) return 0;
     for (const loop of legacy) {
       loop.state = "paused";
       const at = now();
       notices
         .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
-        .catch((error: any) => log("warn", "legacy-schedule-notice", String(error?.message ?? error)));
+        .catch((error) => log("warn", "legacy-schedule-notice", errorMessage(error)));
     }
     log("warn", "legacy-schedule-paused", legacy.map((loop) => loop.id).join(","));
     return legacy.length;
@@ -56,8 +57,8 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
       if (loop?.state !== "deleted" || schedule.loopBusy(loop.id)) continue;
       schedule.purgeLoopEverywhere(loop.id);
     }
-    const orphanPoolPids = new Set<any>();
-    const resumeAfter: any[] = [];
+    const orphanPoolPids = new Set<number>();
+    const resumeAfter: JobRecord[] = [];
     for (const job of jobs.list()) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
@@ -65,8 +66,8 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
             if (job.progress) {
               try {
                 await adapter.onProgressDone(ctxOf(job));
-              } catch (error: any) {
-                log("warn", "progress-done", String(error?.message ?? error));
+              } catch (error) {
+                log("warn", "progress-done", errorMessage(error));
               }
               job.progress = null;
             }
@@ -117,8 +118,8 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
         job.answer = null;
         job.progress = null;
         touched += 1;
-      } catch (error: any) {
-        log("error", "recover-job", job.id, String(error?.message ?? error));
+      } catch (error) {
+        log("error", "recover-job", job.id, errorMessage(error));
       }
     }
     for (const pid of orphanPoolPids) {
@@ -131,7 +132,7 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
         } catch {}
       }
     }
-    const resumedKeys = new Set();
+    const resumedKeys = new Set<string>();
     for (const job of resumeAfter.slice().reverse()) {
       const key = String(job.key ?? "");
       if (!key || resumedKeys.has(key)) continue;
@@ -141,8 +142,8 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
         next.auto = "boot-resume";
         appendLog({ event: "boot-resume", job: next.id, from: job.id, key });
         touched += 1;
-      } catch (error: any) {
-        log("error", "boot-resume", job.id, String(error?.message ?? error));
+      } catch (error) {
+        log("error", "boot-resume", job.id, errorMessage(error));
       }
     }
     pauseLegacySchedules();
@@ -165,8 +166,8 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
       meta.setBootNotice({ bootId, at: isoAt(at), noticeId: notice.id });
       log("info", "boot-notice", bootId, notice.id);
       return true;
-    } catch (error: any) {
-      log("error", "boot-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("error", "boot-notice", errorMessage(error));
       return false;
     }
   }

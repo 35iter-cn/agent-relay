@@ -1,18 +1,41 @@
 import {
   ensureConversation,
   ensureThread,
-  rememberConversation,
   saveConversationFields,
-  setAgentSession,
   setThreadSpeakers,
   touchThread,
 } from "./write.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
+import type { ConversationRecord, DeliveryContext } from "../../application/contracts/runtime.ts";
+import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
 import { iso } from "./mappers.ts";
 
-export function createConversationRepository(db: any, { hydrateConv, raw, jobs, botIdFromKey }: { hydrateConv: any; raw: any; jobs: any; botIdFromKey: any }) {
+const text = (value: SqlValue | undefined): string => (value == null ? "" : String(value));
+const textOrNull = (value: SqlValue | undefined): string | null => (value == null ? null : String(value));
+const num = (value: SqlValue | undefined): number => Number(value ?? 0);
+
+interface ResolvedConversation {
+  kind: "round";
+}
+
+interface ResolvedRowConversation {
+  kind: "conv";
+  row: DbRow;
+  key: string;
+}
+
+type Resolved = ResolvedConversation | ResolvedRowConversation;
+
+interface ConversationRepoDeps {
+  hydrateConv: (key: string, fresh: ConversationRecord | null) => ConversationRecord | null;
+  raw: <T extends object>(value: T) => T;
+  jobs: { activeForKey(key: string): string | null };
+  botIdFromKey: (key: unknown) => string | null;
+}
+
+export function createConversationRepository(db: SqliteDb, { hydrateConv, raw, jobs, botIdFromKey }: ConversationRepoDeps) {
   const convs = {
-    resolveKey(key: string) {
+    resolveKey(key: string): Resolved | null {
       if (!key) return null;
       const parsedRound = parseRoundKey(key);
       if (parsedRound) {
@@ -30,7 +53,7 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
         if (row) return { kind: "conv" as const, row, key };
         const thread = db.query("SELECT * FROM threads WHERE thread_ts = ?").get(threadTs);
         if (thread) {
-          const conv = db.query("SELECT * FROM conversations WHERE thread_id = ? AND bot_id = ?").get(thread.id, slack[2]);
+          const conv = db.query("SELECT * FROM conversations WHERE thread_id = ? AND bot_id = ?").get(thread.id == null ? null : Number(thread.id), slack[2]);
           if (conv) return { kind: "conv" as const, row: { ...conv, thread_ts: thread.thread_ts, channel: thread.channel, root_text: thread.root_text, last_msg_at: thread.last_msg_at, t_id: thread.id }, key };
         }
         return null;
@@ -43,25 +66,25 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
       if (row) return { kind: "conv" as const, row, key };
       return null;
     },
-    hydrate(key: string, resolved: any) {
+    hydrate(key: string, resolved: Resolved | null): ConversationRecord | null {
       if (!resolved) return null;
       if (resolved.kind === "round") {
         const parsed = parseRoundKey(key)!;
         const round = roundFor(db, parsed.loopId, parsed.round);
         if (!round) return null;
-        const thread = round.thread_id != null ? db.query("SELECT * FROM threads WHERE id = ?").get(round.thread_id) : null;
+        const thread = round.thread_id != null ? db.query("SELECT * FROM threads WHERE id = ?").get(Number(round.thread_id)) : null;
         const roundJobSession = db.query("SELECT session FROM jobs WHERE key = ? ORDER BY id DESC LIMIT 1").get(key)?.session;
-        const entry: any = {
+        const entry: ConversationRecord = {
           key,
           loopRoundId: Number(round.id),
           loopId: round.loop_id,
           round: Number(round.round),
-          session: roundJobSession ?? `slack-${round.loop_id}-r${round.round}`,
-          rootText: thread?.root_text ?? `${round.loop_id} round ${round.round}`,
+          session: roundJobSession == null ? `slack-${round.loop_id}-r${round.round}` : String(roundJobSession),
+          rootText: thread?.root_text == null ? `${round.loop_id} round ${round.round}` : String(thread.root_text),
           lastMsgTs: iso(round.started_at),
-          messageId: thread?.thread_ts ?? null,
+          messageId: textOrNull(thread?.thread_ts),
           activeJob: jobs.activeForKey(key),
-          channel: thread?.channel ?? null,
+          channel: textOrNull(thread?.channel),
           harnessSessionId: round.agent_session_id ?? null,
         };
         if (round.harness_session_file) entry.harnessSessionFile = round.harness_session_file;
@@ -69,27 +92,27 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
         return entry;
       }
       const row = resolved.row;
-      const entry: any = {
+      const entry: ConversationRecord = {
         key,
-        conversationId: Number(row.id),
-        threadId: Number(row.t_id ?? row.thread_id),
-        botId: row.bot_id,
-        session: row.session ?? key,
-        rootText: row.root_text ?? null,
+        conversationId: num(row.id),
+        threadId: num(row.t_id ?? row.thread_id),
+        botId: textOrNull(row.bot_id),
+        session: row.session == null ? key : String(row.session),
+        rootText: textOrNull(row.root_text),
         lastMsgTs: iso(row.last_msg_at),
-        messageId: row.root_message_id ?? null,
+        messageId: textOrNull(row.root_message_id),
         activeJob: jobs.activeForKey(key),
-        channel: row.channel ?? null,
-        harnessSessionId: row.agent_session_id ?? null,
+        channel: textOrNull(row.channel),
+        harnessSessionId: textOrNull(row.agent_session_id),
       };
-      if (row.harness_session_file) entry.harnessSessionFile = row.harness_session_file;
-      if (row.delivery_ctx) entry.deliveryCtx = JSON.parse(row.delivery_ctx);
-      if (row.notice_id) entry.noticeId = row.notice_id;
-      if (row.reset_reason) entry.resetReason = row.reset_reason;
+      if (row.harness_session_file) entry.harnessSessionFile = String(row.harness_session_file);
+      if (row.delivery_ctx) entry.deliveryCtx = JSON.parse(String(row.delivery_ctx)) as DeliveryContext;
+      if (row.notice_id) entry.noticeId = String(row.notice_id);
+      if (row.reset_reason) entry.resetReason = String(row.reset_reason);
       if (row.reset_session) entry.resetSession = row.reset_session;
       return entry;
     },
-    persist(target: any) {
+    persist(target: ConversationRecord): void {
       const key = String(target.key ?? "");
       if (parseRoundKey(key)) {
         const parsed = parseRoundKey(key)!;
@@ -97,15 +120,15 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
         if (!round) return;
         if (target.messageId && !round.thread_id) {
           const threadId = ensureThread(db, { threadTs: target.messageId, channel: target.channel ?? null, origin: "loop_result", at: Date.now() });
-          db.query("UPDATE loop_rounds SET thread_id = ? WHERE id = ?").run(threadId, round.id);
+          db.query("UPDATE loop_rounds SET thread_id = ? WHERE id = ?").run(threadId, Number(round.id));
           target.threadId = Number(threadId);
           if (target.channel) db.query("UPDATE threads SET channel = ? WHERE id = ?").run(String(target.channel), threadId);
         } else if (round.thread_id) {
-          db.query("UPDATE threads SET channel = COALESCE(?, channel), root_text = COALESCE(?, root_text) WHERE id = ?").run(target.channel ?? null, target.rootText ?? null, round.thread_id);
-          if (target.messageId) db.query("UPDATE loop_rounds SET thread_id = (SELECT id FROM threads WHERE thread_ts = ?) WHERE id = ?").run(String(target.messageId), round.id);
+          db.query("UPDATE threads SET channel = COALESCE(?, channel), root_text = COALESCE(?, root_text) WHERE id = ?").run(target.channel ?? null, target.rootText ?? null, Number(round.thread_id));
+          if (target.messageId) db.query("UPDATE loop_rounds SET thread_id = (SELECT id FROM threads WHERE thread_ts = ?) WHERE id = ?").run(String(target.messageId), Number(round.id));
         }
         db.query("UPDATE loop_rounds SET agent_session_id = ?, harness_session_file = ? WHERE id = ?").run(
-          target.harnessSessionId ?? null, target.harnessSessionFile ?? null, round.id,
+          target.harnessSessionId ?? null, target.harnessSessionFile ?? null, Number(round.id),
         );
         return;
       }
@@ -130,7 +153,7 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
         );
       }
     },
-    get(key: any) {
+    get(key: unknown): ConversationRecord | null {
       const text = String(key ?? "");
       if (!text) return null;
       const resolved = convs.resolveKey(text);
@@ -138,7 +161,7 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
       if (!entry) return null;
       return hydrateConv(text, entry);
     },
-    ensure(key: any, defaults: any = {}) {
+    ensure(key: unknown, defaults: Record<string, unknown> = {}): ConversationRecord | null {
       const text = String(key ?? "");
       if (!text) return null;
       const existing = convs.get(text);
@@ -146,9 +169,10 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
       if (parseRoundKey(text)) return null;
       const slack = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(text);
       const threadTs = slack ? `${slack[1].slice(0, 10)}.${slack[1].slice(10)}` : text;
-      const botId = slack ? slack[2] : botIdFromKey(text) ?? (defaults.botId || "pi");
+      const botId = slack ? slack[2] : botIdFromKey(text) ?? (String(defaults.botId ?? "") || "pi");
       const at = Date.parse(String(defaults.lastMsgTs ?? "")) || Date.now();
-      const threadId = ensureThread(db, { threadTs, channel: defaults.channel ?? null, origin: defaults.origin ?? "user", rootText: defaults.rootText ?? null, at });
+      const origin = typeof defaults.origin === "string" ? defaults.origin : "user";
+      const threadId = ensureThread(db, { threadTs, channel: defaults.channel ?? null, origin, rootText: defaults.rootText ?? null, at });
       const conversationId = ensureConversation(db, { threadId, botId, at });
       const resolved = convs.resolveKey(text);
       const entry = convs.hydrate(text, resolved);
@@ -156,32 +180,37 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
       entry.conversationId = conversationId;
       return hydrateConv(text, entry);
     },
-    set(key: any, value: any) {
-      const entry = convs.ensure(key, value);
+    set(key: unknown, value: ConversationRecord): ConversationRecord | null {
+      const entry = convs.ensure(key, value as unknown as Record<string, unknown>);
       if (!entry) return null;
-      const plain = raw(value);
-      for (const field of ["session", "rootText", "lastMsgTs", "messageId", "channel", "harnessSessionId", "harnessSessionFile", "deliveryCtx", "noticeId", "resetReason", "resetSession"]) {
-        if (field in plain && plain[field] !== undefined) (entry as any)[field] = plain[field];
+      const plain = raw(value) as unknown as Record<string, unknown>;
+      for (const field of ["session", "rootText", "lastMsgTs", "messageId", "channel", "harnessSessionId", "harnessSessionFile", "deliveryCtx", "noticeId", "resetReason", "resetSession"] as const) {
+        if (field in plain && plain[field] !== undefined) (entry as unknown as Record<string, unknown>)[field] = plain[field];
       }
       return entry;
     },
-    list() {
-      const out: any[] = [];
+    list(): ConversationRecord[] {
+      const out: ConversationRecord[] = [];
       const rows = db.query(`SELECT c.id, c.bot_id, c.thread_id, t.thread_ts, t.id AS t_id
                                FROM conversations c JOIN threads t ON t.id = c.thread_id ORDER BY c.id`).all();
       for (const row of rows) {
-        const slack = db.query("SELECT * FROM threads WHERE id = ?").get(row.thread_id);
         const key = row.thread_ts && /^\d{10}\.\d+$/.test(String(row.thread_ts))
           ? `slack-${String(row.thread_ts).replaceAll(".", "")}-${row.bot_id}`
           : String(row.thread_ts);
         const entry = convs.hydrate(key, convs.resolveKey(key));
-        if (entry) out.push(hydrateConv(key, entry));
+        if (entry) {
+          const proxied = hydrateConv(key, entry);
+          if (proxied) out.push(proxied);
+        }
       }
       const rounds = db.query("SELECT loop_id, round FROM loop_rounds ORDER BY id").all();
       for (const round of rounds) {
         const key = `${round.loop_id}-r${round.round}`;
         const entry = convs.hydrate(key, { kind: "round" });
-        if (entry) out.push(hydrateConv(key, entry));
+        if (entry) {
+          const proxied = hydrateConv(key, entry);
+          if (proxied) out.push(proxied);
+        }
       }
       return out;
     },
@@ -190,7 +219,7 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
       for (const entry of convs.list()) out[entry.key] = { channel: entry.channel ?? null };
       return out;
     },
-    delete(key: any) {
+    delete(key: unknown): void {
       const text = String(key ?? "");
       const parsed = parseRoundKey(text);
       if (parsed) {
@@ -207,18 +236,17 @@ export function createConversationRepository(db: any, { hydrateConv, raw, jobs, 
                  WHERE (t.last_msg_at IS NOT NULL AND t.last_msg_at < ?)
                    AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.conversation_id = c.id AND j.status IN ('running','retrying','answered'))`)
         .all(cutoff);
-      for (const row of stale) db.query("DELETE FROM conversations WHERE id = ?").run(row.id);
+      for (const row of stale) db.query("DELETE FROM conversations WHERE id = ?").run(Number(row.id));
       const dropped = stale.length;
-      const staleSpeak = db.query("SELECT thread_ts FROM thread_speakers").all().filter((row: any) => {
-        const thread = db.query("SELECT last_msg_at FROM threads WHERE thread_ts = ?").get(row.thread_ts);
+      const staleSpeak = db.query("SELECT thread_ts FROM thread_speakers").all().filter((row) => {
+        const thread = db.query("SELECT last_msg_at FROM threads WHERE thread_ts = ?").get(String(row.thread_ts ?? ""));
         if (!thread) return false;
-        return thread.last_msg_at != null && thread.last_msg_at < cutoff;
+        return thread.last_msg_at != null && Number(thread.last_msg_at) < cutoff;
       });
-      for (const row of staleSpeak) db.query("DELETE FROM thread_speakers WHERE thread_ts = ?").run(row.thread_ts);
+      for (const row of staleSpeak) db.query("DELETE FROM thread_speakers WHERE thread_ts = ?").run(String(row.thread_ts ?? ""));
       return { dropped, threads: staleSpeak.length };
     },
   };
-
 
   return convs;
 }

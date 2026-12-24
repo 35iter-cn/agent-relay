@@ -1,4 +1,5 @@
-import { PLATFORM } from "../../../application/contracts/config.ts";
+import { PLATFORM, type Log, type RelayConfig } from "../../../application/contracts/config.ts";
+import type { CliFlags, CommandDeps, CommandDescriptor, CommandPayload, ParsedCommand } from "../types.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
@@ -132,13 +133,13 @@ const STALL_PAGE = [
   "",
 ].join("\n");
 
-export async function handleJobCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleJobCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(jobDescriptor, rest, deps);
   if (!parsed) return;
   return jobCommand(parsed, config, log, deps);
 }
 
-async function jobCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+async function jobCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   if (!verb) return refuse("action-required", { io });
@@ -153,7 +154,7 @@ async function jobCommand({ verb, positional, flags }: any, config: any, log: an
     if (!target) return refuse("target-required", { io });
     // hand the target to the daemon as-is: it can resolve by job id or key, and the snapshot in the CLI's hand is only staler.
     const sent = await dispatch(config, { op: "redeliver", job: target });
-    reportSent(sent, (payload: any) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${payload?.outcome ?? "scheduled"}`), io);
+    reportSent(sent, (payload: CommandPayload | null) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${String(payload?.outcome ?? "scheduled")}`), io);
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
@@ -168,13 +169,13 @@ async function jobCommand({ verb, positional, flags }: any, config: any, log: an
   reportSent(sent, "restarted", io);
 }
 
-export async function handleScheduleCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleScheduleCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(scheduleDescriptor, rest, deps);
   if (!parsed) return;
   return scheduleCommand(parsed, config, log, deps);
 }
 
-async function scheduleCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+async function scheduleCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
@@ -236,14 +237,14 @@ async function scheduleCommand({ verb, positional, flags }: any, config: any, lo
 
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
 // wrong command should point at the right one.
-function stallCommand(_parsed: any, _config: any, _log: any, deps: any = {}) {
+function stallCommand(_parsed: ParsedCommand, _config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   io.stderr.write("refused: unknown-command\n");
   io.stderr.write("use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n");
   io.setExitCode(3);
 }
 
-export const jobDescriptor = {
+export const jobDescriptor: CommandDescriptor = {
   name: "job",
   usage: "job <action> …",
   summary: "cancel, list, redeliver or restart a running round",
@@ -256,13 +257,13 @@ export const jobDescriptor = {
   run: jobCommand,
 };
 
-export const scheduleDescriptor = {
+export const scheduleDescriptor: CommandDescriptor = {
   name: "schedule",
   usage: "schedule [create|list|cancel] …",
   summary: "queue one round for a later moment",
   page: scheduleHelp,
   actions: ["create", "list", "cancel"],
-  defaultAction: "create",
+  defaultAction: true,
   options: [
     ["--name <n>", "the schedule's name, unique for good"],
     ["--in <dur>", "when it is due, counted from now"],
@@ -273,7 +274,7 @@ export const scheduleDescriptor = {
   run: scheduleCommand,
 };
 
-export const stallDescriptor = {
+export const stallDescriptor: CommandDescriptor = {
   name: "stall",
   usage: "stall …",
   summary: "gone; use `job cancel` / `job restart`",

@@ -3,10 +3,11 @@ import { userInfo as osUserInfo } from "node:os";
 import { join } from "node:path";
 import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
+import type { ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, ServiceStatus } from "./types.ts";
 
 export const LABEL = "agent-relay";
 
-function xmlEscape(value: any) {
+function xmlEscape(value: unknown): string {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -16,7 +17,7 @@ function xmlEscape(value: any) {
  * hammering it if it dies fast. No environment is written into the plist. A system-level
  * LaunchDaemon names the dynamically resolved user it should run as with `UserName`.
  */
-export function launchdPlist({ execPath, cliPath, user = "" }: any) {
+export function launchdPlist({ execPath, cliPath, user = "" }: { execPath: string; cliPath: string; user?: string }): string {
   const userLines = user
     ? [
         "\t<key>UserName</key>",
@@ -49,7 +50,7 @@ export function launchdPlist({ execPath, cliPath, user = "" }: any) {
   ].join("\n");
 }
 
-export function launchdAdapter(config: any, deps: any = {}) {
+export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): ServiceAdapter {
   const home = deps.home ?? config.home;
   const agentDir = deps.agentDir ?? join(home, "Library", "LaunchAgents");
   const plistPath = deps.plistPath ?? join(agentDir, `${LABEL}.plist`);
@@ -72,20 +73,20 @@ export function launchdAdapter(config: any, deps: any = {}) {
   const write = deps.write ?? writeFileSync;
   const mkdir = deps.mkdir ?? mkdirSync;
   const remove = deps.remove ?? rmSync;
-  const launchctl = (...args: any[]) => run(["launchctl", ...args]);
+  const launchctl = (...args: string[]) => run(["launchctl", ...args]);
   const installedPath = () => {
     if (exists(systemPlistPath)) return systemPlistPath;
     if (exists(plistPath)) return plistPath;
     return uid === 0 ? systemPlistPath : plistPath;
   };
-  const jobFor = (path: any) =>
+  const jobFor = (path: string) =>
     path === systemPlistPath
       ? { domain: "system", target: `system/${LABEL}` }
       : { domain: `gui/${uid}`, target: `gui/${uid}/${LABEL}` };
 
   return {
     kind: "launchd",
-    async status() {
+    async status(): Promise<ServiceStatus> {
       const path = installedPath();
       const installed = exists(path);
       let active = false;
@@ -96,7 +97,7 @@ export function launchdAdapter(config: any, deps: any = {}) {
       }
       return { kind: "launchd", installed, active };
     },
-    async start() {
+    async start(): Promise<ServiceAction> {
       // kickstart restarts a loaded job; a job that was booted out is bootstrapped back.
       const path = installedPath();
       const { domain, target } = jobFor(path);
@@ -105,12 +106,12 @@ export function launchdAdapter(config: any, deps: any = {}) {
       const boot = await launchctl("bootstrap", domain, path);
       return boot.code === 0 ? { ok: true } : { ok: false, error: `launchctl start: ${(kick.stderr || boot.stderr).trim() || kick.code}` };
     },
-    async stop() {
+    async stop(): Promise<ServiceAction> {
       const { target } = jobFor(installedPath());
       const res = await launchctl("bootout", target);
       return res.code === 0 ? { ok: true } : { ok: false, error: `launchctl stop: ${res.stderr.trim() || res.code}` };
     },
-    async install() {
+    async install(): Promise<ServiceAction> {
       const [execPath, cliPath] = self();
       const system = uid === 0;
       const path = system ? systemPlistPath : plistPath;
@@ -128,7 +129,7 @@ export function launchdAdapter(config: any, deps: any = {}) {
         startup: system ? `boot (LaunchDaemon) as ${user}` : `login (LaunchAgent) as ${user}`,
       };
     },
-    async uninstall() {
+    async uninstall(): Promise<ServiceAction> {
       const path = installedPath();
       if (!exists(path)) return { ok: true };
       const { target } = jobFor(path);

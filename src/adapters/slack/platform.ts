@@ -5,38 +5,51 @@ import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../applicati
 import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from "./route.ts";
 import { createIdentityResolver } from "./identity.ts";
 import { replyText } from "../../domain/replies.ts";
-import { ConfigError, groupChannel } from "../../application/contracts/config.ts";
-import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
+import { ConfigError, groupChannel, type BotConfig, type Log, type RelayConfig } from "../../application/contracts/config.ts";
+import type { InboundDelivery, PlatformAdapter, ReplyTarget } from "../../application/contracts/messaging.ts";
+import type { MediaFile } from "../../domain/jobs/types.ts";
+import type { Repositories } from "../persistence/repositories.ts";
+import type { SocketCtor } from "./socket.ts";
+import type { SlackContext, SlackEvent, SlackFetch } from "./types.ts";
 import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./api.ts";
 import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./socket.ts";
 import { alertAllowed, createAlerter, createNoticeSender } from "./notify.ts";
 import { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./threads.ts";
 import { acceptsEvent, stripMentions } from "./events.ts";
 import { createPlatformHops } from "./platform-hops.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 export { acceptsEvent, stripMentions } from "./events.ts";
 
 const DUP_EVENT_TTL_MS = 10 * 60_000;
 
 
-export function createPlatform({ config, log: baseLog, deps = {} }: { config: any; log: (...args: any[]) => void; deps?: Record<string, any> }): PlatformAdapter {
-  const bots: Record<string, any> = config.bots ?? {};
+export interface PlatformDeps {
+  fetch?: SlackFetch;
+  WebSocket?: SocketCtor;
+  abortSignal?: AbortSignal | null;
+  repos?: Repositories | null;
+  botDirectory?: ReturnType<typeof createBotDirectory>;
+}
+
+export function createPlatform({ config, log: baseLog, deps = {} }: { config: RelayConfig; log: Log; deps?: PlatformDeps }): PlatformAdapter {
+  const bots: Record<string, BotConfig> = config.bots ?? {};
   const botIds = Object.keys(bots);
   const primaryId = botIds[0] ?? null;
-  const primary = primaryId ? bots[primaryId] : null;
+  const primary: BotConfig | undefined = primaryId ? bots[primaryId] : undefined;
   const defaultChannel = groupChannel(config, "").channel ?? null;
-  const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter(Boolean));
+  const botUsers = new Set(Object.values(bots).map((b) => b.botUser).filter((value): value is string => Boolean(value)));
   const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
   const log = baseLog;
-  const fetchFn: (...args: any[]) => Promise<any> = deps.fetch ?? fetch;
+  const fetchFn: SlackFetch = deps.fetch ?? fetch;
   const identity = createIdentityResolver({ bots, configDir: config.configDir ?? null, fetchFn, log });
-  const Socket = deps.WebSocket ?? WebSocket;
+  const Socket: SocketCtor = deps.WebSocket ?? (WebSocket as unknown as SocketCtor);
   const abortSignal = deps.abortSignal ?? null;
   const typing: { timer: ReturnType<typeof setTimeout> | null; cursor: number; busy: boolean; keys: Set<string> } = { timer: null, cursor: 0, busy: false, keys: new Set<string>() };
-  const repos: any = deps.repos ?? null;
+  const repos: Repositories | null = deps.repos ?? null;
   const seenEvents = new Map<string, number>();
 
-  function botOf(botId: string): any {
-    return bots[botId] ?? primary;
+  function botOf(botId: string | null | undefined): BotConfig | undefined {
+    return (botId ? bots[botId] : undefined) ?? primary;
   }
 
   function splitLabel(label: unknown, fallbackId: unknown): { username: string; userId: string } {
@@ -46,10 +59,11 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     return { username: text || "unknown", userId: String(fallbackId ?? "") };
   }
 
-  function botIdOf(ctxOrKey: any): string | null {
+  function botIdOf(ctxOrKey: unknown): string | null {
     if (ctxOrKey && typeof ctxOrKey === "object") {
-      if (ctxOrKey.botId) return ctxOrKey.botId;
-      const parsed = parseSessionKey(ctxOrKey.key ?? ctxOrKey.boundKey);
+      const source = ctxOrKey as { botId?: unknown; key?: unknown; boundKey?: unknown };
+      if (typeof source.botId === "string" && source.botId) return source.botId;
+      const parsed = parseSessionKey(source.key ?? source.boundKey);
       if (parsed) return parsed.botId;
     } else if (typeof ctxOrKey === "string") {
       const parsed = parseSessionKey(ctxOrKey);
@@ -108,13 +122,13 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       fetchFn,
     }));
   }
-  function runtimeFor(ctx: any): ReturnType<typeof createRuntime> {
+  function runtimeFor(ctx: SlackContext): ReturnType<typeof createRuntime> {
     const id = botIdOf(ctx);
-    return (runtimes.get(id as string) ?? runtimes.get(primaryId as string))!;
+    return (runtimes.get(id ?? "") ?? runtimes.get(primaryId ?? ""))!;
   }
-  function postMedia(ctx: any, files: any[]): Promise<{ messageId: null; degraded: boolean }> {
+  function postMedia(ctx: SlackContext, files: MediaFile[]): Promise<{ messageId: null; degraded: boolean }> {
     const id = botIdOf(ctx);
-    const upload = (mediaUploaders.get(id as string) ?? mediaUploaders.get(primaryId as string))!;
+    const upload = (mediaUploaders.get(id ?? "") ?? mediaUploaders.get(primaryId ?? ""))!;
     return upload(ctx, files);
   }
 
@@ -130,7 +144,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     });
   }
 
-  const adapter = {
+  const adapter: PlatformAdapter = {
     name: "slack",
     surface: "this thread",
     chunkLimit: CHUNK_LIMIT,
@@ -158,7 +172,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       return bot?.botUser ? `${botId}:${bot.botUser}` : null;
     },
 
-    async start({ onMessage, onReady }: { onMessage: (msg: any) => Promise<void>; onReady?: () => void }) {
+    async start({ onMessage, onReady }: { onMessage: (msg: InboundDelivery) => Promise<void>; onReady?: () => void }): Promise<void> {
       if (config.configProblem) {
         log("error", config.configProblem.split(":")[0], config.configFile, config.configProblem);
         throw new ConfigError(config.configProblem);
@@ -168,39 +182,42 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
         log("error", "missing-config", config.configFile, missing);
         throw new ConfigError(`missing-config: ${config.configFile}: ${missing}`);
       }
-      const handle = async (event: any, botId: string): Promise<void> => {
+      const handle = async (event: SlackEvent | undefined, botId: string): Promise<void> => {
+        if (!event) return;
         if (isMembershipEvent(event)) {
           membership.apply(event);
           return;
         }
         if (!firstDelivery(event, botId)) return log("ignore", "duplicate-event", event?.ts ?? "", botId);
         const bot = botOf(botId);
-        const allBotIds = new Set(Object.values(bots).map((item) => item?.botId).filter(Boolean));
+        const allBotIds = new Set<string>(Object.values(bots).map((item) => item?.botId).filter((value): value is string => Boolean(value)));
         const verdict = acceptsEvent(event, { botUser: bot?.botUser, botId: bot?.botId, botUsers, botIds: allBotIds });
-        if (!verdict.ok) return log("ignore", verdict.why, event?.ts ?? "", botId);
-        if (!verdict.relayed) resetRelayHops(verdict.thread);
+        if (!verdict.ok) return log("ignore", verdict.why ?? "", event.ts ?? "", botId);
+        const thread = String(verdict.thread ?? "");
+        const channel = String(verdict.channel ?? "");
+        if (!verdict.relayed) resetRelayHops(thread);
         const isIm = event.channel_type === "im";
         let roster: { local: Set<string>; other: Set<string>; status: "ok" | "unknown" };
         if (isIm) {
           roster = { local: new Set<string>([botId]), other: new Set<string>(), status: "ok" };
         } else {
           await botDirectory.ensure();
-          roster = (await membership.rosterOrRefresh(verdict.channel))!;
+          roster = (await membership.rosterOrRefresh(channel))!;
         }
         const directoryKnown = isIm ? true : botDirectory.known();
         const mentions = isIm
           ? { mentioned: [...mentionedUserIds(event.text)], local: botIds.filter((id) => mentionsBot(event, bots[id])), foreign: [], other: [] }
           : classifyMentions(event, { bots, isBot: (id) => botDirectory.isBot(id), directoryKnown });
         if (!verdict.relayed) {
-          clearCrossHostNotices(verdict.thread);
-          const speakers = [];
+          clearCrossHostNotices(thread);
+          const speakers: string[] = [];
           for (const id of mentions.local) {
             if (roster.local.has(id)) speakers.push(speakerIdForBot(id));
           }
           for (const id of mentions.foreign) {
             if (!directoryKnown || roster.other.has(id)) speakers.push(id);
           }
-          if (speakers.length) setThreadSpeakers(verdict.thread, speakers);
+          if (speakers.length) setThreadSpeakers(thread, speakers);
         }
         const targets = routeInbound(event, {
           bots,
@@ -212,15 +229,14 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
           threadOwner: (thread, id) => threadSpeakers(thread).has(speakerIdForBot(id)),
         });
         if (!targets.some((target) => target.botId === botId)) {
-          return log("ignore", "route", event?.ts ?? "", botId);
+          return log("ignore", "route", event.ts ?? "", botId);
         }
-        const thread = verdict.thread;
         const mentioned = botIds.filter((id) => roster.local.has(id) && mentionsBot(event, bots[id]));
         if (verdict.relayed) {
-          const hop = relayHopAllowed(thread, event.ts);
+          const hop = relayHopAllowed(thread, event.ts ?? "");
           if (!hop.allowed) {
-            if (hop.firstBlock) await postHopNotice(botId, verdict.channel, thread, event.ts);
-            return log("ignore", "relay-hop", event?.ts ?? "", botId);
+            if (hop.firstBlock) await postHopNotice(botId, channel, thread, event.ts ?? "");
+            return log("ignore", "relay-hop", event.ts ?? "", botId);
           }
           if (mentioned.length) setThreadSpeakers(thread, mentioned.map(speakerIdForBot));
         }
@@ -229,7 +245,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
         const parsed = event.files?.length ? await downloadAttachments(event.files, verdict.channel) : { saved: [], failed: [], truncated: 0 };
         const text = composeText(event.text ?? "", parsed);
         if (shouldAlertFiles(parsed)) alertOnce("files", FILES_ALERT);
-        const authorBotId = botIdByUser.get(event.user) ?? null;
+        const authorBotId = botIdByUser.get(event.user ?? "") ?? null;
         const authorType = authorBotId ? "bot" : "human";
         const authorUsername = authorBotId
           ? authorBotId
@@ -238,19 +254,19 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
           key,
           session: key,
           botId,
-          dedupeId: `${botId}:${event.ts}`,
-          messageId: event.ts,
-          authorId: event.user,
+          dedupeId: `${botId}:${event.ts ?? ""}`,
+          messageId: event.ts ?? null,
+          authorId: event.user ?? null,
           authorBotId,
           authorUsername,
           authorType,
           relayed: Boolean(verdict.relayed),
           mentioned,
           text,
-          channel: verdict.channel,
+          channel: channel || null,
           rootText: text,
           replyTo: thread,
-          replyIds: [thread, event.thread_ts].filter(Boolean),
+          replyIds: [thread, event.thread_ts].filter((id): id is string => Boolean(id)),
           attachments: parsed.saved,
         });
       };
@@ -260,7 +276,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       try {
         pruneUploads(config.uploadsDir);
       } catch (error) {
-        log("warn", "prune", String(error instanceof Error ? error.message : error));
+        log("warn", "prune", errorMessage(error));
       }
       let readyAnnounced = false;
       const announceReady = (): void => {
@@ -272,7 +288,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       async function runBotSocket(botId: string): Promise<void> {
         const bot = bots[botId];
         let backoff = 1_000;
-        let conn = null;
+        let conn: Awaited<ReturnType<typeof connect>> | null = null;
         let authAlerts = 0;
         for (;;) {
           if (abortSignal?.aborted) {
@@ -342,36 +358,38 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       await Promise.all(botIds.map((id) => runBotSocket(id)));
     },
 
-    async reply(ctx: any, text: string) {
-      const sent = await runtimeFor(ctx).reply(ctx, text);
-      await notifyCrossHostHandoff(ctx, text, sent);
+    async reply(ctx: ReplyTarget, text: string) {
+      const sent = await runtimeFor(ctx as SlackContext).reply(ctx as SlackContext, text);
+      await notifyCrossHostHandoff(ctx as SlackContext, text, sent);
       return sent;
     },
 
-    postMedia,
+    postMedia(ctx: ReplyTarget, files: MediaFile[] = []) {
+      return postMedia(ctx as SlackContext, files);
+    },
 
     locateReply: createReplyLocator({ defaultChannel, tokenFor: (ctx) => botOf(ctx?.botId)?.botToken ?? null, log }),
 
-    async edit(ctx: any, messageId: string | null, text: string) {
-      return runtimeFor(ctx).edit(ctx, messageId, text);
+    async edit(ctx: ReplyTarget, messageId: string | null, text: string) {
+      return runtimeFor(ctx as SlackContext).edit(ctx as SlackContext, messageId, text);
     },
 
-    async onProgress(ctx: any) {
-      return runtimeFor(ctx).onProgress(ctx);
+    async onProgress(ctx: ReplyTarget) {
+      return runtimeFor(ctx as SlackContext).onProgress(ctx as SlackContext);
     },
 
-    async addReceipt(ctx: any) {
+    async addReceipt(ctx: ReplyTarget) {
       const id = botIdOf(ctx);
-      const receipt = await runtimeFor(ctx).addReceipt(ctx);
+      const receipt = await runtimeFor(ctx as SlackContext).addReceipt(ctx as SlackContext);
       return receipt ? { ...receipt, botId: id } : receipt;
     },
 
-    async removeReceipt(ctx: any) {
-      return runtimeFor(ctx).removeReceipt(ctx);
+    async removeReceipt(ctx: ReplyTarget) {
+      return runtimeFor(ctx as SlackContext).removeReceipt(ctx as SlackContext);
     },
 
-    async onProgressDone(ctx: any) {
-      return runtimeFor(ctx).onProgressDone(ctx);
+    async onProgressDone(ctx: ReplyTarget) {
+      return runtimeFor(ctx as SlackContext).onProgressDone(ctx as SlackContext);
     },
 
     prune() {

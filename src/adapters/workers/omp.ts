@@ -1,4 +1,8 @@
 import { createRpcWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
+import type { Log } from "../../application/contracts/config.ts";
+import type { WorkerFactoryOptions, WorkerPromptInput } from "../../application/contracts/runtime.ts";
+import type { WorkerListener, WorkerRecord } from "./types.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 
 /**
@@ -15,9 +19,8 @@ export function createOmpWorker({
   deps = {},
   handshakeMs = HANDSHAKE_MS,
   args = null,
-  /** Prior omp session id from state; omit so omp creates a fresh one. */
   resumeSessionId = null,
-}: { bin?: string; session?: any; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: Record<string, any>; handshakeMs?: number; args?: string[] | null; resumeSessionId?: any } = {}) {
+}: WorkerFactoryOptions = {}) {
   const launchArgs =
     args ??
     ["--mode", "rpc", "--auto-approve", ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : [])];
@@ -33,22 +36,22 @@ export function createOmpWorker({
     args: launchArgs,
   });
 
-  let sessionFile: any = null;
+  let sessionFile: string | null = null;
   const ready = (async () => {
     const state = await worker.state();
     sessionFile = state?.sessionFile ?? null;
     return state;
   })();
 
-  async function afterReady(fn: () => any) {
+  async function afterReady<T>(fn: () => T | Promise<T>): Promise<T> {
     await ready;
     return fn();
   }
 
   /** OMP emits `session_settled`; core waits on Pi-shaped `agent_settled`. */
-  function onEvent(listener: (record: any) => void) {
-    return worker.onEvent((record: any) => {
-      if (record?.type === "session_settled") {
+  function onEvent(listener: WorkerListener) {
+    return worker.onEvent((record: WorkerRecord) => {
+      if (record.type === "session_settled") {
         listener({ type: "agent_settled", aborted: Boolean(record.aborted), stopReason: record.stopReason ?? "stop" });
         return;
       }
@@ -74,8 +77,8 @@ export function createOmpWorker({
         const live = await worker.state();
         return { ...live, sessionFile: live?.sessionFile ?? sessionFile };
       }),
-    prompt: (opts: any) => afterReady(() => worker.prompt(opts)),
-    steer: (opts: any) => afterReady(() => worker.steer(opts)),
+    prompt: (opts: WorkerPromptInput) => afterReady(() => worker.prompt(opts)),
+    steer: (opts: WorkerPromptInput) => afterReady(() => worker.steer(opts)),
     abort: () => afterReady(() => worker.abort()),
     close: () => worker.close(),
   };

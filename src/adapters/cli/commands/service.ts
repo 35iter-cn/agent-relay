@@ -6,6 +6,10 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { ServiceAdapter, ServiceStatus } from "../../service/types.ts";
+import type { WaitLockDeps } from "../../shared/instance-lock.ts";
+import type { CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand } from "../types.ts";
 
 // ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
 
@@ -13,7 +17,7 @@ const UP_WAIT_MS = 10_000;
 const DOWN_WAIT_MS = 10_000;
 const KILL_WAIT_MS = 5_000;
 
-function serviceLine(status: any) {
+function serviceLine(status: ServiceStatus): string {
   if (status.kind === "none") return "service: none installed";
   const installed = status.installed ? "installed" : "not installed";
   const line = `service: ${status.kind}, ${installed}${status.installed ? `, ${status.active ? "active" : "inactive"}` : ""}`;
@@ -27,7 +31,7 @@ function serviceLine(status: any) {
  * one it detaches a serve of its own and waits for the pid lock. Idempotent: an
  * already-running daemon is reported, not raced.
  */
-export async function upCommand(config: any, deps: any = {}) {
+export async function upCommand(config: RelayConfig, deps: CommandDeps = {}): Promise<void> {
   const io = ioOf(deps);
   const spawn = deps.spawn ?? spawnProcess;
   const read = deps.readLock ?? readLock;
@@ -71,13 +75,13 @@ export async function upCommand(config: any, deps: any = {}) {
  * today's Ctrl-C: SIGTERM, and the daemon flushes on the way out). Without one the
  * daemon is asked to flush and exit on its own; SIGTERM only on timeout.
  */
-export async function downCommand(config: any, deps: any = {}) {
+export async function downCommand(config: RelayConfig, deps: CommandDeps = {}): Promise<void> {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const read = deps.readLock ?? readLock;
   const alive = deps.alive ?? isLockHolderAlive;
   const gone = deps.waitLockGone ?? waitLockGone;
-  const kill = deps.kill ?? ((pid: any) => process.kill(pid, "SIGTERM"));
+  const kill = deps.kill ?? ((pid: number) => process.kill(pid, "SIGTERM"));
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
   if (!holder || !alive(holder)) {
@@ -94,9 +98,9 @@ export async function downCommand(config: any, deps: any = {}) {
       return;
     }
   } else {
-    await dispatch(config, { op: "stop" }).catch(() => ({ delivered: false }));
+    await dispatch(config, { op: "stop" }).catch(() => ({ delivered: false, result: null, file: "" }));
   }
-  const waitOpts = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
+  const waitOpts: WaitLockDeps = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
   if (await gone(config.configDir, deps.waitMs ?? DOWN_WAIT_MS, waitOpts)) {
     io.stdout.write(`stopped (pid ${holder.pid})\n`);
     io.setExitCode(0);
@@ -118,7 +122,7 @@ export async function downCommand(config: any, deps: any = {}) {
  * `status`: is the daemon running, and what keeps it alive. The pid lock is process
  * identity, not state; the restart slot still asks the daemon (`restart status`).
  */
-export async function statusCommand(config: any, deps: any = {}) {
+export async function statusCommand(config: RelayConfig, deps: CommandDeps = {}): Promise<void> {
   const io = ioOf(deps);
   const read = deps.readLock ?? readLock;
   const alive = deps.alive ?? isLockHolderAlive;
@@ -126,21 +130,21 @@ export async function statusCommand(config: any, deps: any = {}) {
   const holder = read(config.configDir);
   const running = Boolean(holder && alive(holder));
   const status = await svc.status();
-  io.stdout.write(`${running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
+  io.stdout.write(`${holder && running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
   io.setExitCode(running ? 0 : 1);
 }
 
 // ── service: the trigger that keeps the daemon alive, one per platform ──
 
-export async function handleServiceCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleServiceCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}): Promise<void> {
   const parsed = parseCommand(serviceDescriptor, rest, deps);
   if (!parsed) return;
   return serviceCommand(parsed, config, log, deps);
 }
 
-async function serviceCommand({ verb }: any, config: any, log: any, deps: any = {}) {
+async function serviceCommand({ verb }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}): Promise<void> {
   const io = ioOf(deps);
-  const reject = (reason: any) => refuse(reason, { io });
+  const reject = (reason: string | undefined) => refuse(reason ?? "failed", { io });
   const svc = deps.service ?? serviceFor(config, deps);
   if (!verb) return reject("action-required");
   if (verb === "install") {
@@ -203,7 +207,7 @@ const SERVICE_SECTIONS = [
     lines: [
       "the daemon exits 75 when asked to restart; the trigger pulls it back",
       "systemd Restart=always and launchd KeepAlive do this; on Windows the task runs a wrapper that starts serve again on 75",
-      "the wrapper ends on any other exit code, which is why `down` without a trigger exits 0",
+      "the wrapper ends on another exit code, which is why `down` without a trigger exits 0",
       "a Windows task installed before the wrapper does not come back on its own: run `service install` again",
     ],
   },
@@ -254,36 +258,36 @@ const STATUS_PAGE = [
   "",
 ].join("\n");
 
-export const upDescriptor = {
+export const upDescriptor: CommandDescriptor = {
   name: "up",
   usage: "up",
   summary: "start the daemon, through the supervisor when there is one",
   page: UP_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => upCommand(config, { ...(deps.up ?? {}), io: deps.io }),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps),
 };
 
-export const downDescriptor = {
+export const downDescriptor: CommandDescriptor = {
   name: "down",
   usage: "down",
   summary: "stop the daemon, flushing on the way out",
   page: DOWN_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => downCommand(config, { ...(deps.down ?? {}), io: deps.io }),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps),
 };
 
-export const statusDescriptor = {
+export const statusDescriptor: CommandDescriptor = {
   name: "status",
   usage: "status",
   summary: "is the daemon running, and what keeps it alive",
   page: STATUS_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => statusCommand(config, { ...(deps.status ?? {}), io: deps.io }),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps),
 };
 
-export const serviceDescriptor = {
+export const serviceDescriptor: CommandDescriptor = {
   name: "service",
   usage: "service <install|uninstall|status>",
   summary: "the trigger that keeps the daemon alive: install, uninstall or status",
   page: serviceHelp,
   actions: ["install", "uninstall", "status"],
   options: [],
-  run: (parsed: any, config: any, log: any, deps: any) => serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io }),
+  run: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) => serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io } as CommandDeps),
 };

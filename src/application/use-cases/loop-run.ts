@@ -1,6 +1,8 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn,} from "../contracts/runtime.ts";
+import type { AcceptJobFn, ConversationStore, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore, NoticeMap, RoundLoop, RunningSet } from "../contracts/runtime.ts";
+import type { Loop } from "../../domain/loops/types.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -35,13 +37,13 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
   const { acceptJob, drainInbox } = deps;
   const { services, db, adapter, notices, log, appendLog, isoNow, now, config, running, loopHistoryDir, jobs, convs, loops, meta } = deps;
 
-  function loopLastLine(loop: any) {
+  function loopLastLine(loop: Loop): string {
     const at = Date.parse(loop.lastRunAt ?? "");
     if (!Number.isFinite(at)) return "This is the first round.";
     return `${localStamp(at)} ${loop.lastOutcome ?? "-"} (${loop.lastRunId ?? "-"})`;
   }
 
-  function loopOfRound(job: any) {
+  function loopOfRound(job: JobRecord): RoundLoop | null {
     if (job?.loop?.id) return job.loop;
     const parsed = services.parseRoundKey(job?.key);
     const loop = parsed ? loops.get(parsed.loopId) : null;
@@ -60,38 +62,38 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     };
   }
 
-  function roundTargetOf(job: any) {
+  function roundTargetOf(job: JobRecord): RoundLoop | null {
     if (kindOf(job) === "loop") return job.loop ?? loopOfRound(job);
     if (job.targetRoundId != null) return loopOfRound(job);
     return null;
   }
 
-  function openRoundJob(loop: any) {
+  function openRoundJob(loop: LoopRecord): JobRecord | null {
     if (!loop?.lastRunId) return null;
     const job = jobs.findByDedupe(loop.lastRunId);
     return job && !isFinished(job) ? job : null;
   }
 
-  function roundJobIdsOf(loopId: any) {
+  function roundJobIdsOf(loopId: string): string[] {
     const pattern = new RegExp(`^${String(loopId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-r\\d+$`);
-    return jobs.list().filter((job: any) => pattern.test(String(job.key ?? ""))).map((job: any) => job.id);
+    return jobs.list().filter((job) => pattern.test(String(job.key ?? ""))).map((job) => job.id);
   }
 
-  function loopBusy(loopId: any) {
-    return jobs.list().filter((job: any) => String(job.key ?? "").startsWith(`${loopId}-r`) && /^\d+$/.test(String(job.key ?? "").slice(String(loopId).length + 2))).some((job: any) => !isFinished(job));
+  function loopBusy(loopId: string): boolean {
+    return jobs.list().filter((job) => String(job.key ?? "").startsWith(`${loopId}-r`) && /^\d+$/.test(String(job.key ?? "").slice(String(loopId).length + 2))).some((job) => !isFinished(job));
   }
 
-  function purgeLoopEverywhere(loopId: any) {
+  function purgeLoopEverywhere(loopId: string): void {
     const jobIds = roundJobIdsOf(loopId);
     loops.purge(loopId, jobIds);
     for (const id of jobIds) jobs.delete(id);
     try {
       services.removeLoopHistory(loopHistoryDir, loopId);
-    } catch (error: any) {}
+    } catch (error) {}
     appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
   }
 
-  async function runLoopRound(loop: any, { trigger = "tick" }: any = {}) {
+  async function runLoopRound(loop: LoopRecord, { trigger = "tick" }: { trigger?: string } = {}): Promise<JobRecord> {
     const at = now();
     const round = Number(loop.lastRound ?? 0) + 1;
     const runId = roundKeyFor(loop.id, round);
@@ -151,14 +153,14 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     return job;
   }
 
-  function throttleNotice(loopId: any = "") {
+  function throttleNotice(loopId: string = ""): void {
     const at = Date.parse(meta.get("loop_throttle_at") ?? "");
     if (Number.isFinite(at) && now() - at < 3_600_000) return;
     const noticedAt = now();
     meta.set("loop_throttle_at", isoAt(noticedAt));
     notices
       .emit({ head: messageText("N2002", noticedAt), text: String(loopId ?? ""), group: SYSTEM_GROUP, at: noticedAt })
-      .catch((error: any) => log("warn", "loop-throttle-notice", String(error?.message ?? error)));
+      .catch((error) => log("warn", "loop-throttle-notice", errorMessage(error)));
   }
 
   async function startDueLoops() {
@@ -166,7 +168,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     let started = 0;
     for (const loop of loops.list()) {
       const reason = roundSkipReason({
-        loop: loop as any,
+        loop,
         nowMs: at,
         openJob: openRoundJob(loop),
         running: running.size,
@@ -190,9 +192,11 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     return started;
   }
 
-  async function finishRound(job: any) {
-    const loop = loops.get(job.loop?.id);
-    const runId = roundKeyFor(job.loop.id, job.loop.round);
+  async function finishRound(job: JobRecord): Promise<void> {
+    const jobLoop = job.loop;
+    if (!jobLoop) return;
+    const loop = loops.get(jobLoop.id);
+    const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
     const messageId = convs.get(job.key)?.messageId ?? job.parts?.[0]?.messageId ?? null;
     const roundOk = job.loopRoundStatus !== "failed";
     const noop = Boolean(job.noop);
@@ -204,7 +208,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
       loop.lastOutcome = outcome;
       // A round accepted before a `loop update --bot` belongs to the bot that ran it: its
       // failure must not land on the streak, or trip the pause, of the bot that replaced it.
-      const roundBot = job.loop.botId ?? loopBotId(loop);
+      const roundBot = jobLoop.botId ?? loopBotId(loop);
       if (loopBotId(loop) === roundBot) {
         loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
         if (loop.failStreak >= 3 && loop.state === "armed") {
@@ -212,23 +216,23 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
           const at = now();
           notices
             .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
-            .catch((error: any) => log("warn", "loop-pause-notice", String(error?.message ?? error)));
+            .catch((error) => log("warn", "loop-pause-notice", errorMessage(error)));
         }
       }
     }
-    services.appendRound(loopHistoryDir, job.loop.id, {
+    services.appendRound(loopHistoryDir, jobLoop.id, {
       runId,
-      loopId: job.loop.id,
-      round: job.loop.round,
+      loopId: jobLoop.id,
+      round: jobLoop.round ?? 0,
       at: isoNow(),
-      trigger: job.loop.trigger,
+      trigger: jobLoop.trigger,
       jobId: job.id,
       key: job.key,
-      bot: job.loop.botId ?? null,
+      bot: jobLoop.botId ?? null,
       messageId,
       outcome,
       error: job.error ?? null,
-      lateMs: job.loop.lateMs ?? 0,
+      lateMs: jobLoop.lateMs ?? 0,
       output: truncateOutput(job.loopOutput ?? ""),
     });
   }

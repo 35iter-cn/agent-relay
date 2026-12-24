@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { join } from "node:path";
 import { isLoopId } from "../../domain/loops/model.ts";
 import type { PromptStore } from "../../application/contracts/prompt-store.ts";
+import type { Log } from "../../application/contracts/config.ts";
 
 export const MAX_PROMPT_FILE_BYTES = 64 * 1024;
 
@@ -57,7 +58,7 @@ export function createPromptStore({
 }: {
   dir: string;
   userDir?: string | null;
-  log?: (...args: unknown[]) => void;
+  log?: Log;
 }): PromptStore {
   const cache = new Map<string, string>();
   return {

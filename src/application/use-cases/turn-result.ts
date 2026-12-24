@@ -10,15 +10,17 @@ import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { createTurnPrompt } from "./turn-prompt.ts";
 import type { TurnWorkerDeps } from "./turn-run.ts";
+import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 export function createTurnResult(input: TurnWorkerDeps) {
   const { services, now, log, notices, isoNow, appendLog, botIdOfJob, children, notes, runtimeInbounds, clearProgress, clearTurnWaiting, deliver, deliverRound, disarmStallTimer, dropReceipts, finishRound, identifierLine, mapDelete, roundTargetOf, settleRoundDelivery } = input;
 
 async function applyWorkerResult(
-  job: any,
-  entry: any,
-  inbound: any,
-  { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, delivered = false, handled = false }: { code?: string | null; raw?: string | null; text?: string | null; status: string; started: number; mode?: string; exit?: number; killed?: boolean; delivered?: boolean; handled?: boolean },
+  job: JobRecord,
+  entry: ConversationRecord,
+  inbound: JobInboundRecord,
+  { code = null, raw = null, text = null, status, started, mode = "print", exit = 0, killed = false, delivered = false, handled = false }: { code?: string | null; raw?: string | null; text?: string | null; status: JobRecord["status"]; started: number; mode?: string; exit?: number | null; killed?: boolean; delivered?: boolean; handled?: boolean },
 ): Promise<void> {
   disarmStallTimer(inbound.key);
   mapDelete(children, inbound.key);
@@ -78,8 +80,8 @@ async function applyWorkerResult(
         botId: botIdOfJob(job),
         at,
       });
-    } catch (error: any) {
-      log("warn", "round-terminated-notice", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "round-terminated-notice", errorMessage(error));
     }
     runtimeInbounds.delete(job.id);
     await finishRound(job);

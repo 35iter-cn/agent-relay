@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BotConfig, Log } from "../../application/contracts/config.ts";
 import type { FetchLike } from "./thread-reader.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/g;
 const BARE = /(^|[^<\w])@([UW][A-Z0-9]{6,})/g;
@@ -58,7 +59,7 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
       mkdirSync(dirname(cacheFile), { recursive: true, mode: 0o700 });
       writeFileSync(cacheFile, `${JSON.stringify(readCache(), null, 2)}\n`, { mode: 0o600 });
     } catch (error) {
-      log("warn", "identity-cache", String(error instanceof Error ? error.message : error));
+      log("warn", "identity-cache", errorMessage(error));
     }
   }
 
@@ -82,7 +83,7 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
       }
       return name;
     } catch (error) {
-      log("warn", "identity-lookup", id, String(error instanceof Error ? error.message : error));
+      log("warn", "identity-lookup", id, errorMessage(error));
       return null;
     }
   }

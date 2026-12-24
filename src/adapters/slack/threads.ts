@@ -1,5 +1,7 @@
 import { MAX_RELAY_HOPS, THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
 import { relayHopVerdict } from "./route.ts";
+import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import type { Repositories } from "../persistence/repositories.ts";
 
 const MESSAGE_TS = /^\d{10}\.\d+$/;
 const SESSION_KEY = /^slack-(\d+)-([a-z][a-z0-9-]{0,15})$/;
@@ -31,17 +33,27 @@ export function parseSessionKey(key: unknown): { tsDigits: string; botId: string
   return { tsDigits: match[1], botId: match[2] };
 }
 
-export function pruneThreads(threads: Record<string, any> | undefined | null, now: number = Date.now(), retentionMs: number = THREAD_RETENTION_MS): Record<string, any> {
-  const kept: Record<string, any> = {};
+export type ThreadCacheEntry = { lastMsgTs?: unknown } & Record<string, unknown>;
+
+export function pruneThreads(threads: Record<string, ThreadCacheEntry> | undefined | null, now: number = Date.now(), retentionMs: number = THREAD_RETENTION_MS): Record<string, ThreadCacheEntry> {
+  const kept: Record<string, ThreadCacheEntry> = {};
   for (const [key, value] of Object.entries(threads ?? {})) {
-    const seen = Date.parse(value?.lastMsgTs ?? "");
+    const seen = Date.parse(String(value?.lastMsgTs ?? ""));
     if (Number.isFinite(seen) && now - seen > retentionMs) continue;
     kept[key] = value;
   }
   return kept;
 }
 
-export function createThreadState({ repos, bots, botIds, log }: any) {
+export interface ThreadStateDeps {
+  repos: Repositories | null;
+  bots: Record<string, BotConfig>;
+  botIds: string[];
+  log: Log;
+}
+
+export function createThreadState({ repos, bots, botIds, log }: ThreadStateDeps) {
+  void log;
   const speakerIdForBot = (botId: string): string => bots[botId]?.botUser ?? botId;
   const normalizeSpeakerId = (value: unknown): string => {
     const id = String(value ?? "").trim();
@@ -57,7 +69,7 @@ export function createThreadState({ repos, bots, botIds, log }: any) {
     }
     const notice = repos?.notices.byMessageId(thread);
     if (notice?.botId) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
-    const owners = botIds.filter((id: any) => repos?.convs.get(sessionFor(thread, id)));
+    const owners = botIds.filter((id) => repos?.convs.get(sessionFor(thread, id)));
     return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
   }
 
@@ -77,7 +89,7 @@ export function createThreadState({ repos, bots, botIds, log }: any) {
     const held = repos.meta.hop(thread);
     const max = MAX_RELAY_HOPS;
     const verdict = relayHopVerdict(held, { ts, max });
-    if (verdict.next !== held) repos.meta.setHop(thread, verdict.next);
+    if (verdict.next !== held) repos.meta.setHop(thread, verdict.next ?? {});
     return { allowed: verdict.allowed, firstBlock: verdict.firstBlock };
   }
 
