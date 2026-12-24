@@ -2,13 +2,16 @@ import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, RoundLoop, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, JobRecord} from "../contracts/runtime.ts";
+import type { ConversationStore, DropReceiptsFn, JobCallback, JobRecord, JobStore, JobVoidCallback, LatestJobLookup, MapOps, NoticeMap, RoundLoop, RunningSet, WorkerRegistry } from "../contracts/runtime.ts";
+import type { JobKind } from "../../domain/jobs/types.ts";
+import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { createJob, isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const REAP_POLL_MS = 50;
 
@@ -36,7 +39,7 @@ export interface StopDeps {
   mapGet: MapOps["mapGet"];
   mapHas: MapOps["mapHas"];
   notRunningText: () => string;
-  notes: RuntimeMap;
+  notes: NoticeMap;
   notices: NoticeService;
   now: () => number;
   probeAlive: (pid: unknown) => boolean;
@@ -56,15 +59,15 @@ export function createStop(deps: StopDeps) {
     prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
   } = deps;
 
-  function terminationCode(job: any) {
+  function terminationCode(job: Pick<JobRecord, "kind"> | null | undefined): string {
     return kindOf(job) === "loop" ? "E5002" : "E5001";
   }
 
-  function jobById(id: any) {
-    return jobs.get(id);
+  function jobById(id: string | null | undefined): JobRecord | null {
+    return id ? jobs.get(id) : null;
   }
 
-  async function finishStalled({ key, action, text }: any) {
+  async function finishStalled({ key, action, text = "" }: { key: string; action: string; text?: string }): Promise<boolean> {
     const activeId = convs.get(key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     const runningNow = Boolean(active) && mapHas(children, key);
@@ -105,9 +108,9 @@ export function createStop(deps: StopDeps) {
     return true;
   }
 
-  function spawnSuccessor(base: any, key: any, text: any) {
+  function spawnSuccessor(base: JobRecord, key: string, text: string): JobRecord {
     const prompt = [String(text ?? "").trim(), prompts.restartPrompt()].filter(Boolean).join("\n\n");
-    const inbound = {
+    const inbound: TurnInbound = {
       ...base.inbound,
       key,
       session: base.session,
@@ -119,7 +122,7 @@ export function createStop(deps: StopDeps) {
       rootText: base.inbound?.rootText ?? prompt,
     };
     const loop = kindOf(base) === "loop" ? loopOfRound(base) : null;
-    const created = jobs.build(inbound, isoNow, { auto: "stall-restart" }) as any;
+    const created = jobs.build(inbound, isoNow, { auto: "stall-restart" });
     if (loop) {
       created.kind = "loop";
       created.loop = { ...loop, resume: true };
@@ -131,7 +134,7 @@ export function createStop(deps: StopDeps) {
     return next;
   }
 
-  async function cancelJob({ job: jobId }: any = {}) {
+  async function cancelJob({ job: jobId }: { job?: string | null } = {}) {
     const job = jobById(jobId);
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
@@ -148,7 +151,7 @@ export function createStop(deps: StopDeps) {
     return ok ? { job: job.id, outcome: "cancelled" } : { rejected: "nothing-to-cancel", job: job.id };
   }
 
-  async function restartJob({ job: jobId, text = "" }: any = {}) {
+  async function restartJob({ job: jobId, text = "" }: { job?: string | null; text?: string } = {}) {
     const job = jobById(jobId);
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
@@ -161,7 +164,7 @@ export function createStop(deps: StopDeps) {
     return ok ? { job: job.id, outcome: "restarted" } : { rejected: "not-running", job: job.id };
   }
 
-  function terminate(key: any, code: any, job: any, { graceMs = stallGraceMs }: any = {}) {
+  function terminate(key: string, code: string, job: JobRecord | null, { graceMs = stallGraceMs }: { graceMs?: number } = {}): Promise<string> {
     const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
     if (job?.id) notes.set(job.id, code);
@@ -171,8 +174,8 @@ export function createStop(deps: StopDeps) {
       return (async () => {
         try {
           await child.abort?.();
-        } catch (error: any) {
-          log("warn", "pool-abort", String(error?.message ?? error));
+        } catch (error) {
+          log("warn", "pool-abort", errorMessage(error));
         }
         const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(() => false);
         if (settled) return "soft";
@@ -190,9 +193,9 @@ export function createStop(deps: StopDeps) {
         return "hard";
       })();
     }
-    return new Promise((resolve) => {
+    return new Promise<string>((resolve) => {
       let done = false;
-      const finish = (result: any) => {
+      const finish = (result: string) => {
         if (done) return;
         done = true;
         clearInterval(watch);
@@ -225,31 +228,32 @@ export function createStop(deps: StopDeps) {
     });
   }
 
-  function cancel(key: any) {
+  function cancel(key: string): boolean {
     if (!mapHas(children, key)) return false;
     const activeId = convs.get(key)?.activeJob;
     const job = activeId ? jobs.get(activeId) : latestJobFor(key);
-    terminate(key, terminationCode(job), job).catch((error: any) => log("warn", "cancel-stop", String(error?.message ?? error)));
+    terminate(key, terminationCode(job), job).catch((error) => log("warn", "cancel-stop", errorMessage(error)));
     return true;
   }
 
-  async function reapWorker(pid: any) {
-    if (!pid || !probeAlive(pid)) return "absent";
+  async function reapWorker(pid: unknown): Promise<string> {
+    const target = Number(pid);
+    if (!target || !probeAlive(target)) return "absent";
     try {
-      kill(-pid, "SIGTERM");
+      kill(-target, "SIGTERM");
     } catch {
       return "absent";
     }
     const deadline = Date.now() + stallGraceMs;
-    while (probeAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
-    if (!probeAlive(pid)) return "soft";
+    while (probeAlive(target) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+    if (!probeAlive(target)) return "soft";
     try {
-      kill(-pid, "SIGKILL");
+      kill(-target, "SIGKILL");
     } catch {}
     return "hard";
   }
 
-  async function interrupt(job: any, { notice = true }: any = {}) {
+  async function interrupt(job: JobRecord, { notice = true }: { notice?: boolean } = {}): Promise<void> {
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
@@ -263,8 +267,8 @@ export function createStop(deps: StopDeps) {
           await adapter.reply(sendContext(job), replyText(code, at));
         }
         job.code = code;
-      } catch (error: any) {
-        log("error", kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply", String(error?.message ?? error));
+      } catch (error) {
+        log("error", kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply", errorMessage(error));
       }
       job.noticeSent = true;
     }

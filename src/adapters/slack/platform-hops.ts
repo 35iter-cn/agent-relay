@@ -1,17 +1,37 @@
 import { mentionedUserIds } from "./route.ts";
 import { replyText } from "../../domain/replies.ts";
 import { MAX_RELAY_HOPS } from "../../application/shared/limits.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import type { Repositories } from "../persistence/repositories.ts";
+import type { SlackApiFn, SlackContext, SlackEvent } from "./types.ts";
+import type { createBotDirectory } from "./membership.ts";
+import type { createRuntime } from "./api.ts";
 
-export function createPlatformHops(ctx: any) {
+export interface PlatformHopsDeps {
+  apiFor: (token: string) => SlackApiFn;
+  botIds: string[];
+  bots: Record<string, BotConfig>;
+  log: Log;
+  botDirectory: ReturnType<typeof createBotDirectory>;
+  runtimeFor: (ctx: SlackContext) => ReturnType<typeof createRuntime>;
+  crossHostNotices: () => Record<string, number>;
+  repos: Repositories | null;
+  defaultChannel: string | null;
+  seenEvents: Map<string, number>;
+  DUP_EVENT_TTL_MS: number;
+}
+
+export function createPlatformHops(ctx: PlatformHopsDeps) {
   const { apiFor, botIds, bots, log, botDirectory, runtimeFor, crossHostNotices, repos, defaultChannel, seenEvents, DUP_EVENT_TTL_MS } = ctx;
 
-  async function notifyCrossHostHandoff(ctx: any, text: string, sent: any): Promise<void> {
+  async function notifyCrossHostHandoff(ctx: SlackContext, text: string, sent: { messageId?: string | null } | null | undefined): Promise<void> {
     const mentioned = [...mentionedUserIds(text)];
     if (!mentioned.length) return;
     await botDirectory.ensure();
     if (!botDirectory.known()) return;
     const foreign = mentioned.filter((id) => {
-      if (botIds.some((botId: string) => bots[botId]?.botUser === id || bots[botId]?.botId === id)) return false;
+      if (botIds.some((botId) => bots[botId]?.botUser === id || bots[botId]?.botId === id)) return false;
       return botDirectory.isBot(id) || /^B[A-Z0-9]+$/.test(id);
     });
     if (!foreign.length) return;
@@ -27,7 +47,7 @@ export function createPlatformHops(ctx: any) {
     try {
       await runtimeFor(ctx).reply({ ...ctx, channel, replyTo: thread }, replyText("N5001", Date.now()));
     } catch (error) {
-      log("warn", "cross-host-handoff-notice", String(error instanceof Error ? error.message : error));
+      log("warn", "cross-host-handoff-notice", errorMessage(error));
     }
   }
 
@@ -40,7 +60,7 @@ export function createPlatformHops(ctx: any) {
         `(auto-handoff has run ${max} times in a row; stopping here — one user message resumes it.)`,
       );
     } catch (error) {
-      log("warn", "relay-hop-notice", String(error instanceof Error ? error.message : error));
+      log("warn", "relay-hop-notice", errorMessage(error));
     }
   }
 
@@ -50,7 +70,7 @@ export function createPlatformHops(ctx: any) {
    * routing so the hop budget and the journal see one message once. The key is
    * per bot: an event delivered to two bots is two legitimate deliveries.
    */
-  function firstDelivery(event: any, botId: string): boolean {
+  function firstDelivery(event: SlackEvent | null | undefined, botId: string): boolean {
     const key = `${botId}:${event?.event_id ?? `${event?.channel ?? ""}:${event?.ts ?? ""}:${event?.subtype ?? "message"}`}`;
     const at = Date.now();
     const held = seenEvents.get(key);
@@ -80,7 +100,7 @@ export function createPlatformHops(ctx: any) {
           log("warn", "bot-id", id, body?.error ?? "no-bot_id");
         }
       } catch (error) {
-        log("warn", "bot-id", id, String(error instanceof Error ? error.message : error));
+        log("warn", "bot-id", id, errorMessage(error));
       }
     }
   }

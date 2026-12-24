@@ -1,7 +1,7 @@
 /** The platform surface the kernel drives. The adapter is the only place that knows Slack. */
 
 import type { BotConfig } from "./config.ts";
-import type { ReplyContext } from "../../domain/jobs/types.ts";
+import type { MediaFile, ReplyContext } from "../../domain/jobs/types.ts";
 
 export interface ReplyResult {
   messageId: string | null;
@@ -75,7 +75,7 @@ export interface PlatformAdapter {
   workspaceFor(botId: string): string;
   identityFor(botId: string): string | null;
   reply(ctx: ReplyTarget, text: string): Promise<ReplyResult>;
-  postMedia(ctx: ReplyTarget, files?: unknown[]): Promise<MediaResult>;
+  postMedia(ctx: ReplyTarget, files?: MediaFile[]): Promise<MediaResult>;
   locateReply(ctx: ReplyTarget, opts?: { text?: string; since?: number }): Promise<string | null>;
   edit(ctx: ReplyTarget, messageId: string | null, text: string): Promise<boolean>;
   onProgress(ctx: ReplyTarget): Promise<ProgressMark | null>;

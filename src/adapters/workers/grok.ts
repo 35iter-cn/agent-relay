@@ -1,4 +1,6 @@
 import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
+import type { WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 
 /**
@@ -16,7 +18,7 @@ export function createGrokWorker({
   args = null,
   /** Prior ACP session id to `session/load`; omit to `session/new`. */
   resumeSessionId = null,
-}: { bin?: string; session?: any; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: Record<string, any>; handshakeMs?: number; args?: string[] | null; resumeSessionId?: any } = {}) {
+}: WorkerFactoryOptions = {}) {
   return createAcpWorker({
     kind: "grok",
     bin,
@@ -36,12 +38,17 @@ export function createGrokWorker({
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
       });
-      setSteering?.(init?._meta?.steering?.supported);
-      const auth = await request("authenticate", { methodId: "cached_token", _meta: { headless: true } }).catch((error: any) => {
-        log("warn", "acp-auth", String(error instanceof Error ? error.message : error));
+      const initMeta = init && typeof init._meta === "object" ? (init._meta as Record<string, unknown>) : {};
+      const steering = initMeta.steering && typeof initMeta.steering === "object" ? (initMeta.steering as Record<string, unknown>) : {};
+      setSteering?.(Boolean(steering.supported));
+      const auth = await request("authenticate", { methodId: "cached_token", _meta: { headless: true } }).catch((error: unknown) => {
+        log("warn", "acp-auth", errorMessage(error));
         return null;
       });
-      if (auth?.error) throw new Error(String(auth.error.message ?? auth.error));
+      if (auth?.error) {
+        const authError = auth.error && typeof auth.error === "object" ? (auth.error as Record<string, unknown>) : {};
+        throw new Error(String(authError.message ?? auth.error));
+      }
       return acpLoadOrNewSession({
         request,
         log,

@@ -14,9 +14,14 @@ const NO_QUOTA_STOP = "rate_limit";
 
 export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
-import type { JobInboundRecord } from "../contracts/runtime.ts";
+import type { ConversationRecord, DeliverySegment, InteractionRecord, JobInboundRecord, JobRecord, RoundState, TurnOutcome, TurnRunRecord } from "../contracts/runtime.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 
+
+function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
+  return Boolean(value && typeof (value as Promise<T>).then === "function");
+}
 
 export function createTurnWorker(input: TurnWorkerDeps) {
   const { acquireWorker, armStallTimer, clearProgress, clearSyntheticBuffer, clearTurnWaiting, deliver, deliverRound, deliverRoundMessage, disarmStallTimer, finishRound, identifierLine, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, pruneSeen, rememberDeliveryCtx, roundStartedAt, roundTargetOf, scheduleIdleClose, scheduledBrief, scheduledFields, sendAnswerSegment, settleRoundDelivery, startProgress } = input;
@@ -29,13 +34,13 @@ export function createTurnWorker(input: TurnWorkerDeps) {
     dropReceipts, drainInbox, probe,
   } = input;
 
-  function takeNote(job: any): string | undefined {
+  function takeNote(job: JobRecord): string | undefined {
     const note = notes.get(job.id);
     notes.delete(job.id);
     return note;
   }
 
-  function runtimeInbound(job: any): any {
+  function runtimeInbound(job: JobRecord): JobInboundRecord {
     const inbound = runtimeInbounds.get(job.id);
     if (inbound) return inbound;
     const created: JobInboundRecord = { ...job.inbound, key: job.key, session: job.session, noticeId: job.noticeId ?? null };
@@ -52,13 +57,13 @@ export function createTurnWorker(input: TurnWorkerDeps) {
   const { noteInteractionRequest, deferJob, drainUnconsumedSteers } = createTurnInteraction(input);
   const { applyWorkerResult } = createTurnResult(input);
 
-  function execute(job: any, entry: any): any {
+  function execute(job: JobRecord, entry: ConversationRecord): Promise<unknown> {
     const ready = prepareTurn(job, entry);
-    if (ready && typeof ready.then === "function") return ready.then(() => runTurn(job, entry));
+    if (isPromise(ready)) return ready.then(() => runTurn(job, entry));
     return runTurn(job, entry);
   }
 
-  function runTurn(job: any, entry: any): any {
+  function runTurn(job: JobRecord, entry: ConversationRecord): Promise<unknown> {
     if (!job.loop && job.targetRoundId != null) {
       const loop = loopOfRound(job);
       if (loop) job.loop = { ...loop, resume: true };
@@ -78,7 +83,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         }
         return spawnWorker(job, entry, inbound, prompt, false);
       };
-      return typeof built?.then === "function" ? built.then(render) : render(built);
+      return isPromise(built) ? built.then(render) : render(built);
     }
     if (!full) return spawnWorker(job, entry, inbound, prompts.turnMessage({ adapter, inbound }), false);
     const built = buildPrompt(job, entry, full);
@@ -88,11 +93,11 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       job.error = "empty-prompt";
       return applyWorkerResult(job, entry, inbound, { code: "E1001", raw: "empty-prompt", status: "failed", started: now(), mode: "print" });
     };
-    if (typeof built?.then === "function") return built.then(run);
+    if (isPromise(built)) return built.then(run);
     return run(built);
   }
 
-  function spawnWorker(job: any, entry: any, inbound: any, prompt: string, full: boolean): any {
+  function spawnWorker(job: JobRecord, entry: ConversationRecord, inbound: JobInboundRecord, prompt: string, full: boolean): Promise<void> {
     appendLog({ event: "dispatch", job: job.id, key: inbound.key, session: entry.session, full, mode: "rpc" });
     return runRpcJob(job, entry, inbound, prompt, full);
   }
@@ -106,26 +111,26 @@ export function createTurnWorker(input: TurnWorkerDeps) {
    * native steer also gets the kernel's note, which is the only voice a pi extension sees.
    * Three asks in one round (`ASK_DECLINE_LIMIT`): stop the round and bill it to E3002.
    */
-  function runRpcJob(job: any, entry: any, inbound: any, prompt: string, full: boolean): Promise<void> {
+  function runRpcJob(job: JobRecord, entry: ConversationRecord, inbound: JobInboundRecord, prompt: string, full: boolean): Promise<void> {
     const key = inbound.key;
     const started = now();
     return (async () => {
       let worker;
       try {
         worker = await acquireWorker(key, entry.session, job.chain, inbound, job);
-      } catch (error: any) {
-        log("error", "rpc-handshake", String(error?.message ?? error));
+      } catch (error) {
+        log("error", "rpc-handshake", errorMessage(error));
         scheduleIdleClose(key);
         return applyWorkerResult(job, entry, inbound, {
           code: "E2001",
-          raw: String(error?.message ?? error),
+          raw: errorMessage(error),
           status: "failed",
           started,
           mode: "rpc",
         });
       }
-      const run: { text: string; stopReason: string | null; segments: any[]; undelivered: any[]; sending: Promise<void>; index: number } = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
-      const roundState = { loop: roundTargetOf(job), posted: false, sent: false, messageId: null as string | null, channel: null as string | null };
+      const run: TurnRunRecord = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+      const roundState: RoundState = { loop: roundTargetOf(job), posted: false, sent: false, messageId: null, channel: null };
       if (roundState.loop) {
         const recorded = convs.get(key);
         roundState.posted = Boolean(recorded?.messageId);
@@ -133,11 +138,11 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         roundState.channel = recorded?.channel ? String(recorded.channel) : null;
       }
       const deliverSegments = isConversationCategory(job) && !roundState.loop;
-      let settle: ((value: any) => void) | undefined;
-      let settled = new Promise<any>((resolve) => (settle = resolve));
+      let settle: ((value: TurnOutcome) => void) | undefined;
+      let settled = new Promise<TurnOutcome>((resolve) => (settle = resolve));
       clearSyntheticBuffer(key);
       rememberDeliveryCtx(key, inbound);
-      const onJobEvent = (record: any) => {
+      const onJobEvent = (record: InteractionRecord) => {
         if (record.type === "agent_settled") {
           clearTurnWaiting(job);
           // The turn's shape at the moment it settled: how much of the answer the
@@ -162,15 +167,15 @@ export function createTurnWorker(input: TurnWorkerDeps) {
           return;
         }
         if (record.type === "turn_start") {
-          void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+          void markTurnStarted(job).catch((error) => log("warn", "turn-start", errorMessage(error)));
           return;
         }
         if (record.type === INTERACTION_REQUEST) {
-          void noteInteractionRequest(job, key, record).catch((error: any) => log("warn", "ask-declined", String(error?.message ?? error)));
+          void noteInteractionRequest(job, key, record).catch((error) => log("warn", "ask-declined", errorMessage(error)));
           return;
         }
         if (record.type === "tool_execution_start") {
-          if (job.waitingFirstFrame) void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+          if (job.waitingFirstFrame) void markTurnStarted(job).catch((error) => log("warn", "turn-start", errorMessage(error)));
           job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: services.headOfArgs(record.args), tools: [] } };
           return;
         }
@@ -185,21 +190,21 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         }
         if (record.type === "message_start" || record.type === "message_update" || record.type === "turn_end") {
           if (job.waitingFirstFrame && (record.type === "message_start" || record.type === "message_update")) {
-            void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
+            void markTurnStarted(job).catch((error) => log("warn", "turn-start", errorMessage(error)));
           } else {
             job.activity = { at: now(), open: job.activity?.open ?? null };
           }
           return;
         }
         if (record.type === "message_end" && record.message?.role === "assistant") {
-          const content = Array.isArray(record.message.content) ? record.message.content : [];
-          const reason = record.message.stopReason ?? null;
-          const text = content.filter((part: any) => part && part.type === "text").map((part: any) => part.text).join("");
+          const content = Array.isArray(record.message?.content) ? record.message.content : [];
+          const reason = record.message?.stopReason ?? null;
+          const text = content.filter((part) => part && part.type === "text").map((part) => part.text ?? "").join("");
           if (reason === "toolUse") {
             const substantial = String(text ?? "").trim().length >= NARRATION_MIN_CHARS;
             if (!substantial || !deliverSegments) return;
             run.index += 1;
-            const segment = { index: run.index, text, stopReason: reason };
+            const segment: DeliverySegment = { index: run.index, text, stopReason: reason };
             run.segments.push(segment);
             appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
             run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
@@ -215,7 +220,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
           run.text = text;
           run.stopReason = reason;
           run.index += 1;
-          const segment = { index: run.index, text, stopReason: reason };
+          const segment: DeliverySegment = { index: run.index, text, stopReason: reason };
           run.segments.push(segment);
           appendLog({ event: "answer-segment", job: job.id, key: job.key, index: segment.index, chars: text.length, stopReason: reason });
           if (reason === "length") appendLog({ event: "answer-truncated", job: job.id, key: job.key, index: segment.index });
@@ -229,7 +234,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         }
       };
       sessionJobHandlers.set(key, onJobEvent);
-      const offExit = worker.onExit(({ code, signal }: { code: number | null; signal: string | null }) => settle!({ exit: true, code, signal }));
+      const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
       mapSet(children, key, worker);
       job.lease = {
         pid: worker.pid ?? null,
@@ -250,8 +255,11 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       let disposition = "started";
       try {
         disposition = await worker.prompt(services.expandAttachments({ prompt, attachments: inbound.attachments, includeText: false }));
-      } catch (error: any) {
-        if (isBusyError(error)) return deferJob(job);
+      } catch (error) {
+        if (isBusyError(error)) {
+          deferJob(job);
+          return;
+        }
         sessionJobHandlers.delete(key);
         offExit();
         scheduleIdleClose(key);
@@ -259,14 +267,14 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         if (note) return applyWorkerResult(job, entry, inbound, { code: note, status: "cancelled", started, mode: "rpc" });
         return applyWorkerResult(job, entry, inbound, {
           code: "E3001",
-          raw: String(error?.message ?? error),
+          raw: errorMessage(error),
           status: "failed",
           started,
           mode: "rpc",
         });
       }
 
-      let outcome = disposition === "handled" ? { handled: true } : await settled;
+      let outcome: TurnOutcome = disposition === "handled" ? { handled: true } : await settled;
       await run.sending;
       // An ask cancelled the turn (see noteInteractionRequest). The round is not over: the
       // harness is idle now, and the note says who saw the question. Its answer is the round's.
@@ -279,13 +287,13 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         run.segments = [];
         run.index = 0;
         run.undelivered = [];
-        settled = new Promise<any>((resolve) => (settle = resolve));
+        settled = new Promise<TurnOutcome>((resolve) => (settle = resolve));
         try {
           await worker.prompt({ text: prompts.message("ask-unavailable.md") });
           outcome = await settled;
           await run.sending;
-        } catch (error: any) {
-          log("warn", "ask-restart", String(error?.message ?? error));
+        } catch (error) {
+          log("warn", "ask-restart", errorMessage(error));
           break;
         }
       }
@@ -296,7 +304,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       // A spent quota is the exception: the reason is on the settled record, and asking
       // again only buys the same refusal.
       if (isEmptyTurn(run, outcome, worker) && mayRetryEmpty(job) && (run.stopReason ?? outcome.stopReason) !== NO_QUOTA_STOP) {
-        const skip = (reason: string, extra: any = {}) =>
+        const skip = (reason: string, extra: Record<string, unknown> = {}) =>
           appendLog({ event: "empty-retry-skipped", job: job.id, key, reason, ...extra });
         let retry = false;
         if (convs.get(key)?.activeJob !== job.id) {
@@ -325,8 +333,8 @@ export function createTurnWorker(input: TurnWorkerDeps) {
             await worker.prompt({ text: prompts.message("empty-retry.md") });
             outcome = await settled;
             await run.sending;
-          } catch (error: any) {
-            log("warn", "empty-retry", String(error?.message ?? error));
+          } catch (error) {
+            log("warn", "empty-retry", errorMessage(error));
           }
         }
       }

@@ -1,11 +1,13 @@
 import { ctxOf } from "../../domain/jobs/model.ts";
 import { replyText } from "../../domain/replies.ts";
+import type { JobRecord } from "../contracts/runtime.ts";
+import { errorCode, errorMessage } from "../../domain/shared/errors.ts";
 import type { DeliveryDeps } from "./delivery-deliver.ts";
 
-export function createDeliveryControls(deps: DeliveryDeps, hooks: { deliver: (job: any) => Promise<any> }) {
+export function createDeliveryControls(deps: DeliveryDeps, hooks: { deliver: (job: JobRecord) => Promise<string | undefined> }) {
   const { services, adapter, convs, noticeRepo, jobs, latestJobFor, isoNow, now } = deps;
 
-async function redeliver({ job: jobId = null, key = "" } = {}) {
+async function redeliver({ job: jobId = null, key = "" }: { job?: string | null; key?: string } = {}) {
   const target = (jobId ? jobs.get(jobId) : null) ?? latestJobFor(String(key || jobId || ""));
   // nothing to do is a rejection, not a success: for the CLI, refused is the only honest channel.
   if (!target || !target.answer) return { rejected: "nothing-to-redeliver", job: target?.id ?? null, key: String(key || jobId || "") };
@@ -20,8 +22,8 @@ async function redeliver({ job: jobId = null, key = "" } = {}) {
   return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
 }
 
-function dropQueued(key: any) {
-  const dropped: any[] = [];
+function dropQueued(key: string | null | undefined): string[] {
+  const dropped: string[] = [];
   for (const job of jobs.list()) {
     if (!job || job.key !== key || job.status !== "queued") continue;
     job.status = "cancelled";
@@ -36,17 +38,18 @@ function notRunningText() {
   return replyText("E1002", now());
 }
 
-function describeDeliveryFailure(error: any) {
-  const message = String(error?.message ?? error ?? "reply-failed");
-  return error?.code && !message.includes(String(error.code)) ? `${error.code}: ${message}` : message;
+function describeDeliveryFailure(error: unknown): string {
+  const message = error == null ? "reply-failed" : errorMessage(error);
+  const code = errorCode(error);
+  return code && !message.includes(String(code)) ? `${code}: ${message}` : message;
 }
 
-function mediaFor(job: any) {
+function mediaFor(job: { answer?: string | null }) {
   const media = services.extractMedia(job.answer ?? "");
   return media.files.length || media.invalid.length ? media : null;
 }
 
-function conversationTarget(key: any) {
+function conversationTarget(key: string | null | undefined): { messageId: string; channel: string | null } | null {
   if (!key) return null;
   const entry = convs.get(key);
   if (entry?.messageId) return { messageId: String(entry.messageId), channel: entry.channel ?? null };
@@ -58,7 +61,7 @@ function conversationTarget(key: any) {
   return null;
 }
 
-function deliveryTarget(job: any) {
+function deliveryTarget(job: JobRecord): string | null {
   const bound = job.inbound?.boundKey;
   if (!bound) return job.inbound?.replyTo ?? null;
   const recorded = conversationTarget(bound);
@@ -66,7 +69,7 @@ function deliveryTarget(job: any) {
   return adapter.resolveThread(bound);
 }
 
-function sendContext(job: any) {
+function sendContext(job: JobRecord) {
   const ctx = ctxOf(job);
   const bound = job.inbound?.boundKey ? conversationTarget(job.inbound.boundKey) : null;
   return {

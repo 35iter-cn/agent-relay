@@ -1,5 +1,5 @@
 import { watch } from "node:fs";
-import { PLATFORM } from "./application/contracts/config.ts";
+import { PLATFORM, type Log, type RelayConfig } from "./application/contracts/config.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
 import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
@@ -7,24 +7,43 @@ import { createPlatform } from "./adapters/slack/platform.ts";
 import { createPoolFactory, createWorkerFactory } from "./adapters/workers/factory.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
+import type { SqliteDb } from "./application/contracts/storage.ts";
+import type { InboundDelivery } from "./application/contracts/messaging.ts";
 import { ConfigError } from "./application/contracts/config.ts";
-import { ioOf } from "./adapters/cli/io.ts";
+import { ioOf, type CliIo } from "./adapters/cli/io.ts";
+import { errorMessage, errorStack } from "./domain/shared/errors.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
  * what makes a restart safe — can be asserted without a real platform or a real timer.
  */
-export async function serve(config: any, log: any, deps: any = {}) {
+
+export interface ServeDeps {
+  env?: NodeJS.ProcessEnv;
+  on?: (event: string, handler: (...args: unknown[]) => void) => unknown;
+  io?: Partial<CliIo>;
+  exit?: (code: number) => void;
+  setInterval?: (fn: () => void, ms: number) => { unref?: () => void };
+  ensurePrivateDir?: (dir: string) => unknown;
+  watch?: (path: string, listener: () => void) => { close?: () => void; unref?: () => void };
+  acquireLock?: (opts: { dir: string }) => { release: () => void } | null;
+  db?: SqliteDb | null;
+  repos?: ReturnType<typeof createRepositories> | null;
+  createPlatform?: typeof createPlatform;
+  createCore?: typeof createCore;
+}
+
+export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {}) {
   const env = deps.env ?? process.env;
   // The supervisor passes no environment: the daemon spells its platform where a
   // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
   if (!env.AGENT_RELAY_PLATFORM) env.AGENT_RELAY_PLATFORM = PLATFORM;
-  const on = deps.on ?? ((event: any, handler: any) => process.on(event, handler));
+  const on = deps.on ?? ((event: string, handler: (...args: unknown[]) => void) => process.on(event, handler));
   const io = ioOf(deps);
-  const exit = deps.exit ?? ((code: any) => io.exit(code));
-  const every = deps.setInterval ?? setInterval;
+  const exit = deps.exit ?? ((code: number) => io.exit(code));
+  const every = deps.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
   const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
-  const watchDir = deps.watch ?? watch;
+  const watchDir = deps.watch ?? ((path: string, listener: () => void) => watch(path, listener));
   ensureDir(config.configDir);
   ensureDir(config.logDir);
   const lock = (deps.acquireLock ?? acquireInstanceLock)({ dir: config.configDir });
@@ -38,8 +57,7 @@ export async function serve(config: any, log: any, deps: any = {}) {
    * The signal handlers and `exit` both flush this process's coalescing window: a
    * restart must never come back to a snapshot older than what was already delivered.
    */
-  let core: any = null;
-  let watcher: any = null;
+  let watcher: { close?: () => void; unref?: () => void } | null = null;
   const shutdown = () => {
     watcher?.close?.();
     release();
@@ -55,27 +73,27 @@ export async function serve(config: any, log: any, deps: any = {}) {
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
   const repos = deps.repos ?? (db ? createRepositories(db) : null);
   const adapter = (deps.createPlatform ?? createPlatform)({ config, log, deps: { repos } });
-  core = (deps.createCore ?? createCore)({
+  const core = (deps.createCore ?? createCore)({
     adapter,
     config,
     deps: { db, repos, workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory },
   });
   core.pruneLogs();
-  every(() => core.pruneLogs(), 86_400_000).unref();
+  every(() => core.pruneLogs(), 86_400_000).unref?.();
   const tick = () =>
     core.drainCommands()
       .then(() => core.checkRestart())
       .then(() => core.startDueJobs())
       .then(() => core.startDueDeliveries())
       .then(() => core.startDueLoops())
-      .catch((error: any) => log("error", "command", String(error?.stack ?? error)));
-  let wakeTimer: any = null;
-  let drainChain = Promise.resolve();
+      .catch((error) => log("error", "command", errorStack(error)));
+  let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+  let drainChain: Promise<unknown> = Promise.resolve();
   const wakeDrain = () => {
     if (wakeTimer) return;
     wakeTimer = setTimeout(() => {
       wakeTimer = null;
-      drainChain = drainChain.then(() => core.drainCommands()).catch((error: any) => log("error", "command", String(error?.stack ?? error)));
+      drainChain = drainChain.then(() => core.drainCommands()).catch((error) => log("error", "command", errorStack(error)));
     }, 25);
     wakeTimer.unref?.();
   };
@@ -83,7 +101,7 @@ export async function serve(config: any, log: any, deps: any = {}) {
   const boot = async () => {
     if (booted) return;
     booted = true;
-    every(tick, 15_000).unref();
+    every(tick, 15_000).unref?.();
     ensureDir(config.commandDir());
     try {
       watcher = watchDir(config.commandDir(), () => wakeDrain());
@@ -93,22 +111,22 @@ export async function serve(config: any, log: any, deps: any = {}) {
     }
     try {
       await core.recover();
-    } catch (error: any) {
-      log("error", "recover", String(error?.stack ?? error));
+    } catch (error) {
+      log("error", "recover", errorStack(error));
     }
     tick();
   };
   try {
     await adapter.start({
-      onMessage: (inbound: any) => core.handle(inbound),
+      onMessage: async (inbound: InboundDelivery) => { await core.handle(inbound); },
       onReady: () => {
-        core.onReady().catch((error: any) => log("error", "boot-notice", String(error?.stack ?? error)));
-        boot().catch((error: any) => log("error", "boot", String(error?.stack ?? error)));
+        core.onReady().catch((error) => log("error", "boot-notice", errorStack(error)));
+        boot().catch((error) => log("error", "boot", errorStack(error)));
       },
     });
   } catch (error) {
     if (error instanceof ConfigError) {
-      log("error", "config", String(error.message));
+      log("error", "config", String(errorMessage(error)));
       shutdown();
       exit(1);
       return { core, adapter, shutdown, boot };

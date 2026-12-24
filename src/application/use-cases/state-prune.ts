@@ -1,8 +1,9 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, } from "../contracts/runtime.ts";
+import type { ConversationStore } from "../contracts/runtime.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const RETENTION_MS = 72 * 3_600_000;
 const COMMAND_TTL_MS = 10 * 60_000;
@@ -33,9 +34,9 @@ export function createStatePrune(deps: StatePruneDeps) {
     }
     try {
       const pruned = adapter.prune();
-      if (pruned && typeof pruned.catch === "function") pruned.catch((error: any) => log("warn", "prune", String(error?.message ?? error)));
-    } catch (error: any) {
-      log("warn", "prune", String(error?.message ?? error));
+      if (pruned && typeof pruned.catch === "function") pruned.catch((error) => log("warn", "prune", errorMessage(error)));
+    } catch (error) {
+      log("warn", "prune", errorMessage(error));
     }
     return { logs, jobs: prunedJobs, roundsHistory };
   }

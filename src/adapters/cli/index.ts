@@ -7,8 +7,9 @@ import { threadDescriptor } from "./commands/threads.ts";
 import { noticeDescriptor } from "./commands/notices.ts";
 import { soulDescriptor } from "./commands/souls.ts";
 import { conversationDescriptor } from "./commands/conversations.ts";
+import type { CommandDescriptor } from "./types.ts";
 
-export const COMMANDS = [
+export const COMMANDS: CommandDescriptor[] = [
   serveDescriptor,
   upDescriptor,
   downDescriptor,

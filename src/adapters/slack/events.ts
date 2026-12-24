@@ -1,4 +1,13 @@
 import { mentionedUserIds } from "./route.ts";
+import type { SlackEvent } from "./types.ts";
+
+export interface EventVerdict {
+  ok: boolean;
+  why?: string;
+  thread?: string;
+  channel?: string;
+  relayed?: boolean;
+}
 
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
 const DUP_EVENT_TTL_MS = 10 * 60_000;
@@ -7,7 +16,7 @@ export function stripMentions(text: unknown): string {
   return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();
 }
 
-export function acceptsEvent(event: any, { botUser = null, botId = null, botUsers = null, botIds = null }: { botUser?: string | null; botId?: string | null; botUsers?: Set<string> | null; botIds?: Set<string> | null } = {}) {
+export function acceptsEvent(event: SlackEvent | null | undefined, { botUser = null, botId = null, botUsers = null, botIds = null }: { botUser?: string | null; botId?: string | null; botUsers?: Set<string> | null; botIds?: Set<string> | null } = {}): EventVerdict {
   if (!event) return { ok: false, why: "empty" };
   if (event.subtype && !PASSING_SUBTYPES.includes(event.subtype)) return { ok: false, why: "subtype" };
 
@@ -18,7 +27,7 @@ export function acceptsEvent(event: any, { botUser = null, botId = null, botUser
     // A configured bot may hand a thread to another configured bot: it has to
     // name that bot and carry a real body. Self-mentions and bare bot chatter
     // stay ignored, and the hop limit lives in the adapter (it needs state).
-    const self = new Set([botUser, botId].filter(Boolean));
+    const self = new Set<string>([botUser, botId].filter((value): value is string => Boolean(value)));
     if (![...mentionedUserIds(event.text)].some((id) => self.has(id))) return { ok: false, why: "bot" };
     if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
     return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel, relayed: true };

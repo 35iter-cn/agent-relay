@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "../logging/log.ts";
 import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
+import type { BotConfig, GroupConfig } from "../../application/contracts/config.ts";
 export { groupChannel };
 import { BOT_ID_PATTERN } from "../../domain/loops/model.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -20,7 +22,7 @@ const TOP_KEYS = new Set(["bots", "groups"]);
 const BOT_KEYS = new Set(["name", "icon", "appToken", "botToken", "botUser", "agent"]);
 const GROUP_KEYS = new Set(["name", "channel"]);
 
-function isPlainObject(value: unknown): boolean {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -28,21 +30,22 @@ function cleanEmoji(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/^:|:$/g, "") : "";
 }
 
-export function normalizeConfig(raw: any, { defaultAgent = DEFAULT_WORKER_BIN }: { defaultAgent?: string } = {}) {
-  const problems = [];
+export function normalizeConfig(raw: unknown, { defaultAgent = DEFAULT_WORKER_BIN }: { defaultAgent?: string } = {}): { bots: Record<string, BotConfig>; groups: GroupConfig[]; problems: string[] } {
+  const problems: string[] = [];
   if (!isPlainObject(raw)) return { bots: {}, groups: [], problems: ["config: expected an object"] };
 
   for (const key of Object.keys(raw)) {
     if (!TOP_KEYS.has(key)) problems.push(`config.${key}: unknown key`);
   }
 
-  const bots: Record<string, any> = {};
+  const bots: Record<string, BotConfig> = {};
   if (!Array.isArray(raw.bots)) {
     problems.push("bots: expected an array");
   } else if (!raw.bots.length) {
     problems.push("bots: at least one bot required");
   } else {
-    raw.bots.forEach((entry: any, index: number) => {
+    const botEntries = raw.bots as unknown[];
+    botEntries.forEach((entry: unknown, index: number) => {
       const tag = `bots[${index}]`;
       if (!isPlainObject(entry)) {
         problems.push(`${tag}: expected an object`);
@@ -84,14 +87,15 @@ export function normalizeConfig(raw: any, { defaultAgent = DEFAULT_WORKER_BIN }:
     });
   }
 
-  const groups: any[] = [];
+  const groups: GroupConfig[] = [];
   const groupNames = new Set();
   if (!Array.isArray(raw.groups)) {
     problems.push("groups: expected an array");
   } else if (!raw.groups.length) {
     problems.push("groups: at least one group required");
   } else {
-    raw.groups.forEach((entry: any, index: number) => {
+    const groupEntries = raw.groups as unknown[];
+    groupEntries.forEach((entry: unknown, index: number) => {
       const tag = `groups[${index}]`;
       if (!isPlainObject(entry)) {
         problems.push(`${tag}: expected an object`);
@@ -119,11 +123,11 @@ export function normalizeConfig(raw: any, { defaultAgent = DEFAULT_WORKER_BIN }:
 
 export function readConfigFile(file: string) {
   if (!existsSync(file)) return { file, missing: true };
-  let raw: any;
+  let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (error) {
-    return { file, problem: `bad-config: ${String(error instanceof Error ? error.message : error)}` };
+    return { file, problem: `bad-config: ${errorMessage(error)}` };
   }
   if (!isPlainObject(raw)) return { file, problem: "bad-config: not-an-object" };
   return { file, config: raw };

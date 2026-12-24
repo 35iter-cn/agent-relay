@@ -1,13 +1,20 @@
-import type { MediaPayload, Job, JobInboundInput } from "../../domain/jobs/types.ts";
+import type { MediaPayload, Job, JobInboundInput, JobKind } from "../../domain/jobs/types.ts";
+import type { Notice } from "../../domain/notices/types.ts";
 import type { Loop } from "../../domain/loops/types.ts";
 
 export type Now = () => number;
 export type IsoNow = () => string;
 export type AppendLog = (record: Record<string, unknown>) => void;
-export type JobCallback = (job: unknown) => string;
-export type JobVoidCallback = (job: unknown) => void | Promise<void>;
+export interface JobLike {
+  id?: string;
+  key?: string;
+  loop?: RoundLoop | null;
+  inbound?: { botId?: string | null } | null;
+}
+export type JobCallback = (job: JobLike | null | undefined) => string;
+export type JobVoidCallback = (job: JobRecord) => void | Promise<unknown>;
 export type KeyCallback = (key: string) => unknown;
-export type BoolCallback = (entry: unknown) => boolean;
+export type BoolCallback = (entry: ConversationRecord | null | undefined) => boolean;
 
 export interface MapOps {
   mapGet<T>(map: Map<unknown, T>, key: unknown, job?: unknown): T | undefined;
@@ -17,8 +24,8 @@ export interface MapOps {
   slotFor(key: unknown, job?: unknown): unknown;
 }
 export type InboundRecord = Job["inbound"];
-export type JobInboundRecord = JobInboundInput & Partial<InboundRecord>;
-export type JobInbound = InboundRecord & { key?: string | null; session?: string | null; noticeId?: number | null };
+export type JobInboundRecord = InboundRecord & { key: string; session: string | null; noticeId: string | null; kind?: JobKind };
+export type JobInbound = InboundRecord & { key?: string | null; session?: string | null; noticeId?: string | null };
 
 export interface JobReceipt {
   channel: string | null;
@@ -28,7 +35,7 @@ export interface JobReceipt {
   botId?: string | null;
 }
 export interface JobSteer {
-  ts: number;
+  ts: number | string;
   messageId: string | null;
   at: string | null;
   text: string;
@@ -37,9 +44,18 @@ export interface JobSteer {
   consumed: boolean;
   kind?: string;
 }
+export interface ToolActivity {
+  name?: string | null;
+  startedAt?: number | null;
+  declaredMs?: number | null;
+  callIds?: unknown[];
+  head?: unknown;
+  tools?: Array<{ declaredMs?: unknown }>;
+}
+
 export interface JobActivity {
   at: number;
-  open: unknown;
+  open: ToolActivity | null;
 }
 export interface JobRecord extends Job {
   inbound: JobInbound;
@@ -60,7 +76,7 @@ export interface JobRecord extends Job {
   code?: string;
   receipts?: JobReceipt[];
   steers?: JobSteer[];
-  raw?: string;
+  raw?: string | null;
   cutoffAt?: string | null;
   cutoffBasis?: string | null;
   autoTerminated?: string | null;
@@ -95,6 +111,10 @@ export interface JobRecord extends Job {
   loopRoundStatus?: string | null;
   promptFile?: string | null;
   rootText?: string;
+  botId?: string | null;
+  text?: string;
+  channelPost?: string | null;
+  boundKey?: string | null;
 }
 export interface DeliveryContext {
   channel?: string | null;
@@ -122,7 +142,7 @@ export interface ConversationRecord {
   harnessSessionId?: string | null;
   harnessSessionFile?: string | null;
   deliveryCtx?: DeliveryContext | null;
-  noticeId?: number | null;
+  noticeId?: string | null;
   resetReason?: string | null;
   resetSession?: unknown;
 }
@@ -151,7 +171,7 @@ export interface JobStore {
   get(id: string): JobRecord | null;
   list(): JobRecord[];
   add(job: JobRecord): JobRecord;
-  save(job: JobRecord): JobRecord | null;
+  save(job: JobRecord): number;
   build(inbound: JobInboundInput, nowIso: () => string, overrides?: Record<string, unknown>): JobRecord;
   queued(nowMs?: number): JobRecord[];
   queuedCount(): number;
@@ -161,9 +181,9 @@ export interface JobStore {
   delete(id: string): void;
 }
 export interface ConversationStore {
-  get(key: string): ConversationRecord;
-  ensure(key: string, opts?: Record<string, unknown>): ConversationRecord;
-  channelMap(): Record<string, string>;
+  get(key: string): ConversationRecord | null;
+  ensure(key: string, opts?: Record<string, unknown>): ConversationRecord | null;
+  channelMap(): Record<string, { channel: string | null }>;
   prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
 }
 export interface LoopStore {
@@ -203,13 +223,38 @@ export interface NoticeRecord {
   prompt: string;
 }
 export interface NoticeRepositoryPort {
-  get(id: string): NoticeRecord | null;
-  byMessageId(messageId: string): NoticeRecord | null;
-  all(): Record<string, NoticeRecord>;
+  get(id: string): Notice | null;
+  byMessageId(messageId: string): Notice | null;
+  all(): Record<string, Notice>;
+  match(replyIds: unknown): Notice | null;
+  insert(notice: Notice, sentAtMs: number): void;
+  nextSeq(): number;
 }
 export type SpawnFn = (...args: never[]) => unknown;
-export type WorkerFactory = (options: Record<string, unknown>) => WorkerHandle;
-export type PoolFactory = (options: Record<string, unknown>) => PoolHandle;
+export interface WorkerFactoryOptions {
+  bin?: string;
+  session?: unknown;
+  cwd?: string;
+  env?: Record<string, string>;
+  log?: (level: string, ...args: unknown[]) => void;
+  deps?: Record<string, unknown>;
+  handshakeMs?: number;
+  args?: string[] | null;
+  defaultArgs?: string[];
+  resumeSessionId?: string | null;
+  idleMs?: number;
+  startupMs?: number;
+  now?: () => number;
+  byKey?: PoolByKey | null;
+  poolId?: string | null;
+  promptCompleteMethods?: string[];
+  handshake?: (api: unknown) => Promise<unknown>;
+  maxSessions?: number;
+  maxAgeMs?: number;
+  kind?: string;
+}
+export type WorkerFactory = (options: WorkerFactoryOptions) => WorkerHandle;
+export type PoolFactory = (options: WorkerFactoryOptions) => PoolHandle;
 export interface RuntimeDeps {
   workerFactory?: WorkerFactory;
   workerFactoryForKind?: (options: { kind: string }) => WorkerFactory;
@@ -228,6 +273,11 @@ export interface WorkerExit {
   code: number | null;
   signal: string | null;
 }
+export interface WorkerPromptInput {
+  text: string;
+  images?: Array<{ type?: string; data: string; mimeType: string; path?: string }>;
+}
+
 export interface WorkerHandle {
   mode?: string;
   kind?: string;
@@ -237,8 +287,8 @@ export interface WorkerHandle {
   steerMode?: string;
   exited: () => unknown;
   state: (opts?: unknown) => Promise<WorkerStateSnapshot | null>;
-  prompt: (input: unknown) => Promise<string>;
-  steer: (input: unknown) => Promise<string | null>;
+  prompt: (input: WorkerPromptInput) => Promise<string>;
+  steer: (input: WorkerPromptInput) => Promise<string | null>;
   abort: (opts?: unknown) => Promise<unknown>;
   kill: (signal: string) => unknown;
   stderrTail: (limit?: number) => string;
@@ -271,6 +321,54 @@ export interface ProbeResult {
   kind: string;
   pending: number;
 }
+export interface TurnOutcome {
+  handled?: boolean;
+  exit?: boolean;
+  code?: number | null;
+  signal?: string | null;
+  aborted?: boolean;
+  stopReason?: string | null;
+}
+
+export interface InteractionRecord extends Record<string, unknown> {
+  method?: string | null;
+  toolCallId?: string | null;
+  declinedWith?: string | null;
+  type?: string;
+  stopReason?: string | null;
+  via?: string | null;
+  promptId?: string | null;
+  chars?: number;
+  aborted?: boolean;
+  toolName?: string | null;
+  args?: unknown;
+  message?: MessageRecord | null;
+  tool?: { status?: string; toolCall?: { status?: string } } | null;
+}
+
+export interface MessageRecord {
+  role?: string;
+  content?: MessagePart[];
+  stopReason?: string | null;
+}
+
+export interface MessagePart {
+  type?: string;
+  text?: string;
+}
+
+export interface PendingSteer {
+  seq: number;
+  ts?: number | string;
+  text: string;
+  messageId: string | null;
+  at?: string | null;
+  chars?: number;
+  disposition?: string;
+  consumed?: boolean;
+  kind?: string | null;
+}
+
 export interface DeliverySegment {
   index: number;
   text: string;
@@ -322,8 +420,9 @@ export interface KeyBusy {
 export interface JobDelivery {
   (job: JobRecord): Promise<unknown>;
 }
-export type AcceptJobFn = (inbound: JobInboundInput, opts?: { notice?: unknown }, overrides?: Record<string, unknown>) => JobRecord;
-export type InterruptFn = (job: JobRecord, opts?: unknown) => Promise<unknown> | unknown;
+export type TurnInbound = JobInboundInput & { key: string; replyIds?: string[]; relayed?: boolean; botId?: string | null };
+export type AcceptJobFn = (inbound: TurnInbound, opts?: { notice?: Notice | null }, overrides?: Record<string, unknown>) => JobRecord;
+export type InterruptFn = (job: JobRecord, opts?: { notice?: boolean }) => Promise<unknown> | unknown;
 export type PruneSeenFn = () => void;
 export type RoundStartedAtFn = (job: JobRecord) => number;
 export type GuardBacklogFn = (job: JobRecord) => boolean;
@@ -369,6 +468,6 @@ export interface RestartRecord {
 }
 export interface RestartRepoOps {
   get(): RestartRecord | null;
-  save(value: unknown): void;
+  save(value: RestartRecord): void;
   set(value: unknown): RestartRecord | null;
 }

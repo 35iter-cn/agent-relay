@@ -8,12 +8,14 @@ export interface AttachmentFile {
   kind?: string;
 }
 
-export function expandAttachments({ prompt, attachments, includeText = true }: { prompt: string; attachments?: AttachmentFile[]; includeText?: boolean }) {
+export function expandAttachments({ prompt, attachments, includeText = true }: { prompt: string; attachments?: unknown[]; includeText?: boolean }) {
   const images: Array<{ type: string; data: string; mimeType: string; path: string }> = [];
   const others: string[] = [];
   const demoted: string[] = [];
-  for (const file of attachments ?? []) {
-    if (!file?.path) continue;
+  for (const raw of attachments ?? []) {
+    if (!raw || typeof raw !== "object") continue;
+    const file = raw as Partial<AttachmentFile>;
+    if (!file.path) continue;
     const mime = String(file.mime ?? "");
     if (mime.startsWith("image/") || file.kind === "image") {
       const mimeType = mime.startsWith("image/") ? mime : mimeForExt(extname(file.path).replace(/^\./, ""));

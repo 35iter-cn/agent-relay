@@ -7,8 +7,8 @@ export interface CliIo {
   exit(code: number): void;
 }
 
-export function ioOf(deps: any = {}): CliIo {
-  const io = deps?.io ?? {};
+export function ioOf(deps: { io?: Partial<CliIo> } = {}): CliIo {
+  const io: Partial<CliIo> = deps?.io ?? {};
   return {
     stdout: io.stdout ?? process.stdout,
     stderr: io.stderr ?? process.stderr,

@@ -19,8 +19,11 @@ export function deliveryError(message: unknown, { retryable = true, code = null 
   return error;
 }
 
-export function isRetryable(error: { retryable?: boolean } | null | undefined): boolean {
-  return error?.retryable !== false;
+export function isRetryable(error: unknown): boolean {
+  if (error && typeof error === "object" && "retryable" in error) {
+    return (error as { retryable?: boolean }).retryable !== false;
+  }
+  return true;
 }
 
 export const DELIVERY_RETRY_WINDOW_MS = 5 * 60_000;

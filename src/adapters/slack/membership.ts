@@ -1,3 +1,6 @@
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import type { SlackApiFn, SlackBotIdentity, SlackEvent } from "./types.ts";
 const MEMBERSHIP_TYPES = new Set([
   "member_joined_channel",
   "member_left_channel",
@@ -5,19 +8,31 @@ const MEMBERSHIP_TYPES = new Set([
   "group_leave",
 ]);
 
-export function isMembershipEvent(event: any): boolean {
-  return Boolean(event && MEMBERSHIP_TYPES.has(event.type));
+export function isMembershipEvent(event: SlackEvent | null | undefined): boolean {
+  return Boolean(event && MEMBERSHIP_TYPES.has(event.type ?? ""));
 }
 
 export const MEMBER_TTL_MS = 10 * 60_000;
 export const BOT_DIRECTORY_TTL_MS = 10 * 60_000;
 
-function isBotUser(user: any): boolean {
-  return Boolean(user && user.deleted !== true && (user.is_bot === true || user.is_app_user === true));
+interface SlackUser {
+  deleted?: unknown;
+  is_bot?: unknown;
+  is_app_user?: unknown;
+  id?: unknown;
+  name?: unknown;
+  real_name?: unknown;
+  profile?: { display_name?: unknown; real_name?: unknown };
 }
 
-function botName(user: any): string {
-  return String(user?.profile?.display_name || user?.profile?.real_name || user?.name || user?.id || "");
+function isBotUser(user: unknown): boolean {
+  const value = user as SlackUser | null | undefined;
+  return Boolean(value && value.deleted !== true && (value.is_bot === true || value.is_app_user === true));
+}
+
+function botName(user: unknown): string {
+  const value = user as SlackUser | null | undefined;
+  return String(value?.profile?.display_name || value?.profile?.real_name || value?.name || value?.id || "");
 }
 
 /**
@@ -25,7 +40,7 @@ function botName(user: any): string {
  * (possibly relay or not) is in a channel before applying the single-bot fallback.
  */
 type BotDirectoryEntry = { bots: Map<string, { id: string; name: string }>; status: "ok" | "unknown"; at: number };
-export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRECTORY_TTL_MS, now = () => Date.now() }: { listUsers: () => Promise<any[]>; log?: (...args: any[]) => void; ttlMs?: number; now?: () => number }) {
+export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRECTORY_TTL_MS, now = () => Date.now() }: { listUsers: () => Promise<unknown[]>; log?: Log; ttlMs?: number; now?: () => number }) {
   let entry: BotDirectoryEntry | null = null;
 
   async function refresh() {
@@ -33,13 +48,14 @@ export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRE
       const users = await listUsers();
       const bots = new Map<string, { id: string; name: string }>();
       for (const user of users ?? []) {
-        if (!isBotUser(user) || !user?.id) continue;
-        bots.set(String(user.id), { id: String(user.id), name: botName(user) });
+        const record = user as SlackUser | null | undefined;
+        if (!isBotUser(user) || !record?.id) continue;
+        bots.set(String(record.id), { id: String(record.id), name: botName(user) });
       }
       entry = { bots, status: "ok", at: now() };
       return entry;
     } catch (error) {
-      log("warn", "users-failed", String(error instanceof Error ? error.message : error));
+      log("warn", "users-failed", errorMessage(error));
       entry = { bots: entry?.bots ?? new Map(), status: "unknown", at: now() };
       return entry;
     }
@@ -54,16 +70,16 @@ export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRE
     ensure,
     refresh,
     known: () => entry?.status === "ok",
-    isBot: (userId: any): boolean => entry?.status === "ok" && entry.bots.has(String(userId ?? "")),
-    nameOf: (userId: any): string => entry?.bots.get(String(userId ?? ""))?.name ?? String(userId ?? ""),
+    isBot: (userId: unknown): boolean => entry?.status === "ok" && entry.bots.has(String(userId ?? "")),
+    nameOf: (userId: unknown): string => entry?.bots.get(String(userId ?? ""))?.name ?? String(userId ?? ""),
   };
 }
 
-export async function listWorkspaceUsers(api: (method: string, params: any) => Promise<any>): Promise<any[]> {
-  const users: any[] = [];
+export async function listWorkspaceUsers(api: SlackApiFn): Promise<unknown[]> {
+  const users: unknown[] = [];
   let cursor: string | undefined;
   do {
-    const params: Record<string, any> = { limit: 200 };
+    const params: Record<string, unknown> = { limit: 200 };
     if (cursor) params.cursor = cursor;
     const res = await api("users.list", params);
     if (!res?.ok) throw new Error(`users.list ${res?.error ?? "unknown"}`);
@@ -80,7 +96,7 @@ export async function listWorkspaceUsers(api: (method: string, params: any) => P
  * unverified so bare fallback does not fire.
  */
 type MemberEntry = { botIds: Set<string>; otherBotIds: Set<string>; status: "ok" | "unknown"; at: number };
-export function createMemberCache({ bots, listMembers, directory = null, log = () => {}, ttlMs = MEMBER_TTL_MS, now = () => Date.now() }: { bots?: Record<string, any>; listMembers: (channel: string) => Promise<Iterable<string>>; directory?: { isBot?: (userId: string) => boolean } | null; log?: (...args: any[]) => void; ttlMs?: number; now?: () => number }) {
+export function createMemberCache({ bots, listMembers, directory = null, log = () => {}, ttlMs = MEMBER_TTL_MS, now = () => Date.now() }: { bots?: Record<string, BotConfig>; listMembers: (channel: string) => Promise<Iterable<string>>; directory?: { isBot?: (userId: string) => boolean } | null; log?: Log; ttlMs?: number; now?: () => number }) {
   const botIds = Object.keys(bots ?? {});
   const userToBot = new Map<string, string>();
   for (const [id, bot] of Object.entries(bots ?? {})) {
@@ -123,7 +139,7 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
       log("info", "members", channel, `bots=${[...entry.botIds].join(",") || "-"}`, `other=${[...entry.otherBotIds].join(",") || "-"}`);
       return rosterOf(entry);
     } catch (error) {
-      log("warn", "members-failed", channel, String(error instanceof Error ? error.message : error));
+      log("warn", "members-failed", channel, errorMessage(error));
       byChannel.set(channel, { botIds: allBots(), otherBotIds: new Set(), status: "unknown", at: now() });
       return rosterOf(byChannel.get(channel));
     }
@@ -166,8 +182,8 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
       return new Set(roster?.local ?? []);
     },
 
-    apply(event: any): boolean {
-      if (!isMembershipEvent(event)) return false;
+    apply(event: SlackEvent | null | undefined): boolean {
+      if (!event || !isMembershipEvent(event)) return false;
       const channel = event.channel;
       const user = event.user;
       if (!channel || !user) return false;
@@ -197,15 +213,15 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
   };
 }
 
-export async function listConversationMembers(api: (method: string, params: any) => Promise<any>, channel: string): Promise<Set<string>> {
+export async function listConversationMembers(api: SlackApiFn, channel: string): Promise<Set<string>> {
   const users = new Set<string>();
   let cursor: string | undefined;
   do {
-    const params: Record<string, any> = { channel, limit: 200 };
+    const params: Record<string, unknown> = { channel, limit: 200 };
     if (cursor) params.cursor = cursor;
     const res = await api("conversations.members", params);
     if (!res?.ok) throw new Error(`conversations.members ${res?.error ?? "unknown"}`);
-    for (const id of res.members ?? []) users.add(id);
+    for (const id of res.members ?? []) users.add(String(id));
     cursor = res.response_metadata?.next_cursor || "";
   } while (cursor);
   return users;

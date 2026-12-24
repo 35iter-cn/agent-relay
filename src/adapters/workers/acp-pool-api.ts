@@ -1,4 +1,9 @@
-export function createAcpPoolApi(ctx: any) {
+import type { AcpPoolApiContext, WorkerPromptInput } from "./acp-pool-types.ts";
+import type { WorkerExit, WorkerHandle, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";
+import type { WorkerListener } from "./types.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+
+export function createAcpPoolApi(ctx: AcpPoolApiContext) {
   const api = {
   id: ctx.id,
   kind: ctx.kind,
@@ -30,12 +35,12 @@ export function createAcpPoolApi(ctx: any) {
   get childToParent() {
     return ctx.pool.childToParent;
   },
-  exited: () => ctx.getExited(),
+  exited: () => Boolean(ctx.getExited()),
   stderrTail: (limit: number = 1024) => ctx.getStderr().slice(-limit),
   open: ctx.open,
-  async prompt({ sessionId, text, images }: { sessionId: string; text: string; images?: any[] }) {
+  async prompt({ sessionId, text, images }: { sessionId: string; text: string; images?: WorkerPromptInput["images"] }): Promise<string> {
     await ctx.ensureProcess();
-    const slot = ctx.pool.slots.get(sessionId);
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     if (!slot) throw new Error(`acp-pool unknown session ${sessionId}`);
     slot.claimedAt = null;
     slot.assistantText = "";
@@ -47,13 +52,14 @@ export function createAcpPoolApi(ctx: any) {
     slot.idleSince = null;
     ctx.emitFor(sessionId, { type: "turn_waiting" });
     const result = await ctx.request("session/prompt", { sessionId, prompt: ctx.contentOf(text, images) }, 0);
-    const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
-    ctx.settleTurn(sessionId, stopReason, { via: "rpc", promptId: result?._meta?.promptId ?? null });
+    const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
+    const meta = result && typeof result._meta === "object" ? (result._meta as Record<string, unknown>) : {};
+    ctx.settleTurn(sessionId, stopReason, { via: "rpc", promptId: meta.promptId ?? null });
     return "started";
   },
-  async steer({ sessionId, text, images }: { sessionId: string; text: string; images?: any[] }) {
+  async steer({ sessionId, text, images }: { sessionId: string; text: string; images?: WorkerPromptInput["images"] }): Promise<string | null> {
     await ctx.ensureProcess();
-    const slot = ctx.pool.slots.get(sessionId);
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     if (!slot) throw new Error(`acp-pool unknown session ${sessionId}`);
     if (!slot.promptBusy) {
       await ctx.request("session/prompt", { sessionId, prompt: ctx.contentOf(text, images) }, 0);
@@ -77,10 +83,10 @@ export function createAcpPoolApi(ctx: any) {
     return { ok: true };
   },
   waitSettled(sessionId: string, timeoutMs: number = 30_000) {
-    const slot = ctx.pool.slots.get(sessionId);
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     if (!slot) return Promise.resolve(true);
     if (!slot.running && !slot.promptBusy) return Promise.resolve(true);
-    return new Promise((resolve) => {
+    return new Promise<boolean>((resolve) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -102,12 +108,12 @@ export function createAcpPoolApi(ctx: any) {
   hasOtherRunning(sessionId: string): boolean {
     return [...ctx.pool.slots.entries()].some(([sid, slot]) => sid !== sessionId && (slot.running || slot.promptBusy || slot.wake));
   },
-  async state({ sessionId }: { sessionId?: any } = {}) {
+  async state({ sessionId }: { sessionId?: unknown } = {}): Promise<WorkerStateSnapshot> {
     await ctx.ensureProcess();
     if (!sessionId) return { poolId: ctx.id, pid: ctx.pool.pid, slots: ctx.pool.slots.size };
-    const slot = ctx.pool.slots.get(sessionId);
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     return {
-      sessionId,
+      sessionId: sessionId == null ? null : String(sessionId),
       poolId: ctx.id,
       isStreaming: Boolean(slot?.promptBusy),
       messageCount: 0,
@@ -115,7 +121,7 @@ export function createAcpPoolApi(ctx: any) {
     };
   },
   async closeSession(sessionId: string) {
-    const slot = ctx.pool.slots.get(sessionId);
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     if (!slot) return { sessionId, closed: false, supported: ctx.getSupportsClose() };
     if (ctx.byKey && slot.key) ctx.byKey.delete(slot.key);
     for (const [childId, parentId] of [...ctx.pool.childToParent.entries()]) {
@@ -127,15 +133,15 @@ export function createAcpPoolApi(ctx: any) {
       closed = await ctx.request("session/close", { sessionId }, 5_000)
         .then(() => true)
         .catch((error: unknown) => {
-          ctx.log("warn", "acp-pool-close", String(error instanceof Error ? error.message : error));
+          ctx.log("warn", "acp-pool-close", errorMessage(error));
           return false;
         });
     }
     ctx.pool.slots.delete(sessionId);
     return { sessionId, closed, supported: ctx.getSupportsClose() };
   },
-  setWakeBusy(sessionId: string, busy: any): void {
-    const slot = ctx.pool.slots.get(sessionId);
+  setWakeBusy(sessionId: string, busy: unknown): void {
+    const slot = sessionId == null ? undefined : ctx.pool.slots.get(String(sessionId));
     if (slot) slot.wake = Boolean(busy);
   },
   busy() {
@@ -178,7 +184,7 @@ export function createAcpPoolApi(ctx: any) {
     ctx.setChild(null);
     ctx.pool.pid = null;
   },
-  onEvent(sessionId: string | ((record: any) => void), fn: (record: any) => void) {
+  onEvent(sessionId: string | WorkerListener, fn: WorkerListener) {
     if (typeof sessionId === "function") {
       ctx.globalListeners.add(sessionId);
       return () => ctx.globalListeners.delete(sessionId);
@@ -187,12 +193,12 @@ export function createAcpPoolApi(ctx: any) {
     slot.listeners.add(fn);
     return () => slot.listeners.delete(fn);
   },
-  onExit(fn: (exited: any) => void) {
+  onExit(fn: (exited: WorkerExit) => void) {
     ctx.exitListeners.add(fn);
     return () => ctx.exitListeners.delete(fn);
   },
   /** Worker-shaped facade for one slot so core can keep acquireWorker semantics. */
-  sessionWorker(sessionId: string, key: any = null) {
+  sessionWorker(sessionId: string, key: unknown = null): WorkerHandle {
     ctx.ensureSlot(sessionId, key);
     return {
       mode: "acp",
@@ -205,24 +211,24 @@ export function createAcpPoolApi(ctx: any) {
       poolId: ctx.id,
       acpSessionId: sessionId,
       session: key,
-      exited: () => ctx.getExited(),
+      exited: () => Boolean(ctx.getExited()),
       kill: (signal: string) => ctx.getChild()?.kill(signal as NodeJS.Signals),
-      stderrTail: (limit: number) => api.stderrTail(limit),
+      stderrTail: (limit?: number) => api.stderrTail(limit),
       command: async () => ({ sessionId }),
-      onEvent: (listener: (record: any) => void) => api.onEvent(sessionId, listener),
-      onExit: (listener: (exited: any) => void) => api.onExit(listener),
+      onEvent: (listener: WorkerListener) => api.onEvent(sessionId, listener),
+      onExit: (listener: (exited: WorkerExit) => void) => api.onExit(listener),
       state: async () => api.state({ sessionId }),
-      prompt: async ({ text, images }: { text: string; images?: any[] }) => api.prompt({ sessionId, text, images }),
-      steer: async ({ text, images }: { text: string; images?: any[] }) => api.steer({ sessionId, text, images }),
+      prompt: async ({ text, images }: WorkerPromptInput) => api.prompt({ sessionId, text, images }),
+      steer: async ({ text, images }: WorkerPromptInput) => api.steer({ sessionId, text, images }),
       abort: async () => {
         api.cancelSession(sessionId);
         // Wait for the cancelled turn to answer; a new prompt before that is refused.
         await api.waitSettled(sessionId, 10_000);
         return { ok: true };
       },
-      waitSettled: (timeoutMs: number) => api.waitSettled(sessionId, timeoutMs),
+      waitSettled: (timeoutMs: number = 30_000) => api.waitSettled(sessionId, timeoutMs),
       hasOtherRunning: () => api.hasOtherRunning(sessionId),
-      setWakeBusy: (busy: any) => api.setWakeBusy(sessionId, busy),
+      setWakeBusy: (busy: unknown) => api.setWakeBusy(sessionId, busy),
       close: async () => {
         await api.closeSession(sessionId);
       },

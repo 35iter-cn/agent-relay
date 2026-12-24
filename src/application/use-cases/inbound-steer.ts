@@ -1,9 +1,12 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn,} from "../contracts/runtime.ts";
+import type { AcceptJobFn, ConversationStore, GuardBacklogFn, InterruptFn, JobRecord, JobStore, JobVoidCallback, MapOps, SeenStore, TurnInbound, WorkerRegistry } from "../contracts/runtime.ts";
+import type { Notice } from "../../domain/notices/types.ts";
+import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
@@ -55,15 +58,15 @@ export function createTurnSteer(input: TurnSteerDeps) {
     return touched;
   }
 
-  function allowsJoin(inbound: any) {
-    const kind = kindOf({ kind: inbound.kind });
+  function allowsJoin(inbound: TurnInbound): boolean {
+    const kind = kindOf({ kind: inbound.kind ?? "conversation" });
     return kind === "conversation" || kind === "wake";
   }
 
   /**
    * With a db and the job/row has an address, decide busy by row; otherwise fall back to activeJob on the display key (the no-db unit-test path).
    */
-  function keyIsBusy(key: string, job: any = null) {
+  function keyIsBusy(key: string, job: JobRecord | null = null) {
     // When asking "is this key still held by someone", the asking row itself does not count as holding it: a delivery retry is this row
     // waiting on itself, and counting itself as busy would mean the retry never happens.
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
@@ -85,11 +88,11 @@ export function createTurnSteer(input: TurnSteerDeps) {
     return !isFinished(holder) && holder.id !== job?.id;
   }
 
-  async function handleNoticeReply(inbound: any, notice: any) {
+  async function handleNoticeReply(inbound: TurnInbound, notice: Notice) {
     // A notice posted as a channel root is context, not a session: the reply joins
     // the ordinary thread conversation keyed by that root and the bot that owns it.
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;
-    const keyed = {
+    const keyed: TurnInbound = {
       ...inbound,
       key,
       session: adapter.sessionFor(key),
@@ -102,7 +105,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
       appendLog({ event: "notice-steer", job: seen.get(inbound.dedupeId) ?? null, key, notice: notice.id });
       return "steered";
     }
-    const job = acceptJob(keyed, { notice }) as any;
+    const job = acceptJob(keyed, { notice });
     if (guardBacklog(job)) {
       job.status = "failed";
       job.error = "queue-backlog";
@@ -115,7 +118,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
     return "accepted";
   }
 
-  async function steerTarget(inbound: any) {
+  async function steerTarget(inbound: TurnInbound) {
     if (!allowsJoin(inbound)) return null;
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited()) return null;
@@ -126,17 +129,17 @@ export function createTurnSteer(input: TurnSteerDeps) {
     return snapshot.kind === "busy" ? { worker, job: active } : null;
   }
 
-  async function addReceipt(inbound: any, key = inbound.key ?? null) {
+  async function addReceipt(inbound: TurnInbound, key: string = inbound.key ?? "") {
     try {
       const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, channel: inbound.channel ?? null, thread: inbound.thread ?? null, key });
       return receipt ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null } : null;
-    } catch (error: any) {
-      log("warn", "receipt-add", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "receipt-add", errorMessage(error));
       return null;
     }
   }
 
-  async function dropReceipts(job: any) {
+  async function dropReceipts(job: JobRecord) {
     const receipts = job.receipts ?? [];
     job.receipts = [];
     if (!receipts.length) return;
@@ -151,23 +154,23 @@ export function createTurnSteer(input: TurnSteerDeps) {
           key: job.key,
           receipt,
         });
-      } catch (error: any) {
-        log("warn", "receipt-remove", String(error?.message ?? error));
+      } catch (error) {
+        log("warn", "receipt-remove", errorMessage(error));
       }
     }
   }
 
   // A wake is the relay's own brief, not a person's message: it steers the words as they
   // are, without a `<message>` block naming a sender who never wrote them.
-  async function steerIntoRunning(inbound: any, kind: string) {
+  async function steerIntoRunning(inbound: TurnInbound, kind: JobKind) {
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
     const payload = services.expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
     let disposition = null;
     try {
       disposition = await target.worker.steer(payload);
-    } catch (error: any) {
-      log("warn", "steer", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return null;
     target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false, kind }];
@@ -181,7 +184,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
    * the running turn instead of waiting behind it: stop the turn, then let the
    * message become its own job. A harness with a native steer keeps steering.
    */
-  async function replaceRunningTurn(inbound: any) {
+  async function replaceRunningTurn(inbound: TurnInbound) {
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = convs.get(inbound.key)?.activeJob;
@@ -195,13 +198,13 @@ export function createTurnSteer(input: TurnSteerDeps) {
     await interrupt(active, { notice: false });
     try {
       await worker.abort?.();
-    } catch (error: any) {
-      log("warn", "interject-abort", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "interject-abort", errorMessage(error));
     }
     return true;
   }
 
-  async function deliveredAsSteer(inbound: any) {
+  async function deliveredAsSteer(inbound: TurnInbound) {
     const target = await steerTarget(inbound);
     if (!target) return false;
     // Same block a turn's own message gets, so the session can tell who said it and where
@@ -214,8 +217,8 @@ export function createTurnSteer(input: TurnSteerDeps) {
     let disposition = null;
     try {
       disposition = await target.worker.steer(payload);
-    } catch (error: any) {
-      log("warn", "steer", String(error?.message ?? error));
+    } catch (error) {
+      log("warn", "steer", errorMessage(error));
     }
     if (!disposition) {
       return false;

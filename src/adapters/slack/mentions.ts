@@ -2,7 +2,7 @@
  * Mentions in an outbound Slack body.
  *
  * The only dialect is Slack's native `<@U123>` (optionally `<@U123|label>`).
- * There is no `@name:id` rewrite any more: one dialect, so the model cannot mix
+ * There is no `@name:id` rewrite anymore: one dialect, so the model cannot mix
  * two spellings.
  *
  * A mention inside a code span is literal to Slack, so a span whose *entire*

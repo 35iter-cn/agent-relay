@@ -1,3 +1,6 @@
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { CommandDeps, CommandDescriptor, DaemonStarter, ParsedCommand } from "../types.ts";
+
 const SERVE_PAGE = [
   "agent-relay serve — one platform's daemon, in the foreground",
   "",
@@ -9,18 +12,18 @@ const SERVE_PAGE = [
   "",
 ].join("\n");
 
-let daemonStarter: ((config: any, log: any, deps: any) => any) | null = null;
+let daemonStarter: DaemonStarter | null = null;
 
-export function registerDaemonStarter(starter: (config: any, log: any, deps: any) => any) {
+export function registerDaemonStarter(starter: DaemonStarter): void {
   daemonStarter = starter;
 }
 
-export const serveDescriptor = {
+export const serveDescriptor: CommandDescriptor = {
   name: "serve",
   usage: "serve",
   summary: "run the daemon, started by the supervisor",
   page: SERVE_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => {
+  run: (_parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) => {
     const start = deps.startDaemon ?? daemonStarter;
     if (!start) throw new Error("daemon starter is not registered");
     return start(config, log, { ...(deps.serve ?? {}), io: deps.io });

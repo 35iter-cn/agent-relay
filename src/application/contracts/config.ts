@@ -1,6 +1,6 @@
 /** The relay's own configuration surface: config.json keys plus the paths derived from them. */
 
-export type Log = (...args: unknown[]) => void;
+export type Log = (level: string, ...args: unknown[]) => void;
 
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
 export const PLATFORM = "slack";
@@ -15,6 +15,7 @@ export interface BotConfig {
   botId?: string;
   workspace?: string;
   teamId?: string;
+  workspaceUrl?: string;
 }
 
 export interface GroupConfig {

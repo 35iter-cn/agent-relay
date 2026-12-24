@@ -1,6 +1,7 @@
 import { launchdAdapter } from "./launchd.ts";
 import { systemdAdapter } from "./systemd.ts";
 import { taskSchedulerAdapter } from "./task-scheduler.ts";
+import type { ServiceAdapter, ServiceConfig, ServiceDeps } from "./types.ts";
 
 /**
  * The supervisor that keeps the daemon alive. One adapter per platform; the contract each
@@ -12,7 +13,7 @@ import { taskSchedulerAdapter } from "./task-scheduler.ts";
  * A platform with no adapter (or a machine whose supervisor is absent) gets the `none`
  * adapter: `up` detaches a serve of its own, and `service install` refuses `no-supervisor`.
  */
-function noneAdapter() {
+function noneAdapter(): ServiceAdapter {
   return {
     kind: "none",
     async status() {
@@ -33,7 +34,7 @@ function noneAdapter() {
   };
 }
 
-export function serviceFor(config: any, deps: any = {}) {
+export function serviceFor(config: ServiceConfig, deps: ServiceDeps = {}): ServiceAdapter {
   const platform = deps.platform ?? process.platform;
   if (platform === "linux") return systemdAdapter(config, deps);
   if (platform === "darwin") return launchdAdapter(config, deps);

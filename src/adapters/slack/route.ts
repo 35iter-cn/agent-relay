@@ -1,4 +1,23 @@
 import { MAX_RELAY_HOPS } from "../../application/shared/limits.ts";
+import type { SlackBotCatalog, SlackBotIdentity, SlackEvent } from "./types.ts";
+
+export interface MentionClassification {
+  mentioned: string[];
+  local: string[];
+  foreign: string[];
+  other: string[];
+}
+
+export interface RouteTarget {
+  botId: string;
+  thread: string | undefined;
+}
+
+export interface RelayHop {
+  count?: number;
+  ts?: string | number;
+  noticed?: boolean;
+}
 
 /** Mentions in Slack mrkdwn: `<@U123>` / `<@B123>` or with `|label`. */
 export function mentionedUserIds(text: unknown): Set<string> {
@@ -9,10 +28,10 @@ export function mentionedUserIds(text: unknown): Set<string> {
 
 /**
  * Classify every mention in one message against the local bot catalog and the cached
- * workspace bot directory. `local` are local bot ids, `foreign` are other bots (or any
+ * workspace bot directory. `local` are local bot ids, `foreign` are other bots (or
  * non-local mention when the directory is unknown), `other` are verified non-bot users.
  */
-export function classifyMentions(event: any, { bots, isBot = () => false, directoryKnown = true }: { bots?: Record<string, any> | Map<string, any>; isBot?: (id: string) => boolean; directoryKnown?: boolean } = {}) {
+export function classifyMentions(event: SlackEvent | null | undefined, { bots, isBot = () => false, directoryKnown = true }: { bots?: SlackBotCatalog; isBot?: (id: string) => boolean; directoryKnown?: boolean } = {}): MentionClassification {
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
   const mentioned = [...mentionedUserIds(event?.text)];
   const local: string[] = [];
@@ -35,7 +54,7 @@ export function classifyMentions(event: any, { bots, isBot = () => false, direct
 }
 
 /** True when the text @-mentions this bot's user id (`U…`) or Slack bot id (`B…`). */
-export function mentionsBot(event: any, bot: any): boolean {
+export function mentionsBot(event: SlackEvent | null | undefined, bot: SlackBotIdentity | null | undefined): boolean {
   const ids = mentionedUserIds(event?.text);
   if (!ids.size) return false;
   if (bot?.botUser && ids.has(bot.botUser)) return true;
@@ -48,7 +67,7 @@ export function mentionsBot(event: any, bot: any): boolean {
  * `threadOwner(thread, botId)` returns whether that bot is the exclusive
  * speaker for the thread (see `threadSpeak` in the slack adapter).
  */
-export function repliesToBotMessage(event: any, botId: string, { threadOwner }: { threadOwner?: (thread: string, botId: string) => boolean } = {}): boolean {
+export function repliesToBotMessage(event: SlackEvent | null | undefined, botId: string, { threadOwner }: { threadOwner?: (thread: string, botId: string) => boolean } = {}): boolean {
   const thread = event?.thread_ts;
   if (!thread || thread === event.ts) return false;
   if (typeof threadOwner !== "function") return false;
@@ -62,7 +81,7 @@ export function repliesToBotMessage(event: any, botId: string, { threadOwner }: 
  * `src/infra/shared/limits.ts`.
  */
 
-export function relayHopVerdict(held: { count?: number; ts?: string; noticed?: boolean } | null | undefined, { ts, max = MAX_RELAY_HOPS }: { ts?: string; max?: number } = {}) {
+export function relayHopVerdict(held: RelayHop | null | undefined, { ts, max = MAX_RELAY_HOPS }: { ts?: string; max?: number } = {}) {
   if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };
   if (held?.ts === ts) return { allowed: true, next: held, firstBlock: false };
   const count = Number(held?.count ?? 0);
@@ -92,7 +111,7 @@ export function relayHopVerdict(held: { count?: number; ts?: string; noticed?: b
  * A bot author may only use the first rule: it never inherits a speaker and never
  * gets the single-bot fallback, so two bots cannot keep a thread alive by chatting.
  */
-export function routeInbound(event: any, { bots, members, threadOwner, relayed = false, otherBotsPresent = false, rosterKnown = true, foreignMention = false }: { bots?: Record<string, any> | Map<string, any>; members?: Set<string>; threadOwner?: (thread: string, botId: string) => boolean; relayed?: boolean; otherBotsPresent?: boolean; rosterKnown?: boolean; foreignMention?: boolean } = {}) {
+export function routeInbound(event: SlackEvent | null | undefined, { bots, members, threadOwner, relayed = false, otherBotsPresent = false, rosterKnown = true, foreignMention = false }: { bots?: SlackBotCatalog; members?: Set<string>; threadOwner?: (thread: string, botId: string) => boolean; relayed?: boolean; otherBotsPresent?: boolean; rosterKnown?: boolean; foreignMention?: boolean } = {}): RouteTarget[] {
   if (!event) return [];
 
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));

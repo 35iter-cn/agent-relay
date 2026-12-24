@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 export const TAIL_BYTES = 256 * 1024;
 export const TAIL_MAX_BYTES = 2 * 1024 * 1024;
@@ -116,7 +117,7 @@ export function readSessionSignal(file: string, { tailBytes = TAIL_BYTES, maxByt
     }
     return FAILED("no-assistant");
   } catch (error) {
-    return FAILED(String(error instanceof Error ? error.message : error));
+    return FAILED(errorMessage(error));
   } finally {
     closeSync(fd);
   }

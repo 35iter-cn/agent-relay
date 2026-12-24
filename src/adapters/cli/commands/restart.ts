@@ -7,12 +7,15 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RestartRecord } from "../../../application/contracts/runtime.ts";
+import type { CliFlags, CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand } from "../types.ts";
 
 /**
  * One restart slot, rendered for `restart status`. The slot comes from the daemon;
  * a CLI that reads the state document sees a snapshot that stopped moving.
  */
-function formatRestartSlot(slot: any, nowMs: any = Date.now()) {
+function formatRestartSlot(slot: RestartRecord | null | undefined, nowMs: number = Date.now()): string {
   if (!slot) return `${PLATFORM}: nothing pending`;
   const seq = slot.seq;
   if (slot.status === "pending") {
@@ -29,22 +32,23 @@ function formatRestartSlot(slot: any, nowMs: any = Date.now()) {
 
 // One request to the one daemon. A daemon that cannot take one is reported, not
 // hidden: the restart path has no rollback.
-async function requestRestartAll(config: any, flags: any, deps: any = {}) {
+async function requestRestartAll(config: RelayConfig, flags: CliFlags, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const fallbackWait = deps.waitMs ?? RESTART_WAIT_MS;
   let ask = fallbackWait;
   if (flags.wait === "0") ask = 0;
   else if (flags.wait !== undefined) {
-    ask = parseDurationMs(flags.wait);
-    if (ask === null || !Number.isFinite(ask)) {
+    const parsedWait = parseDurationMs(flags.wait);
+    if (parsedWait === null || !Number.isFinite(parsedWait)) {
       io.stderr.write("refused: wait-invalid\n");
       io.setExitCode(3);
       return { refused: "wait-invalid" };
     }
+    ask = parsedWait;
   }
   const by = process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "";
-  const lines = [];
+  const lines: string[] = [];
   let code = 0;
   if (!flags["no-trigger"]) {
     const svc = deps.service ?? serviceFor(config, deps);
@@ -58,11 +62,11 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
       return { lines, refused: "no-supervisor" };
     }
   }
-  let sent = null;
+  let sent: DispatchResult | null = null;
   try {
     sent = await dispatch(config, { op: "restart", waitMs: ask, reason: String(flags.reason ?? ""), by });
-  } catch (error: any) {
-    sent = { delivered: false };
+  } catch {
+    sent = { delivered: false, result: null, file: "" };
   }
   if (sent?.result?.refused === "unknown-command") {
     // The daemon predates this verb (it is the one being upgraded): nothing to queue.
@@ -80,8 +84,10 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
     lines.push(`${PLATFORM}: refused: ${sent.result.refused ?? "failed"}`);
     code = Math.max(code, 3);
   } else {
-    const { request, superseded } = sent.result;
-    lines.push(superseded ? `${PLATFORM}: superseded (request ${request} replaced ${superseded})` : `${PLATFORM}: queued (request ${request})`);
+    const result = sent.result ?? {};
+    const request = result.request;
+    const superseded = result.superseded;
+    lines.push(superseded ? `${PLATFORM}: superseded (request ${String(request)} replaced ${String(superseded)})` : `${PLATFORM}: queued (request ${String(request)})`);
   }
   io.stdout.write(`${lines.join("\n")}\n`);
   io.setExitCode(code);
@@ -91,7 +97,7 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
 // No daemon answered: nothing is running that we could wait for. Start the
 // supervisor's service when there is one; without one there is nothing to start,
 // and `up` is the command that detaches a serve of its own.
-async function startServiceOrSay(config: any, deps: any = {}, reason: any = "daemon not running") {
+async function startServiceOrSay(config: RelayConfig, deps: CommandDeps = {}, reason: string = "daemon not running"): Promise<string> {
   const svc = deps.service ?? serviceFor(config);
   const status = await svc.status();
   if (!status.installed) return `${reason}; no service installed — run \`agent-relay up\``;
@@ -102,7 +108,7 @@ async function startServiceOrSay(config: any, deps: any = {}, reason: any = "dae
 // A daemon that answers but predates the verb is the one being upgraded: it cannot
 // drain, so the service is stopped and started — the forced restart the old unit
 // path performed, minus the transient unit and the health check.
-async function restartServiceOrSay(config: any, deps: any = {}, reason: any = "daemon too old for this verb") {
+async function restartServiceOrSay(config: RelayConfig, deps: CommandDeps = {}, reason: string = "daemon too old for this verb"): Promise<string> {
   const svc = deps.service ?? serviceFor(config);
   const status = await svc.status();
   if (!status.installed) return `${reason}; no service installed — upgrade the package, then \`agent-relay up\``;
@@ -112,24 +118,24 @@ async function restartServiceOrSay(config: any, deps: any = {}, reason: any = "d
   return started.ok ? `${reason}; service restarted` : `${reason}; service start failed: ${started.error}`;
 }
 
-export async function handleRestartCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleRestartCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(restartDescriptor, rest, deps);
   if (!parsed) return;
   return restartCommand(parsed, config, log, deps);
 }
 
-async function restartCommand({ verb, flags }: any, config: any, log: any, deps: any = {}) {
+async function restartCommand({ verb, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   const action = verb || "restart";
   if (action === "status") {
     // The slot is the daemon's: asking the state document answers with a snapshot that
     // stopped being written when the state moved into SQLite.
     const dispatch = deps.sendCommand ?? sendCommand;
-    let sent = null;
+    let sent: DispatchResult | null = null;
     try {
       sent = await dispatch(config, { op: "restart-status" });
-    } catch (error: any) {
-      sent = { delivered: false };
+    } catch {
+      sent = { delivered: false, result: null, file: "" };
     }
     if (sent?.result?.refused) {
       io.stderr.write(`refused: ${sent.result.refused}\n`);
@@ -141,7 +147,7 @@ async function restartCommand({ verb, flags }: any, config: any, log: any, deps:
       io.setExitCode(1);
       return;
     }
-    io.stdout.write(`${formatRestartSlot(sent.result?.restart ?? null, deps.nowMs ?? Date.now())}\n`);
+    io.stdout.write(`${formatRestartSlot((sent.result?.restart as RestartRecord | null | undefined) ?? null, deps.nowMs ?? Date.now())}\n`);
     io.setExitCode(0);
     return;
   }
@@ -149,11 +155,11 @@ async function restartCommand({ verb, flags }: any, config: any, log: any, deps:
     const dispatch = deps.sendCommand ?? sendCommand;
     let code = 0;
     let line = "";
-    let sent = null;
+    let sent: DispatchResult | null = null;
     try {
       sent = await dispatch(config, { op: "restart-cancel", by: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "" });
-    } catch (error: any) {
-      sent = { delivered: false };
+    } catch {
+      sent = { delivered: false, result: null, file: "" };
     }
     if (sent?.result?.refused === "unknown-command") {
       line = `${PLATFORM}: old daemon; nothing to cancel`;
@@ -167,7 +173,7 @@ async function restartCommand({ verb, flags }: any, config: any, log: any, deps:
       line = `${PLATFORM}: refused: ${sent.result.refused ?? "failed"}`;
       code = Math.max(code, 3);
     } else if (sent?.delivered) {
-      line = `${PLATFORM}: cancelled (request ${sent.result.request ?? "-"})`;
+      line = `${PLATFORM}: cancelled (request ${String(sent.result?.request ?? "-")})`;
     } else {
       line = `${PLATFORM}: daemon not running; nothing to cancel`;
       code = Math.max(code, 1);
@@ -225,13 +231,13 @@ export function restartHelp() {
   return renderHelp({ title: "agent-relay restart — a restart that waits for the rounds", summary: RESTART_SUMMARY, verbs: RESTART_VERBS, sections: RESTART_SECTIONS });
 }
 
-export const restartDescriptor = {
+export const restartDescriptor: CommandDescriptor = {
   name: "restart",
   usage: "restart [status|cancel] …",
   summary: "restart every daemon once its rounds are done",
   page: restartHelp,
   actions: ["status", "cancel"],
-  defaultAction: "restart",
+  defaultAction: true,
   options: [
     ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
     ["--reason <text>", "the reason, carried into the notice"],

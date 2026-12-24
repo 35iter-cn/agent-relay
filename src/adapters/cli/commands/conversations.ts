@@ -2,6 +2,8 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
+import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { CommandDeps, CommandDescriptor, ParsedCommand } from "../types.ts";
 
 const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
 
@@ -50,7 +52,7 @@ function conversationHelp() {
   return renderHelp({ title: "agent-relay conversation — this conversation's context", summary: CONVERSATION_SUMMARY, verbs: CONVERSATION_VERBS, sections: CONVERSATION_SECTIONS });
 }
 
-export async function handleConversationCommand(rest: any, config: any, log: any, deps: any = {}) {
+export async function handleConversationCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
   const parsed = parseCommand(conversationDescriptor, rest, deps);
   if (!parsed) return;
   return conversationCommand(parsed, config, log, deps);
@@ -61,9 +63,9 @@ export async function handleConversationCommand(rest: any, config: any, log: any
  * terminal mode here: without a session there is nothing to reload and no row to read. Who may reload is verified again on the daemon side
  * (whether this round is human-triggered); the CLI's latch only proves "it carries some round's id".
  */
-async function conversationCommand({ verb }: any, config: any, log: any, deps: any = {}) {
+async function conversationCommand({ verb }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
   const io = ioOf(deps);
-  const reject = (reason: any) => refuse(reason, { io });
+  const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
   if (!verb) return reject("action-required");
@@ -96,7 +98,7 @@ async function conversationCommand({ verb }: any, config: any, log: any, deps: a
   );
 }
 
-export const conversationDescriptor = {
+export const conversationDescriptor: CommandDescriptor = {
   name: "conversation",
   usage: "conversation <action> …",
   summary: "this conversation's context: reload it, or read what it holds",

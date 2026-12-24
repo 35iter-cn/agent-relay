@@ -5,22 +5,29 @@
 
 /** @typedef {{ conversationId: number } | { loopRoundId: number }} RowAddress */
 
-type RowAddress = { conversationId?: number; loopRoundId?: number };
+import type { RowAddress } from "../../application/contracts/services.ts";
+
+interface AddressSource {
+  conversationId?: unknown;
+  targetRoundId?: unknown;
+  loopRoundId?: unknown;
+}
 
 /**
  * @param {{ conversationId?: number|null, targetRoundId?: number|null, loopRoundId?: number|null }} row
  * @returns {RowAddress | null}
  */
-export function addressOf(row: any): RowAddress | null {
+export function addressOf(row: unknown): RowAddress | null {
   if (!row) return null;
-  if (row.loopRoundId != null && Number.isFinite(Number(row.loopRoundId))) {
-    return { loopRoundId: Number(row.loopRoundId) };
+  const source = row as AddressSource;
+  if (source.loopRoundId != null && Number.isFinite(Number(source.loopRoundId))) {
+    return { loopRoundId: Number(source.loopRoundId) };
   }
-  if (row.targetRoundId != null && Number.isFinite(Number(row.targetRoundId))) {
-    return { loopRoundId: Number(row.targetRoundId) };
+  if (source.targetRoundId != null && Number.isFinite(Number(source.targetRoundId))) {
+    return { loopRoundId: Number(source.targetRoundId) };
   }
-  if (row.conversationId != null && Number.isFinite(Number(row.conversationId))) {
-    return { conversationId: Number(row.conversationId) };
+  if (source.conversationId != null && Number.isFinite(Number(source.conversationId))) {
+    return { conversationId: Number(source.conversationId) };
   }
   return null;
 }
@@ -42,10 +49,11 @@ export function parseAddressKey(token: unknown): RowAddress | null {
 }
 
 /** Row identity on a job; null when the fields are missing (the caller decides whether to backfill from the key). */
-export function addressOfJob(job: any): RowAddress | null {
+export function addressOfJob(job: unknown): RowAddress | null {
+  const source = (job ?? {}) as AddressSource;
   return addressOf({
-    conversationId: job?.conversationId,
-    targetRoundId: job?.targetRoundId,
-    loopRoundId: job?.loopRoundId,
+    conversationId: source.conversationId,
+    targetRoundId: source.targetRoundId,
+    loopRoundId: source.loopRoundId,
   });
 }

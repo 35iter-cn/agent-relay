@@ -1,3 +1,23 @@
+import type { Log } from "../../application/contracts/config.ts";
+import type { SlackApiResult, SlackEnvelope, SlackEvent, SlackFetch } from "./types.ts";
+
+interface WebSocketLike {
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+  send(data: string): void;
+  close(): void;
+  terminate(): void;
+  ping(): void;
+}
+
+export type SocketCtor = new (url: string) => WebSocketLike;
+
+export interface SocketClientDeps {
+  Socket: SocketCtor;
+  fetchFn: SlackFetch;
+  log: Log;
+  alertOnce: (kind: string, text: string) => void;
+}
+
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
 const PONG_TIMEOUT_MS = 10_000;
@@ -18,21 +38,21 @@ export function refreshDelayMs(lifetimeMs: number, overrideMs: number = 0): numb
   return overrideMs || Math.max(Math.round(lifetimeMs * 0.8), MIN_REFRESH_MS);
 }
 
-type Conn = { hello: any; why: string | null; closed: boolean; lastServerPingAt: number; lastPongAt: number | null; pingSentAt: number | null; lastRttMs: number | null; lifetimeMs: number; onHello: (() => void) | null; waitClosed: Promise<string>; settle: (why: string) => void; shutdown: (why: string) => void; beatTimer?: ReturnType<typeof setInterval>; refreshTimer?: ReturnType<typeof setTimeout> };
+export type Conn = { hello: SlackEnvelope | null; why: string | null; closed: boolean; lastServerPingAt: number; lastPongAt: number | null; pingSentAt: number | null; lastRttMs: number | null; lifetimeMs: number; onHello: (() => void) | null; waitClosed: Promise<string>; settle: (why: string) => void; shutdown: (why: string) => void; beatTimer?: ReturnType<typeof setInterval>; refreshTimer?: ReturnType<typeof setTimeout> };
 
-export function createSocketClient({ Socket, fetchFn, log, alertOnce }: any) {
+export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketClientDeps) {
   async function openSocket(appToken: string): Promise<string> {
     const res = await fetchFn("https://slack.com/api/apps.connections.open", {
       method: "POST",
       headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: "",
     });
-    const body = await res.json();
+    const body = (await res.json()) as SlackApiResult;
     if (!body.ok) throw new Error(`connections.open ${body.error}`);
-    return body.url;
+    return String(body.url ?? "");
   }
 
-  function newConnection(url: string, onEvent: (event: any) => void): Conn {
+  function newConnection(url: string, onEvent: (event: SlackEvent | undefined) => void): Conn {
     const ws = new Socket(url);
     const conn: Conn = {
       hello: null,
@@ -102,10 +122,11 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: any) {
       if (conn.pingSentAt) conn.lastRttMs = conn.lastPongAt - conn.pingSentAt;
     });
 
-    ws.addEventListener("message", (frame: any) => {
-      let envelope;
+    ws.addEventListener("message", (rawFrame: unknown) => {
+      const frame = rawFrame as { data?: unknown };
+      let envelope: SlackEnvelope;
       try {
-        envelope = JSON.parse(frame.data);
+        envelope = JSON.parse(String(frame.data ?? "")) as SlackEnvelope;
       } catch (error) {
         return log("warn", "frame", String(error));
       }
@@ -134,7 +155,10 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: any) {
       onEvent(envelope.payload?.event);
     });
 
-    ws.addEventListener("error", (event: any) => log("warn", "ws-error", String(event?.message ?? event)));
+    ws.addEventListener("error", (rawEvent: unknown) => {
+      const event = rawEvent as { message?: unknown } | null | undefined;
+      log("warn", "ws-error", String(event?.message ?? event));
+    });
     ws.addEventListener("close", () => {
       conn.closed = true;
       clearInterval(conn.beatTimer);
@@ -145,7 +169,7 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: any) {
     return conn;
   }
 
-  function connect(url: string, onEvent: (event: any) => void): Promise<Conn> {
+  function connect(url: string, onEvent: (event: SlackEvent | undefined) => void): Promise<Conn> {
     const conn = newConnection(url, onEvent);
     return new Promise<Conn>((resolve, reject) => {
       const timer = setTimeout(() => {

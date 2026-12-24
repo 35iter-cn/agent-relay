@@ -1,17 +1,19 @@
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
+import type { InteractionRecord, JobInboundRecord, WorkerHandle } from "../contracts/runtime.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
 
-export function createWorkerDelivery(input: WorkersDeps, hooks: { handleSessionOrphanEvent: (key: any, record: any) => Promise<void> }) {
+export function createWorkerDelivery(input: WorkersDeps, hooks: { handleSessionOrphanEvent: (key: string, record: InteractionRecord) => Promise<void> }) {
   const { drainInbox, releaseWaiter, services, log, appendLog, convs, workers, sessionDelivery, sessionJobHandlers, syntheticBuffers, lastDeliveredText, mapGet, mapSet, mapDelete, now, instanceId, isoNow, botIdOfJob, poolOpts, jobs } = input;
   const { handleSessionOrphanEvent } = hooks;
 
-function attachSessionDelivery(key: any, worker: any) {
+function attachSessionDelivery(key: string, worker: WorkerHandle): void {
   // One durable consumer per key. A pooled session gets a fresh facade on every acquire,
   // so drop the previous listener instead of stacking stale ones.
   const previous = sessionDelivery.get(key);
   if (previous?.worker === worker) return;
   previous?.off?.();
-  const off = worker.onEvent((record: any) => {
+  const off = worker.onEvent((record: InteractionRecord) => {
     const current = sessionDelivery.get(key);
     if (!current || current.worker !== worker) return; // stale process
     // Wire traces for host auto-wake / orphan turns (no owning prompt job).
@@ -28,12 +30,12 @@ function attachSessionDelivery(key: any, worker: any) {
       handler(record);
       return;
     }
-    void handleSessionOrphanEvent(key, record).catch((error: any) => log("warn", "session-orphan", String(error?.message ?? error)));
+    void handleSessionOrphanEvent(key, record).catch((error) => log("warn", "session-orphan", errorMessage(error)));
   });
   sessionDelivery.set(key, { worker, off });
 }
 
-function rememberDeliveryCtx(key: any, inbound: any) {
+function rememberDeliveryCtx(key: string, inbound: JobInboundRecord | null | undefined): void {
   const entry = convs.get(key);
   if (!entry || !inbound) return;
   entry.deliveryCtx = {
@@ -48,7 +50,7 @@ function rememberDeliveryCtx(key: any, inbound: any) {
   if (inbound.channel) entry.channel = inbound.channel;
 }
 
-function deliveryInboundFor(key: any): JobInboundInput & { key: string } {
+function deliveryInboundFor(key: string): JobInboundInput & { key: string; text: string; dedupeId: string } {
   const entry = convs.get(key);
   const ctx = entry?.deliveryCtx ?? {};
   return {
@@ -68,11 +70,11 @@ function deliveryInboundFor(key: any): JobInboundInput & { key: string } {
   };
 }
 
-function assistantTextOf(record: any) {
+function assistantTextOf(record: InteractionRecord): string {
   const content = Array.isArray(record?.message?.content) ? record.message.content : [];
   return content
-    .filter((part: any) => part && part.type === "text")
-    .map((part: any) => part.text)
+    .filter((part) => part && part.type === "text")
+    .map((part) => part.text ?? "")
     .join("");
 }
 

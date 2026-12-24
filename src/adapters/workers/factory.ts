@@ -4,29 +4,30 @@ import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode-worker.ts";
 import { createGrokPool } from "./grok-pool.ts";
+import type { PoolFactory, WorkerFactory, WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
-export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}) {
+export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}): WorkerFactory {
   if (kind === "pi" || kind === undefined || kind === null) {
-    return (opts: any) => createPiWorker(opts);
+    return (opts: WorkerFactoryOptions) => createPiWorker({ ...opts, bin: opts.bin ?? "pi" });
   }
   if (kind === "grok") {
-    return (opts: any) => createGrokWorker(opts);
+    return (opts: WorkerFactoryOptions) => createGrokWorker({ ...opts, bin: opts.bin ?? "grok" });
   }
   if (kind === "omp") {
-    return (opts: any) => createOmpWorker(opts);
+    return (opts: WorkerFactoryOptions) => createOmpWorker({ ...opts, bin: opts.bin ?? "omp" });
   }
   if (kind === "opencode") {
-    return (opts: any) => createOpencodeServerWorker(opts);
+    return (opts: WorkerFactoryOptions) => createOpencodeServerWorker({ ...opts, bin: opts.bin ?? "opencode" });
   }
   if (kind === "claude") {
-    return (opts: any) => createClaudeWorker(opts);
+    return (opts: WorkerFactoryOptions) => createClaudeWorker({ ...opts, bin: opts.bin ?? "claude-agent-acp" });
   }
   throw new Error(`worker kind not registered: ${kind}`);
 }
 
 /** ACP pool factory; only grok still pools. */
-export function createPoolFactory({ kind }: { kind?: string } = {}) {
-  if (kind === "grok") return (opts: any) => createGrokPool(opts);
+export function createPoolFactory({ kind }: { kind?: string } = {}): PoolFactory {
+  if (kind === "grok") return (opts: WorkerFactoryOptions) => createGrokPool({ ...opts, bin: opts.bin ?? "grok" });
   throw new Error(`pool kind not registered: ${kind}`);
 }

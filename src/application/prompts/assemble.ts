@@ -1,5 +1,84 @@
 import { renderPrompt } from "../../domain/shared/prompt.ts";
 import type { PromptStore } from "../contracts/prompt-store.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log } from "../contracts/config.ts";
+import type { Notice } from "../../domain/notices/types.ts";
+
+export interface PromptInbound {
+  text?: string;
+  rootText?: string;
+  channel?: string | null;
+  authorId?: string | null;
+  authorUsername?: string | null;
+  authorType?: string | null;
+  authorBotId?: string | null;
+  mentioned?: string[];
+  dedupeId?: string;
+  name?: string | null;
+  promptFile?: string | null;
+  messageId?: string | null;
+  thread?: string | null;
+  replyTo?: string | null;
+  boundKey?: string | null;
+  channelPost?: string | null;
+  attachments?: unknown[];
+  botId?: string | null;
+  key?: string;
+  session?: string | null;
+  noticeId?: string | null;
+}
+
+export interface PromptLoop {
+  id?: string;
+  title?: string | null;
+  round?: number;
+  last?: string;
+  promptFile?: string;
+  trigger?: string;
+}
+
+export interface PromptSoul {
+  name?: string;
+  content?: string;
+}
+
+export interface PromptReload {
+  reason?: string;
+  previous?: unknown;
+}
+
+export interface PromptValues {
+  [key: string]: unknown;
+  soul_content?: unknown;
+  message_ts?: unknown;
+  text?: unknown;
+  attachments?: unknown;
+  reload_reason?: unknown;
+  task_kind?: string;
+  schedule_name?: string;
+  schedule_at?: string;
+  schedule_late_seconds?: string;
+  brief?: string;
+}
+
+export interface PromptArgs {
+  adapter: PlatformAdapter;
+  inbound: PromptInbound;
+  notice?: Notice | null;
+  loop?: PromptLoop | null;
+  soul?: PromptSoul | null;
+  extra?: Record<string, unknown> | null;
+  reload?: PromptReload | null;
+}
+
+export interface ScheduledPromptArgs extends PromptArgs {
+  task_kind?: string;
+  schedule_name?: string;
+  schedule_at?: string;
+  schedule_late_seconds?: string;
+  brief?: string;
+  full?: boolean;
+}
 
 const joinPath = (...parts: string[]) => parts.filter(Boolean).join("/");
 
@@ -16,7 +95,7 @@ export const SCHEDULED_FILE = "scheduled.md";
 export const SOUL_FILE = "soul.md";
 
 /** Notice ids in prompts/CLI are the integer primary key; `ntc-N` is a parse alias only. */
-export function noticeIdForPrompt(id: any) {
+export function noticeIdForPrompt(id: unknown): string {
   const raw = String(id ?? "").trim();
   if (!raw) return "";
   const stripped = raw.replace(/^ntc-/i, "");
@@ -28,7 +107,7 @@ export interface PromptsDeps {
   store: PromptStore;
   dir: string;
   userDir?: string | null;
-  log?: (...args: unknown[]) => void;
+  log?: Log;
   cli?: string;
   configDir?: string;
 }
@@ -36,21 +115,21 @@ export interface PromptsDeps {
 export function createPrompts({ store, dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }: PromptsDeps) {
   const promptStore: PromptStore = store;
 
-  function read(name: any) {
+  function read(name: string): string {
     return promptStore.read(name);
   }
 
-  function message(name: any) {
+  function message(name: string): string {
     return read(joinPath(MESSAGES_DIR, name)).trim();
   }
 
-  function loopLabel(loop: any) {
+  function loopLabel(loop: PromptLoop | null | undefined): string {
     const id = String(loop?.id ?? "").trim();
     const title = String(loop?.title ?? "").trim();
     return title && title !== id ? `${id} · ${title}` : id;
   }
 
-  function threadRead(inbound: any) {
+  function threadRead(inbound: PromptInbound | null | undefined): string {
     const channel = String(inbound?.channel ?? "").trim();
     const thread = String(inbound?.replyTo ?? inbound?.thread ?? "").trim();
     const through = String(inbound?.messageId ?? "").trim();
@@ -61,12 +140,12 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
-  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: any) {
+  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: PromptArgs): PromptValues {
     const authorBotId = inbound?.authorBotId ?? null;
     const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
     const userId = String(inbound?.authorId ?? "");
     const userType = inbound?.authorType ?? (authorBotId ? "bot" : "human");
-    const selfLabel = String(adapter.identityFor(inbound?.botId) ?? "");
+    const selfLabel = String(adapter.identityFor(String(inbound?.botId ?? "")) ?? "");
     const selfCut = selfLabel.lastIndexOf(":");
     const selfUserId = selfCut > 0 ? selfLabel.slice(selfCut + 1) : "unknown";
     return {
@@ -81,13 +160,17 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
       user_type: userType,
       text: inbound?.text ?? "",
       attachments: (Array.isArray(inbound?.attachments) ? inbound.attachments : [])
-        .filter((file: any) => !String(file?.mime ?? "").startsWith("image/") && file?.kind !== "image")
-        .map((file: any) => String(file?.path ?? ""))
+        .filter((file) => {
+          if (!file || typeof file !== "object") return false;
+          const item = file as { mime?: unknown; kind?: unknown };
+          return !String(item.mime ?? "").startsWith("image/") && item.kind !== "image";
+        })
+        .map((file) => String((file as { path?: unknown }).path ?? ""))
         .filter(Boolean)
         .join("\n"),
       channel: String(inbound?.channel ?? ""),
       thread: String(inbound?.replyTo ?? inbound?.thread ?? ""),
-      workspace: String(adapter.workspaceFor(inbound?.botId) ?? ""),
+      workspace: String(adapter.workspaceFor(String(inbound?.botId ?? "")) ?? ""),
       notice_id: noticeIdForPrompt(notice?.id),
       loop_label: loopLabel(loop),
       loop_round: String(Number(loop?.round ?? 0)),
@@ -104,14 +187,14 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     };
   }
 
-  function render(template: any, v: any, label: any) {
+  function render(template: string, v: PromptValues, label: string): string {
     const text = renderPrompt(template, v);
     if (text.includes("{{")) log("warn", "prompt", label, "rendered prompt still holds an unresolved placeholder");
     return text;
   }
 
   // Drop optional inner tags from the message tree before rendering.
-  function dropInner(template: any, tag: any) {
+  function dropInner(template: string, tag: string): string {
     return template.replace(new RegExp(`\\s*<${tag}>[\\s\\S]*?</${tag}>`, "g"), "");
   }
 
@@ -119,12 +202,12 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
   // never re-read as a template: a soul body may legitimately contain `{{…}}` and must
   // not have the prompt's values substituted into it. renderPrompt, not render(), so
   // those braces do not read as an unresolved placeholder in the log.
-  function soulBlock(v: any) {
+  function soulBlock(v: PromptValues): string {
     if (!String(v.soul_content ?? "").trim()) return "";
     return renderPrompt(read(SOUL_FILE), v).trim();
   }
 
-  function messageBlock(v: any) {
+  function messageBlock(v: PromptValues): string {
     let template = read(MESSAGE_FILE);
     if (!String(v.message_ts ?? "").trim()) template = dropInner(template, "ts");
     if (!String(v.text ?? "").trim()) template = dropInner(template, "content");
@@ -132,7 +215,7 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return render(template, v, "message").trim();
   }
 
-  function block(file: any, v: any, label: any = file) {
+  function block(file: string, v: PromptValues, label: string = file): string {
     return render(read(file), v, label).trim();
   }
 
@@ -140,21 +223,21 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
   // message: it says why the context is empty and where to rebuild it from. When the
   // dropped handle is unknown (only a session file, or a flag set before a restart),
   // the sentence naming it is dropped instead of printing an empty id.
-  function reloadBlock(v: any) {
+  function reloadBlock(v: PromptValues): string {
     if (!String(v.reload_reason ?? "").trim()) return "";
     return render(read(joinPath(MESSAGES_DIR, "reload.md")), v, "reload").trim();
   }
 
-  function joinBlocks(parts: any) {
+  function joinBlocks(parts: Array<string | null | undefined>): string {
     return parts.filter(Boolean).join("\n\n");
   }
 
-  function identityBlock(v: any) {
+  function identityBlock(v: PromptValues): string {
     const template = read(DEVELOPER_IDENTITY);
     return render(template, v, "developer-identity").trim();
   }
 
-  function conversationBlocks(v: any) {
+  function conversationBlocks(v: PromptValues): string {
     return joinBlocks([
       identityBlock(v),
       block(DEVELOPER_DELIVERY, v, "developer-delivery"),
@@ -162,11 +245,11 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     ]);
   }
 
-  function relayLoopBlock(v: any) {
+  function relayLoopBlock(v: PromptValues): string {
     return render(read(RELAY_LOOP), v, "relay-loop").trim();
   }
 
-  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: any) {
+  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: PromptArgs & { entry?: string }): string {
     const v = values({ adapter, inbound, notice, loop, soul, extra, reload });
     if (entry === "loop") {
       return joinBlocks([
@@ -185,20 +268,20 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return joinBlocks([soulBlock(v), ...head, reloadBlock(v), conversationBlocks(v)]);
   }
 
-  function turnMessage({ adapter, inbound }: any) {
+  function turnMessage({ adapter, inbound }: { adapter: PlatformAdapter; inbound: PromptInbound }): string {
     return messageBlock(values({ adapter, inbound }));
   }
 
   // A message that arrives mid-turn is the turn's own message block, plus one note saying
   // it joined a round already running: the session must not read it as a new round.
-  function steerMessage({ adapter, inbound }: any) {
+  function steerMessage({ adapter, inbound }: { adapter: PlatformAdapter; inbound: PromptInbound }): string {
     const v = values({ adapter, inbound });
     return joinBlocks([messageBlock(v), render(read(joinPath(MESSAGES_DIR, "steer.md")), v, "steer").trim()]);
   }
 
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
-  function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }: any) {
+  function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }: ScheduledPromptArgs): string {
     const v = values({ adapter, inbound });
     v.task_kind = String(task_kind ?? "").trim();
     v.schedule_name = String(schedule_name ?? "").trim();
@@ -224,9 +307,9 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     steerMessage,
     scheduled,
     restartPrompt,
-    conversation: (args: any) => compose({ ...args, entry: "conversation" }),
-    noticeReply: (args: any) => compose({ ...args, entry: "notice" }),
-    loopRound: (args: any) => compose({ ...args, entry: "loop" }),
+    conversation: (args: PromptArgs) => compose({ ...args, entry: "conversation" }),
+    noticeReply: (args: PromptArgs) => compose({ ...args, entry: "notice" }),
+    loopRound: (args: PromptArgs) => compose({ ...args, entry: "loop" }),
   };
 }
 

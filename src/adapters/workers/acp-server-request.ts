@@ -1,12 +1,16 @@
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
 import { choosePermissionOption, summarizeAcpWire } from "./acp-frames.ts";
+import type { WorkerRecord } from "./types.ts";
 
-export function createServerRequestHandler(ctx: { emit: (record: any) => void; write: (record: any) => boolean; completeMethods: Set<string>; getPromptBusy: () => boolean }) {
+export function createServerRequestHandler(ctx: { emit: (record: WorkerRecord) => void; write: (record: Record<string, unknown>) => boolean; completeMethods: Set<string>; getPromptBusy: () => boolean }) {
   const { emit, write, completeMethods } = ctx;
-function handleServerRequest(msg: any): void {
+function handleServerRequest(rawMsg: unknown): void {
+  if (!rawMsg || typeof rawMsg !== "object") return;
+  const msg = rawMsg as Record<string, unknown>;
+  const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
   if (msg.method === "session/request_permission") {
-    const choice = choosePermissionOption(msg.params?.options);
+    const choice = choosePermissionOption(params.options);
     const selectedOptionId = choice?.optionId ?? null;
     emit({
       type: "acp_wire",
@@ -32,8 +36,8 @@ function handleServerRequest(msg: any): void {
       kind: "question",
       requestId: String(msg.id),
       method: String(msg.method),
-      toolCallId: msg.params?.toolCallId ?? null,
-      questionCount: Array.isArray(msg.params?.questions) ? msg.params.questions.length : null,
+      toolCallId: params.toolCallId ?? null,
+      questionCount: Array.isArray(params.questions) ? params.questions.length : null,
       declinedWith: ASK_DECLINE_OUTCOME,
     });
     write({ jsonrpc: "2.0", id: msg.id, result: { outcome: ASK_DECLINE_OUTCOME } });

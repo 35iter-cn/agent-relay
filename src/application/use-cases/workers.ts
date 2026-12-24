@@ -5,7 +5,7 @@ import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
-import type { PoolHandle, WorkerHandle } from "../contracts/runtime.ts";
+import type { DeliverySegment, InteractionRecord, JobInboundRecord, JobRecord, PoolHandle, TurnInbound, TurnRunRecord, WorkerHandle } from "../contracts/runtime.ts";
 import { createJob, isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
@@ -15,6 +15,7 @@ import { createWorkerRuntime } from "./worker-runtime.ts";
 import { createWorkerPools } from "./worker-pools.ts";
 import { createWorkerIdle } from "./worker-idle.ts";
 import { createWorkerDelivery } from "./worker-delivery.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 
 
@@ -29,7 +30,7 @@ export function createWorkers(input: WorkersDeps) {
 
   const { attachSessionDelivery, rememberDeliveryCtx, deliveryInboundFor, assistantTextOf } = createWorkerDelivery(input, { handleSessionOrphanEvent });
 
-  function syntheticJobFor(key: any) {
+  function syntheticJobFor(key: string): JobRecord | null {
     const buf = syntheticBuffers.get(key);
     const job = buf?.jobId ? jobs.get(buf.jobId) : null;
     return job && !isFinished(job) ? job : null;
@@ -40,7 +41,7 @@ export function createWorkers(input: WorkersDeps) {
    * Owning the conversation activeJob is what serialises the next user message behind it
    * (drainInbox refuses a busy key) and keeps the idle clock from closing the session.
    */
-  function openSyntheticJob(key: any) {
+  function openSyntheticJob(key: string): JobRecord | null {
     const existing = syntheticJobFor(key);
     if (existing) return existing;
     if (keyIsBusy(key)) return null;
@@ -60,7 +61,7 @@ export function createWorkers(input: WorkersDeps) {
       },
       startedAt: now(),
       updatedAt: isoNow(),
-    }) as any;
+    });
     const job = jobs.add(created);
     const entry = convs.get(key) ?? convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
     if (entry) entry.activeJob = job.id;
@@ -72,7 +73,7 @@ export function createWorkers(input: WorkersDeps) {
     return job;
   }
 
-  async function finishSyntheticJob(key: any) {
+  async function finishSyntheticJob(key: string): Promise<void> {
     const buf = syntheticBuffers.get(key);
     if (!buf) return;
     if (buf.timer) clearTimeout(buf.timer);
@@ -81,7 +82,7 @@ export function createWorkers(input: WorkersDeps) {
     if (!job) return;
     const entry = convs.get(key);
     const text = String(buf.text ?? "").trim();
-    const run = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+    const run: TurnRunRecord = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
     try {
       await run.sending;
       if (!text && !run.index) {
@@ -105,9 +106,9 @@ export function createWorkers(input: WorkersDeps) {
           job.answer = text || null;
         }
       }
-    } catch (error: any) {
+    } catch (error) {
       job.status = "failed";
-      job.error = String(error?.message ?? error);
+      job.error = errorMessage(error);
       appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
     } finally {
       running.delete(job.id);
@@ -121,7 +122,7 @@ export function createWorkers(input: WorkersDeps) {
     }
   }
 
-  function armSyntheticSettle(key: any) {
+  function armSyntheticSettle(key: string): void {
     const buf = syntheticBuffers.get(key);
     if (!buf || !buf.jobId) return;
     if (buf.timer) clearTimeout(buf.timer);
@@ -135,12 +136,12 @@ export function createWorkers(input: WorkersDeps) {
         armSyntheticSettle(key);
         return;
       }
-      void finishSyntheticJob(key).catch((error: any) => log("warn", "synthetic-settle", String(error?.message ?? error)));
+      void finishSyntheticJob(key).catch((error) => log("warn", "synthetic-settle", errorMessage(error)));
     }, delay);
     buf.timer.unref?.();
   }
 
-  function markSyntheticTool(key: any, open: any) {
+  function markSyntheticTool(key: string, open: boolean): void {
     const buf = syntheticBuffers.get(key);
     if (!buf) return; // no wake turn in flight yet
     buf.openTool = Boolean(open);
@@ -148,7 +149,7 @@ export function createWorkers(input: WorkersDeps) {
     if (buf.jobId) armSyntheticSettle(key);
   }
 
-  async function handleSessionOrphanEvent(key: any, record: any) {
+  async function handleSessionOrphanEvent(key: string, record: InteractionRecord): Promise<void> {
     const type = record?.type;
     if (type === "session_activity") {
       // Child-session frames: activity only, never text and never a delivery.
@@ -207,7 +208,7 @@ export function createWorkers(input: WorkersDeps) {
           syntheticBuffers.set(key, buf);
           const run = buf.run;
           run.index += 1;
-          const segment = { index: run.index, text: body, stopReason: reason };
+          const segment: DeliverySegment = { index: run.index, text: body, stopReason: reason };
           appendLog({ event: "answer-segment", job: job.id, key, index: segment.index, chars: body.length, stopReason: reason });
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
           armSyntheticSettle(key);
@@ -243,7 +244,7 @@ export function createWorkers(input: WorkersDeps) {
   const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
   const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, { sweepPoolAge });
 
-  async function acquirePooledSession(key: any, session: any, chain: any, inbound: any, kind: any, bin: any, resumeSessionId: any, job: any = null) {
+  async function acquirePooledSession(key: string, session: string, chain: number, inbound: TurnInbound | JobInboundRecord | null, kind: string, bin: string, resumeSessionId: string | null, job: JobRecord | null = null): Promise<WorkerHandle> {
     const existing = mapGet(poolByKey, key, job);
     if (existing) {
       const pool = pools.get(existing.poolId);
@@ -294,7 +295,7 @@ export function createWorkers(input: WorkersDeps) {
     return worker;
   }
 
-  async function acquireWorker(key: any, session: any, chain: any, inbound: any = null, job: any = null) {
+  async function acquireWorker(key: string, session: string, chain: number, inbound: TurnInbound | JobInboundRecord | null = null, job: JobRecord | null = null): Promise<WorkerHandle> {
     clearIdleTimer(key, job);
     let worker = mapGet(workers, key, job);
     if (worker && !worker.exited()) return worker;

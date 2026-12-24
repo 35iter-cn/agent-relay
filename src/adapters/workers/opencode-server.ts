@@ -5,8 +5,25 @@ import { createOpencodeEvents } from "./opencode-events.ts";
 import { pumpSse } from "./opencode-sse.ts";
 import { readStartup } from "./opencode-startup.ts";
 import { ABORT_SETTLE_MS, ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS, filesOf, stepStopReason } from "./opencode-protocol.ts";
-import { spawn as spawnProcess } from "node:child_process";
+import { spawn as spawnProcess, type ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { Log } from "../../application/contracts/config.ts";
+import type { WorkerExit, WorkerFactoryOptions, WorkerHandle } from "../../application/contracts/runtime.ts";
+import type { OpencodeManagerApi } from "./opencode-api.ts";
+import type { OpenCodeSessionContext } from "./opencode-session.ts";
+import type { WorkerListener } from "./types.ts";
+
+interface OpencodeResponse {
+  ok?: boolean;
+  status?: number;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+  body?: { getReader?: () => { read(): Promise<{ value?: Uint8Array; done?: boolean }> } } | null;
+}
+
+type OpencodeFetch = (url: string, init?: RequestInit) => Promise<OpencodeResponse>;
 
 /**
  * OpenCode server client: one private `opencode serve` per bot, one HTTP session per key.
@@ -32,9 +49,9 @@ export function createOpencodeServerManager({
   idleMs = 3 * 60 * 60 * 1000,
   startupMs = SERVER_STARTUP_MS,
   now = () => Date.now(),
-}: { bin?: string; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: { spawn?: typeof spawnProcess; fetch?: (...args: any[]) => Promise<any> } & Record<string, any>; idleMs?: number; startupMs?: number; now?: () => number } = {}) {
-  const spawn = deps.spawn ?? spawnProcess;
-  const fetchImpl: (...args: any[]) => Promise<any> = deps.fetch ?? fetch;
+}: WorkerFactoryOptions = {}): OpencodeManagerApi {
+  const spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
+  const fetchImpl: OpencodeFetch = (deps.fetch as OpencodeFetch | undefined) ?? fetch;
   const id = `opencode-server-${randomUUID().slice(0, 8)}`;
   /** Turn env is per-key; the server process is per-bot, so per-turn identity must not leak in. */
   const serverEnv = { ...process.env, ...env };
@@ -47,7 +64,7 @@ export function createOpencodeServerManager({
   /** `${sessionId}\0${assistantMessageID}` already emitted at least once. */
   const seenMessages = new Set<string>();
 
-  let proc: ReturnType<typeof spawnProcess> | null = null;
+  let proc: ChildProcessByStdio<null, Readable, Readable> | null = null;
   let url: string | null = null;
   let auth: string | null = null;
   let exited: { code: number | null; signal: string | null } | null = null;
@@ -81,10 +98,10 @@ export function createOpencodeServerManager({
         executing: false,
         aborting: false,
         turn: null,
-        listeners: new Set<(record: any) => void>(),
-        exitListeners: new Set<(exited: any) => void>(),
-        waiters: new Set<(value: any) => void>(),
-        toolNames: new Map<string, any>(),
+        listeners: new Set<WorkerListener>(),
+        exitListeners: new Set<(exited: WorkerExit) => void>(),
+        waiters: new Set<(value?: boolean) => void>(),
+        toolNames: new Map<string, string | null>(),
         lastActivityEmittedAt: 0,
       };
       sessions.set(sessionId, sessionState);
@@ -108,7 +125,7 @@ export function createOpencodeServerManager({
         armIdle();
         return;
       }
-      void stopServer("idle").catch((error) => log("warn", "opencode-server-idle", String(error?.message ?? error)));
+      void stopServer("idle").catch((error) => log("warn", "opencode-server-idle", errorMessage(error)));
     }, idleMs);
     idleTimer.unref?.();
   }
@@ -140,7 +157,7 @@ export function createOpencodeServerManager({
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        log("warn", "opencode-server-sse", String(error instanceof Error ? error.message : error));
+        log("warn", "opencode-server-sse", errorMessage(error));
         scheduleReconnect();
       })
       .finally(() => {
@@ -156,14 +173,14 @@ export function createOpencodeServerManager({
       sseTimer = null;
       if (stopPromise || !proc || exited) return;
       openSse().catch((error) => {
-        log("warn", "opencode-server-reconnect", String(error?.message ?? error));
+        log("warn", "opencode-server-reconnect", errorMessage(error));
         scheduleReconnect();
       });
     }, delay);
     sseTimer.unref?.();
   }
 
-  async function request(method: string, path: string, body: any, { timeoutMs = 30_000 }: { timeoutMs?: number } = {}): Promise<any> {
+  async function request(method: string, path: string, body?: unknown, { timeoutMs = 30_000 }: { timeoutMs?: number } = {}): Promise<unknown> {
     if (!url || !auth) throw new Error("opencode-server-not-ready");
     const controller = new AbortController();
     const timer = Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
@@ -204,9 +221,9 @@ export function createOpencodeServerManager({
       settleWaiters(sessionState);
       for (const listener of [...sessionState.exitListeners]) {
         try {
-          listener(exited);
+          listener(record);
         } catch (error) {
-          log("warn", "opencode-server-exit-listener", String(error instanceof Error ? error.message : error));
+          log("warn", "opencode-server-exit-listener", errorMessage(error));
         }
       }
     }
@@ -215,16 +232,16 @@ export function createOpencodeServerManager({
     ownedSessions.clear();
   }
 
-  function attachProcess(child: ReturnType<typeof spawnProcess>): void {
+  function attachProcess(child: ChildProcessByStdio<null, Readable, Readable>): void {
     proc = child;
     generation += 1;
     exited = null;
     stderr = "";
     child.stderr?.setEncoding?.("utf8");
-    child.stderr?.on("data", (chunk: any) => {
-      stderr = `${stderr}${chunk}`.slice(-STDERR_CAP);
+    child.stderr?.on("data", (chunk: unknown) => {
+      stderr = `${stderr}${String(chunk)}`.slice(-STDERR_CAP);
     });
-    child.on("error", (error: any) => log("warn", "opencode-server-spawn", String(error instanceof Error ? error.message : error)));
+    child.on("error", (error: unknown) => log("warn", "opencode-server-spawn", String(error instanceof Error ? error.message : error)));
     child.on("exit", (code: number | null, signal: string | null) => {
       if (proc !== child) return;
       proc = null;
@@ -246,7 +263,7 @@ export function createOpencodeServerManager({
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
       env: serverEnv,
-    });
+    }) as ChildProcessByStdio<null, Readable, Readable>;
     attachProcess(child);
     let startup: { url: string | null; password: string | null };
     try {
@@ -331,15 +348,18 @@ export function createOpencodeServerManager({
     return stopPromise;
   }
 
-  async function open({ sessionId = null, resumeSessionId = null, key = null, title = null }: { sessionId?: any; resumeSessionId?: any; key?: any; title?: any } = {}) {
+  async function open({ sessionId = null, resumeSessionId = null, key = null, title = null }: { sessionId?: string | null; resumeSessionId?: string | null; key?: unknown; title?: string | null } = {}): Promise<{ sessionId: string; managerId: string }> {
     await ensureReady();
     // No id from the DB: let OpenCode mint one (POST without id), then persist what it returns.
     if (!sessionId) {
       const created = await request("POST", "/api/session", {
         ...(title ? { title } : {}),
       });
-      const id = created?.data?.id ?? null;
-      if (!id) throw new Error("opencode-server create returned no session id");
+      const createdRecord = created && typeof created === "object" ? (created as Record<string, unknown>) : {};
+      const data = createdRecord.data && typeof createdRecord.data === "object" ? (createdRecord.data as Record<string, unknown>) : {};
+      const idValue = data.id ?? null;
+      if (!idValue) throw new Error("opencode-server create returned no session id");
+      const id = String(idValue);
       const sessionState = sessionEntry(id);
       if (key) sessionState.key = key;
       sessionState.openedGeneration = generation;
@@ -354,7 +374,9 @@ export function createOpencodeServerManager({
         id: sessionId,
         ...(title ? { title } : {}),
       });
-      const createdId = created?.data?.id ?? sessionId;
+      const createdRecord = created && typeof created === "object" ? (created as Record<string, unknown>) : {};
+      const data = createdRecord.data && typeof createdRecord.data === "object" ? (createdRecord.data as Record<string, unknown>) : {};
+      const createdId = data.id == null ? sessionId : String(data.id);
       if (createdId !== sessionId) throw new Error(`opencode-server session id mismatch ${createdId}`);
       sessionState.openedGeneration = generation;
       ownedSessions.add(sessionId);
@@ -367,8 +389,8 @@ export function createOpencodeServerManager({
     id, get proc() { return proc; }, get exited() { return exited; }, get generation() { return generation; },
     log, open, sessionEntry, sessions, ownedSessions, touch, emitFor, request, finishTurn, armIdle,
     stderrTail: (limit: number) => api.stderrTail(limit),
-  });
-  function sessionWorker(sessionId: any = null, key: any = null, opts: any = {}) {
+  } as OpenCodeSessionContext);
+  function sessionWorker(sessionId: string | null = null, key: unknown = null, opts: { resumeSessionId?: string | null; title?: string | null } = {}): WorkerHandle {
     return sessionFacade.sessionWorker(sessionId, key, opts);
   }
 

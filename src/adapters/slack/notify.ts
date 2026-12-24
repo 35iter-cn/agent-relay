@@ -1,6 +1,9 @@
 import { chunkText } from "../../domain/shared/chunk.ts";
 import { groupChannel } from "../../application/contracts/config.ts";
 import { CHUNK_LIMIT, sendMarkdown } from "./api.ts";
+import type { BotConfig, Log, RelayConfig } from "../../application/contracts/config.ts";
+import type { Repositories } from "../persistence/repositories.ts";
+import type { SlackApiFn } from "./types.ts";
 
 const ALERT_COOLDOWN_MS = 30 * 60_000;
 const ROUTE_FALLBACK_ERRORS = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
@@ -10,7 +13,7 @@ export function alertAllowed(alerts: Record<string, string> | undefined | null, 
   return !Number.isFinite(last) || now - last > cooldownMs;
 }
 
-export function createAlerter({ repos, log }: any) {
+export function createAlerter({ repos, log }: { repos: Repositories | null; log: Log }): (kind: string, text: string) => void {
   function alertOnce(kind: string, text: string): void {
     const now = Date.now();
     if (!repos) return;
@@ -23,12 +26,22 @@ export function createAlerter({ repos, log }: any) {
   return alertOnce;
 }
 
-export function createNoticeSender({ config, log, botOf, primaryId, defaultChannel, apiFor, setThreadSpeakers }: any) {
+export interface NoticeSenderDeps {
+  config: RelayConfig;
+  log: Log;
+  botOf: (botId: string | null | undefined) => BotConfig | null | undefined;
+  primaryId: string | null;
+  defaultChannel: string | null;
+  apiFor: (token: string) => SlackApiFn;
+  setThreadSpeakers: (thread: string, ids: string[]) => void;
+}
+
+export function createNoticeSender({ config, log, botOf, primaryId, defaultChannel, apiFor, setThreadSpeakers }: NoticeSenderDeps) {
   return async function postNotice(text: string, { channel = null, group = "", botId = primaryId, thread = null }: { channel?: string | null; group?: string; botId?: string | null; thread?: string | null } = {}) {
       const bot = botOf(botId ?? primaryId);
       if (!bot?.botToken) throw new Error("postNotice: bots[].botToken missing");
       const explicit = String(channel ?? "").trim();
-      const target = (explicit ? null : groupChannel(config, group)) as { channel: string | null; group: string | null; refused?: string; unmapped?: string } | null;
+      const target = explicit ? null : groupChannel(config, group);
       if (target?.refused) throw new Error(`postNotice ${target.refused}`);
       if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
       const api = apiFor(bot.botToken);

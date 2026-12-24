@@ -1,4 +1,4 @@
-import { spawn as spawnProcess } from "node:child_process";
+import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   choosePermissionOption,
   isContentUpdate,
@@ -16,6 +16,9 @@ export { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-cont
 import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import type { AcpHandshakeApi, AcpWorkerOptions } from "./acp-contract.ts";
 import { createServerRequestHandler } from "./acp-server-request.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+import type { WorkerExit, WorkerPromptInput, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";
+import type { WorkerRecord } from "./types.ts";
 
 export function createAcpWorker({
   kind,
@@ -40,11 +43,11 @@ export function createAcpWorker({
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
     env,
-  });
+  }) as ChildProcessWithoutNullStreams;
 
-  const pending = new Map<number, { resolve: (value: any) => void; reject: (reason: any) => void; timer: ReturnType<typeof setTimeout> | null; method: string }>();
-  const eventListeners = new Set<(record: any) => void>();
-  const exitListeners = new Set<(exited: any) => void>();
+  const pending = new Map<number, { resolve: (value: Record<string, unknown> | null) => void; reject: (reason: unknown) => void; timer: ReturnType<typeof setTimeout> | null; method: string }>();
+  const eventListeners = new Set<(record: WorkerRecord) => void>();
+  const exitListeners = new Set<(exited: WorkerExit) => void>();
   const completeMethods = new Set(promptCompleteMethods);
   let buffer = "";
   let stderr = "";
@@ -56,32 +59,32 @@ export function createAcpWorker({
   let turnOpen = false;
   let turnHadText = false;
   let promptBusy = false;
-  let activePrompt: Promise<any> | null = null;
+  let activePrompt: Promise<Record<string, unknown> | null> | null = null;
   let steering = false;
   let steerDegraded = 0;
 
-  function write(record: any): boolean {
+  function write(record: Record<string, unknown>): boolean {
     if (exited || !child.stdin?.writable) return false;
     child.stdin.write(`${JSON.stringify(record)}\n`);
     return true;
   }
 
-  function emit(record: any): void {
+  function emit(record: WorkerRecord): void {
     for (const listener of eventListeners) {
       try {
         listener(record);
       } catch (error) {
-        log("warn", "acp-listener", String(error instanceof Error ? error.message : error));
+        log("warn", "acp-listener", errorMessage(error));
       }
     }
   }
 
   
-  function request(method: string, params: Record<string, any> = {}, timeoutMs: number = handshakeMs): Promise<any> {
+  function request(method: string, params: Record<string, unknown> = {}, timeoutMs: number = handshakeMs): Promise<Record<string, unknown> | null> {
     if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const id = (seq += 1);
     const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
-    return new Promise((resolve, reject) => {
+    return new Promise<Record<string, unknown> | null>((resolve, reject) => {
       const timer = bounded
         ? setTimeout(() => {
             pending.delete(id);
@@ -97,12 +100,13 @@ export function createAcpWorker({
     });
   }
 
-  function notify(method: string, params: Record<string, any> = {}): boolean {
+  function notify(method: string, params: Record<string, unknown> = {}): boolean {
     return write({ jsonrpc: "2.0", method, params });
   }
 
-  function handleMessage(msg: any): void {
-    if (!msg || typeof msg !== "object") return;
+  function handleMessage(rawMsg: unknown): void {
+    if (!rawMsg || typeof rawMsg !== "object") return;
+    const msg = rawMsg as Record<string, unknown>;
     // Server-initiated path: journal vendor/terminal frames only (not every chunk).
     if (!activePrompt && shouldJournalAcpWire(msg) && msg.method !== "session/request_permission") {
       emit({ type: "acp_wire", promptBusy: false, ...summarizeAcpWire(msg, { completeMethods }) });
@@ -130,20 +134,26 @@ export function createAcpWorker({
       return;
     }
     if (msg.method === "session/update") {
-      handleUpdate(msg.params?.update ?? msg.params);
+      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<string, unknown>;
+      handleUpdate(params.update ?? params);
       return;
     }
-    if (msg.method && completeMethods.has(msg.method)) {
-      settleTurn(msg.params?.stopReason ?? "end_turn");
+    if (typeof msg.method === "string" && completeMethods.has(msg.method)) {
+      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<string, unknown>;
+      settleTurn(String(params.stopReason ?? "end_turn"));
       return;
     }
-    if (msg.id != null && pending.has(msg.id)) {
+    if (typeof msg.id === "number" && pending.has(msg.id)) {
       const waiting = pending.get(msg.id);
       if (!waiting) return;
       pending.delete(msg.id);
       if (waiting.timer) clearTimeout(waiting.timer);
-      if (msg.error) waiting.reject(new Error(String(msg.error.message ?? msg.error)));
-      else waiting.resolve(msg.result ?? null);
+      if (msg.error) {
+        const err = msg.error as Record<string, unknown>;
+        waiting.reject(new Error(String(err.message ?? msg.error)));
+      } else {
+        waiting.resolve(msg.result && typeof msg.result === "object" ? (msg.result as Record<string, unknown>) : null);
+      }
     }
   }
 
@@ -157,12 +167,16 @@ export function createAcpWorker({
     emit({ type: "message_start", message: { role: "assistant" } });
   }
 
-  function handleUpdate(update: any): void {
-    if (!update) return;
+  function handleUpdate(rawUpdate: unknown): void {
+    if (!rawUpdate || typeof rawUpdate !== "object") return;
+    const update = rawUpdate as Record<string, unknown>;
     const updateKind = sessionUpdateKind(update);
     if (!isContentUpdate(updateKind)) return;
     if (isTextOpenUpdate(updateKind)) {
-      const chunk = update.content?.text ?? update.text ?? update.content?.[0]?.text ?? "";
+      const content = update.content && typeof update.content === "object" ? (update.content as Record<string, unknown>) : {};
+      const contentList = Array.isArray(update.content) ? update.content : [];
+      const first = contentList[0] && typeof contentList[0] === "object" ? (contentList[0] as Record<string, unknown>) : {};
+      const chunk = String(content.text ?? update.text ?? first.text ?? "");
       if (!turnOpen) {
         turnOpen = true;
         emit({ type: "turn_start" });
@@ -211,19 +225,19 @@ export function createAcpWorker({
   function handleLine(line: string): void {
     const text = line.replace(/\r$/, "");
     if (!text) return;
-    let msg;
+    let msg: unknown;
     try {
       msg = JSON.parse(text);
     } catch (error) {
-      log("warn", "acp-frame", String(error instanceof Error ? error.message : error));
+      log("warn", "acp-frame", errorMessage(error));
       return;
     }
     handleMessage(msg);
   }
 
   child.stdout?.setEncoding?.("utf8");
-  child.stdout?.on("data", (chunk: any) => {
-    buffer += chunk;
+  child.stdout?.on("data", (rawChunk: unknown) => {
+    buffer += String(rawChunk);
     let index = buffer.indexOf("\n");
     while (index >= 0) {
       handleLine(buffer.slice(0, index));
@@ -232,11 +246,11 @@ export function createAcpWorker({
     }
   });
   child.stderr?.setEncoding?.("utf8");
-  child.stderr?.on("data", (chunk: any) => {
-    stderr = `${stderr}${chunk}`.slice(-STDERR_CAP);
+  child.stderr?.on("data", (rawChunk: unknown) => {
+    stderr = `${stderr}${String(rawChunk)}`.slice(-STDERR_CAP);
   });
-  child.stdin?.on?.("error", (error: any) => log("warn", "acp-stdin", String(error instanceof Error ? error.message : error)));
-  child.on("error", (error: any) => log("warn", "acp-spawn", String(error instanceof Error ? error.message : error)));
+  child.stdin?.on?.("error", (error: unknown) => log("warn", "acp-stdin", String(error instanceof Error ? error.message : error)));
+  child.on("error", (error: unknown) => log("warn", "acp-spawn", String(error instanceof Error ? error.message : error)));
   child.on("exit", (code: number | null, signal: string | null) => {
     exited = { code, signal };
     for (const [, waiting] of pending) {
@@ -284,19 +298,19 @@ export function createAcpWorker({
       if (type === "switch_session" || type === "new_session") return { sessionId };
       throw new Error(`acp command unsupported: ${type}`);
     },
-    onEvent: (listener: (record: any) => void) => {
+    onEvent: (listener: (record: WorkerRecord) => void) => {
       eventListeners.add(listener);
       return () => eventListeners.delete(listener);
     },
-    onExit: (listener: (exited: any) => void) => {
+    onExit: (listener: (exited: WorkerExit) => void) => {
       exitListeners.add(listener);
       return () => exitListeners.delete(listener);
     },
-    state: async () => {
+    state: async (): Promise<WorkerStateSnapshot> => {
       await ready;
       return { sessionId, isStreaming: promptBusy, messageCount: 0 };
     },
-    prompt: async ({ text, images }: { text: string; images?: any[] }) => {
+    prompt: async ({ text, images }: WorkerPromptInput): Promise<string> => {
       await ready;
       assistantText = "";
       turnOpen = false;
@@ -310,11 +324,11 @@ export function createAcpWorker({
       } finally {
         activePrompt = null;
       }
-      const stopReason = result?.stopReason ?? result?.stop_reason ?? "end_turn";
+      const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
       settleTurn(stopReason);
       return "started";
     },
-    steer: async ({ text, images }: { text: string; images?: any[] }) => {
+    steer: async ({ text, images }: WorkerPromptInput): Promise<string | null> => {
       await ready;
       if (!promptBusy) {
         await request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);

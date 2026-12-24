@@ -33,14 +33,14 @@ export interface TurnWorkerDeps {
   deliverRound: (job: JobRecord) => Promise<unknown>;
   deliverRoundMessage: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord, state: RoundState) => Promise<void>;
   deps: RuntimeDeps;
-  disarmStallTimer: (job: JobRecord) => void;
+  disarmStallTimer: (key: string) => void;
   drainInbox: () => void;
   dropReceipts: (job: JobRecord) => Promise<unknown>;
-  finishRound: (job: JobRecord) => Promise<unknown>;
+  finishRound: (job: JobRecord) => Promise<void>;
   identifierLine: JobCallback;
   idleTimers: IdleTimerMap;
   instanceId: string;
-  isAnswerSegment: (reason: string, text: string) => boolean;
+  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
   isScheduledLike: (job: JobRecord) => boolean;
   isoNow: () => string;
   jobs: JobStore;

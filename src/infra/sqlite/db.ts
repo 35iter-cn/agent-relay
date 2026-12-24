@@ -2,9 +2,14 @@ import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 /** The one state file; sits next to relay-slack.json in the config dir. */
 export const DB_FILE = "relay-slack.db";
+
+interface PragmaRow {
+  user_version?: number | string;
+}
 
 export const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta.url));
 
@@ -39,7 +44,7 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
     .map((name) => ({ name, number: migrationNumber(name) }))
     .filter((entry): entry is { name: string; number: number } => entry.number !== null)
     .sort((a, b) => a.number - b.number);
-  let version = Number((db.query("PRAGMA user_version").get() as any)?.user_version ?? 0);
+  let version = Number((db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0);
   for (const file of files) {
     if (file.number <= version) continue;
     const sql = readFileSync(join(migrationsDir, file.name), "utf8");
@@ -50,7 +55,7 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");
-      throw new Error(`migration ${file.name} failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`migration ${file.name} failed: ${error instanceof Error ? errorMessage(error) : String(error)}`);
     }
     version = file.number;
   }
@@ -58,5 +63,5 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
 }
 
 export function schemaVersion(db: Database): number {
-  return Number((db.query("PRAGMA user_version").get() as any)?.user_version ?? 0);
+  return Number((db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0);
 }
