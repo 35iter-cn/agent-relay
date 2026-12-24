@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
@@ -17,7 +17,7 @@ const DEFAULT_GRACE_MS = 6 * 3_600_000;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export interface SchedulerDeps {
-  acceptJob: any;
+  acceptJob: RuntimeCallback;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
@@ -35,7 +35,7 @@ export interface SchedulerDeps {
   seen: SeenStore;
   services: ApplicationServices;
   sessionBound: BoolCallback;
-  steerIntoRunning: any;
+  steerIntoRunning: RuntimeCallback;
 }
 
 export function createScheduler(deps: SchedulerDeps) {

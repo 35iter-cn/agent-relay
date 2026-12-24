@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
@@ -9,14 +9,14 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface RestartDeps {
   appendLog: (record: Record<string, unknown>) => void;
-  exitProcess: any;
+  exitProcess: (code: number) => void;
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
   notices: NoticeService;
   now: () => number;
   restartOpts: Record<string, number>;
-  restartRepo: any;
+  restartRepo: LooseRecord;
 }
 
 export function createRestart(deps: RestartDeps) {
