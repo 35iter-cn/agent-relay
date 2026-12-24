@@ -224,6 +224,17 @@ export interface NoticeRepositoryPort {
   all(): Record<string, NoticeRecord>;
 }
 
+export type SpawnFn = (...args: never[]) => unknown;
+export type WorkerFactory = (options: Record<string, unknown>) => WorkerHandle;
+export type PoolFactory = (options: Record<string, unknown>) => PoolHandle;
+export interface RuntimeDeps {
+  workerFactory?: WorkerFactory;
+  workerFactoryForKind?: (options: { kind: string }) => WorkerFactory;
+  poolFactoryForKind?: (options: { kind: string }) => PoolFactory;
+  fetch?: (...args: unknown[]) => Promise<unknown>;
+  [key: string]: unknown;
+}
+
 export interface WorkerStateSnapshot {
   isStreaming?: boolean;
   pendingMessageCount?: number;
@@ -338,7 +349,6 @@ export interface JobDelivery {
   (job: JobRecord): Promise<unknown>;
 }
 
-export type CommandAction = (...args: any[]) => any;
 export type AcceptJobFn = (inbound: JobInboundInput, opts?: { notice?: unknown }, overrides?: Record<string, unknown>) => JobRecord;
 export type InterruptFn = (job: JobRecord, opts?: unknown) => Promise<unknown> | unknown;
 export type PruneSeenFn = () => void;

@@ -1,5 +1,5 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, JobRecord, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, DeliverySegment, TurnRunRecord, ProbeResult } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, JobRecord, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, DeliverySegment, TurnRunRecord, ProbeResult, RuntimeDeps, SpawnFn } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
@@ -16,7 +16,7 @@ export interface WorkersDeps {
   config: RelayConfig;
   convs: ConversationStore;
   db: unknown;
-  deps: Record<string, any>;
+  deps: RuntimeDeps;
   drainInbox: () => void;
   idleTimers: IdleTimerMap;
   instanceId: string;
@@ -40,7 +40,7 @@ export interface WorkersDeps {
   services: ApplicationServices;
   sessionDelivery: SessionDeliveryMap;
   sessionJobHandlers: SessionJobHandlers;
-  spawn: (...args: any[]) => any;
+  spawn: SpawnFn;
   syntheticBuffers: SyntheticBufferMap;
   syntheticSettleMs: number;
   timings: Record<string, number>;

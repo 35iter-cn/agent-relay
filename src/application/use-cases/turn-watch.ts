@@ -52,7 +52,7 @@ export function createWatch(deps: WatchDeps) {
     if (activity && Number.isFinite(activity.at)) {
       return activity.open ? { kind: "tool", at: activity.at, tool: activity.open } : { kind: "entry", at: activity.at, tool: null };
     }
-    const signal = services.readSessionSignal(sessionFileFor(key)) as any;
+    const signal = services.readSessionSignal(sessionFileFor(key)!) as any;
     if (signal.ok) {
       if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: signal.open.startedAt, tool: signal.open };
       if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: signal.lastEntryAt, tool: null };
