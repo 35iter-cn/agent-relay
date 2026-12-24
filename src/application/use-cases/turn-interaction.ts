@@ -1,0 +1,119 @@
+import type { TurnWorkerDeps } from "./turn-run.ts";
+import { INTERACTION_REQUEST } from "../contracts/workers.ts";
+import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
+import { isoAt } from "../../domain/shared/time.ts";
+
+export function createTurnInteraction(input: TurnWorkerDeps) {
+  const { services, mapGet, children, notes, prompts, log, appendLog, now, isoNow, convs, drainInbox, db, jobs, dropReceipts } = input;
+  const DEFER_RETRY_MS = 30_000;
+
+async function noteInteractionRequest(job: any, key: any, record: any): Promise<number> {
+  const worker = mapGet(children, key);
+  const n = Number(job.askDeclines ?? 0) + 1;
+  job.askDeclines = n;
+  job.askDeclinedAt = isoNow();
+  job.updatedAt = job.askDeclinedAt;
+  let steered = null;
+  if (n >= ASK_DECLINE_LIMIT) {
+    notes.set(job.id, "E3002");
+    appendLog({ event: "ask-limit", job: job.id, key, n });
+    try {
+      await worker?.abort?.();
+    } catch (error: any) {
+      log("warn", "ask-abort", String(error instanceof Error ? error.message : error));
+    }
+  } else if (worker?.steerMode === "native") {
+    try {
+      steered = (await worker.steer({ text: prompts.message("ask-unavailable.md") })) ?? null;
+    } catch (error: any) {
+      log("warn", "ask-steer", String(error instanceof Error ? error.message : error));
+    }
+  } else {
+    // No native steer: the note cannot land in this turn (ACP refuses a second prompt on a
+    // live turn). Cancel the turn; runRpcJob sends the note as the round's next prompt.
+    // `chat_about_this` told the model someone is there to discuss; the note says nobody saw it.
+    job.askRestart = true;
+    try {
+      await worker?.abort?.();
+    } catch (error: any) {
+      log("warn", "ask-abort", String(error instanceof Error ? error.message : error));
+    }
+  }
+  appendLog({
+    event: "ask-declined",
+    job: job.id,
+    key,
+    harness: worker?.kind ?? null,
+    method: record.method ?? null,
+    toolCallId: record.toolCallId ?? null,
+    outcome: record.declinedWith ?? null,
+    steer: steered,
+    restart: job.askRestart === true,
+    n,
+  });
+  return n;
+}
+
+
+function deferJob(job: any) {
+  job.status = "queued";
+  delete job.waitFor;
+  job.attempts = Number(job.attempts ?? 0) + 1;
+  job.retryAt = isoAt(now() + DEFER_RETRY_MS);
+  job.lease = null;
+  job.updatedAt = isoNow();
+  const entry = convs.get(job.key);
+  if (entry?.activeJob === job.id) entry.activeJob = null;
+  appendLog({ event: "deferred", job: job.id, key: job.key, attempts: job.attempts, retryAt: job.retryAt });
+  setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
+  return job;
+}
+
+async function drainUnconsumedSteers(job: any, worker: any) {
+  // The rows are the record: a restart rebuilds memory from them, so "was this
+  // interjection taken?" is asked of the database, not of a list this process happens to hold.
+  const pending = services.pendingSteers(db, job.id);
+  if (!pending.length) return;
+  const markTaken = () => {
+    services.consumeSteers(db, job.id, pending.map((steer: any) => steer.seq));
+    for (const steer of job.steers ?? []) steer.consumed = true;
+  };
+  let snapshot = null;
+  try {
+    snapshot = await worker.state();
+  } catch (error: any) {
+    log("warn", "steer-state", String(error?.message ?? error));
+  }
+  if (!snapshot || !snapshot.pendingMessageCount) {
+    markTaken();
+    return;
+  }
+  try {
+    await worker.command("clear_queue");
+  } catch (error: any) {
+    log("warn", "steer-clear", String(error?.message ?? error));
+  }
+  markTaken();
+  await dropReceipts(job);
+  const text = pending.map((steer: any) => steer.text).filter(Boolean).join("\n\n");
+  const messageId = pending.map((steer: any) => steer.messageId).filter(Boolean).at(-1) ?? job.inbound?.messageId ?? null;
+  if (!text) return;
+  const inbound = {
+    ...job.inbound,
+    key: job.key,
+    session: job.session,
+    noticeId: null,
+    dedupeId: `steer-resend-${job.id}-${pending.length}`,
+    text,
+    rootText: job.inbound?.rootText ?? text,
+    messageId,
+    attachments: [],
+  };
+  const created = jobs.build(inbound, isoNow, { auto: "steer-resend" }) as any;
+  const next = jobs.add(created);
+  appendLog({ event: "steer-resend", job: next.id, from: job.id, key: job.key });
+  drainInbox();
+}
+
+  return { noteInteractionRequest, deferJob, drainUnconsumedSteers };
+}
