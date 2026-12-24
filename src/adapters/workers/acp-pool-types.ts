@@ -1,3 +1,4 @@
+import { spawn as spawnProcess } from "node:child_process";
 
 /**
  * One ACP process, N session slots. Frames route by params.sessionId (via childToParent).
@@ -31,3 +32,20 @@ export type PoolHandshakeApi = {
 };
 
 
+
+export type AcpPoolOptions = {
+  kind: string;
+  bin: string;
+  session?: any;
+  cwd?: string;
+  env?: Record<string, string>;
+  log?: (...args: any[]) => void;
+  deps?: { spawn?: typeof spawnProcess; maxSessions?: number; maxAgeMs?: number } & Record<string, any>;
+  handshakeMs?: number;
+  args?: string[] | null;
+  defaultArgs: string[];
+  handshake: (api: PoolHandshakeApi) => Promise<any>;
+  promptCompleteMethods?: string[];
+  byKey?: Map<string, { poolId: string; sessionId: string }> | null;
+  poolId?: string | null;
+};
