@@ -61,3 +61,22 @@ export type AcpHandshakeApi = {
   setSessionId: (id: string | null) => void;
   setSteering?: (value: any) => void;
 };
+
+/**
+   * @param {number | null | undefined} timeoutMs handshake default; `0` / `Infinity` / `null` = no wall clock
+   *   (conversation rounds already have stall + the conversation budget — same contract as pre-multi-bot pi RPC).
+   */
+/**
+   * Answer every server→client request. An unanswered request is a round that never
+   * ends: that is how job-7010 sat silent for ten minutes on a question nobody could see.
+   * - permission: choose an allow option from the harness's own list, never a hardcoded id.
+   * - ask: nothing in an IM thread can operate the dialog; close it and tell the model so.
+   * - anything else: refuse loudly, so the harness degrades instead of waiting on us.
+   */
+/**
+   * One assistant message = the text streamed before the next tool call, or before the turn ends.
+   * Closing it on the tool-call boundary reproduces Pi's `stopReason: toolUse`, which core drops:
+   * only the closing message of a turn reaches Slack.
+   */
+/** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+/** Load-or-new session helper shared by grok / opencode handshakes. */

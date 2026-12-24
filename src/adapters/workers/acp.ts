@@ -75,10 +75,7 @@ export function createAcpWorker({
     }
   }
 
-  /**
-   * @param {number | null | undefined} timeoutMs handshake default; `0` / `Infinity` / `null` = no wall clock
-   *   (conversation rounds already have stall + the conversation budget — same contract as pre-multi-bot pi RPC).
-   */
+  
   function request(method: string, params: Record<string, any> = {}, timeoutMs: number = handshakeMs): Promise<any> {
     if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const id = (seq += 1);
@@ -149,13 +146,7 @@ export function createAcpWorker({
     }
   }
 
-  /**
-   * Answer every server→client request. An unanswered request is a round that never
-   * ends: that is how job-7010 sat silent for ten minutes on a question nobody could see.
-   * - permission: choose an allow option from the harness's own list, never a hardcoded id.
-   * - ask: nothing in an IM thread can operate the dialog; close it and tell the model so.
-   * - anything else: refuse loudly, so the harness degrades instead of waiting on us.
-   */
+  
   function handleServerRequest(msg: any): void {
     if (msg.method === "session/request_permission") {
       const choice = choosePermissionOption(msg.params?.options);
@@ -198,11 +189,7 @@ export function createAcpWorker({
     });
   }
 
-  /**
-   * One assistant message = the text streamed before the next tool call, or before the turn ends.
-   * Closing it on the tool-call boundary reproduces Pi's `stopReason: toolUse`, which core drops:
-   * only the closing message of a turn reaches Slack.
-   */
+  
   function closeAssistantMessage(reason: string): void {
     if (!assistantText) return;
     emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason } });
@@ -321,7 +308,7 @@ export function createAcpWorker({
 
   return {
     mode: "acp",
-    /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
+    
     get steerMode() {
       return steering ? "native" : "none";
     },
@@ -426,7 +413,5 @@ export function createAcpWorker({
     },
   };
 }
-
-/** Load-or-new session helper shared by grok / opencode handshakes. */
 
 export { acpLoadOrNewSession } from "./acp-handshake.ts";
