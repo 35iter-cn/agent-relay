@@ -15,6 +15,7 @@ import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 export { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import type { AcpHandshakeApi, AcpWorkerOptions } from "./acp-contract.ts";
+import { createServerRequestHandler } from "./acp-server-request.ts";
 
 export function createAcpWorker({
   kind,
@@ -147,49 +148,8 @@ export function createAcpWorker({
   }
 
   
-  function handleServerRequest(msg: any): void {
-    if (msg.method === "session/request_permission") {
-      const choice = choosePermissionOption(msg.params?.options);
-      const selectedOptionId = choice?.optionId ?? null;
-      emit({
-        type: "acp_wire",
-        promptBusy,
-        ...summarizeAcpWire(msg, {
-          completeMethods,
-          selectedOptionId,
-          selectedOptionKind: choice?.kind ?? null,
-        }),
-      });
-      write({
-        jsonrpc: "2.0",
-        id: msg.id,
-        result: choice
-          ? { outcome: { outcome: "selected", optionId: selectedOptionId } }
-          : { outcome: { outcome: "cancelled" } },
-      });
-      return;
-    }
-    if (ASK_METHODS.has(String(msg.method))) {
-      emit({
-        type: INTERACTION_REQUEST,
-        kind: "question",
-        requestId: String(msg.id),
-        method: String(msg.method),
-        toolCallId: msg.params?.toolCallId ?? null,
-        questionCount: Array.isArray(msg.params?.questions) ? msg.params.questions.length : null,
-        declinedWith: ASK_DECLINE_OUTCOME,
-      });
-      write({ jsonrpc: "2.0", id: msg.id, result: { outcome: ASK_DECLINE_OUTCOME } });
-      return;
-    }
-    write({
-      jsonrpc: "2.0",
-      id: msg.id,
-      error: { code: -32601, message: `method not found: ${msg.method}` },
-    });
-  }
+  const handleServerRequest = createServerRequestHandler({ emit, write, completeMethods, getPromptBusy: () => promptBusy });
 
-  
   function closeAssistantMessage(reason: string): void {
     if (!assistantText) return;
     emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason } });
