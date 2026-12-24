@@ -1,6 +1,7 @@
 import type { SessionState, TurnState } from "./opencode-protocol.ts";
 import { createOpenCodeSessionFacade } from "./opencode-session.ts";
 import { createOpencodeManagerApi } from "./opencode-api.ts";
+import { pumpSse } from "./opencode-sse.ts";
 import { ABORT_SETTLE_MS, ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS, filesOf, stepStopReason } from "./opencode-protocol.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -302,20 +303,6 @@ export function createOpencodeServerManager({
     handleEvent(event);
   }
 
-  async function pumpSse(response: any, controller: AbortController): Promise<void> {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split(/\r?\n\r?\n/);
-      buffer = blocks.pop() ?? "";
-      for (const block of blocks) handleSseBlock(block);
-    }
-  }
-
   async function openSse() {
     if (!url || !auth) throw new Error("opencode-server-not-ready");
     const controller = new AbortController();
@@ -327,7 +314,7 @@ export function createOpencodeServerManager({
     if (!response.body?.getReader) throw new Error("opencode-server-sse no-body");
     sse = { controller };
     sseDelay = SSE_BACKOFF_START_MS;
-    void pumpSse(response, controller)
+    void pumpSse(response, handleSseBlock)
       .then(() => {
         // The server closed a healthy stream (not an abort): resubscribe.
         if (!controller.signal.aborted) scheduleReconnect();
