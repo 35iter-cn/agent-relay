@@ -1,3 +1,4 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
@@ -18,7 +19,7 @@ export interface BootRecoveryDeps {
   log: Log;
   loops: any;
   meta: any;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   probeAlive: any;
   readBootIdImpl: any;

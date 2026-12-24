@@ -229,3 +229,5 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     loopRound: (args: any) => compose({ ...args, entry: "loop" }),
   };
 }
+
+export type PromptLibrary = ReturnType<typeof createPrompts>;

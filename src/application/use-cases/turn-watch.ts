@@ -1,4 +1,6 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
@@ -12,12 +14,12 @@ const BUDGET_NOTICE_RATIO = 0.75;
 export interface WatchDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: any;
+  botIdOfJob: JobCallback;
   convs: any;
-  identifierLine: any;
+  identifierLine: JobCallback;
   isoNow: () => string;
   log: Log;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   progressPromises: any;
   services: ApplicationServices;

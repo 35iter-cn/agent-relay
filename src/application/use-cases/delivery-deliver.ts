@@ -1,4 +1,6 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import {
@@ -24,11 +26,11 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 export interface DeliveryDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: any;
-  clearProgress: any;
+  botIdOfJob: JobCallback;
+  clearProgress: JobVoidCallback;
   convs: any;
   db: unknown;
-  deliveryBackoff: any;
+  deliveryBackoff: number[];
   isoNow: () => string;
   jobs: any;
   keyIsBusy: any;
@@ -36,7 +38,7 @@ export interface DeliveryDeps {
   latestJobFor: any;
   log: Log;
   noticeRepo: any;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   services: ApplicationServices;
 }

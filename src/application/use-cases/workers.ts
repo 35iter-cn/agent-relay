@@ -1,4 +1,5 @@
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
@@ -10,13 +11,13 @@ import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 export interface WorkersDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: any;
+  botIdOfJob: JobCallback;
   children: any;
   config: RelayConfig;
   convs: any;
   db: unknown;
   deps: Record<string, any>;
-  drainInbox: any;
+  drainInbox: () => void;
   idleTimers: any;
   instanceId: string;
   isAnswerSegment: any;
@@ -25,9 +26,9 @@ export interface WorkersDeps {
   keyIsBusy: any;
   lastDeliveredText: any;
   log: Log;
-  mapDelete: any;
-  mapGet: any;
-  mapSet: any;
+  mapDelete: MapOps["mapDelete"];
+  mapGet: MapOps["mapGet"];
+  mapSet: MapOps["mapSet"];
   now: () => number;
   poolByKey: any;
   poolOpts: Record<string, unknown>;

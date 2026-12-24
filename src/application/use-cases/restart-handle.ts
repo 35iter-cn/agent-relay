@@ -1,3 +1,4 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -11,7 +12,7 @@ export interface RestartDeps {
   isoNow: () => string;
   jobs: any;
   log: Log;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   restartOpts: Record<string, number>;
   restartRepo: any;

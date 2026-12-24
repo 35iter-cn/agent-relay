@@ -1,4 +1,7 @@
+import type { PromptLibrary } from "../prompts/assemble.ts";
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -18,17 +21,17 @@ export interface TurnDeps {
   isoNow: () => string;
   jobs: any;
   log: Log;
-  mapGet: any;
-  notices: any;
+  mapGet: MapOps["mapGet"];
+  notices: NoticeService;
   now: () => number;
-  prompts: any;
+  prompts: PromptLibrary;
   pruneSeen: any;
   roundStartedAt: any;
   running: any;
   runtimeInbounds: any;
   seen: any;
   services: ApplicationServices;
-  startProgress: any;
+  startProgress: JobVoidCallback;
   workers: any;
 }
 

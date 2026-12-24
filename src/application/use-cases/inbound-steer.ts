@@ -1,4 +1,6 @@
+import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -11,17 +13,17 @@ export interface TurnSteerDeps {
   appendLog: (record: Record<string, unknown>) => void;
   convs: any;
   db: unknown;
-  drainInbox: any;
+  drainInbox: () => void;
   guardBacklog: any;
   interrupt: any;
   isoNow: () => string;
   jobs: any;
   log: Log;
-  mapGet: any;
-  prompts: any;
+  mapGet: MapOps["mapGet"];
+  prompts: PromptLibrary;
   seen: any;
   services: ApplicationServices;
-  startProgress: any;
+  startProgress: JobVoidCallback;
   workers: any;
 }
 
