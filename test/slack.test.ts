@@ -126,7 +126,8 @@ test("stop words cancel only the exact match", () => {
 
 test("slack announces readiness once and only from the start scope", () => {
   const source = readFileSync(new URL("../src/adapters/platforms/slack.ts", import.meta.url), "utf8");
-  const helloBlock = source.slice(source.indexOf('if (envelope.type === "hello")'), source.indexOf('if (envelope.type === "disconnect")'));
+  const socketSource = readFileSync(new URL("../src/adapters/platforms/slack-socket.ts", import.meta.url), "utf8");
+  const helloBlock = socketSource.slice(socketSource.indexOf('if (envelope.type === "hello")'), socketSource.indexOf('if (envelope.type === "disconnect")'));
   assert.doesNotMatch(helloBlock, /onReady/);
   assert.match(source, /let readyAnnounced = false;/);
   assert.match(source, /const announceReady = \(\)(: void)? => \{/);
@@ -423,11 +424,11 @@ test("slack refuses to start with a bad config", async () => {
       config: slackConfig({ groups: [] }),
       log: (...parts) => logs.push(parts.map(String).join(" ")),
     });
-    await assert.rejects(() => missingChannel.start({ onMessage: async () => {}, core: testCore() }), /exit 1/);
+    await assert.rejects(() => missingChannel.start({ onMessage: async () => {} }), /bad-config/);
   } finally {
     process.exit = originalExit;
   }
-  assert.deepEqual(exits, [1]);
+  assert.deepEqual(exits, [], "the adapter throws instead of exiting the process");
   assert.ok(logs.some((line) => line.includes("bad-config")));
 });
 
@@ -812,12 +813,11 @@ test("TC-MB5 one process opens one Socket Mode connection per bot", async () => 
     log: (level, event, ...rest) => {
       if (event === "socket-hello") hellos.push(String(rest[0]));
     },
-    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({
     onMessage: async () => {},
     onReady: () => {},
-    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (hellos.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -972,11 +972,10 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: EventSocket, abortSignal: controller.signal },
+    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: EventSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1047,11 +1046,10 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: BotEventSocket, abortSignal: controller.signal },
+    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: BotEventSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1120,11 +1118,10 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: DmSocket, abortSignal: controller.signal },
+    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: DmSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1153,9 +1150,9 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: { repos: core.repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
     const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
     assert.equal(posted, 2, "the body is split at the chunk limit");
@@ -1202,9 +1199,9 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: { repos: core.repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
     await adapter.postNotice("thread notice", { botId: "grok", thread: "1792558000.000100" });
     assert.equal(posts.length, 1);
@@ -1258,12 +1255,11 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
   const adapter = createPlatform({
     config: slackConfig({ ...dualBotSection(), bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] }),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: dupSocketFactory(events), abortSignal: controller.signal },
+    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: dupSocketFactory(events), abortSignal: controller.signal },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
     onReady: () => {},
-    core: testCore(),
   });
   const deadline = Date.now() + wait;
   while (!messages.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1322,7 +1318,7 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
     const sent = await adapter.postNotice("thread notice", { channel: "CCHANCONV", group: "system", thread: "1792558000.000100" });
     assert.equal(posts[0].channel, "CCHANCONV", "channel wins over the group's channel CCHANSYS");
@@ -1397,9 +1393,9 @@ async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap 
   const adapter = createPlatform({
     config: slackConfig(section),
     log: () => {},
-    deps: { fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
+    deps: { repos: core.repos, fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {}, core });
+  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {} });
   await new Promise((resolve) => setTimeout(resolve, 200 + events.length * gap + 100));
   controller.abort();
   await started;

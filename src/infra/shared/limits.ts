@@ -67,3 +67,5 @@ export const POOL_ENABLED = true;
 export const POOL_MAX_SESSIONS = 3;
 export const POOL_MAX_AGE_MS = 4 * 3_600_000;
 export const POOL_FIRST_FRAME_MS = 30 * 60_000;
+
+export const THREAD_RETENTION_MS = 30 * 86_400_000;

@@ -5,6 +5,9 @@ import { createCore } from "../kernel/core.ts";
 import { acquireInstanceLock } from "../kernel/instance-lock.ts";
 import { createPlatform } from "../adapters/platforms/slack.ts";
 import { createPoolFactory, createWorkerFactory } from "../adapters/workers/index.ts";
+import { openStateDb } from "../infra/state/db.ts";
+import { createRepositories } from "../infra/state/repositories.ts";
+import { ConfigError } from "../ports/config.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
@@ -46,11 +49,14 @@ export async function serve(config: any, log: any, deps: any = {}) {
       exit(0);
     });
   }
-  const adapter = (deps.createPlatform ?? createPlatform)({ config, log });
+  const dbFile = typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null;
+  const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
+  const repos = deps.repos ?? (db ? createRepositories(db) : null);
+  const adapter = (deps.createPlatform ?? createPlatform)({ config, log, deps: { repos } });
   core = (deps.createCore ?? createCore)({
     adapter,
     config,
-    deps: { workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory },
+    deps: { db, repos, workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory },
   });
   core.pruneLogs();
   every(() => core.pruneLogs(), 86_400_000).unref();
@@ -90,14 +96,22 @@ export async function serve(config: any, log: any, deps: any = {}) {
     }
     tick();
   };
-  await adapter.start({
-    onMessage: (inbound: any) => core.handle(inbound),
-    onReady: () => {
-      core.onReady().catch((error: any) => log("error", "boot-notice", String(error?.stack ?? error)));
-      boot().catch((error: any) => log("error", "boot", String(error?.stack ?? error)));
-    },
-    core,
-  });
+  try {
+    await adapter.start({
+      onMessage: (inbound: any) => core.handle(inbound),
+      onReady: () => {
+        core.onReady().catch((error: any) => log("error", "boot-notice", String(error?.stack ?? error)));
+        boot().catch((error: any) => log("error", "boot", String(error?.stack ?? error)));
+      },
+    });
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      log("error", "config", String(error.message));
+      exit(1);
+      return { core, adapter, shutdown, boot };
+    }
+    throw error;
+  }
   return { core, adapter, shutdown, boot };
 }
 

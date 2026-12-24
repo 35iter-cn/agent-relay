@@ -1,314 +1,29 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { chunkText } from "../../domain/shared/chunk.ts";
-import { deliveryError } from "../../domain/jobs/delivery.ts";
 import { groupChannel } from "../../infra/config.ts";
-import { ensurePrivateDir } from "../../infra/shared/fs.ts";
-import { normalizeSlackMarkdown } from "../../infra/shared/markdown.ts";
-import { unquoteMentions } from "./shared/mentions.ts";
-import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor, pruneUploads } from "./shared/uploads.ts";
+import { pruneUploads } from "./shared/uploads.ts";
 import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.ts";
 import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../infra/shared/limits.ts";
-import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds, relayHopVerdict, pruneThreadSpeak } from "./slack-route.ts";
+import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from "./slack-route.ts";
 import { createIdentityResolver } from "../../infra/identity.ts";
 import { replyText } from "../../domain/replies.ts";
+import { ConfigError } from "../../ports/config.ts";
+import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./slack-api.ts";
+import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./slack-socket.ts";
+import { alertAllowed, createAlerter, createNoticeSender } from "./slack-notify.ts";
+import { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./slack-threads.ts";
 
 export { routeInbound, classifyMentions, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.ts";
 export { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.ts";
+export { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, decideProgressMode, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles, sendMarkdown, normalizeForMatch, createSlackApi } from "./slack-api.ts";
+export { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./slack-socket.ts";
+export { alertAllowed, createAlerter, createNoticeSender } from "./slack-notify.ts";
+export { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./slack-threads.ts";
 
-const PING_MS = 10_000;
-const SERVER_PING_TIMEOUT_MS = 30_000;
-const PONG_TIMEOUT_MS = 10_000;
-const REFRESH_MS = 0;
-const MIN_REFRESH_MS = 60_000;
-const HELLO_TIMEOUT_MS = 15_000;
-const HEARTBEAT_LOG_EVERY = 3;
-const ALERT_COOLDOWN_MS = 30 * 60_000;
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
-const CHUNK_LIMIT = 8_000;
 const DUP_EVENT_TTL_MS = 10 * 60_000;
-const THREAD_RETENTION_MS = 30 * 86_400_000;
-const DOWNLOAD_TIMEOUT_MS = 15_000;
-export const FILES_ALERT = "relay: Slack attachment download failed — check that the app has files:read and has been reinstalled";
-
-export const PROGRESS_EMOJI = "thinking_face";
-const ROUTE_FALLBACK_ERRORS = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
-const PERMANENT_REPLY_ERRORS = new Set([
-  "invalid_thread_ts",
-  "thread_not_found",
-  "channel_not_found",
-  "not_in_channel",
-  "is_archived",
-  "is_read_only",
-  "missing_scope",
-  "invalid_auth",
-  "not_authed",
-  "token_revoked",
-  "account_inactive",
-]);
-const LOCATE_SKEW_MS = 5_000;
-const LOCATE_MIN_CHARS = 24;
-const LOCATE_LIMIT = 50;
-const PERMISSION_ERRORS = new Set(["missing_scope", "not_allowed_token_type", "invalid_auth", "not_authed", "account_inactive", "token_revoked"]);
-const REACTION_SCOPE_ERRORS = new Set(["missing_scope", "not_allowed_token_type"]);
-const ALREADY_PROGRESSED = new Set(["already_reacted"]);
-const ALREADY_CLEANED = new Set(["no_reaction", "message_not_found"]);
-
-export function decideProgressMode(error: string | null | undefined): string {
-  if (!error || ALREADY_PROGRESSED.has(error)) return "reaction";
-  if (PERMISSION_ERRORS.has(error)) return "denied";
-  return "none";
-}
-
-export const MEDIA_ALERT = "relay: Slack attachment failed to send — check that the app has files:write and has been reinstalled";
-
-function slackFailure(message: string, slackError: unknown): Error & { slackError: unknown } {
-  return Object.assign(new Error(message), { slackError });
-}
-
-type UploaderCtx = { channel?: string; replyTo?: string };
-export function createMediaUploader({ defaultChannel, token, log = () => {}, reply, fetchFn = fetch, alertOnce = () => {} }: { defaultChannel: string | null; token: string | null; log?: (...args: any[]) => void; reply: (ctx: UploaderCtx, text: string) => Promise<any>; fetchFn?: (...args: any[]) => Promise<any>; alertOnce: (kind: string, text: string) => void }) {
-  async function form(method: string, body: URLSearchParams): Promise<any> {
-    const res = await fetchFn(`https://slack.com/api/${method}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    return res.json().catch(() => ({ ok: false, error: "unreadable-body" }));
-  }
-
-  async function uploadFile(file: { path: string; name: string }): Promise<string> {
-    const bytes = readFileSync(file.path);
-    const ticket = await form("files.getUploadURLExternal", new URLSearchParams({ filename: file.name, length: String(bytes.byteLength) }));
-    if (!ticket?.ok) throw slackFailure(`getUploadURLExternal ${ticket?.error ?? "unknown"}`, ticket?.error);
-    const put = await fetchFn(ticket.upload_url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes });
-    if (!put?.ok) throw new Error(`upload ${put?.status ?? "failed"}`);
-    return ticket.file_id;
-  }
-
-  async function complete(ctx: UploaderCtx, ids: string[]): Promise<any> {
-    const body = new URLSearchParams({ files: JSON.stringify(ids.map((id) => ({ id }))), channel_id: (ctx?.channel ?? defaultChannel) as string });
-    if (ctx?.replyTo) body.set("thread_ts", ctx.replyTo);
-    const parsed = await form("files.completeUploadExternal", body);
-    if (!parsed.ok) throw slackFailure(`completeUploadExternal ${parsed.error ?? "unknown"}`, parsed.error);
-    return parsed;
-  }
-
-  async function degrade(ctx: UploaderCtx, files: any[], reason: string): Promise<{ messageId: null; degraded: boolean }> {
-    alertOnce("media", MEDIA_ALERT);
-    log("warn", "postMedia-degrade", `files=${files.length}`, reason);
-    await reply(ctx, replyText("E4001", Date.now()));
-    return { messageId: null, degraded: true };
-  }
-
-  return async function postMedia(ctx: UploaderCtx, files: any[]): Promise<{ messageId: null; degraded: boolean }> {
-    if (!token) return degrade(ctx, files, "missing bot token");
-    try {
-      const ids = [];
-      for (const file of files) ids.push(await uploadFile(file));
-      await complete(ctx, ids);
-      return { messageId: null, degraded: false };
-    } catch (error) {
-      if (!PERMISSION_ERRORS.has((error as { slackError?: string })?.slackError ?? "")) throw error;
-      log("warn", "postMedia", String((error as { slackError?: string })?.slackError ?? error));
-      return degrade(ctx, files, "Slack authorization is missing files:write");
-    }
-  };
-}
-
-const MARKDOWN_REJECTED = new Set(["msg_too_long", "invalid_arguments", "invalid_blocks", "invalid_blocks_format", "msg_blocks_too_long"]);
-
-export async function sendMarkdown(api: (method: string, params: any) => Promise<any>, method: string, { text, ...rest }: { text: string; [key: string]: any }, log: (...args: any[]) => void = () => {}): Promise<any> {
-  const source = normalizeSlackMarkdown(unquoteMentions(text));
-  const res = await api(method, { ...rest, markdown_text: source });
-  if (res.ok || !MARKDOWN_REJECTED.has(res.error)) return res;
-  log("warn", "markdown-rejected", method, res.error);
-  return api(method, { ...rest, text: source });
-}
-
-export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI }: { api: ((method: string, params: any) => Promise<any>) | null; log: (...args: any[]) => void; defaultChannel: string | null; emoji?: string }) {
-  let effectiveEmoji = emoji;
-  let fallbackLogged = false;
-  let permissionLogged = false;
-
-  async function addReaction(ctx: any, name: string): Promise<{ res: any; name: string }> {
-    const target = { channel: ctx?.channel ?? defaultChannel, timestamp: ctx.messageId, name };
-    const res = await api!("reactions.add", target);
-    if (!res.ok && res.error === "invalid_name" && name !== PROGRESS_EMOJI) {
-      if (!fallbackLogged) {
-        log("warn", "emoji-fallback", name, PROGRESS_EMOJI);
-        fallbackLogged = true;
-      }
-      effectiveEmoji = PROGRESS_EMOJI;
-      return { res: await api!("reactions.add", { ...target, name: PROGRESS_EMOJI }), name: PROGRESS_EMOJI };
-    }
-    return { res, name };
-  }
-
-  function logDenied(error: string): void {
-    if (permissionLogged) return;
-    permissionLogged = true;
-    if (REACTION_SCOPE_ERRORS.has(error)) {
-      log("warn", "reactions-missing-scope", error, "reinstall the app with reactions:write to get progress reactions");
-    } else {
-      log("warn", "progress-denied", error);
-    }
-  }
-
-  async function postMessage(ctx: any, text: string): Promise<{ messageId: string }> {
-    const target = ctx?.channel ?? defaultChannel;
-    const params = { channel: target, text, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) };
-    const res = await sendMarkdown(api!, "chat.postMessage", params, log);
-    if (!res.ok) throw deliveryError(`postMessage ${res.error ?? "failed"}`, { retryable: !PERMANENT_REPLY_ERRORS.has(res.error), code: res.error ?? null });
-    if (!res.ts) throw deliveryError("postMessage returned no ts", { code: "no-ts" });
-    return { messageId: res.ts };
-  }
-
-  return {
-    async reply(ctx: any, text: string) {
-      if (!api) throw deliveryError("no SLACK_BOT_TOKEN", { retryable: false, code: "no-token" });
-      try {
-        return await postMessage(ctx, text);
-      } catch (error) {
-        log("warn", "postMessage", String(error instanceof Error ? error.message : error));
-        throw error;
-      }
-    },
-
-    async edit(ctx: any, messageId: string | null, text: string) {
-      if (!api || !messageId) return false;
-      const res = await sendMarkdown(api, "chat.update", { channel: ctx?.channel ?? defaultChannel, ts: messageId, text }, log);
-      if (res.ok) return true;
-      log("warn", "edit", res.error);
-      return false;
-    },
-
-    async onProgress(ctx: any) {
-      if (!api || !ctx.messageId) return null;
-      const { res, name } = await addReaction(ctx, effectiveEmoji);
-      const mode = decideProgressMode(res.ok ? null : res.error);
-      if (mode === "reaction") return { mode: "reaction", messageId: ctx.messageId, name };
-      if (mode === "denied") {
-        logDenied(res.error);
-        return null;
-      }
-      log("warn", "progress-unavailable", res.error ?? "unknown");
-      return null;
-    },
-
-    async addReceipt(ctx: any) {
-      if (!api || !ctx.messageId) return null;
-      const { res, name } = await addReaction(ctx, effectiveEmoji);
-      if (!res.ok && !ALREADY_PROGRESSED.has(res.error) && !ALREADY_CLEANED.has(res.error)) {
-        if (PERMISSION_ERRORS.has(res.error)) logDenied(res.error);
-        else log("warn", "receipt-add", res.error);
-        return null;
-      }
-      // The receipt remembers where it was put: it is removed long after the inbound
-      // context is gone, and the fallback channel is the default group, not this message's.
-      return { messageId: ctx.messageId, name, channel: ctx?.channel ?? defaultChannel };
-    },
-
-    async removeReceipt(ctx: any) {
-      const receipt = ctx.receipt;
-      if (!api || !receipt?.messageId) return;
-      const res = await api("reactions.remove", { channel: ctx?.channel ?? receipt.channel ?? defaultChannel, timestamp: receipt.messageId, name: receipt.name ?? effectiveEmoji });
-      if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "receipt-remove", res.error);
-    },
-
-    async onProgressDone(ctx: any) {
-      const entry = ctx.progress;
-      if (!api || !entry) return;
-      if (entry.mode === "reaction") {
-        const res = await api("reactions.remove", { channel: ctx?.channel ?? defaultChannel, timestamp: entry.messageId ?? ctx.messageId, name: entry.name ?? effectiveEmoji });
-        if (!res.ok && !ALREADY_CLEANED.has(res.error)) log("warn", "progress-remove", res.error);
-      }
-    },
-  };
-}
-
-export function normalizeForMatch(text: unknown): string {
-  return String(text ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
-export function createReplyLocator({ defaultChannel, tokenFor, log = () => {}, fetchFn = fetch }: { defaultChannel: string | null; tokenFor: (ctx: any) => string | null; log?: (...args: any[]) => void; fetchFn?: (...args: any[]) => Promise<any> }) {
-  async function threadMessages(thread: string, oldest: number, channel: string | null = defaultChannel, token?: string): Promise<any[]> {
-    const res = await fetchFn("https://slack.com/api/conversations.replies", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
-      body: new URLSearchParams({
-        channel: channel as string,
-        ts: thread,
-        oldest: String(oldest),
-        inclusive: "true",
-        limit: String(LOCATE_LIMIT),
-      }).toString(),
-    });
-    const body = (await res.json().catch(() => null)) ?? { ok: false, error: "unreadable-body" };
-    if (!body.ok) throw new Error(`replies ${body.error ?? "unreadable-body"}`);
-    return body.messages ?? [];
-  }
-
-  return async function locateReply(ctx: any, { text, since }: { text?: string; since?: number } = {}): Promise<string | null> {
-    const thread = ctx?.replyTo ?? ctx?.thread ?? ctx?.messageId ?? null;
-    const wanted = normalizeForMatch(text);
-    if (!thread || wanted.length < LOCATE_MIN_CHARS) return null;
-    const token = tokenFor(ctx);
-    if (!token) {
-      log("warn", "locate-reply", `no bot token for ${ctx?.botId ?? "unknown"}`);
-      return null;
-    }
-    const startedAt = Number(since);
-    const oldest = Number.isFinite(startedAt) ? Math.max(0, Math.floor((startedAt - LOCATE_SKEW_MS) / 1000)) : 0;
-    try {
-      const messages = await threadMessages(thread, oldest, ctx?.channel ?? defaultChannel, token);
-      const hit = messages.find((message) => message?.bot_id && normalizeForMatch(message.text) === wanted);
-      return hit?.ts ?? null;
-    } catch (error) {
-      log("warn", "locate-reply", String(error instanceof Error ? error.message : error));
-      return null;
-    }
-  };
-}
 
 export function stripMentions(text: unknown): string {
   return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();
-}
-
-export function sessionFor(thread: string, botId: string | null): string {
-  const existing = parseSessionKey(thread);
-  if (existing) {
-    const next = botId == null ? null : String(botId).trim();
-    if (next && next !== existing.botId) return `slack-${existing.tsDigits}-${next}`;
-    return String(thread);
-  }
-  const id = String(botId ?? "pi").trim() || "pi";
-  return `slack-${String(thread).replaceAll(".", "")}-${id}`;
-}
-
-const MESSAGE_TS = /^\d{10}\.\d+$/;
-const SESSION_KEY = /^slack-(\d+)-([a-z][a-z0-9-]{0,15})$/;
-
-/**
- * Conversation / job key → the Slack thread it belongs to.
- * A session key carries the thread's ts as digits (`slack-1796189699374739-pi`); a bare
- * message ts is already a thread root. Anything else (a loop id, a notice id) has no thread.
- */
-export function resolveThread(key: unknown): string | null {
-  const value = String(key ?? "").trim();
-  if (MESSAGE_TS.test(value)) return value;
-  const parsed = parseSessionKey(value);
-  if (!parsed) return null;
-  const digits = parsed.tsDigits;
-  if (digits.length <= 10) return null;
-  return `${digits.slice(0, 10)}.${digits.slice(10)}`;
-}
-
-export function parseSessionKey(key: unknown): { tsDigits: string; botId: string } | null {
-  const match = String(key ?? "").match(SESSION_KEY);
-  if (!match) return null;
-  return { tsDigits: match[1], botId: match[2] };
 }
 
 export function acceptsEvent(event: any, { botUser = null, botId = null, botUsers = null, botIds = null }: { botUser?: string | null; botId?: string | null; botUsers?: Set<string> | null; botIds?: Set<string> | null } = {}) {
@@ -332,104 +47,7 @@ export function acceptsEvent(event: any, { botUser = null, botId = null, botUser
   return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel };
 }
 
-export function fileOf(file: any): { key: string; url: string | null; name: string | null; mime: string; size: number } {
-  return {
-    key: String(file?.id ?? ""),
-    url: file?.url_private_download ?? file?.url_private ?? null,
-    name: file?.name ?? null,
-    mime: String(file?.mimetype ?? "").split(";")[0].trim(),
-    size: Number(file?.size ?? 0),
-  };
-}
 
-export function composeText(stripped: string, parsed: { saved: any[]; failed: any[]; truncated: number }, limit: number = MAX_ATTACHMENTS): string {
-  const notes = [];
-  if (!stripped) notes.push(`(sent ${parsed.saved.length} attachments, no text)`);
-  if (parsed.failed.length) notes.push(`(${parsed.failed.length} attachments failed to download and could not be viewed)`);
-  if (parsed.truncated) notes.push(`(${parsed.truncated} more attachments were not processed; the per-message limit is ${limit})`);
-  return [stripped, ...notes].filter(Boolean).join("\n");
-}
-
-export function shouldAlertFiles(parsed: { failed: any[]; saved: any[] }): boolean {
-  return parsed.failed.length > 0 && parsed.saved.length === 0;
-}
-
-export function createAttachmentDownloader({ config, log, defaultChannel, token, api, fetchFn = fetch }: { config: any; log: (...args: any[]) => void; defaultChannel: string | null; token: string | null; api: ((method: string, params: any) => Promise<any>) | null; fetchFn?: (...args: any[]) => Promise<any> }) {
-  async function resolveFile(file: any): Promise<{ key: string; url: string | null; name: string | null; mime: string; size: number }> {
-    const base = fileOf(file);
-    if (base.url) return base;
-    const res = await api!("files.info", { file: base.key });
-    if (!res?.ok) throw new Error(`files.info ${res?.error ?? "unknown"}`);
-    return fileOf(res.file);
-  }
-
-  async function fetchBytes(url: string): Promise<{ bytes: Buffer; type: string }> {
-    const res = await fetchFn(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    });
-    const type = String(res.headers.get("content-type") ?? "").split(";")[0].trim();
-    if (!res.ok) throw new Error(`download ${res.status}`);
-    if (type === "text/html") throw new Error("download html: bot is missing files:read");
-    return { bytes: Buffer.from(await res.arrayBuffer()), type };
-  }
-
-  return async function downloadAttachments(files: any[], channel: string | null = defaultChannel): Promise<{ saved: any[]; failed: any[]; truncated: number }> {
-    const all = Array.isArray(files) ? files.slice() : [];
-    const picked = all.slice(0, MAX_ATTACHMENTS);
-    const dir = uploadDirFor(config.configDir, (channel ?? defaultChannel) as string);
-    const saved = [];
-    const failed = [];
-    for (const file of picked) {
-      try {
-        const item = await resolveFile(file);
-        if (item.size && item.size > MAX_BYTES) throw new Error(`too-large ${item.size}`);
-        const { bytes, type } = await fetchBytes(item.url as string);
-        const mime = item.mime || type;
-        const target = join(dir, `${item.key.slice(0, 12)}.${extFor(mime, item.name)}`);
-        ensurePrivateDir(dir);
-        writeFileSync(target, bytes, { mode: 0o600 });
-        // mime rides with the attachment: the worker side decides image-ness from it
-        // (and job_attachments has no mime column, so a restored attachment leans on kind).
-        saved.push({ kind: mime.startsWith("image/") ? "image" : "file", path: target, name: item.name, mime });
-      } catch (error) {
-        log("error", "attachment", String(file?.id ?? ""), String(error instanceof Error ? error.message : error));
-        failed.push(file);
-      }
-    }
-    return { saved, failed, truncated: Math.max(0, all.length - picked.length) };
-  };
-}
-
-export function heartbeatVerdict(conn: { lastServerPingAt: number; lastPongAt: number | null }, now: number, cfg: { serverPingTimeoutMs?: number; pongTimeoutMs?: number } = {}): string | null {
-  const serverPingTimeoutMs = cfg.serverPingTimeoutMs ?? SERVER_PING_TIMEOUT_MS;
-  const pongTimeoutMs = cfg.pongTimeoutMs ?? PONG_TIMEOUT_MS;
-  if (now - conn.lastServerPingAt > serverPingTimeoutMs) return "no-server-ping";
-  if (conn.lastPongAt && now - conn.lastPongAt > pongTimeoutMs) return "no-pong";
-  return null;
-}
-
-export function refreshDelayMs(lifetimeMs: number, overrideMs: number = 0): number {
-  return overrideMs || Math.max(Math.round(lifetimeMs * 0.8), MIN_REFRESH_MS);
-}
-
-export function alertAllowed(alerts: Record<string, string> | undefined | null, kind: string, now: number, cooldownMs: number = ALERT_COOLDOWN_MS): boolean {
-  const last = Date.parse(alerts?.[kind] ?? "");
-  return !Number.isFinite(last) || now - last > cooldownMs;
-}
-
-export function pruneThreads(threads: Record<string, any> | undefined | null, now: number = Date.now(), retentionMs: number = THREAD_RETENTION_MS): Record<string, any> {
-  const kept: Record<string, any> = {};
-  for (const [key, value] of Object.entries(threads ?? {})) {
-    const seen = Date.parse(value?.lastMsgTs ?? "");
-    if (Number.isFinite(seen) && now - seen > retentionMs) continue;
-    kept[key] = value;
-  }
-  return kept;
-}
-
-type RelayState = { convs?: Record<string, any>; notices?: Record<string, any>; threadSpeak?: Record<string, string[]>; meta?: Record<string, any>; alerts?: Record<string, string> };
-type Conn = { hello: any; why: string | null; closed: boolean; lastServerPingAt: number; lastPongAt: number | null; pingSentAt: number | null; lastRttMs: number | null; lifetimeMs: number; onHello: (() => void) | null; waitClosed: Promise<string>; settle: (why: string) => void; shutdown: (why: string) => void; beatTimer?: ReturnType<typeof setInterval>; refreshTimer?: ReturnType<typeof setTimeout> };
 export function createPlatform({ config, log: baseLog, deps = {} }: { config: any; log: (...args: any[]) => void; deps?: Record<string, any> }) {
   const bots: Record<string, any> = config.bots ?? {};
   const botIds = Object.keys(bots);
@@ -444,7 +62,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
   const Socket = deps.WebSocket ?? WebSocket;
   const abortSignal = deps.abortSignal ?? null;
   const typing: { timer: ReturnType<typeof setTimeout> | null; cursor: number; busy: boolean; keys: Set<string> } = { timer: null, cursor: 0, busy: false, keys: new Set<string>() };
-  let repos: any = null;
+  const repos: any = deps.repos ?? null;
   const seenEvents = new Map<string, number>();
 
   function botOf(botId: string): any {
@@ -470,33 +88,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     return primaryId;
   }
 
-  function apiFor(token: string) {
-    return async (method: string, params: any): Promise<any> => {
-      const res = await fetchFn(`https://slack.com/api/${method}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify(params),
-      });
-      const body = await res.json().catch(() => null);
-      return body ?? { ok: false, error: "unreadable-body" };
-    };
-  }
-
-  // Some Web API methods (conversations.members) reject a JSON body with
-  // `invalid_arguments: missing required field: channel`; form encoding is the
-  // contract there, so those calls get their own client.
-  function apiFormFor(token: string) {
-    return async (method: string, params: any): Promise<any> => {
-      const res = await fetchFn(`https://slack.com/api/${method}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
-        body: new URLSearchParams(params ?? {}).toString(),
-      });
-      const body = await res.json().catch(() => null);
-      return body ?? { ok: false, error: "unreadable-body" };
-    };
-  }
-
+  const { apiFor, apiFormFor } = createSlackApi(fetchFn);
   const botDirectory = deps.botDirectory ?? createBotDirectory({
     listUsers: async () => {
       const token = primary?.botToken ?? Object.values(bots)[0]?.botToken;
@@ -517,69 +109,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     log,
   });
 
-  const speakerIdForBot = (botId: string): string => bots[botId]?.botUser ?? botId;
-  const normalizeSpeakerId = (value: unknown): string => {
-    const id = String(value ?? "").trim();
-    if (!id) return "";
-    return bots[id] ? speakerIdForBot(id) : id;
-  };
-
-  /** Exclusive speaker bot user ids for a Slack thread (`thread_ts` / root ts). */
-  function threadSpeakers(thread: string): Set<string> {
-    const listed = repos?.meta.threadSpeak(thread) ?? [];
-    if (Array.isArray(listed) && listed.length) {
-      return new Set(listed.map(normalizeSpeakerId).filter(Boolean));
-    }
-    const notice = repos?.notices.byMessageId(thread);
-    if (notice?.botId) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
-    const owners = botIds.filter((id) => repos?.convs.get(sessionFor(thread, id)));
-    return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
-  }
-
-  function setThreadSpeakers(thread: string, ids: string[]): void {
-    if (!repos || !thread) return;
-    const next = [...new Set(ids.map(normalizeSpeakerId).filter(Boolean))];
-    if (!next.length) return;
-    repos.meta.setThreadSpeak(thread, next);
-  }
-
-  /**
-   * Bot-to-bot handoffs allowed in one thread before a person speaks again.
-   * Both bot sockets see the same event in this process, so one `ts` counts once.
-   */
-  function relayHopAllowed(thread: string, ts: string): { allowed: boolean; firstBlock: boolean } {
-    if (!repos || !thread || !ts) return { allowed: true, firstBlock: false };
-    const held = repos.meta.hop(thread);
-    const max = MAX_RELAY_HOPS;
-    const verdict = relayHopVerdict(held, { ts, max });
-    if (verdict.next !== held) repos.meta.setHop(thread, verdict.next);
-    return { allowed: verdict.allowed, firstBlock: verdict.firstBlock };
-  }
-
-  function resetRelayHops(thread: string): void {
-    if (!repos || !thread) return;
-    if (!repos.meta.hop(thread)) return;
-    repos.meta.deleteHop(thread);
-  }
-
-  const crossHostNoticeMemory: Record<string, number> = {};
-
-  function crossHostNotices(): Record<string, number> {
-    if (!repos) return crossHostNoticeMemory;
-    return repos.meta.crossHost();
-  }
-
-  function clearCrossHostNotices(thread: string | null): void {
-    if (!thread) return;
-    if (!repos) {
-      delete crossHostNoticeMemory[thread];
-      return;
-    }
-    const notices = repos.meta.crossHost();
-    if (!(thread in notices)) return;
-    delete notices[thread];
-    repos.meta.setCrossHost(notices);
-  }
+  const { speakerIdForBot, normalizeSpeakerId, threadSpeakers, setThreadSpeakers, relayHopAllowed, resetRelayHops, crossHostNotices, clearCrossHostNotices } = createThreadState({ repos, bots, botIds, log });
 
   async function notifyCrossHostHandoff(ctx: any, text: string, sent: any): Promise<void> {
     const mentioned = [...mentionedUserIds(text)];
@@ -661,156 +191,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     }
   }
 
-  function alertOnce(kind: string, text: string): void {
-    const now = Date.now();
-    if (!repos) return;
-    const alerts = { [kind]: repos.meta.alert(kind) ?? "" };
-    if (!alertAllowed(alerts, kind, now)) return log("info", "alert-suppressed", kind);
-    repos.meta.setAlert(kind, new Date(now).toISOString());
-    log("warn", "alert", kind, text);
-  }
+  const alertOnce = createAlerter({ repos, log });
 
-  async function openSocket(appToken: string): Promise<string> {
-    const res = await fetchFn("https://slack.com/api/apps.connections.open", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: "",
-    });
-    const body = await res.json();
-    if (!body.ok) throw new Error(`connections.open ${body.error}`);
-    return body.url;
-  }
-
-  function newConnection(url: string, onEvent: (event: any) => void): Conn {
-    const ws = new Socket(url);
-    const conn: Conn = {
-      hello: null,
-      why: null,
-      closed: false,
-      lastServerPingAt: Date.now(),
-      lastPongAt: null,
-      pingSentAt: null,
-      lastRttMs: null,
-      lifetimeMs: 0,
-      onHello: null,
-      waitClosed: Promise.resolve(""),
-      settle: () => {},
-      shutdown: () => {},
-    };
-    conn.waitClosed = new Promise<string>((resolve) => (conn.settle = (why) => (conn.why = conn.why ?? why, resolve(conn.why ?? why))));
-
-    const stale = (reason: string): void => {
-      if (conn.why) return;
-      conn.why = `stale:${reason}`;
-      log("warn", "ping-timeout", reason);
-      try {
-        ws.terminate();
-      } catch {
-        try {
-          ws.close();
-        } catch {}
-      }
-    };
-
-    conn.shutdown = (why: string): void => {
-      conn.why = conn.why ?? why;
-      clearInterval(conn.beatTimer);
-      clearTimeout(conn.refreshTimer);
-      try {
-        ws.close();
-      } catch {}
-      setTimeout(() => {
-        if (conn.closed) return;
-        log("warn", "close-timeout", why);
-        try {
-          ws.terminate();
-        } catch {}
-      }, 5_000).unref();
-    };
-
-    let beats = 0;
-    conn.beatTimer = setInterval(() => {
-      const now = Date.now();
-      const verdict = heartbeatVerdict(conn, now);
-      if (verdict) return stale(verdict);
-      beats += 1;
-      if (beats % HEARTBEAT_LOG_EVERY === 0) log("heartbeat", `rtt=${conn.lastRttMs ?? "-"}ms`, `server-ping-age=${now - conn.lastServerPingAt}ms`);
-      try {
-        conn.pingSentAt = now;
-        ws.ping();
-      } catch (error) {
-        log("warn", "ping", String(error));
-        stale("ping-failed");
-      }
-    }, PING_MS);
-
-    ws.addEventListener("open", () => (conn.lastServerPingAt = Date.now()));
-    ws.addEventListener("ping", () => (conn.lastServerPingAt = Date.now()));
-    ws.addEventListener("pong", () => {
-      conn.lastPongAt = Date.now();
-      if (conn.pingSentAt) conn.lastRttMs = conn.lastPongAt - conn.pingSentAt;
-    });
-
-    ws.addEventListener("message", (frame: any) => {
-      let envelope;
-      try {
-        envelope = JSON.parse(frame.data);
-      } catch (error) {
-        return log("warn", "frame", String(error));
-      }
-      if (envelope.envelope_id) ws.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
-      if (envelope.type === "hello") {
-        conn.hello = envelope;
-        conn.lastServerPingAt = Date.now();
-        conn.lifetimeMs = Number(envelope.debug_info?.approximate_connection_time ?? 0) * 1_000;
-        const refreshIn = refreshDelayMs(conn.lifetimeMs, REFRESH_MS);
-        log("info", "hello", `${envelope.num_connections ?? 1} conn`, `lifetime=${Math.round(conn.lifetimeMs / 1_000)}s`, `refresh=${Math.round(refreshIn / 1_000)}s`);
-        conn.refreshTimer = setTimeout(() => conn.shutdown("refresh"), refreshIn);
-        conn.onHello?.();
-        return;
-      }
-      if (envelope.type === "disconnect") {
-        const reason = envelope.reason ?? "";
-        conn.why = `disconnect:${reason}`;
-        log("warn", "disconnect", reason);
-        if (reason === "link_disabled") alertOnce("link_disabled", "relay: the Slack side disabled Socket Mode (link_disabled); events are not coming through until someone re-enables it manually");
-        try {
-          ws.close();
-        } catch {}
-        return;
-      }
-      if (envelope.type !== "events_api") return log("ignore", "envelope", envelope.type ?? "");
-      onEvent(envelope.payload?.event);
-    });
-
-    ws.addEventListener("error", (event: any) => log("warn", "ws-error", String(event?.message ?? event)));
-    ws.addEventListener("close", () => {
-      conn.closed = true;
-      clearInterval(conn.beatTimer);
-      clearTimeout(conn.refreshTimer);
-      conn.settle(conn.why ?? "closed");
-    });
-
-    return conn;
-  }
-
-  function connect(url: string, onEvent: (event: any) => void): Promise<Conn> {
-    const conn = newConnection(url, onEvent);
-    return new Promise<Conn>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        conn.shutdown("hello-timeout");
-        reject(new Error("hello timeout"));
-      }, HELLO_TIMEOUT_MS);
-      conn.onHello = () => {
-        clearTimeout(timer);
-        resolve(conn);
-      };
-      conn.waitClosed.then((why) => {
-        clearTimeout(timer);
-        reject(new Error(`closed before hello: ${why}`));
-      });
-    });
-  }
+  const { openSocket, connect } = createSocketClient({ Socket, fetchFn, log, alertOnce });
 
   const runtimes = new Map<string, ReturnType<typeof createRuntime>>();
   const mediaUploaders = new Map<string, ReturnType<typeof createMediaUploader>>();
@@ -881,15 +264,15 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       return bot?.botUser ? `${botId}:${bot.botUser}` : null;
     },
 
-    async start({ onMessage, onReady, core }: { onMessage: (msg: any) => Promise<void>; onReady?: () => void; core: any }) {
-      repos = core?.repos ?? null;
+    async start({ onMessage, onReady }: { onMessage: (msg: any) => Promise<void>; onReady?: () => void }) {
       if (config.configProblem) {
         log("error", config.configProblem.split(":")[0], config.configFile, config.configProblem);
-        process.exit(1);
+        throw new ConfigError(config.configProblem);
       }
       if (!botIds.length || !primary?.appToken || !primary?.botToken || !defaultChannel) {
-        log("error", "missing-config", config.configFile, !botIds.length ? "bots" : !primary?.appToken ? "bots[0].appToken" : !primary?.botToken ? "bots[0].botToken" : "groups[0].channel");
-        process.exit(1);
+        const missing = !botIds.length ? "bots" : !primary?.appToken ? "bots[0].appToken" : !primary?.botToken ? "bots[0].botToken" : "groups[0].channel";
+        log("error", "missing-config", config.configFile, missing);
+        throw new ConfigError(`missing-config: ${config.configFile}: ${missing}`);
       }
       const handle = async (event: any, botId: string): Promise<void> => {
         if (isMembershipEvent(event)) {
@@ -985,14 +368,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       } catch (error) {
         log("warn", "prune", String(error instanceof Error ? error.message : error));
       }
-      setInterval(() => {
-        if (!repos) return;
-        const { dropped, threads: speakDropped } = repos.convs.prune(Date.now(), THREAD_RETENTION_MS);
-        if (dropped > 0 || speakDropped > 0) {
-          log("info", "convs-pruned", `dropped=${dropped}`, `threadSpeak=${speakDropped}`);
-        }
-      }, 86_400_000).unref();
-
       let readyAnnounced = false;
       const announceReady = (): void => {
         if (readyAnnounced) return;
@@ -1109,43 +484,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
       return pruneUploads(config.uploadsDir);
     },
 
-    async postNotice(text: string, { channel = null, group = "", botId = primaryId, thread = null }: { channel?: string | null; group?: string; botId?: string | null; thread?: string | null } = {}) {
-      const bot = botOf(botId ?? primaryId);
-      if (!bot?.botToken) throw new Error("postNotice: bots[].botToken missing");
-      const explicit = String(channel ?? "").trim();
-      const target = (explicit ? null : groupChannel(config, group)) as { channel: string | null; group: string | null; refused?: string; unmapped?: string } | null;
-      if (target?.refused) throw new Error(`postNotice ${target.refused}`);
-      if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
-      const api = apiFor(bot.botToken);
-      const owner = botId ?? primaryId;
-      const replyTo = String(thread ?? "").trim() || null;
-      const send = async (channel: string): Promise<{ messageId: string | null; channel: string }> => {
-        let last: string | null = null;
-        for (const part of chunkText(text, CHUNK_LIMIT)) {
-          const res = await sendMarkdown(api, "chat.postMessage", { channel, text: part, ...(replyTo ? { thread_ts: replyTo } : {}) }, log);
-          if (!res.ok) {
-            const error = Object.assign(new Error(`postNotice ${res.error}`), { slackError: res.error });
-            throw error;
-          }
-          // A notice posted as a channel root belongs to the bot that posted it:
-          // a bare reply in its thread is a reply to that bot, not a broadcast.
-          // A notice inside an existing thread is an ordinary message and does
-          // not take the thread over.
-          if (owner && res.ts && !replyTo) setThreadSpeakers(String(res.ts), [owner]);
-          last = res.ts ?? last;
-        }
-        return { messageId: last, channel };
-      };
-      // An explicit channel is the sender's answer: never reroute it to a group.
-      if (explicit) return send(explicit);
-      try {
-        return await send(target!.channel as string);
-      } catch (error) {
-        if (!ROUTE_FALLBACK_ERRORS.has((error as { slackError?: string })?.slackError ?? "") || !defaultChannel || target!.channel === defaultChannel) throw error;
-        log("warn", "notice-group-fallback", String((error as { slackError?: string })?.slackError), `${target!.channel} → ${defaultChannel}`);
-        return send(defaultChannel);
-      }
-    },
+    postNotice: createNoticeSender({ config, log, botOf, primaryId, defaultChannel, apiFor, setThreadSpeakers }),
   };
 
   return adapter;
