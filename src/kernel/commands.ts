@@ -18,12 +18,103 @@ import {
   upsertSoul,
 } from "../infra/state/souls.ts";
 import { isoAt } from "../domain/shared/time.ts";
+import type { Command, CommandExactOp, CommandPrefix } from "../ports/command.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
 export function createCommands(deps: any) {
   const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
   const { config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
+
+  type Handler = (command: any, writtenAt?: number) => any;
+  type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
+  const _commandUnionExhaustive: MissingCommandOp extends never ? true : never = true;
+  void _commandUnionExhaustive;
+
+  const exactHandlers: Record<CommandExactOp, Handler> = {
+    emit: async (command, writtenAt) => {
+      const thread = String(command.thread ?? "").trim() || null;
+      // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
+      // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
+      const target = resolveNoticeTarget(config, {
+        channel: command.channel || command.group || "",
+        thread,
+        state: { convs: convs.channelMap() },
+      });
+      if (target.refused) return { ok: false, refused: target.refused };
+      await notices.emit({
+        head: command.head ?? "",
+        text: command.text ?? "",
+        prompt: command.prompt ?? "",
+        channel: target.channel ?? null,
+        group: target.group ?? "",
+        thread,
+        at: writtenAt,
+      });
+      return { ok: true };
+    },
+    schedule: async (command) => {
+      const outcome = await scheduleJob(command);
+      appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+    "loop-list": () => ({ ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop])) }),
+    "list-jobs": (command) => {
+      const scheduledOnly = command.scheduledOnly === true;
+      const rows = jobs.list()
+        .filter((job: any) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+        .filter((job: any) => !command.key || job.key === command.key)
+        .sort((a: any, b: any) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+        .map((job: any) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+      return { ok: true, rows };
+    },
+    "cancel-schedule": (command) => {
+      const outcome = cancelScheduled(command);
+      appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+    "cancel-job": async (command) => {
+      const outcome = await cancelJob(command);
+      appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+    "restart-job": async (command) => {
+      const outcome = await restartJob(command);
+      appendLog({ event: "command-restart-job", ...outcome, job: String(command.job ?? "") });
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+    restart: (command) => {
+      const outcome = requestRestart(command);
+      return { ok: true, ...outcome };
+    },
+    "restart-cancel": (command) => {
+      const outcome = cancelRestart(command);
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+    "restart-status": () => ({ ok: true, restart: restartRepo.get() }),
+    stop: () => ({ ok: true }),
+    redeliver: async (command) => {
+      const outcome = await redeliver(command);
+      appendLog({ event: "command-redeliver", ...outcome });
+      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
+    },
+  };
+
+  const prefixHandlers: Record<CommandPrefix, Handler> = {
+    "soul-": (command) => {
+      const outcome = applySoulCommand(command);
+      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+    },
+    "conversation-": (command) => {
+      const outcome = applyConversationCommand(command);
+      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+    },
+    "loop-": async (command) => {
+      const outcome = await applyLoopCommand(command);
+      appendLog({ event: command.op, ...outcome });
+      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+    },
+  };
 
   async function drainCommands() {
     let names = [];
@@ -45,83 +136,19 @@ export function createCommands(deps: any) {
       if (!command) continue;
       const writtenAt = Date.parse(command.at ?? "");
       if (!Number.isFinite(writtenAt) || now() - writtenAt > COMMAND_TTL_MS) continue;
-      let result: any = { ok: true };
+      let result: any;
       try {
-        if (command.op === "emit") {
-          const thread = String(command.thread ?? "").trim() || null;
-          // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
-          // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
-          const target = resolveNoticeTarget(config, {
-            channel: command.channel || command.group || "",
-            thread,
-            state: { convs: convs.channelMap() },
-          });
-          if (target.refused) {
-            result = { ok: false, refused: target.refused };
-          } else {
-            await notices.emit({
-              head: command.head ?? "",
-              text: command.text ?? "",
-              prompt: command.prompt ?? "",
-              channel: target.channel ?? null,
-              group: target.group ?? "",
-              thread,
-              at: Number.isFinite(Date.parse(command.at ?? "")) ? Date.parse(command.at) : writtenAt,
-            });
-          }
-        } else if (command.op === "schedule") {
-          const outcome = await scheduleJob(command);
-          appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (command.op === "loop-list") {
-          result = { ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop: any) => [loop.id, loop])) };
-        } else if (command.op === "list-jobs") {
-          const scheduledOnly = command.scheduledOnly === true;
-          const rows = jobs.list()
-            .filter((job: any) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
-            .filter((job: any) => !command.key || job.key === command.key)
-            .sort((a: any, b: any) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
-            .map((job: any) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
-          result = { ok: true, rows };
-        } else if (command.op === "cancel-schedule") {
-          const outcome = cancelScheduled(command);
-          appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (command.op === "cancel-job") {
-          const outcome = await cancelJob(command);
-          appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (command.op === "restart-job") {
-          const outcome = await restartJob(command);
-          appendLog({ event: "command-restart-job", ...outcome, job: String(command.job ?? "") });
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (command.op === "restart") {
-          const outcome = requestRestart(command);
-          result = { ok: true, ...outcome };
-        } else if (command.op === "restart-cancel") {
-          const outcome = cancelRestart(command);
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (command.op === "restart-status") {
-          result = { ok: true, restart: restartRepo.get() };
-        } else if (command.op === "stop") {
-          result = { ok: true };
-        } else if (command.op === "redeliver") {
-          const outcome = await redeliver(command);
-          appendLog({ event: "command-redeliver", ...outcome });
-          result = outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-        } else if (String(command.op ?? "").startsWith("soul-")) {
-          const outcome = applySoulCommand(command);
-          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
-        } else if (String(command.op ?? "").startsWith("conversation-")) {
-          const outcome = applyConversationCommand(command);
-          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
-        } else if (String(command.op ?? "").startsWith("loop-")) {
-          const outcome = await applyLoopCommand(command);
-          appendLog({ event: command.op, ...outcome });
-          result = outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
+        const op = String(command.op ?? "");
+        if (Object.prototype.hasOwnProperty.call(exactHandlers, op)) {
+          result = await exactHandlers[op as CommandExactOp](command, writtenAt);
         } else {
-          log("warn", "command-unknown", String(command.op ?? ""), "ignored");
-          result = { ok: false, refused: "unknown-command" };
+          const prefix = `${op.split("-")[0]}-` as CommandPrefix;
+          if (Object.prototype.hasOwnProperty.call(prefixHandlers, prefix)) {
+            result = await prefixHandlers[prefix](command);
+          } else {
+            log("warn", "command-unknown", op, "ignored");
+            result = { ok: false, refused: "unknown-command" };
+          }
         }
         handled += 1;
       } catch (error: any) {

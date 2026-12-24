@@ -67,27 +67,35 @@ export interface CommandRedeliver {
   id?: string;
 }
 
+export type SoulCommandOp = "soul-set" | "soul-list" | "soul-show" | "soul-delete" | "soul-load" | "soul-unload";
+
 export interface CommandSoul {
-  op: string;
+  op: SoulCommandOp;
   name?: string;
   content?: string;
 }
 
+export type ConversationCommandOp = "conversation-status" | "conversation-reload";
+
 export interface CommandConversation {
-  op: string;
+  op: ConversationCommandOp;
   id?: string;
 }
 
+export type LoopCommandOp = "loop-create" | "loop-run" | "loop-delete" | "loop-state" | "loop-update";
+
 export interface CommandLoop {
-  op: string;
+  op: LoopCommandOp;
   id?: string;
   title?: string;
   cron?: string;
   state?: string;
   prompt?: string;
+  botId?: string;
+  createdBy?: string;
 }
 
-export type Command =
+export type CommandExact =
   | CommandEmit
   | CommandSchedule
   | CommandLoopList
@@ -99,7 +107,14 @@ export type Command =
   | CommandRestartCancel
   | CommandRestartStatus
   | CommandStop
-  | CommandRedeliver
+  | CommandRedeliver;
+
+export type CommandExactOp = CommandExact["op"];
+
+export type CommandPrefix = "soul-" | "conversation-" | "loop-";
+
+export type Command =
+  | CommandExact
   | CommandSoul
   | CommandConversation
   | CommandLoop;
