@@ -1,6 +1,6 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback , AcceptJobFn, CommandAction, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn,} from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -8,14 +8,14 @@ import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 const PROBE_TIMEOUT_MS = 2_000;
 
 export interface TurnSteerDeps {
-  acceptJob: RuntimeCallback;
+  acceptJob: AcceptJobFn;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   convs: ConversationStore;
   db: unknown;
   drainInbox: () => void;
-  guardBacklog: RuntimeCallback;
-  interrupt: RuntimeCallback;
+  guardBacklog: GuardBacklogFn;
+  interrupt: InterruptFn;
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
