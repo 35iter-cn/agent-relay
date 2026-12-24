@@ -14,6 +14,7 @@ import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
+import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/index.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.ts";
 
@@ -135,7 +136,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   const core = wrapCoreWithState(createCore({
     adapter,
     config,
-    deps: { ...workerDeps, db, log: (level, ...parts) => logs.push([level, ...parts].join(" ")), ...deps },
+    deps: { workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory, ...workerDeps, db, log: (level, ...parts) => logs.push([level, ...parts].join(" ")), ...deps },
   }), db);
   return { core, adapter, replies, logs, dir, sessionsDir, config, db, prompts: () => spawned.flatMap((worker) => worker.prompts) };
 }

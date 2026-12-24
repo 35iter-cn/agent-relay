@@ -601,6 +601,8 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     adapter,
     config,
     deps: {
+      workerFactoryForKind: createWorkerFactory,
+      poolFactoryForKind: createPoolFactory,
       ...(facade ? { workerFactory: () => facade } : {}),
       log: () => {},
       syntheticSettleMs: 30,
