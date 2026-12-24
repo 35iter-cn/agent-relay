@@ -59,6 +59,8 @@ export interface InboundDelivery {
   attachments: unknown[];
 }
 
+export type ReplyTarget = Partial<ReplyContext> & { key: string; receipt?: unknown };
+
 export interface PlatformAdapter {
   name: string;
   surface?: string;
@@ -67,19 +69,19 @@ export interface PlatformAdapter {
   chunkLimit: number;
   maxWorkers: number;
   piBin: string;
-  sessionFor(thread: string, botId: string | null): string;
+  sessionFor(thread: string, botId?: string | null): string;
   selfContext(key: string): SelfContext;
   resolveThread(key: string): string | null;
   workspaceFor(botId: string): string;
   identityFor(botId: string): string | null;
-  reply(ctx: ReplyContext, text: string): Promise<ReplyResult>;
-  postMedia(ctx: ReplyContext, files: unknown[]): Promise<MediaResult>;
-  locateReply(ctx: ReplyContext, opts?: { text?: string; since?: number }): Promise<string | null>;
-  edit(ctx: ReplyContext, messageId: string | null, text: string): Promise<boolean>;
-  onProgress(ctx: ReplyContext): Promise<ProgressMark | null>;
-  onProgressDone(ctx: ReplyContext): Promise<void>;
-  addReceipt(ctx: ReplyContext): Promise<Receipt | null>;
-  removeReceipt(ctx: ReplyContext): Promise<void>;
+  reply(ctx: ReplyTarget, text: string): Promise<ReplyResult>;
+  postMedia(ctx: ReplyTarget, files?: unknown[]): Promise<MediaResult>;
+  locateReply(ctx: ReplyTarget, opts?: { text?: string; since?: number }): Promise<string | null>;
+  edit(ctx: ReplyTarget, messageId: string | null, text: string): Promise<boolean>;
+  onProgress(ctx: ReplyTarget): Promise<ProgressMark | null>;
+  onProgressDone(ctx: ReplyTarget): Promise<void>;
+  addReceipt(ctx: ReplyTarget): Promise<Receipt | null>;
+  removeReceipt(ctx: ReplyTarget): Promise<void>;
   prune(): Promise<void> | void;
   postNotice(
     text: string,

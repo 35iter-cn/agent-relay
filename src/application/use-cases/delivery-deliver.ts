@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import {
   DELIVERY_RETRY_INTERVAL_MS,
   DELIVERY_RETRY_WINDOW_MS,
@@ -19,7 +22,23 @@ import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts
 const MAX_DELIVERY_ATTEMPTS = 3;
 
 export interface DeliveryDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: any;
+  clearProgress: any;
+  convs: any;
+  db: any;
+  deliveryBackoff: any;
+  isoNow: () => string;
+  jobs: any;
+  keyIsBusy: any;
+  lastDeliveredText: any;
+  latestJobFor: any;
+  log: Log;
+  noticeRepo: any;
+  notices: any;
+  now: () => number;
+  services: ApplicationServices;
 }
 
 export function createDelivery(deps: DeliveryDeps) {
@@ -138,14 +157,14 @@ export function createDelivery(deps: DeliveryDeps) {
             appendLog({ event: "delivery-degraded", code: "E4001", job: job.id, key: job.key, scope: "media", landed: "thread" });
           }
         } else if (step.action === "edit") {
-          const ok = await adapter.edit(sendContext(job), step.messageId, step.text);
+          const ok = await adapter.edit(sendContext(job), step.messageId ?? null, step.text ?? "");
           if (!ok) {
             log("warn", "edit-skip", job.id, step.i);
             continue;
           }
           job.parts = [...job.parts.filter((part: any) => part.i !== step.i), { i: step.i, messageId: step.messageId, hash: hashOf(step.text), sentAt: isoNow() }];
         } else {
-          const sent = await adapter.reply(sendContext(job), step.text);
+          const sent = await adapter.reply(sendContext(job), step.text ?? "");
           if (!sent?.messageId) throw deliveryError("reply returned no messageId", { code: "no-message-id" });
           job.parts = [...job.parts.filter((part: any) => part.i !== step.i), { i: step.i, messageId: String(sent.messageId), hash: hashOf(step.text), sentAt: isoNow() }];
         }

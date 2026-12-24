@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -12,7 +15,25 @@ const DEFAULT_GRACE_MS = 6 * 3_600_000;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export interface SchedulerDeps {
-  [key: string]: any;
+  acceptJob: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: any;
+  config: RelayConfig;
+  convs: any;
+  db: any;
+  drainInbox: any;
+  isoNow: () => string;
+  jobs: any;
+  keyIsBusy: any;
+  log: Log;
+  noticeRepo: any;
+  notices: any;
+  now: () => number;
+  seen: any;
+  services: ApplicationServices;
+  sessionBound: any;
+  steerIntoRunning: any;
 }
 
 export function createScheduler(deps: SchedulerDeps) {

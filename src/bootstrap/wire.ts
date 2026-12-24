@@ -293,8 +293,7 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
     mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
     botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
-  });
-
+  } as any);
   const commands: any = createCommands({
     services,
     cancelJob: stop.cancelJob,
