@@ -1,7 +1,7 @@
 import { isFinished } from "../domain/jobs/model.ts";
 import { messageText } from "../domain/replies.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../infra/shared/limits.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
 export function createRestart(rt: any) {

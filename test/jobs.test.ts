@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chunkText } from "../src/infra/shared/chunk.ts";
+import { chunkText } from "../src/domain/shared/chunk.ts";
 import { createJob, ctxOf, isFinished } from "../src/domain/jobs/model.ts";
 import { hashOf, planParts } from "../src/domain/jobs/delivery.ts";
 import { mediaHash } from "../src/domain/jobs/media.ts";

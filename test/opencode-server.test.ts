@@ -11,7 +11,7 @@ import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/a
 import { createCore } from "../src/kernel/core.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 configureTimeZone("Asia/Shanghai");

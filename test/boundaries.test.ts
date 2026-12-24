@@ -17,24 +17,6 @@ const forbidden: Record<string, string[]> = {
 const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite"]);
 
 const allowedViolations = new Set([
-  "src/domain/jobs/delivery.ts::infra",
-  "src/domain/jobs/media.ts::infra",
-  "src/domain/jobs/media.ts::builtin",
-  "src/domain/jobs/signals.ts::builtin",
-  "src/domain/loops/cron.ts::infra",
-  "src/domain/loops/history.ts::infra",
-  "src/domain/loops/history.ts::builtin",
-  "src/domain/loops/history.ts::process",
-  "src/domain/loops/model.ts::infra",
-  "src/domain/loops/prompt.ts::builtin",
-  "src/domain/notices/service.ts::infra",
-  "src/domain/notices/target.ts::builtin",
-  "src/domain/replies.ts::infra",
-  "src/domain/threads/identity.ts::builtin",
-  "src/domain/threads/store.ts::builtin",
-  "src/domain/threads/store.ts::process",
-  "src/domain/jobs/lease.ts::process",
-  "src/kernel/turn.ts::adapters",
   "src/kernel/workers.ts::adapters",
 ]);
 

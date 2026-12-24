@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chunkText } from "../../infra/shared/chunk.ts";
+import { chunkText } from "../../domain/shared/chunk.ts";
 import type { JobPart, MediaPayload } from "../../ports/job.ts";
 import { mediaHash } from "./media.ts";
 

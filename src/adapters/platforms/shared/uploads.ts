@@ -1,7 +1,7 @@
 import { readdirSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { zoneFormatter } from "../../../infra/shared/time.ts";
-import { TYPE_BY_EXT } from "../../../infra/shared/mime.ts";
+import { zoneFormatter } from "../../../domain/shared/time.ts";
+import { TYPE_BY_EXT } from "../../../domain/shared/mime.ts";
 
 export const MAX_ATTACHMENTS = 4;
 export const MAX_BYTES = 20 * 1024 * 1024;

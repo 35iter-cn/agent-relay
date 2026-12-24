@@ -9,7 +9,7 @@ import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/kernel/c
 import { MAX_WORKERS } from "../src/infra/shared/limits.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 configureTimeZone("Asia/Shanghai");

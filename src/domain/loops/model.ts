@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { BOT_ID_PATTERN, PLATFORM } from "../../infra/config.ts";
+import { PLATFORM } from "../../ports/config.ts";
 import type { Loop, LoopMap } from "../../ports/loop.ts";
 import { cronNext, parseCron } from "./cron.ts";
-import { validatePromptFile } from "./prompt.ts";
 
 export const MAX_LOOPS = 20;
 export const MAX_TITLE_BYTES = 80;
+
+export const BOT_ID_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 
 const ID_PATTERN = new RegExp(`^loop-${PLATFORM}-(\\d+)$`);
 const SLUG_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
@@ -67,11 +68,6 @@ export function loopDir(configDir: unknown, id: unknown): string {
 
 export function canonicalPromptPath(configDir: unknown, id: unknown): string {
   return join(loopDir(configDir, id), "prompt.md");
-}
-
-export function validateLoopPrompt({ id, configDir }: { id?: unknown; configDir?: unknown } = {}) {
-  if (!isLoopId(id)) return "bad-loop-id";
-  return validatePromptFile(canonicalPromptPath(configDir, id));
 }
 
 export function loopBotId(loop: Pick<Loop, "botId"> | null | undefined): string {

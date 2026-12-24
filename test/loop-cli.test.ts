@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli/loops.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { appendRound } from "../src/domain/loops/history.ts";
+import { appendRound } from "../src/infra/loops/history.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-loopcli-"));

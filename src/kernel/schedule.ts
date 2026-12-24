@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { createJob, isFinished, kindOf } from "../domain/jobs/model.ts";
 import { messageText } from "../domain/replies.ts";
 import { canonicalPromptPath, loopBotId, loopDir } from "../domain/loops/model.ts";
-import { resolveLoopPrompt } from "../domain/loops/prompt.ts";
+import { resolveLoopPrompt } from "../infra/loops/prompt.ts";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../domain/loops/schedule.ts";
-import { appendRound, loopHistoryFile } from "../domain/loops/history.ts";
+import { appendRound, loopHistoryFile } from "../infra/loops/history.ts";
 import { roundKeyFor, roundTitle, truncateOutput } from "../domain/loops/round.ts";
 import { conversationById, parseRoundKey, roundById } from "../infra/state/queries.ts";
 import { ensureLoop, rememberRound, saveLoop, touchLoop, purgeLoop } from "../infra/state/write.ts";
-import { isoAt, localStamp } from "../infra/shared/time.ts";
+import { isoAt, localStamp } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
 const RUNAWAY_PER_HOUR = 12;

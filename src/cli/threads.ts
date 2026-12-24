@@ -2,9 +2,9 @@ import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { refuse } from "../infra/shared/refuse.ts";
 import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "../domain/threads/model.ts";
-import { readThreadStore, threadStoreFile, writeThreadStore } from "../domain/threads/store.ts";
+import { readThreadStore, threadStoreFile, writeThreadStore } from "../infra/state/threads.ts";
 import { fetchConversationMembers, fetchThreadReplies } from "../domain/threads/slack.ts";
-import { createIdentityResolver } from "../domain/threads/identity.ts";
+import { createIdentityResolver } from "../infra/identity.ts";
 
 const THREAD_VERBS = [
   {

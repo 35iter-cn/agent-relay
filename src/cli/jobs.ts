@@ -1,4 +1,4 @@
-import { PLATFORM } from "../infra/config.ts";
+import { PLATFORM } from "../ports/config.ts";
 import { refuse } from "../infra/shared/refuse.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";

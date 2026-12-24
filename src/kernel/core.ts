@@ -21,7 +21,7 @@ import {
   SYNTHETIC_SETTLE_MS,
   WORKER_IDLE_MS,
 } from "../infra/shared/limits.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { pruneOldFiles } from "../infra/shared/retention.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { pruneState, pruneStateDb } from "../infra/state/prune.ts";
@@ -37,7 +37,7 @@ import { conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/qu
 import { messageText } from "../domain/replies.ts";
 import { createNoticeService } from "../domain/notices/service.ts";
 import { loopBotId } from "../domain/loops/model.ts";
-import { pruneHistory } from "../domain/loops/history.ts";
+import { pruneHistory } from "../infra/loops/history.ts";
 import { createPrompts } from "./prompts.ts";
 import { ASK_DECLINE_LIMIT, DELIVERY_BACKOFF_MS, LOOP_GROUP, SYSTEM_GROUP } from "./consts.ts";
 import { createCommands } from "./commands.ts";

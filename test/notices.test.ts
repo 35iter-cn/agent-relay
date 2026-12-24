@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/domain/notices/service.ts";
-import { channelForThread, resolveNoticeTarget } from "../src/domain/notices/target.ts";
+import { channelForThread, resolveNoticeTarget } from "../src/infra/notices/target.ts";
 import { withHead } from "../src/domain/notices/title.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";

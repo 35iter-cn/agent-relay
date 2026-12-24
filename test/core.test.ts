@@ -12,7 +12,7 @@ import { pruneOldFiles } from "../src/infra/shared/retention.ts";
 import { readJson, writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.ts";

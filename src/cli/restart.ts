@@ -1,6 +1,6 @@
-import { PLATFORM } from "../infra/config.ts";
+import { PLATFORM } from "../ports/config.ts";
 import { RESTART_WAIT_MS } from "../infra/shared/limits.ts";
-import { localStamp } from "../infra/shared/time.ts";
+import { localStamp } from "../domain/shared/time.ts";
 import { parseDurationMs } from "../infra/shared/duration.ts";
 import { serviceFor } from "../adapters/service/index.ts";
 import { refuse } from "../infra/shared/refuse.ts";

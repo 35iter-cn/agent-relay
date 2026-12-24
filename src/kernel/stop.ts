@@ -1,7 +1,7 @@
 import { createJob, isFinished, kindOf } from "../domain/jobs/model.ts";
 import { messageText, replyText } from "../domain/replies.ts";
 import { roundFor } from "../infra/state/queries.ts";
-import { isoAt } from "../infra/shared/time.ts";
+import { isoAt } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
 const REAP_POLL_MS = 50;

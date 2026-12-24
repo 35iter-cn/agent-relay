@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { assertHead, declaredTimeoutMs, readSessionSignal, TAIL_BYTES, TAIL_MAX_BYTES, TOOL_GRACE_MS } from "../src/domain/jobs/signals.ts";
+import { assertHead, declaredTimeoutMs, readSessionSignal, TAIL_BYTES, TAIL_MAX_BYTES, TOOL_GRACE_MS } from "../src/infra/jobs/signals.ts";
 
 const iso = (ms) => new Date(ms).toISOString();
 const T0 = Date.parse("2026-10-26T13:00:00.000Z");

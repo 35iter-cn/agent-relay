@@ -4,6 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "./shared/log.ts";
 import { DEFAULT_WORKER_BIN } from "./shared/limits.ts";
+import { PLATFORM } from "../ports/config.ts";
+import { BOT_ID_PATTERN } from "../domain/loops/model.ts";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -12,10 +14,6 @@ export const PACKAGE_DIR = resolve(SRC_DIR, "..", "..");
 export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 export const MIGRATE_STATE_COMMAND = `bun ${resolve(SRC_DIR, "..", "..", "scripts", "migrate-state-sqlite.mjs")}`;
 
-/** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
-export const PLATFORM = "slack";
-
-export const BOT_ID_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
 

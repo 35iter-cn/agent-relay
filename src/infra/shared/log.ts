@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync } from "node:fs";
-import { localDay } from "./time.ts";
+import { localDay } from "../../domain/shared/time.ts";
 
 export function createLog({ write = (line: string) => process.stderr.write(line), now = () => Date.now() }: { write?: (line: string) => void; now?: () => number } = {}) {
   return function log(level: string, ...parts: any[]) {

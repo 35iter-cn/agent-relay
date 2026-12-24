@@ -17,7 +17,7 @@ import { COMMANDS, main } from "../src/cli/index.ts";
 import { createProgram, parseCommand, runMain } from "../src/cli/command.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { selfCommand } from "../src/infra/shared/self.ts";
-import { configureTimeZone } from "../src/infra/shared/time.ts";
+import { configureTimeZone } from "../src/domain/shared/time.ts";
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);

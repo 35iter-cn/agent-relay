@@ -1,5 +1,5 @@
 import { Cron } from "croner";
-import { timeZone } from "../../infra/shared/time.ts";
+import { timeZone } from "../../domain/shared/time.ts";
 
 // One item of a field: `*`, `5`, `1-5`, `*/5`, `1-5/2`; a field is items joined by commas.
 // The library knows far more — W, #, 5L, L-3, a seconds field, @daily — and accepting
