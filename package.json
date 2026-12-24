@@ -11,6 +11,8 @@
   },
   "scripts": {
     "test": "bun test --parallel",
+    "lint": "oxlint --max-warnings 0",
+    "lint:fix": "oxlint --fix",
     "typecheck": "tsc --noEmit",
     "start": "bun src/main.ts serve",
     "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
@@ -23,6 +25,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "bun-types": "^1.5.0",
+    "oxlint": "^1.99.0",
     "typescript": "^7.1.2"
   }
 }
