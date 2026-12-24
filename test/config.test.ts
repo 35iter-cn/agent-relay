@@ -41,11 +41,11 @@ test("the built-in prompts directory is the one that ships with the sources", ()
 test("config paths default under ~/.config/agent-relay and stay overridable", () => {
   const defaultDir = join("/home/tester", ".config", "agent-relay");
   assert.equal(config.configDir, defaultDir);
-  assert.equal(config.stateFile(), join(defaultDir, "relay-slack.json"));
+  assert.equal(config.stateDb(), join(defaultDir, "relay-slack.db"));
   assert.equal(config.commandDir(), join(defaultDir, "relay-slack.cmd"));
   const customDir = join("/srv", "relay");
   const custom = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: customDir } });
-  assert.equal(custom.stateFile(), join(customDir, "relay-slack.json"));
+  assert.equal(custom.stateDb(), join(customDir, "relay-slack.db"));
 });
 
 test("TC-CFG18 config home falls back to USERPROFILE when HOME is empty", () => {

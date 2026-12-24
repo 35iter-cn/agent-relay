@@ -12,7 +12,6 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 export const CONFIG_FILE = "config.json";
 export const PACKAGE_DIR = resolve(SRC_DIR, "..", "..");
 export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
-export const MIGRATE_STATE_COMMAND = `bun ${resolve(SRC_DIR, "..", "..", "scripts", "migrate-state-sqlite.mjs")}`;
 
 export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
@@ -171,7 +170,6 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
     uploadsDir: join(configDir, "uploads"),
     loopHistoryDir: join(configDir, "loops"),
     cli: "agent-relay",
-    stateFile: () => join(configDir, `relay-${PLATFORM}.json`),
     stateDb: () => join(configDir, `relay-${PLATFORM}.db`),
     commandDir: () => join(configDir, `relay-${PLATFORM}.cmd`),
     log: defaultLog,

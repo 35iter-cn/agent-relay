@@ -5,10 +5,9 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createCore } from "../src/kernel/core.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack.ts";
 
@@ -94,8 +93,6 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
-    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const db = openStateDb(":memory:");

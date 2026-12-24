@@ -601,7 +601,6 @@ export function slackConfig(overrides = {}) {
     configProblem: normalized.problems.length ? `bad-config: ${normalized.problems.join("; ")}` : null,
     bots: normalized.bots,
     groups: normalized.groups,
-    stateFile: () => "/tmp/relay-slack.json",
     uploadsDir: "/tmp/uploads",
     log: () => {},
   };

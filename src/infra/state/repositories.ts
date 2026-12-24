@@ -28,7 +28,15 @@ const iso = (ms: any): string | null => (Number(ms) > 0 ? new Date(Number(ms)).t
 const rowId = (value: any): number => Number(String(value ?? "").replace(/^job-/, ""));
 
 function jobFromRow(db: any, row: any) {
-  const key = row.key ?? null;
+  let key: string | null = row.key ?? null;
+  if (!key && row.conversation_id) {
+    key = db.query(`SELECT 'slack-' || replace(t.thread_ts, '.', '') || '-' || c.bot_id AS k
+                      FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE c.id = ?`).get(row.conversation_id)?.k ?? null;
+  }
+  if (!key && row.target_loop_round_id) {
+    const round = db.query("SELECT loop_id || '-r' || round AS k FROM loop_rounds WHERE id = ?").get(row.target_loop_round_id);
+    key = round?.k ?? null;
+  }
   const job: any = {
     id: `job-${row.id}`,
     key,

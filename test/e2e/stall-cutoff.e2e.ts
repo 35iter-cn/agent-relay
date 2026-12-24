@@ -91,7 +91,6 @@ const config = {
   configProblem: null,
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateFile: () => join(configDir, "relay-fake.json"),
   stateDb: () => join(configDir, "relay-e2e.db"),
   commandDir: () => join(configDir, "relay-fake.cmd"),
 };

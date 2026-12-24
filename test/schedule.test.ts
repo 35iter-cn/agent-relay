@@ -9,15 +9,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCore } from "../src/kernel/core.ts";
 import { createPrompts } from "../src/kernel/prompts.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
-import { pruneState } from "../src/infra/state/prune.ts";
+import { pruneStateDb } from "../src/infra/state/prune.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
 import { createJob } from "../src/domain/jobs/model.ts";
 import { normalizeConfig } from "../src/infra/config.ts";
 import { createPlatform as createSlack } from "../src/adapters/platforms/slack.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -68,11 +68,8 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
-    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  const stateFile = config.stateFile();
   const db = deps.db ?? openStateDb(":memory:");
   seedState(db, state);
   const replies = [];
@@ -123,28 +120,26 @@ function harness({ state = emptyState(), spawn, sessions = ["th-1"], clock, rpc 
     mkdirSync(dirPath, { recursive: true });
     writeFileSync(join(dirPath, `${Date.now()}-1.json`), JSON.stringify({ at: new Date().toISOString(), ...payload }));
   }
-  return { core, config, replies, logs, prompts, stateFile, command, adapter, db };
+  return { core, config, replies, logs, prompts, command, adapter, db };
 }
 
 const brief = (over = {}) => ({ op: "schedule", key: "th-1", name: "d1", prompt: "check progress", dueAt: null, graceMs: 6 * 3_600_000, ...over });
 
 test("TC-SJ1 a scheduled job keeps its state and an old job without dueAt never looks scheduled", async () => {
-  const state = emptyState();
-  const plain = createJob(state, { key: "th-1", session: "th-1", dedupeId: "old", text: "hi" });
-  plain.updatedAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
-  plain.status = "done";
-  state.jobs[plain.id] = plain;
-  const pending = createJob(state, { key: "th-1", session: "th-1", dedupeId: "sched", text: "later" });
-  pending.status = "scheduled";
-  pending.dueAt = new Date(Date.now() + 3_600_000).toISOString();
-  pending.createdAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
-  pending.updatedAt = pending.createdAt;
-  state.jobs[pending.id] = pending;
+  const db = openStateDb(":memory:");
+  const repos = createRepositories(db);
+  const oldAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
+  const plain = createJob("job-1", { key: "th-1", session: "th-1", dedupeId: "old", text: "hi" });
+  Object.assign(plain, { status: "done", createdAt: oldAt, updatedAt: oldAt });
+  repos.jobs.save(plain);
+  const pending = createJob("job-2", { key: "th-1", session: "th-1", dedupeId: "sched", text: "later" });
+  Object.assign(pending, { status: "scheduled", dueAt: new Date(Date.now() + 3_600_000).toISOString(), createdAt: oldAt, updatedAt: oldAt });
+  repos.jobs.save(pending);
 
-  const kept = pruneState(state, Date.now());
-  assert.equal(kept, 1);
-  assert.equal(state.jobs[pending.id].status, "scheduled");
-  assert.equal(state.jobs[plain.id], undefined);
+  const dropped = pruneStateDb(db, Date.now());
+  assert.equal(dropped, 1);
+  assert.equal(repos.jobs.get("job-2")?.status, "scheduled");
+  assert.equal(repos.jobs.get("job-1"), null);
 });
 
 test("TC-SJ2 a due job starts once and records how late it was", async () => {

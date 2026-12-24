@@ -219,13 +219,11 @@ export function createSchedule(rt: any) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     let key2 = key;
     if (conversationId != null) {
-      if (!db) return { rejected: "no-state-db" };
       const conv = conversationById(db, conversationId);
       const thread = conv ? db.query("SELECT t.thread_ts FROM threads t WHERE t.id = ?").get(conv.thread_id) : null;
       if (!conv || !thread) return { rejected: "unknown-conversation" };
       key2 = `slack-${String(thread.thread_ts).replaceAll(".", "")}-${conv.bot_id}`;
     } else if (targetRoundId != null) {
-      if (!db) return { rejected: "no-state-db" };
       const round = roundById(db, targetRoundId);
       if (!round) return { rejected: "unknown-round" };
       key2 = `${round.loop_id}-r${round.round}`;

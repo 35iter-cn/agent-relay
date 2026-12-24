@@ -67,11 +67,10 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const help = await cli(["restart", "-h"]);
   assert.equal(help.code, 0);
   assert.match(help.out, /^agent-relay restart — /);
-  assert.equal(existsSync(help.box.state), false, "asking for help never touches state");
 
   const box = sandbox();
   const sent = [];
-  const config = { options: {}, stateFile: () => box.state, commandDir: () => join(box.configDir, "cmd") };
+  const config = { options: {}, commandDir: () => join(box.configDir, "cmd") };
   await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
     sendCommand: async (cfg, command) => (sent.push({ command }), { delivered: true, result: { request: 1 } }),
     service: { kind: "systemd", status: async () => ({ kind: "systemd", installed: true, active: true }) },

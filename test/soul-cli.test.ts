@@ -10,7 +10,7 @@ import { parseCommand } from "../src/cli/command.ts";
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulcli-"));
   const configDir = join(dir, ".config/agent-relay");
-  return { home: dir, cwd: dir, configDir, stateFile: () => join(configDir, "relay-fake.json"), commandDir: () => join(configDir, "relay-fake.cmd") };
+  return { home: dir, cwd: dir, configDir, commandDir: () => join(configDir, "relay-fake.cmd") };
 }
 
 /** stdin that is a TTY, without being a real terminal. */

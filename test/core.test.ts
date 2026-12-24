@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore, DELIVERY_BACKOFF_MS } from "../src/kernel/core.ts";
-import { emptyState, SCHEMA_VERSION } from "../src/infra/state/schema.ts";
 import { renderPrompt } from "../src/infra/shared/prompt.ts";
 import { pruneOldFiles } from "../src/infra/shared/retention.ts";
 import { readJson, writeJsonAtomic } from "../src/infra/shared/json.ts";
@@ -14,7 +13,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.ts";
 
@@ -100,11 +99,9 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
     stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  const stateFile = config.stateFile();
   const db = deps.db ?? openStateDb(":memory:");
   seedState(db, state);
   const adapter = {
@@ -140,7 +137,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     config,
     deps: { ...workerDeps, db, log: (level, ...parts) => logs.push([level, ...parts].join(" ")), ...deps },
   }), db);
-  return { core, adapter, replies, logs, dir, stateFile, sessionsDir, config, db, prompts: () => spawned.flatMap((worker) => worker.prompts) };
+  return { core, adapter, replies, logs, dir, sessionsDir, config, db, prompts: () => spawned.flatMap((worker) => worker.prompts) };
 }
 
 function inbound(overrides = {}) {

@@ -6,10 +6,9 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { createCore } from "../src/kernel/core.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { listRounds } from "../src/infra/loops/history.ts";
 import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/domain/loops/schedule.ts";
 import { cronNext, parseCron } from "../src/domain/loops/cron.ts";
@@ -54,8 +53,6 @@ function harness({ state, adapterOverrides = {}, spawn = () => fakeChild(), sect
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
-    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const seeded = { ...emptyState(), ...state };

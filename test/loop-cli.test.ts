@@ -5,8 +5,6 @@ import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli/loops.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { appendRound } from "../src/infra/loops/history.ts";
 
 function makeConfig() {
@@ -18,7 +16,6 @@ function makeConfig() {
     configDir,
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
-    stateFile: () => join(configDir, "relay-fake.json"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
 }
@@ -34,7 +31,6 @@ function promptFileFor(config, id, text = "check CI\n") {
 const DAEMON = new WeakMap();
 function seed(config, loops) {
   DAEMON.set(config, loops);
-  writeJsonAtomic(config.stateFile(), { ...emptyState(), loops });
 }
 
 function loopOf(overrides = {}) {

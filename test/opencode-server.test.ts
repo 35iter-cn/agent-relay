@@ -9,9 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createOpencodeServerManager, createOpencodeServerWorker, resetOpencodeServerManagers } from "../src/adapters/workers/opencode-server.ts";
 import { createPoolFactory, createWorkerFactory, isPoolableKind } from "../src/adapters/workers/index.ts";
 import { createCore } from "../src/kernel/core.ts";
-import { emptyState } from "../src/infra/state/schema.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
-import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
@@ -573,8 +572,6 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     cli: "agent-relay",
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
-    stateFile: () => join(configDir, "relay-fake.json"),
-    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
     ...(relay ? { options: { relay } } : {}),
   };
