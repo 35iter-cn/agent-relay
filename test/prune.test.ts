@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { JOB_RETENTION_MS, MAX_JOBS, pruneStateDb } from "../src/infra/sqlite/prune.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
+import type { SqliteDb } from "../src/application/contracts/storage.ts";
 
 const now = Date.parse("2026-10-26T12:00:00Z");
 const ago = (ms) => now - ms;
 const STATUSES = new Set(["scheduled", "queued", "running", "retrying", "answered", "done", "failed", "cancelled", "interrupted"]);
 
-function insertJob(db: any, { key, status, updatedAt, name = null, dedupe = null }: any) {
+function insertJob(db: SqliteDb, { key, status, updatedAt, name = null, dedupe = null }: { key: string; status: string; updatedAt: number; name?: string | null; dedupe?: string | null }) {
   const row = db
     .query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,name,text,root_text,key) VALUES ('conversation',?,?,?,?,?,'hi','hi',?)")
     .run(status, updatedAt, updatedAt, dedupe ?? `d-${key}-${status}`, name, key);

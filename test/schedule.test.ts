@@ -17,7 +17,6 @@ import { normalizeConfig } from "../src/infra/config/config.ts";
 import { createPlatform as createSlack } from "../src/adapters/slack/platform.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
-import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
@@ -481,7 +480,7 @@ test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a
   const job = core.state.jobs[made.job];
   assert.equal(job.status, "failed");
   assert.equal(job.code, "E4003");
-  assert.ok(replies.some((item) => /^E4003:/.test(item.text)), "the failure is announced");
+  assert.ok(replies.some((item) => item.text.startsWith("E4003:")), "the failure is announced");
 });
 
 test("TC-DB29 a scheduled turn writes its row with the name and the due time", async () => {

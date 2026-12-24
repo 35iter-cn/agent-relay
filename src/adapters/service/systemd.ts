@@ -7,7 +7,7 @@ import type { ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, Service
 export const UNIT_NAME = "agent-relay.service";
 
 const LOGIN_SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ksh"]);
-const SAFE_ARG = /^[A-Za-z0-9_.\/@+-]+$/;
+const SAFE_ARG = /^[A-Za-z0-9_./@+-]+$/;
 
 /** A shell the platform can start us through, or null when it is not one we know. */
 export function loginShell(shell: unknown): string | null {

@@ -47,7 +47,7 @@ test("TC-REPLY2 every head is code, local time with an offset, and one short sen
     const text = messageText(code, AT);
     assert.match(text, HEAD, `${code} head`);
     assert.match(text, new RegExp(`^${code}:2026-12-04T09:12:33\\+08:00 `), `${code} uses the relay zone`);
-    assert.doesNotMatch(text, /[📣⏳⏸⏹🔄]/, `${code} carries no emoji`);
+    assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, `${code} carries no emoji`);
     assert.doesNotMatch(text, /📣/, `${code} carries no horn`);
   }
 });
