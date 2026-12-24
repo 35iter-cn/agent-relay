@@ -17,7 +17,9 @@ export function isFinished(job: Pick<Job, "status"> | null | undefined): boolean
   return Boolean(job) && FINISHED_STATUSES.has(job!.status);
 }
 
-export function createJob(idOrSeq: any, inbound: JobInboundInput & { key: string }, nowIso: () => string = () => new Date().toISOString()): Job {
+type JobSeqCarrier = { jobs?: Record<string, unknown>; meta?: { jobSeq?: number } };
+
+export function createJob(idOrSeq: string | JobSeqCarrier, inbound: JobInboundInput & { key: string }, nowIso: () => string = () => new Date().toISOString()): Job {
   let id: string;
   if (typeof idOrSeq === "string") {
     id = idOrSeq;
