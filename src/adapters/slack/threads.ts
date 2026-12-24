@@ -1,4 +1,4 @@
-import { MAX_RELAY_HOPS, THREAD_RETENTION_MS } from "../../infra/config/limits.ts";
+import { MAX_RELAY_HOPS, THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
 import { relayHopVerdict } from "./route.ts";
 
 const MESSAGE_TS = /^\d{10}\.\d+$/;

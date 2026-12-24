@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isLoopId } from "../../domain/loops/model.ts";
 import type { PromptStore } from "../../application/contracts/prompt-store.ts";
@@ -78,4 +78,30 @@ export function createPromptStore({
       return text;
     },
   };
+}
+
+export function jobPromptPath(userPromptsDir: unknown, name: unknown): string {
+  return joinPath(String(userPromptsDir ?? ""), "jobs", String(name ?? ""), "prompt.md");
+}
+
+export function promptFileExists(file: string): boolean {
+  return existsSync(file);
+}
+
+export function readPromptText(file: string): string {
+  return readFileSync(file, "utf8").trim();
+}
+
+export function writeJobPromptFile(userPromptsDir: unknown, name: unknown, prompt: unknown): string {
+  const file = jobPromptPath(userPromptsDir, name);
+  const dir = joinPath(String(userPromptsDir ?? ""), "jobs", String(name ?? ""));
+  const temp = joinPath(dir, `.prompt.md.${process.pid}.tmp`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(temp, String(prompt ?? ""), { mode: 0o600 });
+  renameSync(temp, file);
+  return file;
+}
+
+function joinPath(...parts: string[]): string {
+  return join(...parts);
 }

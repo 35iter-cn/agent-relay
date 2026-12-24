@@ -1,12 +1,9 @@
-import { expandAttachments } from "../../infra/fs/attachments.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
-import { addressOfJob } from "../../adapters/persistence/address.ts";
-import { addressBusy, conversationIdForKey, parseRoundKey, roundFor } from "../../adapters/persistence/queries.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
 export function createTurnSteer(input: any) {
-  const { adapter, log, appendLog, isoNow, prompts, jobs, convs, seen, workers, mapGet, db, interrupt, acceptJob, guardBacklog, startProgress, drainInbox } = input;
+  const { services, adapter, log, appendLog, isoNow, prompts, jobs, convs, seen, workers, mapGet, db, interrupt, acceptJob, guardBacklog, startProgress, drainInbox } = input;
 
   async function probe(key: string) {
     const worker = mapGet(workers, key);
@@ -46,15 +43,15 @@ export function createTurnSteer(input: any) {
     // waiting on itself, and counting itself as busy would mean the retry never happens.
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     if (db) {
-      const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
-        conversationId: conversationIdForKey(db, job?.key ?? key),
+      const address = services.addressOfJob(job) ?? (job?.key || key ? services.addressOfJob({
+        conversationId: services.conversationIdForKey(db, job?.key ?? key),
         targetRoundId: (() => {
-          const parsed = parseRoundKey(job?.key ?? key);
-          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          const parsed = services.parseRoundKey(job?.key ?? key);
+          const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
           return round?.id ?? null;
         })(),
       }) : null);
-      if (address) return addressBusy(db, address, { excludeJobId });
+      if (address) return services.addressBusy(db, address, { excludeJobId });
     }
     const activeId = convs.get(key)?.activeJob;
     if (!activeId) return false;
@@ -139,7 +136,7 @@ export function createTurnSteer(input: any) {
   async function steerIntoRunning(inbound: any, kind: string) {
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
-    const payload = expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
+    const payload = services.expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
     let disposition = null;
     try {
       disposition = await target.worker.steer(payload);
@@ -183,7 +180,7 @@ export function createTurnSteer(input: any) {
     if (!target) return false;
     // Same block a turn's own message gets, so the session can tell who said it and where
     // the text ends; the attachment paths already ride inside it, only images take the side channel.
-    const payload = expandAttachments({
+    const payload = services.expandAttachments({
       prompt: prompts.steerMessage({ adapter, inbound }),
       attachments: inbound.attachments,
       includeText: false,

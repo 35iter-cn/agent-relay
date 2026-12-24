@@ -1,4 +1,4 @@
-import { MAX_RELAY_HOPS } from "../../infra/config/limits.ts";
+import { MAX_RELAY_HOPS } from "../../application/shared/limits.ts";
 
 /** Mentions in Slack mrkdwn: `<@U123>` / `<@B123>` or with `|label`. */
 export function mentionedUserIds(text: unknown): Set<string> {

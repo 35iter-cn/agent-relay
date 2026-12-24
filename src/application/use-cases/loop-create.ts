@@ -1,12 +1,11 @@
-import { canonicalPromptPath } from "../../infra/fs/prompt-files.ts";
 import { loopBotId, normalizeLoopTitle } from "../../domain/loops/model.ts";
 
-export function createLoop({ id, configDir, cron = null, title = null, botId = "pi", createdBy = null, nowIso }: { id: string; configDir?: unknown; cron?: unknown; title?: unknown; botId?: string; createdBy?: unknown; nowIso: string }) {
+export function createLoop({ id, configDir, promptFile, cron = null, title = null, botId = "pi", createdBy = null, nowIso }: { id: string; configDir?: unknown; promptFile?: string; cron?: unknown; title?: unknown; botId?: string; createdBy?: unknown; nowIso: string }) {
   return {
     id,
     title: normalizeLoopTitle(title),
     prompt: "",
-    promptFile: canonicalPromptPath(configDir, id),
+    promptFile: promptFile ?? `${String(configDir ?? "")}/prompts/loops/${id}/prompt.md`,
     promptInline: false,
     cron,
     botId: loopBotId({ botId }),

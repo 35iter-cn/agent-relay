@@ -1,6 +1,4 @@
-import { addressKey, addressOfJob } from "../../adapters/persistence/address.ts";
-import { conversationIdForKey, parseRoundKey, roundFor } from "../../adapters/persistence/queries.ts";
-export function createSessionRegistry(db: any) {
+export function createSessionRegistry(db: any, services: any) {
   const workers = new Map();
   const pools = new Map();
   const poolByKey = new Map();
@@ -10,17 +8,17 @@ export function createSessionRegistry(db: any) {
 
   function slotFor(key: any, job: any = null) {
     if (!db) return key;
-    let address = addressOfJob(job);
+    let address = services.addressOfJob(job);
     if (!address && key) {
-      const conversationId = conversationIdForKey(db, key);
+      const conversationId = services.conversationIdForKey(db, key);
       if (conversationId != null) address = { conversationId: Number(conversationId) };
       else {
-        const parsed = parseRoundKey(key);
-        const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+        const parsed = services.parseRoundKey(key);
+        const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
         if (round?.id != null) address = { loopRoundId: Number(round.id) };
       }
     }
-    return addressKey(address) ?? key;
+    return services.addressKey(address) ?? key;
   }
 
   function mapGet(map: any, key: any, job: any = null) {

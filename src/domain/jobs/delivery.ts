@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../shared/sha256.ts";
 import { chunkText } from "../shared/chunk.ts";
 import type { JobPart, MediaPayload } from "./types.ts";
 import { mediaHash } from "./media.ts";
 
 export function hashOf(text: unknown): string {
-  return createHash("sha256").update(String(text)).digest("hex").slice(0, 16);
+  return sha256Hex(String(text)).slice(0, 16);
 }
 
 export interface DeliveryError extends Error {

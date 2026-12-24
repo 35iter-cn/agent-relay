@@ -1,6 +1,4 @@
-import { statSync } from "node:fs";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
-import { declaredTimeoutMs, readSessionSignal, TOOL_GRACE_MS } from "../../adapters/workers/signals.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
@@ -10,7 +8,7 @@ const BUDGET_NOTICE_RATIO = 0.75;
 
 export function createWatch(deps: any) {
   const { terminate } = deps;
-  const { convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
+  const { services, convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
 
   function sessionFileFor(key: any) {
     const file = convs.get(key)?.harnessSessionFile ?? null;
@@ -21,7 +19,7 @@ export function createWatch(deps: any) {
     const file = sessionFileFor(key);
     if (file) {
       try {
-        return statSync(file).mtimeMs;
+        return services.fileMtimeMs(file);
       } catch {}
     }
     return job.lease?.startedAt ?? Date.parse(job.createdAt);
@@ -32,7 +30,7 @@ export function createWatch(deps: any) {
     if (activity && Number.isFinite(activity.at)) {
       return activity.open ? { kind: "tool", at: activity.at, tool: activity.open } : { kind: "entry", at: activity.at, tool: null };
     }
-    const signal = readSessionSignal(sessionFileFor(key)) as any;
+    const signal = services.readSessionSignal(sessionFileFor(key)) as any;
     if (signal.ok) {
       if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: signal.open.startedAt, tool: signal.open };
       if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: signal.lastEntryAt, tool: null };
@@ -73,8 +71,8 @@ export function createWatch(deps: any) {
     const { kind, at, tool } = activity;
     const silenceMs = now() - at;
     if (!Number.isFinite(silenceMs)) return null;
-    const declared = declaredTimeoutMs(tool);
-    if (declared !== null && silenceMs < declared + TOOL_GRACE_MS) return null;
+    const declared = services.declaredTimeoutMs(tool);
+    if (declared !== null && silenceMs < declared + services.TOOL_GRACE_MS) return null;
     if (silenceMs < (kind === "tool" ? timings.toolStallMs : timings.stallMs)) return null;
     job.stallNotifiedAt = isoNow();
     job.stallSilenceMs = silenceMs;

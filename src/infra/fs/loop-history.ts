@@ -76,3 +76,6 @@ export function pruneHistory(dir: string, nowMs: number = Date.now(), { retentio
   }
   return touched;
 }
+export function removeLoopHistory(dir: string, loopId: string): void {
+  unlinkSync(loopHistoryFile(dir, loopId));
+}

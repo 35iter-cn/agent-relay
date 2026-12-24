@@ -1,4 +1,3 @@
-import { shouldAnnounceBoot } from "../../infra/process/boot.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
@@ -6,7 +5,7 @@ import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export function createBootRecovery(deps: any) {
-  const { schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
+  const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
 
   function pauseLegacySchedules() {
     const legacy: any[] = loops.list().filter((loop: any) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
@@ -131,7 +130,7 @@ export function createBootRecovery(deps: any) {
       log("warn", "boot-notice", "no-boot-id");
       return false;
     }
-    if (!shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
+    if (!services.shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
     const at = now();
     try {
       const notice = await notices.emit({ head: messageText("N1001", at), group: SYSTEM_GROUP, at });
