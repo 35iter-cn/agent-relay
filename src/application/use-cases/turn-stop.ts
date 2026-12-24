@@ -5,7 +5,11 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 const REAP_POLL_MS = 50;
 
-export function createStop(deps: any) {
+export interface StopDeps {
+  [key: string]: any;
+}
+
+export function createStop(deps: StopDeps) {
   const { clearProgress, clearSyntheticBuffer, clearTurnWaiting, drainInbox, dropQueued, dropReceipts, isScheduled, latestJobFor, loopOfRound, notRunningText, replyToJob, sendContext } = deps;
   const {
     services, mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,

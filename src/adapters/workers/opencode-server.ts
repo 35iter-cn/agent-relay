@@ -1,6 +1,7 @@
+import type { SessionState, TurnState } from "./opencode-protocol.ts";
+import { ABORT_SETTLE_MS, ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS, filesOf, stepStopReason } from "./opencode-protocol.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { pathToFileURL } from "node:url";
 
 /**
  * OpenCode server client: one private `opencode serve` per bot, one HTTP session per key.
@@ -16,54 +17,6 @@ import { pathToFileURL } from "node:url";
  * - `POST /api/session/{id}/prompt` `{text, files?, delivery?}`, `POST .../interrupt`
  * - `GET /api/event`: `data: {"type":"…","data":{…}}` frames
  */
-
-export const SERVER_STARTUP_MS = 30_000;
-const STDERR_CAP = 8 * 1024;
-const SSE_BACKOFF_START_MS = 1_000;
-const SSE_BACKOFF_MAX_MS = 30_000;
-const ABORT_SETTLE_MS = 10_000;
-const ACTIVITY_THROTTLE_MS = 2_000;
-const SEEN_CAP = 4_000;
-const STOP_GRACE_MS = 5_000;
-
-/**
- * The server takes `files: [{ uri }]`, not base64 image blocks. The relay lands
- * attachments on the same host, so a `file://` path is the carrier; an image without
- * a path falls back to its `data:` URI. Nothing is dropped.
- */
-function filesOf(images?: any[]): any[] {
-  return (images ?? []).map((image) => ({
-    uri: image.path ? pathToFileURL(image.path).href : `data:${image.mimeType};base64,${image.data}`,
-  }));
-}
-
-/** Events that mean "the turn is alive", never answer text. */
-const ACTIVITY_TYPES = new Set([
-  "session.text.started",
-  "session.text.delta",
-  "session.step.started",
-  "session.step.first-token",
-  "session.step.streamed",
-  "session.reasoning.started",
-  "session.reasoning.delta",
-  "session.reasoning.ended",
-  "session.inbox.enqueued",
-  "session.inbox.delivered",
-  "session.inbox.cancelled",
-  "session.shell.started",
-  "session.shell.ended",
-]);
-
-const STEP_FINISH_REASONS = new Map([
-  ["tool-calls", "toolUse"],
-  ["stop", "stop"],
-  ["length", "length"],
-]);
-
-function stepStopReason(finish: unknown): string {
-  const value = String(finish ?? "");
-  return STEP_FINISH_REASONS.get(value) ?? value;
-}
 
 /** `bin + cwd + bot` → one server. A daemon may run several bots on one binary. */
 const managers = new Map<string, any>();
@@ -88,23 +41,6 @@ export async function resetOpencodeServerManagers() {
   managers.clear();
   await Promise.all(live.map((manager) => manager.close().catch(() => {})));
 }
-
-type TurnState = { started: boolean; settled: boolean; replayed: boolean; texts: Map<string, string>; messageId: string | null; seq: number };
-type SessionState = {
-  sessionId: string;
-  key: any;
-  openedGeneration: number;
-  promptBusy: boolean;
-  wake: boolean;
-  executing: boolean;
-  aborting: boolean;
-  turn: TurnState | null;
-  listeners: Set<(record: any) => void>;
-  exitListeners: Set<(exited: any) => void>;
-  waiters: Set<(value?: any) => void>;
-  toolNames: Map<string, any>;
-  lastActivityEmittedAt: number;
-};
 
 export function createOpencodeServerManager({
   bin = "opencode",
@@ -882,23 +818,4 @@ export function createOpencodeServerManager({
   }
 
   return api;
-}
-
-/**
- * Worker factory entry used by core for the `opencode` kind.
- * Returns a facade over one session; `sessionEntry()`/`prompt()` start the shared server lazily.
- */
-export function createOpencodeServerWorker({
-  bin = "opencode",
-  session,
-  cwd,
-  env = {},
-  log = () => {},
-  deps = {},
-  resumeSessionId = null,
-  idleMs,
-}: { bin?: string; session?: any; cwd?: string; env?: Record<string, string>; log?: (...args: any[]) => void; deps?: Record<string, any>; resumeSessionId?: any; idleMs?: number } = {}) {
-  const manager = getOpencodeServerManager({ bin, cwd, env, log, deps, idleMs });
-  // DB id → resume; no id → open() POSTs without id and takes whatever OpenCode returns.
-  return manager.sessionWorker(resumeSessionId, session, { resumeSessionId, title: session });
 }

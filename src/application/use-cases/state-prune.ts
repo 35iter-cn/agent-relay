@@ -3,7 +3,11 @@ import { THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
 const RETENTION_MS = 72 * 3_600_000;
 const COMMAND_TTL_MS = 10 * 60_000;
 
-export function createStatePrune(deps: any) {
+export interface StatePruneDeps {
+  [key: string]: any;
+}
+
+export function createStatePrune(deps: StatePruneDeps) {
   const { services, now, logDir, commandDir, loopHistoryDir, db, convs, adapter, log } = deps;
 
   function pruneLogs() {

@@ -4,7 +4,11 @@ import { nextAction } from "../../domain/jobs/next-action.ts";
 import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
-export function createBootRecovery(deps: any) {
+export interface BootRecoveryDeps {
+  [key: string]: any;
+}
+
+export function createBootRecovery(deps: BootRecoveryDeps) {
   const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
 
   function pauseLegacySchedules() {

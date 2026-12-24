@@ -6,7 +6,11 @@ import { roundKeyFor, roundTitle, truncateOutput } from "../../domain/loops/roun
 import { isoAt, localStamp } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
-export function createLoopRunner(deps: any) {
+export interface LoopRunnerDeps {
+  [key: string]: any;
+}
+
+export function createLoopRunner(deps: LoopRunnerDeps) {
   const { acceptJob, drainInbox } = deps;
   const { services, db, adapter, notices, log, appendLog, isoNow, now, config, running, loopHistoryDir, jobs, convs, loops, meta } = deps;
 

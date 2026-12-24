@@ -18,7 +18,11 @@ import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts
 
 const MAX_DELIVERY_ATTEMPTS = 3;
 
-export function createDelivery(deps: any) {
+export interface DeliveryDeps {
+  [key: string]: any;
+}
+
+export function createDelivery(deps: DeliveryDeps) {
   const {
     services, adapter, notices, log, appendLog, isoNow, now, latestJobFor,
     lastDeliveredText, deliveryBackoff, botIdOfJob, clearProgress, keyIsBusy, db, jobs, convs, noticeRepo,

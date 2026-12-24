@@ -24,7 +24,16 @@ export function noticeIdForPrompt(id: any) {
   return Number.isInteger(n) && n > 0 ? String(n) : stripped;
 }
 
-export function createPrompts({ store, dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }: any) {
+export interface PromptsDeps {
+  store: PromptStore;
+  dir: string;
+  userDir?: string | null;
+  log?: (...args: unknown[]) => void;
+  cli?: string;
+  configDir?: string;
+}
+
+export function createPrompts({ store, dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }: PromptsDeps) {
   const promptStore: PromptStore = store;
 
   function read(name: any) {

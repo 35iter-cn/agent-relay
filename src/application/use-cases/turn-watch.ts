@@ -6,7 +6,11 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
 
-export function createWatch(deps: any) {
+export interface WatchDeps {
+  [key: string]: any;
+}
+
+export function createWatch(deps: WatchDeps) {
   const { terminate } = deps;
   const { services, convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
 

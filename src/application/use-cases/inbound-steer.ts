@@ -2,7 +2,11 @@ import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
-export function createTurnSteer(input: any) {
+export interface TurnSteerDeps {
+  [key: string]: any;
+}
+
+export function createTurnSteer(input: TurnSteerDeps) {
   const { services, adapter, log, appendLog, isoNow, prompts, jobs, convs, seen, workers, mapGet, db, interrupt, acceptJob, guardBacklog, startProgress, drainInbox } = input;
 
   async function probe(key: string) {

@@ -4,7 +4,11 @@ import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shar
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
-export function createRestart(deps: any) {
+export interface RestartDeps {
+  [key: string]: any;
+}
+
+export function createRestart(deps: RestartDeps) {
   const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = deps;
 
   function busyCounts() {

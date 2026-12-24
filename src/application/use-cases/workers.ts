@@ -4,7 +4,11 @@ import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import { createJob, isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
-export function createWorkers(input: any) {
+export interface WorkersDeps {
+  [key: string]: any;
+}
+
+export function createWorkers(input: WorkersDeps) {
   const { drainInbox, isAnswerSegment, keyIsBusy, probe, releaseWaiter, sendAnswerSegment } = input;
   const {
     services, adapter, config, deps, now, spawn, log, timings, db,

@@ -2,7 +2,7 @@ import { createRpcWorker as createPiWorker } from "./worker-rpc.ts";
 import { createGrokWorker } from "./grok.ts";
 import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";
-import { createOpencodeServerWorker } from "./opencode-server.ts";
+import { createOpencodeServerWorker } from "./opencode-worker.ts";
 import { createGrokPool } from "./acp-pool.ts";
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
