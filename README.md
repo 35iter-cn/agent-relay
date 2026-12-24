@@ -222,14 +222,15 @@ agent-relay restart
 
 **Does agent-relay install or configure my coding agent?** No. The relay only starts the agent and talks to it; install, model provider, and login are up to you.
 
-**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The platform boundary is isolated in `src/adapters/platforms/`.
+**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The platform boundary is isolated in `src/adapters/slack/`.
 
 **Is it on npm?** Not currently — install from GitHub as shown above.
 
 ## Documentation
 
 - [`docs/slack-bot/`](docs/slack-bot/) — create and update the Slack bot.
-- [`AGENTS.md`](AGENTS.md) — for agents changing this repo: where the code lives, and how to change, test, and ship it.
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/SECURITY.md`](docs/SECURITY.md) — product, design, and security principles.
+- [`AGENTS.md`](AGENTS.md) — for agents changing this repo: how to change, test, and ship it.
 
 ## License
 
