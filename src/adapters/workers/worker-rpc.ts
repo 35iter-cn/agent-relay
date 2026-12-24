@@ -1,8 +1,5 @@
-import { readFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
-import { extname } from "node:path";
 import { INTERACTION_REQUEST } from "./contract.ts";
-import { mimeForExt } from "../../infra/shared/mime.ts";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
@@ -183,34 +180,3 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
   };
 }
 
-// Images travel as image blocks, each carrying its source path: a worker whose carrier is a
-// file (opencode) uses the path, the rest use the base64. Non-images are only appended here
-// when the caller has no template to name them: a prompt built from message.md already lists
-// them. An attachment that cannot travel as media — unreadable file, unknowable mime — demotes
-// to its path in the text whatever includeText says: it never vanishes silently.
-export function expandAttachments({ prompt, attachments, includeText = true }: { prompt: string; attachments?: any[]; includeText?: boolean }) {
-  const images: any[] = [];
-  const others: string[] = [];
-  const demoted: string[] = [];
-  for (const file of attachments ?? []) {
-    if (!file?.path) continue;
-    const mime = String(file.mime ?? "");
-    if (mime.startsWith("image/") || file.kind === "image") {
-      const mimeType = mime.startsWith("image/") ? mime : mimeForExt(extname(file.path).replace(/^\./, ""));
-      if (!mimeType) {
-        demoted.push(file.path);
-        continue;
-      }
-      try {
-        images.push({ type: "image", data: readFileSync(file.path).toString("base64"), mimeType, path: file.path });
-      } catch {
-        demoted.push(file.path);
-      }
-      continue;
-    }
-    others.push(file.path);
-  }
-  let text: string = includeText && others.length ? `${prompt}\n\n${others.join("\n")}` : prompt;
-  if (demoted.length) text = `${text}\n\n${demoted.join("\n")}`;
-  return { text, images };
-}

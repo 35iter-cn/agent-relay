@@ -1,5 +1,5 @@
-import { expandAttachments } from "../adapters/workers/index.ts";
-import { INTERACTION_REQUEST } from "../adapters/workers/contract.ts";
+import { expandAttachments } from "../infra/shared/attachments.ts";
+import { INTERACTION_REQUEST } from "../ports/worker.ts";
 import { createJob, isConversationCategory, isFinished, kindOf } from "../domain/jobs/model.ts";
 import { headOfArgs } from "../domain/jobs/signals.ts";
 import { messageText, replyText } from "../domain/replies.ts";

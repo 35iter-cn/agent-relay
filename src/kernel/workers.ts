@@ -1,5 +1,5 @@
 import { createPoolFactory, createWorkerFactory, isPoolableKind, workerKindFromBin } from "../adapters/workers/index.ts";
-import { INTERACTION_REQUEST } from "../adapters/workers/contract.ts";
+import { INTERACTION_REQUEST } from "../ports/worker.ts";
 import { createJob, isFinished } from "../domain/jobs/model.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/queries.ts";
 import { rememberConversation, setAgentSession, setRoundAgentSession } from "../infra/state/write.ts";

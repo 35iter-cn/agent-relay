@@ -1,4 +1,5 @@
-import { createPiWorker, expandAttachments } from "./pi.ts";
+import { createPiWorker } from "./pi.ts";
+import { expandAttachments } from "../../infra/shared/attachments.ts";
 import { createGrokWorker } from "./grok.ts";
 import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";

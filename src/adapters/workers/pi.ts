@@ -1,1 +1,1 @@
-export { createRpcWorker as createPiWorker, expandAttachments, HANDSHAKE_MS } from "./worker-rpc.ts";
+export { createRpcWorker as createPiWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
