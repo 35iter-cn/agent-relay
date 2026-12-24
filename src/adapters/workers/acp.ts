@@ -1,4 +1,3 @@
-const ABORT_SETTLE_MS = 10_000;
 import { spawn as spawnProcess } from "node:child_process";
 import {
   choosePermissionOption,
@@ -13,8 +12,8 @@ import {
 import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 
-export { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
-import { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
+export { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
+import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import type { AcpHandshakeApi } from "./acp-contract.ts";
 
 export function createAcpWorker({
