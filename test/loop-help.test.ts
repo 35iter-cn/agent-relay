@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleLoopCommand, LOOP_ACTIONS } from "../src/cli/loops.ts";
 import { LOOP_VERBS, loopHelp } from "../src/cli/loops.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-loophelp-"));
@@ -20,23 +21,10 @@ function makeConfig() {
 }
 
 async function run(argv, config, sent = []) {
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
+  const cli = makeCliIo();
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  try {
-    await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env: {} });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join("") };
+  await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 
 test("TC-LH1 the page lists every action plus flow, schedule, prompt, limits and exit", async () => {

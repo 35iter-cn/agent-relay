@@ -1,5 +1,5 @@
 import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../domain/souls/model.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { readNoticeText, readStdinText, reportSent, sendCommand } from "./plumbing.ts";
@@ -83,17 +83,19 @@ async function readSoulContent(value: any, stdin: any) {
 }
 
 export async function handleSoulCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(soulDescriptor, rest);
+  const parsed = parseCommand(soulDescriptor, rest, deps);
   if (!parsed) return;
   return soulCommand(parsed, config, log, deps);
 }
 
 async function soulCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
+  const reject = (reason: any) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
   const stdin = deps.stdin ?? process.stdin;
-  if (!verb) return refuse("action-required");
-  if (!SOUL_ACTIONS.has(verb)) return refuse("unknown-verb");
+  if (!verb) return reject("action-required");
+  if (!SOUL_ACTIONS.has(verb)) return reject("unknown-verb");
   const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
   const hasConversation = Number.isFinite(conversationId) && conversationId > 0;
   const inRound = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID));
@@ -103,70 +105,70 @@ async function soulCommand({ verb, positional, flags }: any, config: any, log: a
     // the write-operation latch: in a round, look at who triggered this round; in the terminal, look at whether stdin is a TTY.
     // no TTY and no round identity (e.g. a child process of `env -u …`) is treated as a bot across the board; a loop round
     // has no session, so there is no "human-triggered round" either.
-    if (inRound) return refuse("human-only");
-    if (!hasConversation && !stdin.isTTY) return refuse("human-only");
+    if (inRound) return reject("human-only");
+    if (!hasConversation && !stdin.isTTY) return reject("human-only");
     const invalid = validateSoulName(name);
-    if (invalid) return refuse(invalid);
+    if (invalid) return reject(invalid);
   }
   if (verb === "set") {
     const { text, error } = await readSoulContent(flags.content, stdin);
-    if (error) return refuse(error);
+    if (error) return reject(error);
     const invalid = validateSoulContent(text);
-    if (invalid) return refuse(invalid);
+    if (invalid) return reject(invalid);
     const sent = await dispatch(config, {
       op: "soul-set", name, content: text,
       conversationId: hasConversation ? conversationId : null,
       terminal: !hasConversation,
     });
-    return reportSent(sent, "saved");
+    return reportSent(sent, "saved", io);
   }
   if (verb === "list") {
     const sent = await dispatch(config, { op: "soul-list", conversationId: hasConversation ? conversationId : null });
     const payload = sent?.result ?? null;
-    if (payload?.refused) return refuse(payload.refused);
+    if (payload?.refused) return reject(payload.refused);
     if (!sent?.delivered) {
-      process.stdout.write("pending\n");
-      process.exitCode = 1;
+      io.stdout.write("pending\n");
+      io.setExitCode(1);
       return;
     }
     const lines = (payload?.rows ?? []).map((row: any) => `${row.name}\t${row.bytes}B\t${row.edited}\t${row.active ? "active" : "-"}`);
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
   if (verb === "show") {
-    if (!name) return refuse("name-required");
+    if (!name) return reject("name-required");
     const sent = await dispatch(config, { op: "soul-show", name });
     const payload = sent?.result ?? null;
-    if (payload?.refused) return refuse(payload.refused);
+    if (payload?.refused) return reject(payload.refused);
     if (!sent?.delivered) {
-      process.stdout.write("pending\n");
-      process.exitCode = 1;
+      io.stdout.write("pending\n");
+      io.setExitCode(1);
       return;
     }
-    process.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "" })}\n`);
+    io.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "" })}\n`);
     return;
   }
   if (verb === "delete") {
     const sent = await dispatch(config, { op: "soul-delete", name, conversationId: hasConversation ? conversationId : null, terminal: !hasConversation });
-    return reportSent(sent, "deleted");
+    return reportSent(sent, "deleted", io);
   }
   // load / unload only make sense for the current session: without a session there is no address to bind.
-  if (!hasConversation || inRound) return refuse("not-in-turn");
+  if (!hasConversation || inRound) return reject("not-in-turn");
   if (verb === "load") {
-    if (!name) return refuse("name-required");
+    if (!name) return reject("name-required");
     const sent = await dispatch(config, { op: "soul-load", name, conversationId });
     const payload = sent?.result ?? null;
-    if (payload?.refused) return refuse(payload.refused);
+    if (payload?.refused) return reject(payload.refused);
     if (!sent?.delivered) {
-      process.stdout.write("pending\n");
-      process.exitCode = 1;
+      io.stdout.write("pending\n");
+      io.setExitCode(1);
       return;
     }
-    process.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "", active: true, reset: Boolean(payload?.reset) })}\n`);
+    io.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "", active: true, reset: Boolean(payload?.reset) })}\n`);
     return;
   }
   const sent = await dispatch(config, { op: "soul-unload", conversationId });
-  return reportSent(sent, "unloaded");
+  return reportSent(sent, "unloaded", io);
 }
 
 export const soulDescriptor = {

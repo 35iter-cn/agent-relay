@@ -2,6 +2,7 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { durationMs, parseDurationMs } from "../infra/shared/duration.ts";
+import { ioOf } from "./io.ts";
 
 const COMMAND_WAIT_MS = 20_000;
 const COMMAND_POLL_MS = 500;
@@ -69,46 +70,46 @@ export function payloadOf(sent: any) {
  * word for "I did not do it"; an `ok: false` without one is the same fact under a
  * different shape, and neither may be printed as success.
  */
-export function reportSent(sent: any, word: any) {
+export function reportSent(sent: any, word: any, io = ioOf()) {
   const payload = payloadOf(sent);
   const refused = payload?.refused ?? (payload && payload.ok === false ? "failed" : null);
   if (refused) {
-    process.stderr.write(`refused: ${refused}\n`);
-    process.exitCode = 3;
+    io.stderr.write(`refused: ${refused}\n`);
+    io.setExitCode(3);
     return false;
   }
   if (!sent?.delivered) {
-    process.stdout.write("pending\n");
-    process.exitCode = 1;
+    io.stdout.write("pending\n");
+    io.setExitCode(1);
     return false;
   }
   const text = typeof word === "function" ? word(payload) : word;
-  process.stdout.write(`${text}\n`);
-  process.exitCode = 0;
+  io.stdout.write(`${text}\n`);
+  io.setExitCode(0);
   return true;
 }
 
 /** A read command: print the daemon's rows, or say honestly why there are none. */
-export function reportRows(sent: any) {
+export function reportRows(sent: any, io = ioOf()) {
   const payload = payloadOf(sent);
   if (payload?.refused) {
-    process.stderr.write(`refused: ${payload.refused}\n`);
-    process.exitCode = 3;
+    io.stderr.write(`refused: ${payload.refused}\n`);
+    io.setExitCode(3);
     return false;
   }
   if (!sent?.delivered) {
-    process.stdout.write("pending\n");
-    process.exitCode = 1;
+    io.stdout.write("pending\n");
+    io.setExitCode(1);
     return false;
   }
   const lines = payload?.rows ?? [];
   if (!Array.isArray(lines)) {
-    process.stderr.write("refused: bad-result\n");
-    process.exitCode = 3;
+    io.stderr.write("refused: bad-result\n");
+    io.setExitCode(3);
     return false;
   }
-  process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
-  process.exitCode = 0;
+  io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+  io.setExitCode(0);
   return true;
 }
 

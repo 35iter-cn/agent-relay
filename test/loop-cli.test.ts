@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli/loops.ts";
 import { appendRound } from "../src/infra/loops/history.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-loopcli-"));
@@ -53,13 +54,7 @@ function loopOf(overrides = {}) {
 }
 
 async function run(argv, config, sent = [], env = {}, daemon = {}) {
-  const out = [];
-  const write = (chunk) => (out.push(String(chunk)), true);
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = write;
-  process.stderr.write = write;
-  process.exitCode = 0;
+  const cli = makeCliIo();
   const dispatch = async (cfg, command) => {
     // The  once first; it's not the action under test, so it isn't counted
     if (command?.op !== "loop-list") sent.push({ command });
@@ -67,15 +62,8 @@ async function run(argv, config, sent = [], env = {}, daemon = {}) {
     if (command?.op === "loop-list") return { delivered: true, result: { ok: true, loops: DAEMON.get(config) ?? {} } };
     return { delivered: true, result: { ok: true } };
   };
-  try {
-    await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join("") };
+  await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env, io: cli.io });
+  return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 
 test("TC-LC1 create validates before dispatch and sends only the id, never a prompt", async () => {

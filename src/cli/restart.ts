@@ -3,7 +3,7 @@ import { RESTART_WAIT_MS } from "../infra/shared/limits.ts";
 import { localStamp } from "../domain/shared/time.ts";
 import { parseDurationMs } from "../infra/shared/duration.ts";
 import { serviceFor } from "../adapters/service/index.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { sendCommand } from "./plumbing.ts";
@@ -30,6 +30,7 @@ function formatRestartSlot(slot: any, nowMs: any = Date.now()) {
 // One request to the one daemon. A daemon that cannot take one is reported, not
 // hidden: the restart path has no rollback.
 async function requestRestartAll(config: any, flags: any, deps: any = {}) {
+  const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const fallbackWait = deps.waitMs ?? RESTART_WAIT_MS;
   let ask = fallbackWait;
@@ -37,8 +38,8 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
   else if (flags.wait !== undefined) {
     ask = parseDurationMs(flags.wait);
     if (ask === null || !Number.isFinite(ask)) {
-      process.stderr.write("refused: wait-invalid\n");
-      process.exitCode = 3;
+      io.stderr.write("refused: wait-invalid\n");
+      io.setExitCode(3);
       return { refused: "wait-invalid" };
     }
   }
@@ -51,9 +52,9 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
     if (!status.installed) {
       const line = "refused: no-supervisor — nothing would pull the daemon back after it exits 75";
       lines.push(`${PLATFORM}: ${line}`);
-      process.stdout.write(`${lines.join("\n")}\n`);
-      process.stderr.write("run: agent-relay service install, or `agent-relay up` to start one without a trigger; --no-trigger when something else supervises this process\n");
-      process.exitCode = 3;
+      io.stdout.write(`${lines.join("\n")}\n`);
+      io.stderr.write("run: agent-relay service install, or `agent-relay up` to start one without a trigger; --no-trigger when something else supervises this process\n");
+      io.setExitCode(3);
       return { lines, refused: "no-supervisor" };
     }
   }
@@ -82,8 +83,8 @@ async function requestRestartAll(config: any, flags: any, deps: any = {}) {
     const { request, superseded } = sent.result;
     lines.push(superseded ? `${PLATFORM}: superseded (request ${request} replaced ${superseded})` : `${PLATFORM}: queued (request ${request})`);
   }
-  process.stdout.write(`${lines.join("\n")}\n`);
-  process.exitCode = code;
+  io.stdout.write(`${lines.join("\n")}\n`);
+  io.setExitCode(code);
   return { lines };
 }
 
@@ -112,12 +113,13 @@ async function restartServiceOrSay(config: any, deps: any = {}, reason: any = "d
 }
 
 export async function handleRestartCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(restartDescriptor, rest);
+  const parsed = parseCommand(restartDescriptor, rest, deps);
   if (!parsed) return;
   return restartCommand(parsed, config, log, deps);
 }
 
 async function restartCommand({ verb, flags }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
   const action = verb || "restart";
   if (action === "status") {
     // The slot is the daemon's: asking the state document answers with a snapshot that
@@ -130,17 +132,17 @@ async function restartCommand({ verb, flags }: any, config: any, log: any, deps:
       sent = { delivered: false };
     }
     if (sent?.result?.refused) {
-      process.stderr.write(`refused: ${sent.result.refused}\n`);
-      process.exitCode = 3;
+      io.stderr.write(`refused: ${sent.result.refused}\n`);
+      io.setExitCode(3);
       return;
     }
     if (!sent?.delivered) {
-      process.stdout.write(`${PLATFORM}: daemon not running; no restart to report\n`);
-      process.exitCode = 1;
+      io.stdout.write(`${PLATFORM}: daemon not running; no restart to report\n`);
+      io.setExitCode(1);
       return;
     }
-    process.stdout.write(`${formatRestartSlot(sent.result?.restart ?? null, deps.nowMs ?? Date.now())}\n`);
-    process.exitCode = 0;
+    io.stdout.write(`${formatRestartSlot(sent.result?.restart ?? null, deps.nowMs ?? Date.now())}\n`);
+    io.setExitCode(0);
     return;
   }
   if (action === "cancel") {
@@ -170,12 +172,12 @@ async function restartCommand({ verb, flags }: any, config: any, log: any, deps:
       line = `${PLATFORM}: daemon not running; nothing to cancel`;
       code = Math.max(code, 1);
     }
-    process.stdout.write(`${line}\n`);
-    process.exitCode = code;
+    io.stdout.write(`${line}\n`);
+    io.setExitCode(code);
     return;
   }
   if (action !== "restart") {
-    refuse("unknown-verb");
+    refuse("unknown-verb", { io });
     return;
   }
   await requestRestartAll(config, flags, deps);

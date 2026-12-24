@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { handleSoulCommand, soulDescriptor } from "../src/cli/souls.ts";
 import { parseCommand } from "../src/cli/command.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulcli-"));
@@ -26,23 +27,11 @@ function pipe(text) {
 }
 
 async function run(rest, { config = makeConfig(), env = {}, stdin = pipe(""), result = { ok: true } } = {}) {
-  const out = [];
+  const cli = makeCliIo();
   const sent = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (out.push(String(chunk)), true);
-  process.exitCode = 0;
   const dispatch = async (_config, command) => (sent.push(command), { delivered: true, result: typeof result === "function" ? result(command) : result });
-  try {
-    await handleSoulCommand(rest, config, () => {}, { sendCommand: dispatch, env, stdin });
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join(""), sent };
+  await handleSoulCommand(rest, config, () => {}, { sendCommand: dispatch, env, stdin, io: cli.io });
+  return { code: cli.code(), out: [...cli.out, ...cli.err].join(""), sent };
 }
 
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {

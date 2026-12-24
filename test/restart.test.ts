@@ -9,6 +9,7 @@ import { createCore } from "../src/kernel/core.ts";
 import { handleRestartCommand, restartHelp } from "../src/cli/restart.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
@@ -284,25 +285,10 @@ test("TC-RS23 op stop flushes and exits 0: down without a supervisor leaves thro
   assert.deepEqual(exits, [0], "a plain exit 0 — no supervisor pulls that up, and nothing should");
 });
 
-function runCli(argv, config, deps) {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
-  return handleRestartCommand(argv, config, () => {}, deps)
-    .then(() => {
-      const code = process.exitCode;
-      process.exitCode = 0;
-      return { code, out: out.join(""), err: err.join("") };
-    })
-    .finally(() => {
-      process.stdout.write = stdout;
-      process.stderr.write = stderr;
-      process.exitCode = 0;
-    });
+async function runCli(argv, config, deps) {
+  const cli = makeCliIo();
+  await handleRestartCommand(argv, config, () => {}, { ...deps, io: cli.io });
+  return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
 test("TC-RS12 a refused wait value never reaches a daemon", async () => {

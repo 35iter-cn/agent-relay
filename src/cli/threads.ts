@@ -1,6 +1,6 @@
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "../domain/threads/model.ts";
 import { readThreadStore, threadStoreFile, writeThreadStore } from "../infra/state/threads.ts";
 import { fetchConversationMembers, fetchThreadReplies } from "../domain/threads/slack.ts";
@@ -124,14 +124,16 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
 }
 
 export async function handleThreadCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(threadDescriptor, rest);
+  const parsed = parseCommand(threadDescriptor, rest, deps);
   if (!parsed) return;
   return threadCommand(parsed, config, log, deps);
 }
 
 async function threadCommand({ verb, flags }: any, config: any, log: any, deps: any = {}) {
-  if (!verb) return refuse("action-required");
-  if (verb !== "read") return refuse("unknown-verb");
+  const io = ioOf(deps);
+  const reject = (reason: any) => refuse(reason, { io });
+  if (!verb) return reject("action-required");
+  if (verb !== "read") return reject("unknown-verb");
   const env = deps.env ?? process.env;
   const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
   const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
@@ -140,13 +142,13 @@ async function threadCommand({ verb, flags }: any, config: any, log: any, deps: 
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
   const botId = flagText(flags, "bot") || String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
-  const unreadable = (error: any) => process.stdout.write(`${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`);
+  const unreadable = (error: any) => io.stdout.write(`${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`);
   // Outside a Slack wake (loops, notices) there is nothing to read: answer in the same shape.
   if (!channel || !thread) return unreadable("no-thread-in-env");
   if (!botId) return unreadable("need-bot");
   if (!bots[botId]?.botToken) return unreadable(`no-bot-token ${botId}`);
   const result = await readThread({ channel, thread, botId, bots, config, through, all, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
 export const threadDescriptor = {

@@ -6,6 +6,7 @@ import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../sr
 import { launchdPlist, launchdAdapter, LABEL } from "../src/adapters/service/launchd.ts";
 import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/adapters/service/task-scheduler.ts";
 import { handleServiceCommand } from "../src/cli/service.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const EXEC = "/opt/bun/bin/bun";
 const CLI = "/pkg/agent-relay/src/cli/index.mjs";
@@ -15,22 +16,9 @@ function configFor(dir) {
 }
 
 async function invoke(handler, argv, config, deps = {}) {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
-  try {
-    await handler(argv, config, () => {}, deps);
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join(""), err: err.join("") };
+  const cli = makeCliIo();
+  await handler(argv, config, () => {}, { ...deps, io: cli.io });
+  return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
 // ── generators: the artifacts AC-11 asserts verbatim, no supervisor required ──

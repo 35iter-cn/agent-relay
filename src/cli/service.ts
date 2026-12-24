@@ -2,7 +2,7 @@ import { spawn as spawnProcess } from "node:child_process";
 import { isLockHolderAlive, readLock, waitLockGone, waitForLock } from "../kernel/instance-lock.ts";
 import { serviceFor } from "../adapters/service/index.ts";
 import { selfCommand } from "../infra/shared/self.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { sendCommand } from "./plumbing.ts";
@@ -28,6 +28,7 @@ function serviceLine(status: any) {
  * already-running daemon is reported, not raced.
  */
 export async function upCommand(config: any, deps: any = {}) {
+  const io = ioOf(deps);
   const spawn = deps.spawn ?? spawnProcess;
   const read = deps.readLock ?? readLock;
   const alive = deps.alive ?? isLockHolderAlive;
@@ -38,16 +39,16 @@ export async function upCommand(config: any, deps: any = {}) {
     const status = await svc.status();
     const legacy = Array.isArray(status.legacy) ? status.legacy : [];
     const tail = legacy.length ? `\nlegacy unit still enabled: ${legacy.join(", ")} — the running daemon may not be this package` : "";
-    process.stdout.write(`already running (pid ${holder.pid})${tail}\n`);
-    process.exitCode = 0;
+    io.stdout.write(`already running (pid ${holder.pid})${tail}\n`);
+    io.setExitCode(0);
     return;
   }
   const status = await svc.status();
   if (status.installed) {
     const started = await svc.start();
     if (!started.ok) {
-      process.stdout.write(`service start failed: ${started.error}\n`);
-      process.exitCode = 1;
+      io.stdout.write(`service start failed: ${started.error}\n`);
+      io.setExitCode(1);
       return;
     }
   } else {
@@ -57,12 +58,12 @@ export async function upCommand(config: any, deps: any = {}) {
   }
   const pid = await waitFor(config.configDir, deps.waitMs ?? UP_WAIT_MS, { read, alive, sleep: deps.sleep, pollMs: deps.pollMs });
   if (pid) {
-    process.stdout.write(`started (pid ${pid})\n`);
-    process.exitCode = 0;
+    io.stdout.write(`started (pid ${pid})\n`);
+    io.setExitCode(0);
     return;
   }
-  process.stdout.write("did not start\n");
-  process.exitCode = 1;
+  io.stdout.write("did not start\n");
+  io.setExitCode(1);
 }
 
 /**
@@ -71,6 +72,7 @@ export async function upCommand(config: any, deps: any = {}) {
  * daemon is asked to flush and exit on its own; SIGTERM only on timeout.
  */
 export async function downCommand(config: any, deps: any = {}) {
+  const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const read = deps.readLock ?? readLock;
   const alive = deps.alive ?? isLockHolderAlive;
@@ -79,16 +81,16 @@ export async function downCommand(config: any, deps: any = {}) {
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
   if (!holder || !alive(holder)) {
-    process.stdout.write("not running\n");
-    process.exitCode = 0;
+    io.stdout.write("not running\n");
+    io.setExitCode(0);
     return;
   }
   const status = await svc.status();
   if (status.installed) {
     const stopped = await svc.stop();
     if (!stopped.ok) {
-      process.stdout.write(`service stop failed: ${stopped.error}\n`);
-      process.exitCode = 1;
+      io.stdout.write(`service stop failed: ${stopped.error}\n`);
+      io.setExitCode(1);
       return;
     }
   } else {
@@ -96,20 +98,20 @@ export async function downCommand(config: any, deps: any = {}) {
   }
   const waitOpts = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
   if (await gone(config.configDir, deps.waitMs ?? DOWN_WAIT_MS, waitOpts)) {
-    process.stdout.write(`stopped (pid ${holder.pid})\n`);
-    process.exitCode = 0;
+    io.stdout.write(`stopped (pid ${holder.pid})\n`);
+    io.setExitCode(0);
     return;
   }
   try {
     kill(holder.pid);
   } catch {}
   if (await gone(config.configDir, deps.killWaitMs ?? KILL_WAIT_MS, waitOpts)) {
-    process.stdout.write(`stopped (pid ${holder.pid})\n`);
-    process.exitCode = 0;
+    io.stdout.write(`stopped (pid ${holder.pid})\n`);
+    io.setExitCode(0);
     return;
   }
-  process.stdout.write(`still running (pid ${holder.pid})\n`);
-  process.exitCode = 1;
+  io.stdout.write(`still running (pid ${holder.pid})\n`);
+  io.setExitCode(1);
 }
 
 /**
@@ -117,57 +119,60 @@ export async function downCommand(config: any, deps: any = {}) {
  * identity, not state; the restart slot still asks the daemon (`restart status`).
  */
 export async function statusCommand(config: any, deps: any = {}) {
+  const io = ioOf(deps);
   const read = deps.readLock ?? readLock;
   const alive = deps.alive ?? isLockHolderAlive;
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
   const running = Boolean(holder && alive(holder));
   const status = await svc.status();
-  process.stdout.write(`${running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
-  process.exitCode = running ? 0 : 1;
+  io.stdout.write(`${running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
+  io.setExitCode(running ? 0 : 1);
 }
 
 // ── service: the trigger that keeps the daemon alive, one per platform ──
 
 export async function handleServiceCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(serviceDescriptor, rest);
+  const parsed = parseCommand(serviceDescriptor, rest, deps);
   if (!parsed) return;
   return serviceCommand(parsed, config, log, deps);
 }
 
 async function serviceCommand({ verb }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
+  const reject = (reason: any) => refuse(reason, { io });
   const svc = deps.service ?? serviceFor(config, deps);
-  if (!verb) return refuse("action-required");
+  if (!verb) return reject("action-required");
   if (verb === "install") {
     const result = await svc.install();
     if (!result.ok) {
       // A drop-in that already owns ExecStart is the user's; install refuses and names it.
-      if (result.error === "drop-in") return refuse(`drop-in-overrides-execstart ${result.path}`);
-      return refuse(result.error);
+      if (result.error === "drop-in") return reject(`drop-in-overrides-execstart ${result.path}`);
+      return reject(result.error);
     }
-    process.stdout.write(`installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`);
-    if (result.startup) process.stdout.write(`startup: ${result.startup}\n`);
+    io.stdout.write(`installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`);
+    if (result.startup) io.stdout.write(`startup: ${result.startup}\n`);
     const legacy = Array.isArray(result.legacy) ? result.legacy : [];
     if (legacy.length) {
-      process.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);
+      io.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);
     }
-    process.exitCode = 0;
+    io.setExitCode(0);
     return;
   }
   if (verb === "uninstall") {
     const result = await svc.uninstall();
-    if (!result.ok) return refuse(result.error);
-    process.stdout.write(`uninstalled (${svc.kind})\n`);
-    process.exitCode = 0;
+    if (!result.ok) return reject(result.error);
+    io.stdout.write(`uninstalled (${svc.kind})\n`);
+    io.setExitCode(0);
     return;
   }
   if (verb === "status") {
     const status = await svc.status();
-    process.stdout.write(`${serviceLine(status)}\n`);
-    process.exitCode = 0;
+    io.stdout.write(`${serviceLine(status)}\n`);
+    io.setExitCode(0);
     return;
   }
-  refuse("unknown-verb");
+  reject("unknown-verb");
 }
 
 const SERVICE_VERBS = [
@@ -254,7 +259,7 @@ export const upDescriptor = {
   usage: "up",
   summary: "start the daemon, through the supervisor when there is one",
   page: UP_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => upCommand(config, deps.up),
+  run: (parsed: any, config: any, log: any, deps: any) => upCommand(config, { ...(deps.up ?? {}), io: deps.io }),
 };
 
 export const downDescriptor = {
@@ -262,7 +267,7 @@ export const downDescriptor = {
   usage: "down",
   summary: "stop the daemon, flushing on the way out",
   page: DOWN_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => downCommand(config, deps.down),
+  run: (parsed: any, config: any, log: any, deps: any) => downCommand(config, { ...(deps.down ?? {}), io: deps.io }),
 };
 
 export const statusDescriptor = {
@@ -270,7 +275,7 @@ export const statusDescriptor = {
   usage: "status",
   summary: "is the daemon running, and what keeps it alive",
   page: STATUS_PAGE,
-  run: (parsed: any, config: any, log: any, deps: any) => statusCommand(config, deps.status),
+  run: (parsed: any, config: any, log: any, deps: any) => statusCommand(config, { ...(deps.status ?? {}), io: deps.io }),
 };
 
 export const serviceDescriptor = {
@@ -280,5 +285,5 @@ export const serviceDescriptor = {
   page: serviceHelp,
   actions: ["install", "uninstall", "status"],
   options: [],
-  run: (parsed: any, config: any, log: any, deps: any) => serviceCommand(parsed, config, log, deps.service),
+  run: (parsed: any, config: any, log: any, deps: any) => serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io }),
 };

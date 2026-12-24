@@ -7,6 +7,7 @@ import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/do
 import { threadStoreFile } from "../src/infra/state/threads.ts";
 import { fetchThreadReplies } from "../src/domain/threads/slack.ts";
 import { handleThreadCommand, readThread } from "../src/cli/threads.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const BOT = "UBOTPI";
 
@@ -159,28 +160,20 @@ test("TC-MB26 an unreadable thread answers in the same shape instead of throwing
 test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable outside a Slack wake", async () => {
   const config = fakeConfig();
   const { fetchFn, calls } = replyFetch([{ ok: true, messages: [msg("1.0", "obtained from env")], has_more: false }]);
-  const printed = [];
-  const original = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk) => {
-    printed.push(String(chunk));
-    return true;
-  };
-  try {
-    await handleThreadCommand(["read"], config, () => {}, {
-      env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
-      fetchFn,
-    });
-    const out = JSON.parse(printed.pop());
-    assert.equal(out.channel, "C9");
-    assert.equal(out.bot, "pi");
+  const cli = makeCliIo();
+  await handleThreadCommand(["read"], config, () => {}, {
+    env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+    fetchFn,
+    io: cli.io,
+  });
+  const out = JSON.parse(cli.out.pop());
+  assert.equal(out.channel, "C9");
+  assert.equal(out.bot, "pi");
 
-    await handleThreadCommand(["read"], config, () => {}, { env: {}, fetchFn });
-    const missing = JSON.parse(printed.pop());
-    assert.equal(missing.ok, false);
-    assert.equal(missing.error, "no-thread-in-env");
-  } finally {
-    process.stdout.write = original;
-  }
+  await handleThreadCommand(["read"], config, () => {}, { env: {}, fetchFn, io: cli.io });
+  const missing = JSON.parse(cli.out.pop());
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, "no-thread-in-env");
   const replyCalls = calls.filter((call) => call.url.includes("conversations.replies"));
   assert.equal(replyCalls.length, 1, "the env-less call never hits the network");
   assert.equal(newestTs([]), null);
@@ -274,22 +267,14 @@ test("TC-MB45 the CLI accepts --through and reports the bounded window", async (
   const { fetchFn } = replyFetch([
     { ok: true, messages: [msg("1.0", "A"), msg("2.0", "B")], has_more: false },
   ]);
-  const printed = [];
-  const original = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk) => {
-    printed.push(String(chunk));
-    return true;
-  };
-  try {
-    await handleThreadCommand(["read", "--through", "1.0"], config, () => {}, {
-      env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
-      fetchFn,
-    });
-    const out = JSON.parse(printed.pop());
-    assert.deepEqual(out.messages.map((m) => m.content), ["A"]);
-    assert.equal(out.latest, "1.0");
-    assert.equal(out.cursor, "1.0");
-  } finally {
-    process.stdout.write = original;
-  }
+  const cli = makeCliIo();
+  await handleThreadCommand(["read", "--through", "1.0"], config, () => {}, {
+    env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+    fetchFn,
+    io: cli.io,
+  });
+  const out = JSON.parse(cli.out.pop());
+  assert.deepEqual(out.messages.map((m) => m.content), ["A"]);
+  assert.equal(out.latest, "1.0");
+  assert.equal(out.cursor, "1.0");
 });

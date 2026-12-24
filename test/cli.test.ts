@@ -19,6 +19,7 @@ import { openStateDb } from "../src/infra/state/db.ts";
 import { selfCommand } from "../src/infra/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { ConfigError } from "../src/ports/config.ts";
+import { makeCliIo } from "./fixtures/cli-io.ts";
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);
@@ -124,24 +125,10 @@ test("TC-SJ15 durations and due times parse into absolute stamps", () => {
 });
 
 test("TC-ST21 stall is gone and points at job cancel/restart", async () => {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  const previous = process.exitCode;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
-  try {
-    await main(["stall", "help"]);
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const text = [...out, ...err].join("");
-  const exit = process.exitCode ?? 0;
-  process.exitCode = previous;
-  assert.equal(exit, 3);
+  const cli = makeCliIo();
+  await main(["stall", "help"], cli.io);
+  const text = [...cli.out, ...cli.err].join("");
+  assert.equal(cli.code(), 3);
   assert.match(text, /job cancel/);
   assert.match(text, /job restart/);
   assert.doesNotMatch(text, /stall <platform>/);
@@ -234,22 +221,9 @@ function makeConfig(overrides = {}) {
 
 /** Run one command handler with stdout/stderr captured and the exit code read back. */
 async function invoke(handler, argv, config, deps = {}) {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
-  try {
-    await handler(argv, config, () => {}, deps);
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join(""), err: err.join("") };
+  const cli = makeCliIo();
+  await handler(argv, config, () => {}, { ...deps, io: cli.io });
+  return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
 // ── job: the seam between the CLI and the daemon's answer ──────────────────────────
@@ -313,24 +287,12 @@ test("TC-JB5 restarting a finished round is refused with the daemon's word", asy
 });
 
 test("TC-JB6 an ok:false result with no refused word is still a refusal", () => {
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  const out = [];
-  const err = [];
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  try {
-    process.exitCode = 0;
-    const reported = reportSent({ delivered: true, result: { ok: false } }, "cancelled");
-    assert.equal(reported, false);
-    assert.equal(process.exitCode, 3);
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-    process.exitCode = 0;
-  }
-  assert.deepEqual(out, []);
-  assert.deepEqual(err, ["refused: failed\n"]);
+  const cli = makeCliIo();
+  const reported = reportSent({ delivered: true, result: { ok: false } }, "cancelled", cli.io);
+  assert.equal(reported, false);
+  assert.equal(cli.code(), 3);
+  assert.deepEqual(cli.out, []);
+  assert.deepEqual(cli.err, ["refused: failed\n"]);
 });
 
 test("TC-JB7 job cancel and restart need an id, and an unknown verb is refused", async () => {
@@ -805,18 +767,10 @@ test("TC-CM1 an unreadable or undeletable result file never counts as delivered"
 });
 
 test("TC-CM2 reportSent prints pending and exits 1 when the daemon did not answer", () => {
-  const stdout = process.stdout.write;
-  const out = [];
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  try {
-    process.exitCode = 0;
-    assert.equal(reportSent({ delivered: false }, "cancelled"), false);
-    assert.equal(process.exitCode, 1);
-  } finally {
-    process.stdout.write = stdout;
-    process.exitCode = 0;
-  }
-  assert.deepEqual(out, ["pending\n"]);
+  const cli = makeCliIo();
+  assert.equal(reportSent({ delivered: false }, "cancelled", cli.io), false);
+  assert.equal(cli.code(), 1);
+  assert.deepEqual(cli.out, ["pending\n"]);
 });
 
 test("TC-CM3 a notice that cannot reach the command directory still falls back to a direct post", async () => {
@@ -857,28 +811,18 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
     [["stall"], 3, /refused: unknown-command/],
     [["frobnicate"], 3, /refused: unknown-verb/],
   ];
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
+  const cli = makeCliIo();
   const savedEnv = { platform: process.env.AGENT_RELAY_PLATFORM, bot: process.env.AGENT_RELAY_BOT };
   delete process.env.AGENT_RELAY_PLATFORM;
   delete process.env.AGENT_RELAY_BOT;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
   try {
     for (const [argv, code, pattern] of cases) {
-      out.length = 0;
-      err.length = 0;
-      process.exitCode = 0;
-      await runMain(argv, COMMANDS, { config, log: () => {}, deps: {} });
-      assert.equal(process.exitCode ?? 0, code, argv.join(" "));
-      if (pattern) assert.match([...out, ...err].join(""), pattern, argv.join(" "));
+      cli.reset();
+      await runMain(argv, COMMANDS, { config, log: () => {}, deps: {}, io: cli.io });
+      assert.equal(cli.code(), code, argv.join(" "));
+      if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
     }
   } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-    process.exitCode = 0;
     if (savedEnv.platform === undefined) delete process.env.AGENT_RELAY_PLATFORM;
     else process.env.AGENT_RELAY_PLATFORM = savedEnv.platform;
     if (savedEnv.bot === undefined) delete process.env.AGENT_RELAY_BOT;
@@ -1013,22 +957,9 @@ test("TC-GATE1 no read command touches a state document — the daemon is the on
 // ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
 
 async function runLifecycle(handler, config, deps = {}) {
-  const out = [];
-  const err = [];
-  const stdout = process.stdout.write;
-  const stderr = process.stderr.write;
-  process.stdout.write = (chunk) => (out.push(String(chunk)), true);
-  process.stderr.write = (chunk) => (err.push(String(chunk)), true);
-  process.exitCode = 0;
-  try {
-    await handler(config, deps);
-  } finally {
-    process.stdout.write = stdout;
-    process.stderr.write = stderr;
-  }
-  const code = process.exitCode;
-  process.exitCode = 0;
-  return { code, out: out.join(""), err: err.join("") };
+  const cli = makeCliIo();
+  await handler(config, { ...deps, io: cli.io });
+  return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
 // A platform with no supervisor: the shape `serviceFor` returns off the three supported

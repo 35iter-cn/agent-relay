@@ -6,7 +6,7 @@ import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, val
 import { loopDueAt } from "../domain/loops/schedule.ts";
 import { validateLoopPrompt, validatePromptFile } from "../infra/loops/prompt.ts";
 import { findRound, listRounds } from "../infra/loops/history.ts";
-import { refuse } from "../infra/shared/refuse.ts";
+import { ioOf, refuse } from "./io.ts";
 import { parseCommand } from "./command.ts";
 import { renderHelp } from "./help.ts";
 import { payloadOf, reportSent, sendCommand } from "./plumbing.ts";
@@ -209,7 +209,8 @@ export function doctorLoopRows(config: any, { loops = {} }: any = {}) {
  * Loops come from the daemon — the only writer. No daemon means no answer, and the
  * answer is said out loud instead of being replaced by a stale snapshot.
  */
-async function requireLoops(config: any, dispatch: any) {
+async function requireLoops(config: any, dispatch: any, io = ioOf()) {
+  const reject = (reason: any) => refuse(reason, { io });
   let sent = null;
   try {
     sent = await dispatch(config, { op: "loop-list" });
@@ -218,31 +219,33 @@ async function requireLoops(config: any, dispatch: any) {
   }
   const payload = payloadOf(sent);
   if (payload?.refused) {
-    refuse(payload.refused);
+    reject(payload.refused);
     return null;
   }
   if (!sent?.delivered || !payload?.loops || typeof payload.loops !== "object") {
-    process.stdout.write("pending\n");
-    process.exitCode = 1;
+    io.stdout.write("pending\n");
+    io.setExitCode(1);
     return null;
   }
   return payload.loops;
 }
 
 export async function handleLoopCommand(rest: any, config: any, log: any, deps: any = {}) {
-  const parsed = parseCommand(loopDescriptor, rest);
+  const parsed = parseCommand(loopDescriptor, rest, deps);
   if (!parsed) return;
   return loopCommand(parsed, config, log, deps);
 }
 
 export async function loopCommand({ verb, positional, flags }: any, config: any, log: any, deps: any = {}) {
+  const io = ioOf(deps);
+  const reject = (reason: any) => refuse(reason, { io });
   const id = positional[0] ?? "";
-  if (!verb) return refuse("action-required");
-  if (!LOOP_ACTIONS.has(verb)) return refuse("unknown-verb");
+  if (!verb) return reject("action-required");
+  if (!LOOP_ACTIONS.has(verb)) return reject("unknown-verb");
   const dispatch = deps.sendCommand ?? sendCommand;
   const send = async (command: any) => {
     const sent = await dispatch(config, command);
-    reportSent(sent, "delivered");
+    reportSent(sent, "delivered", io);
   };
   // Log and show-run read the round ledger, which is a file the CLI owns a reader for;
   // everything about a loop's definition or state asks the daemon.
@@ -252,51 +255,51 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
     const lines = rounds.map(
       (round) => `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
     );
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
   if (verb === "show-run") {
     const round = findRound(config.loopHistoryDir, id);
     if (!round) {
-      refuse("not-found");
+      reject("not-found");
       return;
     }
-    process.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
+    io.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
     return;
   }
-  const loops = await requireLoops(config, dispatch);
+  const loops = await requireLoops(config, dispatch, io);
   if (!loops) return;
   if (verb === "list") {
     if (flags.all !== undefined) {
-      refuse("all-flag-removed");
+      reject("all-flag-removed");
       return;
     }
     const rows = listLoopRows(config, { loops });
     const lines = formatLoopRows(rows);
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
   }
   if (verb === "doctor") {
     const rows = doctorLoopRows(config, { loops });
     const lines = rows.map((row: any) => `${row.id}\t${row.level}\t${row.problems.join(",") || "-"}`);
-    process.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
-    process.exitCode = rows.some((row: any) => row.level === "fail") ? 3 : 0;
+    io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    io.setExitCode(rows.some((row: any) => row.level === "fail") ? 3 : 0);
     return;
   }
   if (verb === "create" || verb === "update") {
     if (flags.thread !== undefined || flags["no-thread"] !== undefined) {
-      refuse("thread-flag-removed");
+      reject("thread-flag-removed");
       return;
     }
     if (flags["prompt-file"] !== undefined || flags.prompt !== undefined || flags["allow-inline"] !== undefined) {
-      refuse("prompt-flag-removed");
+      reject("prompt-flag-removed");
       return;
     }
   }
   if (verb === "create") {
     const slug = typeof flags.slug === "string" ? flags.slug.trim() : "";
     if (flags.every !== undefined || flags.at !== undefined) {
-      refuse("cron-required");
+      reject("cron-required");
       return;
     }
     const cron = typeof flags.cron === "string" ? flags.cron : null;
@@ -311,12 +314,12 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
       validateLoopTitle(title) ??
       validateLoopPrompt({ id, configDir: config.configDir });
     if (refused) {
-      refuse(refused);
+      reject(refused);
       return;
     }
     const active = Object.values(loops).filter((loop: any) => loop.state !== "deleted").length;
     if (active >= MAX_LOOPS) {
-      refuse("too-many-loops");
+      reject("too-many-loops");
       return;
     }
     await send(
@@ -332,20 +335,20 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
     return;
   }
   if (!id) {
-    refuse("missing-id");
+    reject("missing-id");
     return;
   }
   if (!isLoopId(id)) {
-    refuse("bad-loop-id");
+    reject("bad-loop-id");
     return;
   }
   const target = loops[id];
   if (!target || target.state === "deleted") {
-    refuse("not-found");
+    reject("not-found");
     return;
   }
   if (verb === "show") {
-    process.stdout.write(
+    io.stdout.write(
       [
         `id: ${target.id}`,
         `state: ${target.state}`,
@@ -375,14 +378,14 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
   if (verb === "update") {
     const command: any = { op: "loop-update", id };
     if (flags.every !== undefined || flags.at !== undefined) {
-      refuse("cron-required");
+      reject("cron-required");
       return;
     }
     if (flags.cron !== undefined) {
       const cron = typeof flags.cron === "string" ? flags.cron : null;
       const refused = validateSchedule({ cron });
       if (refused) {
-        refuse(refused);
+        reject(refused);
         return;
       }
       command.cron = cron;
@@ -391,7 +394,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
       const botId = String(flags.bot ?? "").trim();
       const refused = validateBotId(botId) ?? unknownBotProblem(config, botId);
       if (refused) {
-        refuse(refused);
+        reject(refused);
         return;
       }
       command.botId = botId;
@@ -400,7 +403,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
       const title = String(flags.title).trim();
       const refused = validateLoopTitle(title);
       if (refused) {
-        refuse(refused);
+        reject(refused);
         return;
       }
       command.title = title;
@@ -408,7 +411,7 @@ export async function loopCommand({ verb, positional, flags }: any, config: any,
     await send(command);
     return;
   }
-  refuse("unknown-verb");
+  reject("unknown-verb");
 }
 
 export const loopDescriptor = {
