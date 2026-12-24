@@ -19,7 +19,6 @@ const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite"]);
 const allowedViolations = new Set([
   "src/domain/jobs/delivery.ts::infra",
   "src/domain/jobs/media.ts::infra",
-  "src/domain/jobs/lease.ts::builtin",
   "src/domain/jobs/media.ts::builtin",
   "src/domain/jobs/signals.ts::builtin",
   "src/domain/loops/cron.ts::infra",

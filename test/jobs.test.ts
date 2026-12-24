@@ -4,7 +4,8 @@ import { chunkText } from "../src/infra/shared/chunk.ts";
 import { createJob, ctxOf, isFinished } from "../src/domain/jobs/model.ts";
 import { hashOf, planParts } from "../src/domain/jobs/delivery.ts";
 import { mediaHash } from "../src/domain/jobs/media.ts";
-import { isLeaseAlive, readProcStartTicks } from "../src/domain/jobs/lease.ts";
+import { isLeaseAlive } from "../src/domain/jobs/lease.ts";
+import { readProcStartTicks } from "../src/infra/proc.ts";
 import { nextAction } from "../src/domain/jobs/next-action.ts";
 
 const nowIso = () => "2026-10-23T00:00:00.000Z";

@@ -27,7 +27,7 @@ import { ensurePrivateDir } from "../infra/shared/fs.ts";
 import { pruneState, pruneStateDb } from "../infra/state/prune.ts";
 import { readBootId, shouldAnnounceBoot } from "../infra/shared/boot.ts";
 import { ctxOf, isFinished } from "../domain/jobs/model.ts";
-import { readProcStartTicks } from "../domain/jobs/lease.ts";
+import { readProcStartTicks } from "../infra/proc.ts";
 import { nextAction } from "../domain/jobs/next-action.ts";
 import { createStateStore } from "../infra/state/store.ts";
 import { openStateDb } from "../infra/state/db.ts";

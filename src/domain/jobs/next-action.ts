@@ -1,7 +1,7 @@
 import { planParts } from "./delivery.ts";
-import { isLeaseAlive, readProcStartTicks } from "./lease.ts";
+import { isLeaseAlive } from "./lease.ts";
 
-export function nextAction(job: any, { canEdit = false, chunkLimit, media = null, readStartTicks = readProcStartTicks, probeAlive }: { canEdit?: boolean; chunkLimit: number; media?: any; readStartTicks?: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean }) {
+export function nextAction(job: any, { canEdit = false, chunkLimit, media = null, readStartTicks, probeAlive }: { canEdit?: boolean; chunkLimit: number; media?: any; readStartTicks: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean }) {
   switch (job.status) {
     case "scheduled":
       return { type: "none" };

@@ -2,7 +2,7 @@ import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 
 import { PLATFORM } from "../infra/config.ts";
-import { readProcStartTicks } from "../domain/jobs/lease.ts";
+import { readProcStartTicks } from "../infra/proc.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
 
 export function lockFileFor(dir: any) {
