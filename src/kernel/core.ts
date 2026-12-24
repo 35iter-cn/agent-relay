@@ -38,6 +38,8 @@ import { createNoticeService } from "../domain/notices/service.ts";
 import { loopBotId } from "../domain/loops/model.ts";
 import { pruneHistory } from "../infra/loops/history.ts";
 import { createPrompts } from "./prompts.ts";
+import { createSessionRegistry } from "./session-registry.ts";
+import { createRunHandles } from "./runtime.ts";
 import { ASK_DECLINE_LIMIT, DELIVERY_BACKOFF_MS, LOOP_GROUP, SYSTEM_GROUP } from "./consts.ts";
 import { createCommands } from "./commands.ts";
 import { createDelivery } from "./delivery.ts";
@@ -110,72 +112,6 @@ export function createCore({ adapter, config, deps = {} }: any) {
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const notices = deps.notices ?? createNoticeService({ store: noticeRepo, adapter, now, log });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
-  const children = new Map();
-  const stallTimers = new Map();
-  const workers = new Map();
-  /** poolId → ACP pool (grok; pooling is the only grok mode). */
-  const pools = new Map();
-  /** row address (`c:N`/`r:N`) or transitional display key → { poolId, sessionId }. */
-  const poolByKey = new Map();
-  const idleTimers = new Map();
-  const notes = new Map();
-  const runtimeInbounds = new Map();
-  const running = new Set();
-  /** Per-slot job event handler while a user (or synthetic) job owns the session fanout. */
-  const sessionJobHandlers = new Map();
-  /** jobId → in-flight progress reaction promise (not persisted on the job). */
-  const progressPromises = new Map();
-  /** slot → { worker, off } for the durable per-session delivery listener. */
-  const sessionDelivery = new Map();
-  /** slot → { text, timer, openTool } for in-flight orphan synthetic buffering. */
-  const syntheticBuffers = new Map();
-  /** slot → last delivered body, in-process only; feeds the synthetic-duplicate log, never the send decision. */
-  const lastDeliveredText = new Map();
-
-  /**
-   * Runtime Map keys: with a db, prefer `c:N`/`r:N`; fall back to the display key before a row exists.
-   * get accepts both keys, so the worker is not lost around stamping the row id.
-   */
-  function slotFor(key: any, job: any = null) {
-    if (!db) return key;
-    let address = addressOfJob(job);
-    if (!address && key) {
-      const conversationId = conversationIdForKey(db, key);
-      if (conversationId != null) address = { conversationId: Number(conversationId) };
-      else {
-        const parsed = parseRoundKey(key);
-        const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
-        if (round?.id != null) address = { loopRoundId: Number(round.id) };
-      }
-    }
-    return addressKey(address) ?? key;
-  }
-
-  function mapGet(map: any, key: any, job: any = null) {
-    const slot = slotFor(key, job);
-    if (map.has(slot)) return map.get(slot);
-    if (slot !== key && map.has(key)) return map.get(key);
-    return undefined;
-  }
-
-  function mapHas(map: any, key: any, job: any = null) {
-    const slot = slotFor(key, job);
-    return map.has(slot) || (slot !== key && map.has(key));
-  }
-
-  function mapSet(map: any, key: any, value: any, job: any = null) {
-    const slot = slotFor(key, job);
-    map.set(slot, value);
-    if (slot !== key) map.delete(key);
-    return slot;
-  }
-
-  function mapDelete(map: any, key: any, job: any = null) {
-    const slot = slotFor(key, job);
-    map.delete(slot);
-    if (slot !== key) map.delete(key);
-  }
-
   const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? deps.workerIdleMs : WORKER_IDLE_MS;
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? deps.syntheticSettleMs : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
@@ -197,11 +133,6 @@ export function createCore({ adapter, config, deps = {} }: any) {
     appendDailyJsonl(logDir, record, { now });
   }
 
-  /**
-   * A conversation is warm when the state already holds its harness handle: the file path
-   * an ACP-free harness resumes by (pi, omp) or the session id the server-side harnesses
-   * need (grok, opencode). Nothing here knows where a harness keeps its sessions.
-   */
   function sessionBound(entry: any) {
     return Boolean(entry?.harnessSessionId || entry?.harnessSessionFile);
   }
@@ -220,32 +151,131 @@ export function createCore({ adapter, config, deps = {} }: any) {
     return match?.[1] ?? "pi";
   }
 
-  const rt: any = {
-    adapter, config, deps, now, instanceId, spawn, readStartTicks, readBootIdImpl, kill, probeAlive,
-    log, stallGraceMs, exitProcess, timings, restartOpts, poolOpts, deliveryBackoff, db, repos, jobs, convs, loops, seen, meta, restartRepo, noticeRepo,
-    notices, prompts, children, stallTimers, workers, pools, poolByKey, idleTimers,
-    notes, runtimeInbounds, running, sessionJobHandlers, progressPromises, sessionDelivery,
-    syntheticBuffers, lastDeliveredText, slotFor, mapGet, mapHas, mapSet, mapDelete, workerIdleMs,
-    syntheticSettleMs, logDir, commandDir, isoNow, backlogLimit, identifierLine, appendLog,
-    sessionBound, latestJobFor, botIdOfJob, loopHistoryDir,
-  };
-  // Sequential: delivery destructures clearProgress (watch) and keyIsBusy (turn), so those
-  // must be on rt before delivery is created.
-  Object.assign(rt, createRestart(rt));
-  Object.assign(rt, createWatch(rt));
-  Object.assign(rt, createTurn(rt));
-  Object.assign(rt, createWorkers(rt));
-  Object.assign(rt, createStop(rt));
-  Object.assign(rt, createSchedule(rt));
-  Object.assign(rt, createDelivery(rt));
-  Object.assign(rt, createCommands(rt));
+  const registry = createSessionRegistry(db);
+  const handles = createRunHandles();
+  const {
+    workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers,
+    slotFor, mapGet, mapHas, mapSet, mapDelete,
+  } = registry;
+  const {
+    running, notes, runtimeInbounds, children, stallTimers, sessionJobHandlers, progressPromises, lastDeliveredText,
+  } = handles;
+
+  let turn: any;
+  let stop: any;
+  let schedule: any;
+  let delivery: any;
+
+  const restart: any = createRestart({
+    jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts,
+  });
+
+  const watch: any = createWatch({
+    terminate: (...args: any[]) => stop.terminate(...args),
+    convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter,
+  });
+
+  const workersModule: any = createWorkers({
+    drainInbox: (...args: any[]) => turn.drainInbox(...args),
+    isAnswerSegment: (...args: any[]) => delivery.isAnswerSegment(...args),
+    keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
+    probe: (...args: any[]) => turn.probe(...args),
+    releaseWaiter: (...args: any[]) => turn.releaseWaiter(...args),
+    sendAnswerSegment: (...args: any[]) => delivery.sendAnswerSegment(...args),
+    adapter, config, deps, now, spawn, log, timings, db,
+    workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
+    syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
+    workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
+  });
+
+  stop = createStop({
+    clearProgress: watch.clearProgress,
+    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
+    clearTurnWaiting: watch.clearTurnWaiting,
+    drainInbox: (...args: any[]) => turn.drainInbox(...args),
+    dropQueued: (...args: any[]) => delivery.dropQueued(...args),
+    dropReceipts: (...args: any[]) => turn.dropReceipts(...args),
+    isScheduled: (...args: any[]) => schedule.isScheduled(...args),
+    latestJobFor,
+    loopOfRound: (...args: any[]) => schedule.loopOfRound(...args),
+    notRunningText: (...args: any[]) => delivery.notRunningText(...args),
+    replyToJob: (...args: any[]) => delivery.replyToJob(...args),
+    sendContext: (...args: any[]) => delivery.sendContext(...args),
+    mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
+    prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
+  });
+
+  schedule = createSchedule({
+    acceptJob: (...args: any[]) => turn.acceptJob(...args),
+    drainInbox: (...args: any[]) => turn.drainInbox(...args),
+    keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
+    steerIntoRunning: (...args: any[]) => turn.steerIntoRunning(...args),
+    db, adapter, notices, log, appendLog, isoNow, now, config, running, sessionBound, botIdOfJob, loopHistoryDir,
+    jobs, convs, loops, seen, meta, noticeRepo,
+  });
+
+  delivery = createDelivery({
+    adapter, notices, log, appendLog, isoNow, now, latestJobFor, lastDeliveredText, deliveryBackoff,
+    botIdOfJob, clearProgress: watch.clearProgress, keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
+    db, jobs, convs, noticeRepo,
+  });
+
+  turn = createTurn({
+    acquireWorker: (...args: any[]) => workersModule.acquireWorker(...args),
+    armStallTimer: watch.armStallTimer,
+    clearProgress: watch.clearProgress,
+    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
+    clearTurnWaiting: watch.clearTurnWaiting,
+    deliver: delivery.deliver,
+    deliverRound: delivery.deliverRound,
+    deliverRoundMessage: delivery.deliverRoundMessage,
+    disarmStallTimer: watch.disarmStallTimer,
+    finishRound: schedule.finishRound,
+    identifierLine,
+    interrupt: stop.interrupt,
+    isAnswerSegment: delivery.isAnswerSegment,
+    isScheduledLike: schedule.isScheduledLike,
+    loopOfRound: schedule.loopOfRound,
+    markTurnStarted: watch.markTurnStarted,
+    markTurnWaiting: watch.markTurnWaiting,
+    pruneSeen: schedule.pruneSeen,
+    rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
+    roundStartedAt: watch.roundStartedAt,
+    roundTargetOf: schedule.roundTargetOf,
+    scheduleIdleClose: workersModule.scheduleIdleClose,
+    scheduledBrief: schedule.scheduledBrief,
+    scheduledFields: schedule.scheduledFields,
+    sendAnswerSegment: delivery.sendAnswerSegment,
+    settleRoundDelivery: delivery.settleRoundDelivery,
+    startProgress: watch.startProgress,
+    adapter, config, deps, now, instanceId, spawn, log, timings, db,
+    notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
+    sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
+    mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
+    botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
+  });
+
+  const commands: any = createCommands({
+    cancelJob: stop.cancelJob,
+    restartJob: stop.restartJob,
+    cancelRestart: restart.cancelRestart,
+    requestRestart: restart.requestRestart,
+    redeliver: delivery.redeliver,
+    cancelScheduled: schedule.cancelScheduled,
+    scheduleJob: schedule.scheduleJob,
+    runLoopRound: schedule.runLoopRound,
+    openRoundJob: schedule.openRoundJob,
+    loopBusy: schedule.loopBusy,
+    purgeLoopEverywhere: schedule.purgeLoopEverywhere,
+    adapter, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops, convs, restartRepo,
+  });
 
   async function recover() {
-    rt.migrateScheduledPrompts();
+    schedule.migrateScheduledPrompts();
     let touched = 0;
     for (const loop of loops.list()) {
-      if (loop?.state !== "deleted" || rt.loopBusy(loop.id)) continue;
-      rt.purgeLoopEverywhere(loop.id);
+      if (loop?.state !== "deleted" || schedule.loopBusy(loop.id)) continue;
+      schedule.purgeLoopEverywhere(loop.id);
     }
     /** Orphan pooled process pids — SIGTERM once after jobs are interrupted (C-7 / AC-10). */
     const orphanPoolPids = new Set<any>();
@@ -265,13 +295,13 @@ export function createCore({ adapter, config, deps = {} }: any) {
               }
               job.progress = null;
             }
-            await rt.dropReceipts(job);
+            await turn.dropReceipts(job);
             touched += 1;
           }
           continue;
         }
         if (job.instanceId === instanceId) continue;
-        const action = nextAction(job, { canEdit: true, chunkLimit: adapter.chunkLimit, media: rt.mediaFor(job), readStartTicks, probeAlive });
+        const action = nextAction(job, { canEdit: true, chunkLimit: adapter.chunkLimit, media: delivery.mediaFor(job), readStartTicks, probeAlive });
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           job.status = "queued";
@@ -281,32 +311,32 @@ export function createCore({ adapter, config, deps = {} }: any) {
         if (action.type === "interrupt-pooled") {
           // Do not kill shared pid per job; collect once for orphan SIGTERM.
           if (action.pid) orphanPoolPids.add(action.pid);
-          await rt.interrupt(job, { notice: false });
+          await stop.interrupt(job, { notice: false });
           resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "reap-then-interrupt") {
-          await rt.reapWorker(action.pid);
-          await rt.interrupt(job, { notice: false });
+          await stop.reapWorker(action.pid);
+          await stop.interrupt(job, { notice: false });
           resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "interrupt") {
-          await rt.interrupt(job, { notice: false });
+          await stop.interrupt(job, { notice: false });
           resumeAfter.push(job);
           touched += 1;
           continue;
         }
         if (action.type === "resend") {
-          await rt.deliver(job);
+          await delivery.deliver(job);
           touched += 1;
           continue;
         }
         if (action.type === "retry-delivery") {
           job.status = "answered";
-          await rt.deliver(job);
+          await delivery.deliver(job);
           touched += 1;
           continue;
         }
@@ -335,7 +365,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
       if (!key || resumedKeys.has(key)) continue;
       resumedKeys.add(key);
       try {
-        const next = rt.spawnSuccessor(job, key, "");
+        const next = stop.spawnSuccessor(job, key, "");
         next.auto = "boot-resume";
         appendLog({ event: "boot-resume", job: next.id, from: job.id, key });
         touched += 1;
@@ -344,7 +374,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
       }
     }
     pauseLegacySchedules();
-    rt.drainInbox();
+    turn.drainInbox();
     return touched;
   }
 
@@ -363,7 +393,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   }
 
   async function onReady() {
-    await rt.closeRestartSlot();
+    await restart.closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();
     if (!bootId) {
@@ -385,26 +415,26 @@ export function createCore({ adapter, config, deps = {} }: any) {
 
   return {
     repos,
-    handle: rt.handle,
+    handle: turn.handle,
     recover,
     onReady,
-    cancel: rt.cancel,
-    cancelJob: rt.cancelJob,
-    restartJob: rt.restartJob,
-    checkRestart: rt.checkRestart,
-    drainCommands: rt.drainCommands,
-    checkStall: rt.checkStall,
-    checkLoopHealth: rt.checkLoopHealth,
-    checkBudget: rt.checkBudget,
-    budgetOf: rt.budgetOf,
-    scheduleJob: rt.scheduleJob,
-    cancelScheduled: rt.cancelScheduled,
-    startDueJobs: rt.startDueJobs,
-    startDueDeliveries: rt.startDueDeliveries,
-    startDueLoops: rt.startDueLoops,
+    cancel: stop.cancel,
+    cancelJob: stop.cancelJob,
+    restartJob: stop.restartJob,
+    checkRestart: restart.checkRestart,
+    drainCommands: commands.drainCommands,
+    checkStall: watch.checkStall,
+    checkLoopHealth: watch.checkLoopHealth,
+    checkBudget: watch.checkBudget,
+    budgetOf: watch.budgetOf,
+    scheduleJob: schedule.scheduleJob,
+    cancelScheduled: schedule.cancelScheduled,
+    startDueJobs: schedule.startDueJobs,
+    startDueDeliveries: delivery.startDueDeliveries,
+    startDueLoops: schedule.startDueLoops,
     notices,
     prompts,
-    redeliver: rt.redeliver,
+    redeliver: delivery.redeliver,
     stats: () => ({ running: running.size, pending: jobs.queuedCount() }),
     pruneLogs: () => {
       const logs = pruneOldFiles(logDir, RETENTION_MS, now());

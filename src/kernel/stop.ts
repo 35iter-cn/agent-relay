@@ -6,11 +6,12 @@ import { SYSTEM_GROUP } from "./consts.ts";
 
 const REAP_POLL_MS = 50;
 
-export function createStop(rt: any) {
+export function createStop(deps: any) {
+  const { clearProgress, clearSyntheticBuffer, clearTurnWaiting, drainInbox, dropQueued, dropReceipts, isScheduled, latestJobFor, loopOfRound, notRunningText, replyToJob, sendContext } = deps;
   const {
     mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
     prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
-  } = rt;
+  } = deps;
 
   function terminationCode(job: any) {
     return kindOf(job) === "loop" ? "E5002" : "E5001";
@@ -25,16 +26,16 @@ export function createStop(rt: any) {
     const active = activeId ? jobs.get(activeId) : null;
     const runningNow = Boolean(active) && mapHas(children, key);
     if (!runningNow) {
-      const dropped = rt.dropQueued(key);
+      const dropped = dropQueued(key);
       if (!dropped.length) {
-        const target = active ?? rt.latestJobFor(key);
+        const target = active ?? latestJobFor(key);
         appendLog({ event: "action", action, key, job: target?.id ?? null, note: "not-running" });
-        if (target) await rt.replyToJob(target, rt.notRunningText());
+        if (target) await replyToJob(target, notRunningText());
         return false;
       }
       appendLog({ event: "action", action, key, job: dropped.join(","), note: "dequeued" });
       if (action !== "restart") {
-        await rt.replyToJob(active ?? rt.latestJobFor(key), replyText("E1003", now()));
+        await replyToJob(active ?? latestJobFor(key), replyText("E1003", now()));
         return true;
       }
     }
@@ -55,7 +56,7 @@ export function createStop(rt: any) {
     } else {
       appendLog({ event: "action", action, key, job: null, outcome });
     }
-    const base = rt.latestJobFor(key) ?? job;
+    const base = latestJobFor(key) ?? job;
     if (!base) return false;
     spawnSuccessor(base, key, text);
     return true;
@@ -74,7 +75,7 @@ export function createStop(rt: any) {
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,
     };
-    const loop = kindOf(base) === "loop" ? rt.loopOfRound(base) : null;
+    const loop = kindOf(base) === "loop" ? loopOfRound(base) : null;
     const created = jobs.build(inbound, isoNow, { auto: "stall-restart" }) as any;
     if (loop) {
       created.kind = "loop";
@@ -83,7 +84,7 @@ export function createStop(rt: any) {
     }
     const next = jobs.add(created);
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
-    rt.drainInbox();
+    drainInbox();
     return next;
   }
 
@@ -95,8 +96,8 @@ export function createStop(rt: any) {
       job.status = "cancelled";
       job.error = "cancelled";
       job.updatedAt = isoNow();
-      await rt.clearProgress(job);
-      await rt.replyToJob(job, replyText("E1003", now()));
+      await clearProgress(job);
+      await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
@@ -184,7 +185,7 @@ export function createStop(rt: any) {
   function cancel(key: any) {
     if (!mapHas(children, key)) return false;
     const activeId = convs.get(key)?.activeJob;
-    const job = activeId ? jobs.get(activeId) : rt.latestJobFor(key);
+    const job = activeId ? jobs.get(activeId) : latestJobFor(key);
     terminate(key, terminationCode(job), job).catch((error: any) => log("warn", "cancel-stop", String(error?.message ?? error)));
     return true;
   }
@@ -206,7 +207,7 @@ export function createStop(rt: any) {
   }
 
   async function interrupt(job: any, { notice = true }: any = {}) {
-    if (!job.noticeSent && rt.isScheduled(job)) {
+    if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
     if (notice && !job.noticeSent && !job.ephemeral) {
@@ -216,7 +217,7 @@ export function createStop(rt: any) {
         if (kindOf(job) === "loop") {
           await notices.emit({ head: messageText(code, at), text: identifierLine(job), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
         } else {
-          await adapter.reply(rt.sendContext(job), replyText(code, at));
+          await adapter.reply(sendContext(job), replyText(code, at));
         }
         job.code = code;
       } catch (error: any) {
@@ -224,18 +225,18 @@ export function createStop(rt: any) {
       }
       job.noticeSent = true;
     }
-    await rt.clearProgress(job);
-    rt.clearTurnWaiting(job);
-    rt.clearSyntheticBuffer(job.key);
+    await clearProgress(job);
+    clearTurnWaiting(job);
+    clearSyntheticBuffer(job.key);
     if (job.ephemeral) {
       running.delete(job.id);
       mapGet(workers, job.key)?.setWakeBusy?.(false);
       const entry = convs.get(job.key);
       if (entry?.activeJob === job.id) entry.activeJob = null;
     }
-    await rt.dropReceipts(job);
-    job.status = rt.isScheduled(job) ? "cancelled" : "interrupted";
-    job.error = rt.isScheduled(job) ? "interrupted" : job.error;
+    await dropReceipts(job);
+    job.status = isScheduled(job) ? "cancelled" : "interrupted";
+    job.error = isScheduled(job) ? "interrupted" : job.error;
     job.lease = null;
     job.answer = undefined;
     job.progress = null;
