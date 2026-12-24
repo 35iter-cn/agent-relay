@@ -8,12 +8,12 @@ const COMMAND_TTL_MS = 10 * 60_000;
 
 export interface StatePruneDeps {
   adapter: PlatformAdapter;
-  commandDir: any;
+  commandDir: string;
   convs: any;
-  db: any;
+  db: unknown;
   log: Log;
   logDir: any;
-  loopHistoryDir: any;
+  loopHistoryDir: string;
   now: () => number;
   services: ApplicationServices;
 }

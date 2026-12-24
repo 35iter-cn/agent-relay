@@ -10,10 +10,10 @@ import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
 export interface TurnDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  backlogLimit: any;
+  backlogLimit: number;
   convs: any;
-  db: any;
-  instanceId: any;
+  db: unknown;
+  instanceId: string;
   interrupt: any;
   isoNow: () => string;
   jobs: any;

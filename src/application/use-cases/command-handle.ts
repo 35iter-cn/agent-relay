@@ -15,10 +15,10 @@ export interface CommandHandlerDeps {
   cancelJob: any;
   cancelRestart: any;
   cancelScheduled: any;
-  commandDir: any;
+  commandDir: string;
   config: RelayConfig;
   convs: any;
-  db: any;
+  db: unknown;
   exitProcess: any;
   isoNow: () => string;
   jobs: any;

@@ -17,7 +17,7 @@ export interface StopDeps {
   clearSyntheticBuffer: any;
   clearTurnWaiting: any;
   convs: any;
-  db: any;
+  db: unknown;
   drainInbox: any;
   dropQueued: any;
   dropReceipts: any;
@@ -41,7 +41,7 @@ export interface StopDeps {
   running: any;
   sendContext: any;
   services: ApplicationServices;
-  stallGraceMs: any;
+  stallGraceMs: number;
   workers: any;
 }
 

@@ -11,7 +11,7 @@ export interface BootRecoveryDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   delivery: any;
-  instanceId: any;
+  instanceId: string;
   isoNow: () => string;
   jobs: any;
   kill: any;

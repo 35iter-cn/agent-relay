@@ -27,7 +27,7 @@ export interface DeliveryDeps {
   botIdOfJob: any;
   clearProgress: any;
   convs: any;
-  db: any;
+  db: unknown;
   deliveryBackoff: any;
   isoNow: () => string;
   jobs: any;
