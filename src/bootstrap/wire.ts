@@ -70,11 +70,13 @@ import { createWatch } from "../application/use-cases/turn-watch.ts";
 import { createWorkers } from "../application/use-cases/workers.ts";
 import { createBootRecovery } from "../application/use-cases/boot-recover.ts";
 import { createStatePrune } from "../application/use-cases/state-prune.ts";
+import type { PlatformAdapter } from "../application/contracts/messaging.ts";
+import type { RelayConfig } from "../application/contracts/config.ts";
 
 const RETENTION_MS = 72 * 3_600_000;
 const COMMAND_TTL_MS = 10 * 60_000;
 
-export function createCore({ adapter, config, deps = {} }: any) {
+export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAdapter; config: RelayConfig; deps?: Record<string, any> }) {
   const now = deps.now ?? (() => Date.now());
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;

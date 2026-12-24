@@ -4,6 +4,7 @@ import { messageText, replyText } from "../../domain/replies.ts";
 import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
+import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 
 const DEFER_RETRY_MS = 30_000;
 const NO_QUOTA_STOP = "rate_limit";
@@ -596,33 +597,6 @@ export function createTurnWorker(input: any) {
       if (roundPosted) return applyWorkerResult(job, entry, inbound, { text: run.text, status: "answered", started, mode: "rpc", delivered: true });
       return applyWorkerResult(job, entry, inbound, { text: run.text, status: "answered", started, mode: "rpc" });
     })();
-  }
-
-  function isBusyError(error: any) {
-    return /already processing|rpc-timeout prompt/i.test(String(error?.message ?? error));
-  }
-
-  /**
-   * A round that ended with nothing on the wire: no segments, no text, and no stop of its own.
-   * A dead harness is excluded — its session is gone, so "say that again" has nobody to reach.
-   */
-  function isEmptyTurn(run: any, outcome: any, worker: any) {
-    return (
-      !outcome.handled &&
-      !outcome.exit &&
-      !outcome.aborted &&
-      !worker?.exited?.() &&
-      !run.text &&
-      run.segments.length === 0
-    );
-  }
-
-  /**
-   * Every conversation-category turn is retried, once per job. A loop round with nothing to
-   * say is a quiet round by contract; an aborted round is a person pressing stop.
-   */
-  function mayRetryEmpty(job: any) {
-    return isConversationCategory(job) && !job.emptyRetryAt;
   }
 
   // A harness that says "still processing" never costs the message: the job goes back
