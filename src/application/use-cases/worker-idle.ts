@@ -20,7 +20,7 @@ function scheduleIdleClose(key: any) {
   clearIdleTimer(key);
   const timer = setTimeout(async () => {
     mapDelete(idleTimers, key);
-    const probed = await probe(key).catch(() => ({ kind: "stale" }));
+    const probed = await probe(key).catch(() => ({ kind: "stale", pending: 0 }));
     if (probed.kind === "busy") return scheduleIdleClose(key);
     if (keyIsBusy(key)) return scheduleIdleClose(key);
     const worker = mapGet(workers, key);
