@@ -1,10 +1,11 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
+import type { PoolHandle, WorkerHandle } from "../contracts/runtime.ts";
 import { createJob, isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
@@ -80,7 +81,7 @@ export function createWorkers(input: WorkersDeps) {
     if (!job) return;
     const entry = convs.get(key);
     const text = String(buf.text ?? "").trim();
-    const run = buf.run ?? { undelivered: [], sending: Promise.resolve(), index: 0 };
+    const run = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
     try {
       await run.sending;
       if (!text && !run.index) {
@@ -202,7 +203,7 @@ export function createWorkers(input: WorkersDeps) {
           const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
           buf.jobId = job.id;
           buf.text = "";
-          buf.run = buf.run ?? { undelivered: [], sending: Promise.resolve(), index: 0 };
+          buf.run = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
           syntheticBuffers.set(key, buf);
           const run = buf.run;
           run.index += 1;
@@ -260,7 +261,7 @@ export function createWorkers(input: WorkersDeps) {
     sweepPoolAge();
     let pool = findPoolWithSlot(kind, bin);
     if (!pool) {
-      pool = poolFactoryFor(kind)({
+      const created: PoolHandle = poolFactoryFor(kind)({
         bin,
         cwd: config.cwd,
         env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound, rowIdentityFor(job, key)),
@@ -268,6 +269,7 @@ export function createWorkers(input: WorkersDeps) {
         byKey: poolByKey,
         deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
       });
+      pool = created;
       pools.set(pool.id, pool);
       appendLog({ event: "acp-pool-spawn", poolId: pool.id, kind });
     }
@@ -309,7 +311,7 @@ export function createWorkers(input: WorkersDeps) {
       return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
     }
 
-    worker = workerFactoryFor(kind)({
+    const created: WorkerHandle = workerFactoryFor(kind)({
       bin,
       session,
       cwd: config.cwd,
@@ -319,6 +321,7 @@ export function createWorkers(input: WorkersDeps) {
       idleMs: workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
+    worker = created;
     mapSet(workers, key, worker, job);
     mapSet(children, key, worker, job);
     attachSessionDelivery(key, worker);

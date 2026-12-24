@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, AcceptJobFn, CommandAction, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, DeliveryOps, RestartOps, ScheduleOps, StopOps, TurnOps, RestartRepoOps} from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, AcceptJobFn, CommandAction, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, DeliveryOps, RestartOps, ScheduleOps, StopOps, TurnOps, RestartRepoOps, JobRecord} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -11,12 +11,14 @@ import type { Command, CommandExactOp, CommandPrefix } from "../models/command.t
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
+type CommandInput = Record<string, unknown>;
+type CommandOutcome = { rejected?: string } & Record<string, unknown>;
 export interface CommandHandlerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  cancelJob: CommandAction;
-  cancelRestart: CommandAction;
-  cancelScheduled: CommandAction;
+  cancelJob: (command: CommandInput) => Promise<CommandOutcome>;
+  cancelRestart: (command: CommandInput) => CommandOutcome;
+  cancelScheduled: (command: CommandInput) => CommandOutcome;
   commandDir: string;
   config: RelayConfig;
   convs: ConversationStore;
@@ -25,18 +27,18 @@ export interface CommandHandlerDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  loopBusy: CommandAction;
+  loopBusy: (id: string) => boolean;
   loops: LoopStore;
   notices: NoticeService;
   now: () => number;
-  openRoundJob: CommandAction;
-  purgeLoopEverywhere: CommandAction;
-  redeliver: CommandAction;
-  requestRestart: CommandAction;
-  restartJob: CommandAction;
+  openRoundJob: (loop: unknown) => JobRecord | null;
+  purgeLoopEverywhere: (id: string) => void;
+  redeliver: (command: CommandInput) => Promise<CommandOutcome>;
+  requestRestart: (command: CommandInput) => CommandOutcome;
+  restartJob: (command: CommandInput) => Promise<CommandOutcome>;
   restartRepo: RestartRepoOps;
-  runLoopRound: CommandAction;
-  scheduleJob: CommandAction;
+  runLoopRound: (loop: unknown, opts?: { trigger?: string }) => Promise<{ id: string } & Record<string, unknown>>;
+  scheduleJob: (command: CommandInput) => Promise<CommandOutcome>;
   services: ApplicationServices;
 }
 
@@ -347,7 +349,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (loop.state === "deleted") return { op, refused: "deleted" };
       if (openRoundJob(loop)) return { op, refused: "busy" };
       const job = await runLoopRound(loop, { trigger: "manual" });
-      return { op, id: loop.id, job: job.id };
+      return { op, id: loop.id, job: (job as { id: string }).id };
     }
     const loop = loops[command.id];
     if (!loop) return { op, refused: "not-found" };

@@ -2,7 +2,7 @@ import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, AcceptJobFn, CommandAction, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, JobRecord} from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, RoundLoop, AcceptJobFn, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn, JobRecord} from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { createJob, isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -32,7 +32,7 @@ export interface StopDeps {
   kill: (pid: number, signal?: NodeJS.Signals) => void;
   latestJobFor: LatestJobLookup;
   log: Log;
-  loopOfRound: (job: JobRecord) => LooseRecord | null;
+  loopOfRound: (job: JobRecord) => RoundLoop | null;
   mapGet: MapOps["mapGet"];
   mapHas: MapOps["mapHas"];
   notRunningText: () => string;
@@ -181,7 +181,7 @@ export function createStop(deps: StopDeps) {
           return "stuck";
         }
         try {
-          kill(-child.pid, "SIGKILL");
+          kill(-child.pid!, "SIGKILL");
         } catch {
           try {
             child.kill?.("SIGKILL");
@@ -205,7 +205,7 @@ export function createStop(deps: StopDeps) {
       const timer = setTimeout(() => {
         if (!mapHas(children, key)) return finish("soft");
         try {
-          kill(-child.pid, "SIGKILL");
+          kill(-child.pid!, "SIGKILL");
         } catch {
           try {
             child.kill("SIGKILL");
@@ -216,7 +216,7 @@ export function createStop(deps: StopDeps) {
       watch.unref?.();
       timer.unref?.();
       try {
-        kill(-child.pid, "SIGTERM");
+        kill(-child.pid!, "SIGTERM");
       } catch {
         try {
           child.kill("SIGTERM");

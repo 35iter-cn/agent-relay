@@ -14,6 +14,7 @@ const NO_QUOTA_STOP = "rate_limit";
 
 export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
+import type { JobInboundRecord } from "../contracts/runtime.ts";
 
 
 
@@ -35,12 +36,11 @@ export function createTurnWorker(input: TurnWorkerDeps) {
   }
 
   function runtimeInbound(job: any): any {
-    let inbound = runtimeInbounds.get(job.id);
-    if (!inbound) {
-      inbound = { ...job.inbound, key: job.key, session: job.session, noticeId: job.noticeId ?? null };
-      runtimeInbounds.set(job.id, inbound);
-    }
-    return inbound;
+    const inbound = runtimeInbounds.get(job.id);
+    if (inbound) return inbound;
+    const created: JobInboundRecord = { ...job.inbound, key: job.key, session: job.session, noticeId: job.noticeId ?? null };
+    runtimeInbounds.set(job.id, created);
+    return created;
   }
 
   /**
