@@ -1,5 +1,5 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, JobRecord, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
@@ -20,7 +20,7 @@ export interface WorkersDeps {
   drainInbox: () => void;
   idleTimers: RuntimeMap;
   instanceId: string;
-  isAnswerSegment: RuntimeCallback;
+  isAnswerSegment: (reason: string, text: string) => boolean;
   isoNow: () => string;
   jobs: JobStore;
   keyIsBusy: KeyBusy;
@@ -33,14 +33,14 @@ export interface WorkersDeps {
   poolByKey: PoolRegistry;
   poolOpts: Record<string, unknown>;
   pools: PoolRegistry;
-  probe: RuntimeCallback;
-  releaseWaiter: RuntimeCallback;
+  probe: (key: string, job?: JobRecord) => Promise<LooseRecord>;
+  releaseWaiter: (key: string) => boolean;
   running: RunningSet;
-  sendAnswerSegment: RuntimeCallback;
+  sendAnswerSegment: (job: JobRecord, segment: LooseRecord, run: LooseRecord) => Promise<unknown>;
   services: ApplicationServices;
   sessionDelivery: RuntimeMap;
   sessionJobHandlers: RuntimeMap;
-  spawn: RuntimeCallback;
+  spawn: (...args: any[]) => any;
   syntheticBuffers: RuntimeMap;
   syntheticSettleMs: number;
   timings: Record<string, number>;
