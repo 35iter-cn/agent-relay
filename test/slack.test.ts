@@ -7,6 +7,9 @@ import { stripMentions, sessionFor, acceptsEvent, heartbeatVerdict, refreshDelay
 import { uploadDirFor } from "../src/adapters/platforms/shared/uploads.ts";
 import { normalizeConfig } from "../src/infra/config.ts";
 import { planParts } from "../src/domain/jobs/delivery.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { createRepositories } from "../src/infra/state/repositories.ts";
+const testCore = () => ({ repos: createRepositories(openStateDb(":memory:")) });
 
 const TEST_SCOPE = { botUser: "UBOT" };
 
@@ -420,7 +423,7 @@ test("slack refuses to start with a bad config", async () => {
       config: slackConfig({ groups: [] }),
       log: (...parts) => logs.push(parts.map(String).join(" ")),
     });
-    await assert.rejects(() => missingChannel.start({ onMessage: async () => {}, core: { state: { convs: {} }, save: () => {} } }), /exit 1/);
+    await assert.rejects(() => missingChannel.start({ onMessage: async () => {}, core: testCore() }), /exit 1/);
   } finally {
     process.exit = originalExit;
   }
@@ -815,7 +818,7 @@ test("TC-MB5 one process opens one Socket Mode connection per bot", async () => 
   const started = adapter.start({
     onMessage: async () => {},
     onReady: () => {},
-    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (hellos.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -974,7 +977,7 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1049,7 +1052,7 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1122,7 +1125,7 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
-    core: { state: { convs: {}, alerts: {} }, save: () => {} },
+    core: testCore(),
   });
   const deadline = Date.now() + 2_000;
   while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1147,19 +1150,19 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
-  const state = { convs: {}, alerts: {}, threadSpeak: {} };
+  const core = testCore();
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core });
   try {
     const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
     assert.equal(posted, 2, "the body is split at the chunk limit");
     assert.equal(notice.messageId, "1792559000.000102");
-    assert.deepEqual(state.threadSpeak["1792559000.000101"], ["UGROK"], "each root message belongs to the poster");
-    assert.deepEqual(state.threadSpeak["1792559000.000102"], ["UGROK"]);
+    assert.deepEqual(core.repos.meta.threadSpeak("1792559000.000101"), ["UGROK"], "each root message belongs to the poster");
+    assert.deepEqual(core.repos.meta.threadSpeak("1792559000.000102"), ["UGROK"]);
   } finally {
     controller.abort();
     await started;
@@ -1196,18 +1199,18 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
-  const state = { convs: {}, alerts: {}, threadSpeak: {} };
+  const core = testCore();
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core: { state, save: () => {} } });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {}, core });
   try {
     await adapter.postNotice("thread notice", { botId: "grok", thread: "1792558000.000100" });
     assert.equal(posts.length, 1);
     assert.equal(posts[0].thread_ts, "1792558000.000100", "the notice is posted inside the thread");
-    assert.deepEqual(state.threadSpeak, {}, "a threaded notice does not become the thread owner");
+    assert.deepEqual(core.repos.meta.threadSpeakMap(), {}, "a threaded notice does not become the thread owner");
   } finally {
     controller.abort();
     await started;
@@ -1261,7 +1264,7 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
     onReady: () => {},
-    core: { state: { convs: {}, alerts: {}, threadSpeak: {} }, save: () => {} },
+    core: testCore(),
   });
   const deadline = Date.now() + wait;
   while (!messages.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
@@ -1358,7 +1361,8 @@ function crossHostFetch({ usersFailure = false } = {}) {
   };
 }
 
-async function runHostEvents({ section, events, fetchFn = crossHostFetch(), state = { convs: {}, alerts: {}, threadSpeak: {} }, gap = 80 } = {}) {
+async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap = 80 } = {}) {
+  const core = testCore();
   const messages = [];
   const controller = new AbortController();
   class HostSocket {
@@ -1396,11 +1400,11 @@ async function runHostEvents({ section, events, fetchFn = crossHostFetch(), stat
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
   });
-  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {}, core: { state, save: () => {} } });
+  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {}, core });
   await new Promise((resolve) => setTimeout(resolve, 200 + events.length * gap + 100));
   controller.abort();
   await started;
-  return { messages, state };
+  return { messages, repos: core.repos };
 }
 
 const HOST_PI = { bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] };
@@ -1436,8 +1440,8 @@ test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and swi
   const remote = await runHostEvents({ section: HOST_REMOTE, events });
   assert.deepEqual(pi.messages.map((m) => m.messageId), [root], "pi must stop after @remote takes over");
   assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.200002", "1792559000.200003"]);
-  assert.deepEqual(pi.state.threadSpeak[root], ["UREMOTE"]);
-  assert.deepEqual(remote.state.threadSpeak[root], ["UREMOTE"]);
+  assert.deepEqual(pi.repos.meta.threadSpeak(root), ["UREMOTE"]);
+  assert.deepEqual(remote.repos.meta.threadSpeak(root), ["UREMOTE"]);
 });
 
 test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot", async () => {

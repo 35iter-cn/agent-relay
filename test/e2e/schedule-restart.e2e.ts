@@ -9,6 +9,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
+const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 const KEY = "slack-1796633842660942-pi";
 const SESSION = KEY;
 
@@ -66,8 +67,8 @@ const commandDir = config.commandDir(adapter.name);
 mkdirSync(commandDir, { recursive: true });
 
 let skew = 0;
-const makeCore = () =>
-  createCore({
+const makeCore = () => {
+  const raw = createCore({
     adapter,
     config,
     deps: {
@@ -78,6 +79,8 @@ const makeCore = () =>
       spawn: (bin, args, options) => spawn(bin, args, options),
     },
   });
+  return wrapCoreWithState(raw, raw.repos.db);
+};
 const jobNamed = (core, name) => Object.values(core.state.jobs).find((job) => job.inbound?.name === name);
 
 const failures = [];
@@ -103,7 +106,6 @@ const seedSession = (core) => {
 };
 const core1 = makeCore();
 seedSession(core1);
-core1.save();
 
 const command = (payload) => {
   const file = join(commandDir, `${Date.now()}-${Math.random().toString(16).slice(2)}.json`);

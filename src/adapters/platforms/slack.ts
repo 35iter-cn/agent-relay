@@ -401,11 +401,11 @@ export function createAttachmentDownloader({ config, log, defaultChannel, token,
   };
 }
 
-export function heartbeatVerdict(state: { lastServerPingAt: number; lastPongAt: number | null }, now: number, cfg: { serverPingTimeoutMs?: number; pongTimeoutMs?: number } = {}): string | null {
+export function heartbeatVerdict(conn: { lastServerPingAt: number; lastPongAt: number | null }, now: number, cfg: { serverPingTimeoutMs?: number; pongTimeoutMs?: number } = {}): string | null {
   const serverPingTimeoutMs = cfg.serverPingTimeoutMs ?? SERVER_PING_TIMEOUT_MS;
   const pongTimeoutMs = cfg.pongTimeoutMs ?? PONG_TIMEOUT_MS;
-  if (now - state.lastServerPingAt > serverPingTimeoutMs) return "no-server-ping";
-  if (state.lastPongAt && now - state.lastPongAt > pongTimeoutMs) return "no-pong";
+  if (now - conn.lastServerPingAt > serverPingTimeoutMs) return "no-server-ping";
+  if (conn.lastPongAt && now - conn.lastPongAt > pongTimeoutMs) return "no-pong";
   return null;
 }
 
@@ -444,8 +444,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
   const Socket = deps.WebSocket ?? WebSocket;
   const abortSignal = deps.abortSignal ?? null;
   const typing: { timer: ReturnType<typeof setTimeout> | null; cursor: number; busy: boolean; keys: Set<string> } = { timer: null, cursor: 0, busy: false, keys: new Set<string>() };
-  let state: RelayState | null = null;
-  let coreRef: { save: () => void; state?: any } | null = null;
+  let repos: any = null;
   const seenEvents = new Map<string, number>();
 
   function botOf(botId: string): any {
@@ -527,25 +526,21 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
 
   /** Exclusive speaker bot user ids for a Slack thread (`thread_ts` / root ts). */
   function threadSpeakers(thread: string): Set<string> {
-    const listed = state?.threadSpeak?.[thread];
+    const listed = repos?.meta.threadSpeak(thread) ?? [];
     if (Array.isArray(listed) && listed.length) {
       return new Set(listed.map(normalizeSpeakerId).filter(Boolean));
     }
-    const notice = Object.values(state?.notices ?? {}).find(
-      (item) => item?.botId && String(item.messageId ?? "") === String(thread),
-    );
-    if (notice) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
-    const owners = botIds.filter((id) => state?.convs?.[sessionFor(thread, id)]);
+    const notice = repos?.notices.byMessageId(thread);
+    if (notice?.botId) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
+    const owners = botIds.filter((id) => repos?.convs.get(sessionFor(thread, id)));
     return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
   }
 
   function setThreadSpeakers(thread: string, ids: string[]): void {
-    if (!state || !thread) return;
+    if (!repos || !thread) return;
     const next = [...new Set(ids.map(normalizeSpeakerId).filter(Boolean))];
     if (!next.length) return;
-    if (!state.threadSpeak) state.threadSpeak = {};
-    state.threadSpeak[thread] = next;
-    coreRef?.save?.();
+    repos.meta.setThreadSpeak(thread, next);
   }
 
   /**
@@ -553,40 +548,37 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
    * Both bot sockets see the same event in this process, so one `ts` counts once.
    */
   function relayHopAllowed(thread: string, ts: string): { allowed: boolean; firstBlock: boolean } {
-    if (!state || !thread || !ts) return { allowed: true, firstBlock: false };
-    state.meta = state.meta ?? {};
-    const hops = (state.meta.threadRelayHops = state.meta.threadRelayHops ?? {});
+    if (!repos || !thread || !ts) return { allowed: true, firstBlock: false };
+    const held = repos.meta.hop(thread);
     const max = MAX_RELAY_HOPS;
-    const verdict = relayHopVerdict(hops[thread], { ts, max });
-    if (verdict.next !== hops[thread]) {
-      hops[thread] = verdict.next;
-      coreRef?.save?.();
-    }
+    const verdict = relayHopVerdict(held, { ts, max });
+    if (verdict.next !== held) repos.meta.setHop(thread, verdict.next);
     return { allowed: verdict.allowed, firstBlock: verdict.firstBlock };
   }
 
   function resetRelayHops(thread: string): void {
-    if (!state?.meta?.threadRelayHops || !thread) return;
-    if (!(thread in state.meta.threadRelayHops)) return;
-    delete state.meta.threadRelayHops[thread];
-    coreRef?.save?.();
+    if (!repos || !thread) return;
+    if (!repos.meta.hop(thread)) return;
+    repos.meta.deleteHop(thread);
   }
 
   const crossHostNoticeMemory: Record<string, number> = {};
 
   function crossHostNotices(): Record<string, number> {
-    if (!state) return crossHostNoticeMemory;
-    if (!state.meta) state.meta = {};
-    if (!state.meta.crossHostNotices) state.meta.crossHostNotices = {};
-    return state.meta.crossHostNotices;
+    if (!repos) return crossHostNoticeMemory;
+    return repos.meta.crossHost();
   }
 
   function clearCrossHostNotices(thread: string | null): void {
     if (!thread) return;
-    const notices = state?.meta?.crossHostNotices;
-    if (!notices || !(thread in notices)) return;
+    if (!repos) {
+      delete crossHostNoticeMemory[thread];
+      return;
+    }
+    const notices = repos.meta.crossHost();
+    if (!(thread in notices)) return;
     delete notices[thread];
-    coreRef?.save?.();
+    repos.meta.setCrossHost(notices);
   }
 
   async function notifyCrossHostHandoff(ctx: any, text: string, sent: any): Promise<void> {
@@ -606,7 +598,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     const key = String(thread ?? channel);
     if (notices[key]) return;
     notices[key] = Date.now();
-    coreRef?.save?.();
+    if (repos) repos.meta.setCrossHost(notices);
     log("warn", "cross-host-handoff", String(thread ?? ""), foreign.join(","));
     try {
       await runtimeFor(ctx).reply({ ...ctx, channel, replyTo: thread }, replyText("N5001", Date.now()));
@@ -671,10 +663,10 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
 
   function alertOnce(kind: string, text: string): void {
     const now = Date.now();
-    if (!state) return;
-    if (!alertAllowed(state.alerts, kind, now)) return log("info", "alert-suppressed", kind);
-    (state.alerts ??= {})[kind] = new Date(now).toISOString();
-    coreRef?.save();
+    if (!repos) return;
+    const alerts = { [kind]: repos.meta.alert(kind) ?? "" };
+    if (!alertAllowed(alerts, kind, now)) return log("info", "alert-suppressed", kind);
+    repos.meta.setAlert(kind, new Date(now).toISOString());
     log("warn", "alert", kind, text);
   }
 
@@ -871,7 +863,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     sessionFor,
 
     selfContext: (key: string) => ({
-      channel: state?.convs?.[key]?.channel ?? defaultChannel,
+      channel: repos?.convs.get(key)?.channel ?? defaultChannel,
       thread: resolveThread(key),
       replyTo: resolveThread(key),
       boundKey: key,
@@ -890,8 +882,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
     },
 
     async start({ onMessage, onReady, core }: { onMessage: (msg: any) => Promise<void>; onReady?: () => void; core: any }) {
-      coreRef = core;
-      state = core.state;
+      repos = core?.repos ?? null;
       if (config.configProblem) {
         log("error", config.configProblem.split(":")[0], config.configFile, config.configProblem);
         process.exit(1);
@@ -987,7 +978,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
         });
       };
 
-      log("info", "start", `channel=${defaultChannel}`, `bots=${botIds.join(",")}`, `state=${config.stateFile()}`);
+      log("info", "start", `channel=${defaultChannel}`, `bots=${botIds.join(",")}`, `state=${config.stateDb?.() ?? "-"}`);
       await resolveSlackBotIds();
       try {
         pruneUploads(config.uploadsDir);
@@ -995,16 +986,9 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: an
         log("warn", "prune", String(error instanceof Error ? error.message : error));
       }
       setInterval(() => {
-        if (!state) return;
-        const pruned = pruneThreads(state.convs);
-        const dropped = Object.keys(state.convs ?? {}).length - Object.keys(pruned).length;
-        const speakBefore = Object.keys(state.threadSpeak ?? {}).length;
-        const speak = pruneThreadSpeak(state.threadSpeak, Date.now(), THREAD_RETENTION_MS);
-        const speakDropped = speakBefore - Object.keys(speak).length;
+        if (!repos) return;
+        const { dropped, threads: speakDropped } = repos.convs.prune(Date.now(), THREAD_RETENTION_MS);
         if (dropped > 0 || speakDropped > 0) {
-          state.convs = pruned;
-          state.threadSpeak = speak;
-          core.save();
           log("info", "convs-pruned", `dropped=${dropped}`, `threadSpeak=${speakDropped}`);
         }
       }, 86_400_000).unref();

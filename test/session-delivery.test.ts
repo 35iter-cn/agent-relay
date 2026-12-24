@@ -9,6 +9,8 @@ import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/kernel/c
 import { MAX_WORKERS } from "../src/infra/shared/limits.ts";
 import { emptyState } from "../src/infra/state/schema.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
@@ -100,9 +102,11 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
-  writeJsonAtomic(config.stateFile(), emptyState());
+  const db = openStateDb(":memory:");
+  seedState(db, emptyState());
   const replies = [];
   const adapter = {
     ...adapterSurface(),
@@ -122,7 +126,7 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     postNotice: async () => ({ messageId: "n1" }),
   };
   const w = worker ?? controllableWorker();
-  const core = createCore({
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
     deps: {
@@ -130,9 +134,10 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
       log: () => {},
       syntheticSettleMs,
       workerIdleMs,
+      db,
     },
-  });
-  return { core, replies, worker: w, dir };
+  }), db);
+  return { core, replies, worker: w, dir, db };
 }
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));

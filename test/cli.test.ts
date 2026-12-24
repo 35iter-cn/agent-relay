@@ -608,7 +608,6 @@ function coreStub(calls, overrides = {}) {
     recover: record("recover"),
     onReady: record("ready"),
     handle: (inbound) => calls.push(["handle", inbound.key]),
-    flushState: () => calls.push("flush"),
     ...overrides,
   };
 }
@@ -659,7 +658,7 @@ test("TC-SV2 serve refuses a second instance instead of racing it", async () => 
   assert.match(logs.join(""), /serve-lock another instance already serves slack/);
 });
 
-test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutdown flushes and releases", async () => {
+test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutdown releases", async () => {
   const config = makeConfig();
   openStateDb(config.stateDb()).close();
   const calls = [];
@@ -701,9 +700,9 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
   assert.equal(intervals.length, 2);
 
   handlers.exit();
-  assert.deepEqual(calls.slice(-2), ["flush", "release"]);
+  assert.deepEqual(calls.slice(-1), ["release"]);
   handlers.SIGTERM();
-  assert.deepEqual(calls.slice(-2), ["flush", "release"]);
+  assert.deepEqual(calls.slice(-1), ["release"]);
   assert.deepEqual(exits, [0]);
 });
 

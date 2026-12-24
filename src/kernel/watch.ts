@@ -9,10 +9,10 @@ const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
 
 export function createWatch(rt: any) {
-  const { state, timings, now, isoNow, save, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = rt;
+  const { convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = rt;
 
   function sessionFileFor(key: any) {
-    const file = state.convs?.[key]?.harnessSessionFile ?? null;
+    const file = convs.get(key)?.harnessSessionFile ?? null;
     return file || null;
   }
 
@@ -54,7 +54,6 @@ export function createWatch(rt: any) {
       job.stallTool = null;
       job.stallRunningMs = null;
       job.lastActivityAt = isoAt(waitingAt);
-      save();
       appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, pid: job.lease?.pid ?? null });
       try {
         const noticedAt = now();
@@ -82,7 +81,6 @@ export function createWatch(rt: any) {
     job.stallTool = tool?.name ?? null;
     job.stallRunningMs = kind === "tool" ? silenceMs : null;
     job.lastActivityAt = isoAt(at);
-    save();
     appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, tool: job.stallTool, callIds: tool?.callIds ?? [], runningMs: job.stallRunningMs, pid: job.lease?.pid ?? null });
     try {
       const noticedAt = now();
@@ -93,7 +91,6 @@ export function createWatch(rt: any) {
         botId: botIdOfJob(job),
         at: noticedAt,
       });
-      save();
       return notice;
     } catch (error: any) {
       log("error", "stall-notify", String(error?.message ?? error));
@@ -117,7 +114,6 @@ export function createWatch(rt: any) {
     if (count > 0 && (!Number.isFinite(lastAt) || now() - lastAt < timings.loopRenoticeMs)) return null;
     job.loopNoticeCount = count + 1;
     job.loopNoticeAt = isoNow();
-    save();
     appendLog({ event: "loop-running-notice", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, count: job.loopNoticeCount });
     try {
       const noticedAt = now();
@@ -142,7 +138,6 @@ export function createWatch(rt: any) {
     job.loopParkedAt = isoNow();
     job.parkedRoundMinutes = billedMinutes;
     job.cutoffAt = isoAt(lastAt);
-    save();
     appendLog({ event: "loop-parked", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, minutes: billedMinutes });
     await rt.terminate(job.key, "E5002", job);
     return "parked";
@@ -163,7 +158,6 @@ export function createWatch(rt: any) {
     if (elapsed < budget) {
       if (elapsed >= budget * BUDGET_NOTICE_RATIO && !job.budgetNoticedAt) {
         job.budgetNoticedAt = isoNow();
-        save();
         appendLog({ event: "budget-notice", job: job.id, key: job.key, elapsedMs: elapsed, budgetMs: budget });
         try {
           const noticedAt = now();
@@ -183,7 +177,6 @@ export function createWatch(rt: any) {
     if (tool && !job.budgetGracedAt) {
       job.budgetGracedAt = isoNow();
       job.budgetEndsAt = isoAt(now() + timings.budgetGraceMs);
-      save();
       appendLog({ event: "budget-grace", job: job.id, key: job.key, tool: tool.name ?? null, graceMs: timings.budgetGraceMs });
       return null;
     }
@@ -191,7 +184,6 @@ export function createWatch(rt: any) {
     job.budgetEndedAt = isoNow();
     job.autoTerminated = isoNow();
     job.cutoffAt = isoAt(now());
-    save();
     appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
     await rt.terminate(job.key, "E5001", job);
     return "terminated";
@@ -221,7 +213,6 @@ export function createWatch(rt: any) {
         if (!progress) return null;
         job.progress = progress;
         job.updatedAt = isoNow();
-        save();
         return progress;
       })
       .catch((error: any) => {

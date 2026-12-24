@@ -9,10 +9,10 @@ import { ensureRelayShim, pathWith } from "../infra/shared/relay-bin.ts";
 
 export function createWorkers(rt: any) {
   const {
-    adapter, config, deps, now, spawn, log, timings, state, db, save, persistJob,
+    adapter, config, deps, now, spawn, log, timings, db,
     workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
     syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
-    workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts,
+    workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
   } = rt;
 
   function clearIdleTimer(key: any, job: any = null) {
@@ -56,7 +56,7 @@ export function createWorkers(rt: any) {
   }
 
   function rememberDeliveryCtx(key: any, inbound: any) {
-    const entry = state.convs[key];
+    const entry = convs.get(key);
     if (!entry || !inbound) return;
     entry.deliveryCtx = {
       channel: inbound.channel ?? entry.channel ?? null,
@@ -71,7 +71,7 @@ export function createWorkers(rt: any) {
   }
 
   function deliveryInboundFor(key: any): JobInboundInput & { key: string } {
-    const entry = state.convs[key];
+    const entry = convs.get(key);
     const ctx = entry?.deliveryCtx ?? {};
     return {
       key,
@@ -100,13 +100,13 @@ export function createWorkers(rt: any) {
 
   function syntheticJobFor(key: any) {
     const buf = syntheticBuffers.get(key);
-    const job = buf?.jobId ? state.jobs[buf.jobId] : null;
+    const job = buf?.jobId ? jobs.get(buf.jobId) : null;
     return job && !isFinished(job) ? job : null;
   }
 
   /**
    * An auto-wake turn opens an ephemeral conversation job on its first assistant text frame.
-   * Owning state.convs[key].activeJob is what serialises the next user message behind it
+   * Owning the conversation activeJob is what serialises the next user message behind it
    * (drainInbox refuses a busy key) and keeps the idle clock from closing the session.
    */
   function openSyntheticJob(key: any) {
@@ -114,31 +114,29 @@ export function createWorkers(rt: any) {
     if (existing) return existing;
     if (rt.keyIsBusy(key)) return null;
     const inbound = deliveryInboundFor(key);
-    const job = createJob(state, inbound, isoNow) as any;
-    job.ephemeral = true;
-    job.status = "running";
-    persistJob(job);
-    job.instanceId = instanceId;
     const worker = mapGet(workers, key);
-    job.lease = {
-      pid: worker?.pid ?? null,
-      startTicks: null,
-      startedAt: now(),
-      poolId: worker?.poolId ?? null,
-      sessionId: worker?.acpSessionId ?? null,
+    const created = jobs.build(inbound, isoNow, {
+      ephemeral: true,
+      status: "running",
       instanceId,
-    };
-    job.startedAt = now();
-    job.updatedAt = isoNow();
-    state.jobs[job.id] = job;
-    const entry = state.convs[key] ?? { session: key, rootText: inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
-    entry.activeJob = job.id;
-    state.convs[key] = entry;
+      lease: {
+        pid: worker?.pid ?? null,
+        startTicks: null,
+        startedAt: now(),
+        poolId: worker?.poolId ?? null,
+        sessionId: worker?.acpSessionId ?? null,
+        instanceId,
+      },
+      startedAt: now(),
+      updatedAt: isoNow(),
+    }) as any;
+    const job = jobs.add(created);
+    const entry = convs.get(key) ?? convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
+    if (entry) entry.activeJob = job.id;
     running.add(job.id);
     const buf = syntheticBuffers.get(key);
     if (buf) buf.deadline = buf.deadline ?? now() + timings.roundMaxMs;
     mapGet(workers, key)?.setWakeBusy?.(true);
-    save();
     appendLog({ event: "synthetic-open", job: job.id, key });
     return job;
   }
@@ -148,9 +146,9 @@ export function createWorkers(rt: any) {
     if (!buf) return;
     if (buf.timer) clearTimeout(buf.timer);
     syntheticBuffers.delete(key);
-    const job = buf.jobId ? state.jobs[buf.jobId] : null;
+    const job = buf.jobId ? jobs.get(buf.jobId) : null;
     if (!job) return;
-    const entry = state.convs[key];
+    const entry = convs.get(key);
     const text = String(buf.text ?? "").trim();
     const run = buf.run ?? { undelivered: [], sending: Promise.resolve(), index: 0 };
     try {
@@ -186,8 +184,6 @@ export function createWorkers(rt: any) {
       if (entry?.activeJob === job.id) entry.activeJob = null;
       job.updatedAt = isoNow();
       job.elapsedMs = now() - (job.startedAt ?? now());
-      persistJob(job);
-      save();
       appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       scheduleIdleClose(key);
       rt.drainInbox();
@@ -199,7 +195,7 @@ export function createWorkers(rt: any) {
     if (!buf || !buf.jobId) return;
     if (buf.timer) clearTimeout(buf.timer);
     // An open tool pauses the silence timer, but roundMaxMs is a hard cap: an agent that
-    // never sends a terminal must not hold state.convs[key].activeJob forever.
+    // never sends a terminal must not hold the conversation activeJob forever.
     const deadline = buf.deadline ?? now() + timings.roundMaxMs;
     buf.deadline = deadline;
     const delay = buf.openTool ? Math.max(1, deadline - now()) : syntheticSettleMs;
@@ -399,29 +395,34 @@ export function createWorkers(rt: any) {
   }
 
   /**
-   * The session handle the harness reports back: the in-memory projection and the table row must change together.
+   * The session handle the harness reports back: the row is the source of truth.
    * With a db it lands on conversations.agent_session_id or loop_rounds.agent_session_id;
-   * changing only memory gets overwritten by loadState after a restart.
-   * @returns {boolean} whether the in-memory handle was just rewritten (decides whether to log acp-session / pi-session)
+   * changing only memory would be lost on a restart.
+   * Returns whether the handle changed (decides whether to log acp-session / pi-session).
    */
   function recordHarnessSession(key: any, sessionId: any) {
     if (!sessionId) return false;
-    if (!state.convs[key]) state.convs[key] = { session: key };
-    const changed = state.convs[key].harnessSessionId !== sessionId;
-    if (changed) {
-      state.convs[key].harnessSessionId = sessionId;
-      save();
+    const entry = convs.get(key) ?? convs.ensure(key, { session: key });
+    if (entry) {
+      const changed = entry.harnessSessionId !== sessionId;
+      if (changed) entry.harnessSessionId = sessionId;
+      return changed;
     }
-    if (!db) return changed;
     const conversationId = conversationIdForKey(db, key);
     if (conversationId) {
-      setAgentSession(db, conversationId, sessionId);
+      const row = db.query("SELECT agent_session_id FROM conversations WHERE id = ?").get(conversationId);
+      const changed = row?.agent_session_id !== sessionId;
+      if (changed) setAgentSession(db, conversationId, sessionId);
       return changed;
     }
     const parsed = parseRoundKey(key);
     const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
-    if (round) setRoundAgentSession(db, round.id, sessionId);
-    return changed;
+    if (round) {
+      const changed = round.agent_session_id !== sessionId;
+      if (changed) setRoundAgentSession(db, round.id, sessionId);
+      return changed;
+    }
+    return false;
   }
 
   function workerEnv(key: any, chain: any, botId: any, inbound: any, identity: any = {}) {
@@ -496,7 +497,6 @@ export function createWorkers(rt: any) {
   }
 
   async function acquireWorker(key: any, session: any, chain: any, inbound: any = null, job: any = null) {
-    if (job) persistJob(job);
     clearIdleTimer(key, job);
     let worker = mapGet(workers, key, job);
     if (worker && !worker.exited()) return worker;
@@ -507,7 +507,7 @@ export function createWorkers(rt: any) {
     const kind = workerKindFromBin(bin);
     // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
     // let the agent create one, then recordHarnessSession writes it back.
-    const resumeSessionId = state.convs?.[key]?.harnessSessionId ?? null;
+    const resumeSessionId = convs.get(key)?.harnessSessionId ?? null;
 
     if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
       return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
@@ -545,17 +545,18 @@ export function createWorkers(rt: any) {
       }
     }
     // sessionFile is observational (omp still reports it); resume no longer depends on it.
-    if (snapshot?.sessionFile && state.convs[key]?.harnessSessionFile !== snapshot.sessionFile) {
-      if (!state.convs[key]) state.convs[key] = { session: key };
-      state.convs[key].harnessSessionFile = snapshot.sessionFile;
-      save();
-      appendLog({
-        event: kind === "omp" ? "omp-session" : "session-file",
-        key,
-        sessionFile: snapshot.sessionFile,
-        resumed: Boolean(resumeSessionId),
-        kind,
-      });
+    if (snapshot?.sessionFile) {
+      const entry = convs.get(key) ?? convs.ensure(key, { session: key });
+      if (entry && entry.harnessSessionFile !== snapshot.sessionFile) {
+        entry.harnessSessionFile = snapshot.sessionFile;
+        appendLog({
+          event: kind === "omp" ? "omp-session" : "session-file",
+          key,
+          sessionFile: snapshot.sessionFile,
+          resumed: Boolean(resumeSessionId),
+          kind,
+        });
+      }
     }
     return worker;
   }

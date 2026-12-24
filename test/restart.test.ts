@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../src/kernel/core.ts";
 import { handleRestartCommand, restartHelp } from "../src/cli/restart.ts";
+import { openStateDb } from "../src/infra/state/db.ts";
+import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
@@ -28,6 +30,7 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     readEnv: () => ({}),
     envFile: (name) => join(configDir, name),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-fake.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
   const clock = { now: Date.parse("2026-11-20T02:00:00.000Z") };
@@ -46,8 +49,9 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
     reply: async (inbound, text) => (notices.push({ key: inbound.key, text }), { messageId: `m-${notices.length}` }),
     postNotice: async (text, options = {}) => (notices.push({ key: "notice", text, group: options.group ?? "" }), { messageId: `notice-${notices.length}` }),
   };
-  writeFileSync(config.stateFile(), JSON.stringify({ ...emptyStateLike(), ...state }));
-  const core = createCore({
+  const db = openStateDb(":memory:");
+  seedState(db, { ...emptyStateLike(), ...state });
+  const core = wrapCoreWithState(createCore({
     adapter,
     config,
     deps: {
@@ -60,9 +64,10 @@ function harness({ state = {}, restart = {}, deps = {} } = {}) {
         return fakeChild();
       },
       ...(Object.keys(restart).length ? { restart } : {}),
+      db,
       ...deps,
     },
-  });
+  }), db);
   function logEvents() {
     const dir = join(config.logDir, "fake");
     try {

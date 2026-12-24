@@ -152,13 +152,20 @@ export function queuedJobs(db: any, nowMs: number = Date.now()): any[] {
     .all(Number(nowMs));
 }
 
-/** `slack-<ts>-<bot>` → that conversation's row id; null when it is not a conversation key. */
+/** `slack-<ts>-<bot>` or any other non-round key → that conversation's row id; null when there is none. */
 export function conversationIdForKey(db: any, key: unknown): number | null {
-  const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""));
-  if (!match) return null;
-  const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
+  const text = String(key ?? "");
+  if (!text || /^(.+)-r(\d+)$/.test(text)) return null;
+  const match = /^slack-(\d+)-([a-z][a-z0-9-]*)$/.exec(text);
+  if (match) {
+    const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
+    const row = db
+      .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?")
+      .get(threadTs, match[2]);
+    return row?.id ?? null;
+  }
   const row = db
-    .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?")
-    .get(threadTs, match[2]);
+    .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? ORDER BY c.id LIMIT 1")
+    .get(text);
   return row?.id ?? null;
 }

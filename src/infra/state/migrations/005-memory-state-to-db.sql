@@ -64,7 +64,9 @@ CREATE TABLE jobs_new (
   last_activity_at      INTEGER,
   budget_ms             INTEGER,
   prompt_file           TEXT,
-  bound_key             TEXT
+  bound_key             TEXT,
+  session               TEXT,
+  run_started_at        INTEGER
 ) STRICT;
 
 INSERT INTO jobs_new (
@@ -113,6 +115,7 @@ ALTER TABLE conversations ADD COLUMN notice_id TEXT;
 ALTER TABLE conversations ADD COLUMN reset_reason TEXT;
 ALTER TABLE conversations ADD COLUMN reset_session TEXT;
 ALTER TABLE conversations ADD COLUMN root_message_id TEXT;
+ALTER TABLE conversations ADD COLUMN session TEXT;
 
 ALTER TABLE loops ADD COLUMN last_message_id TEXT;
 ALTER TABLE loop_rounds ADD COLUMN harness_session_file TEXT;
@@ -122,3 +125,23 @@ ALTER TABLE job_runtime ADD COLUMN cutoff_at INTEGER;
 ALTER TABLE job_runtime ADD COLUMN cutoff_basis TEXT;
 ALTER TABLE job_runtime ADD COLUMN budget_ms INTEGER;
 ALTER TABLE job_runtime ADD COLUMN last_activity_at INTEGER;
+ALTER TABLE job_runtime ADD COLUMN activity_at INTEGER;
+
+ALTER TABLE restart ADD COLUMN by TEXT;
+ALTER TABLE restart ADD COLUMN wait_ms INTEGER;
+ALTER TABLE restart ADD COLUMN started_at INTEGER;
+ALTER TABLE restart ADD COLUMN completed_at INTEGER;
+ALTER TABLE restart ADD COLUMN cancelled_at INTEGER;
+ALTER TABLE restart ADD COLUMN cancelled_by TEXT;
+
+ALTER TABLE thread_relay_hops ADD COLUMN ts_text TEXT;
+ALTER TABLE thread_relay_hops ADD COLUMN noticed INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE job_parts ADD COLUMN located INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE job_parts ADD COLUMN uncertain_since INTEGER;
+ALTER TABLE job_parts ADD COLUMN kind TEXT;
+
+ALTER TABLE job_attachments ADD COLUMN mime TEXT;
+
+ALTER TABLE job_receipts ADD COLUMN name TEXT;
+ALTER TABLE job_receipts ADD COLUMN bot_id TEXT;

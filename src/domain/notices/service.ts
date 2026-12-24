@@ -32,24 +32,19 @@ export function matchNotice(notices: NoticeMap | null | undefined, replyIds: unk
   return best;
 }
 
-export interface NoticesState {
-  notices?: NoticeMap;
-  meta?: { noticeSeq?: number };
-}
-
-/** The row store this notice must reach before the flush makes it survive; null in tests. */
-export interface NoticeRowStore {
-  insert: (notice: Notice, sentAtMs: number) => void;
+/** The notice rows live in SQLite; the service only asks the store for one row or the next id. */
+export interface NoticeStore {
+  insert(notice: Notice, sentAtMs: number): void;
+  get(id: string): Notice | null;
+  match(replyIds: unknown): Notice | null;
+  nextSeq(): number;
 }
 
 export interface NoticeServiceDeps {
-  state: NoticesState;
-  save: () => void;
-  flush?: () => void;
+  store: NoticeStore;
   adapter: PlatformAdapter;
   now?: () => number;
   log?: Log;
-  db?: NoticeRowStore | null;
 }
 
 export interface NoticeService {
@@ -58,10 +53,7 @@ export interface NoticeService {
   match(replyIds: unknown): Notice | null;
 }
 
-export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {}, db = null }: NoticeServiceDeps): NoticeService {
-  const notices = (state.notices ??= {});
-  const meta = (state.meta ??= {});
-
+export function createNoticeService({ store, adapter, now = () => Date.now(), log = () => {} }: NoticeServiceDeps): NoticeService {
   async function emit({ head = "", text = "", prompt = "", channel = null, group = "", botId = null, thread = null, at = null }: NoticeEmitInput = {}) {
     const body = String(text ?? "").trim();
     if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
@@ -70,12 +62,8 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     const kept = truncatePrompt(prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
-    // The relay is about to put something on the platform that only this state can
-    // explain later; whatever the state decided before that is written first.
-    flush();
     const sent = await adapter.postNotice(shown, { ...(channel ? { channel } : {}), group, thread, ...(owner ? { botId: owner } : {}) });
-    const seq = Number(meta.noticeSeq ?? 0) + 1;
-    meta.noticeSeq = seq;
+    const seq = store.nextSeq();
     const code = headCode(head);
     const notice: Notice = {
       id: `ntc-${seq}`,
@@ -87,23 +75,17 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
       text: shown,
       prompt: kept.prompt,
     };
-    notices[notice.id] = notice;
-    db?.insert(notice, sentAtMs);
-    save();
-    // The message is already in the channel. If this record were still only in memory
-    // when the process died, the notice would come back with a reused id and a match
-    // that points at a message nobody stored.
-    flush();
+    store.insert(notice, sentAtMs);
     log("info", "notice", notice.id, notice.messageId ?? "-", `${shown.length} chars`, group || "-");
     return { ...notice, channel: sent?.channel ? String(sent.channel) : null };
   }
 
   function get(id: string): Notice | null {
-    return notices[id] ?? null;
+    return store.get(id);
   }
 
   function match(replyIds: unknown): Notice | null {
-    return matchNotice(notices, replyIds as unknown[]);
+    return store.match(replyIds);
   }
 
   return { emit, get, match };

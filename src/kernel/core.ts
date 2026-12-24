@@ -24,15 +24,13 @@ import {
 import { isoAt } from "../domain/shared/time.ts";
 import { pruneOldFiles } from "../infra/shared/retention.ts";
 import { ensurePrivateDir } from "../infra/shared/fs.ts";
-import { pruneState, pruneStateDb } from "../infra/state/prune.ts";
+import { pruneStateDb } from "../infra/state/prune.ts";
 import { readBootId, shouldAnnounceBoot } from "../infra/shared/boot.ts";
 import { ctxOf, isFinished } from "../domain/jobs/model.ts";
 import { readProcStartTicks } from "../infra/proc.ts";
 import { nextAction } from "../domain/jobs/next-action.ts";
-import { createStateStore } from "../infra/state/store.ts";
 import { openStateDb } from "../infra/state/db.ts";
-import { rememberConversation, saveJob } from "../infra/state/write.ts";
-import { saveNotice } from "../infra/state/write.ts";
+import { createRepositories } from "../infra/state/repositories.ts";
 import { addressKey, addressOfJob } from "../infra/state/address.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/queries.ts";
 import { messageText } from "../domain/replies.ts";
@@ -105,50 +103,12 @@ export function createCore({ adapter, config, deps = {} }: any) {
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  // production: the db lives under configDir and memory is rebuilt from it; tests without deps.db or config.stateDb still fall back to JSON
   const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
-  const db = deps.db ?? (stateDbFile ? openStateDb(stateDbFile) : null);
-  const store = createStateStore({ file: config.stateFile(), db, log, onWrite: deps.onStateWrite ?? null });
+  const db = deps.db ?? openStateDb(stateDbFile ?? join(config.configDir, "relay-slack.db"));
+  const repos = createRepositories(db);
+  const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
-  const state: any = store.state;
-  const save = store.save;
-  /** With a db, write this round's terminal state as a row before each save; and write the row id back to the in-memory job (its address). */
-  const persistJob = (job: any) => {
-    if (!db) return;
-    // a schedule uses the loop-round row id: an explicit integer wins, and this round has no session
-    if (job.targetRoundId != null) {
-      job.conversationId = null;
-      job.targetRoundId = Number(job.targetRoundId);
-      return saveJob(db, job, { targetRoundId: job.targetRoundId });
-    }
-    let conversationId = job.conversationId ?? conversationIdForKey(db, job.key);
-    if (!conversationId && String(job.kind) !== "loop") {
-      // the session may not have a row yet (e.g. the first message is a schedule): fill it in by key
-      conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
-    }
-    if (conversationId) {
-      job.conversationId = Number(conversationId);
-      job.targetRoundId = null;
-      return saveJob(db, job, { conversationId: job.conversationId });
-    }
-    if (String(job.kind) === "loop") return saveJob(db, job);
-    // a follow-up schedule has no session but points at a round: that is its place in the db
-    const parsed = parseRoundKey(job.key);
-    const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
-    if (!round) return; // a synthetic round has neither a session nor a round row, so it has no place in the db
-    job.targetRoundId = Number(round.id);
-    job.conversationId = null;
-    saveJob(db, job, { targetRoundId: job.targetRoundId });
-  };
-  /**
-   * Writes coalesce into one snapshot per window (src/infra/state/store.ts). Anything another
-   * process can see — a command result, a platform delivery, process exit — flushes first.
-   */
-  const flush = () => {
-    store.flush?.();
-  };
-  const noticeRowStore = db ? { insert: (notice: any, sentAtMs: any) => saveNotice(db, notice, sentAtMs) } : null;
-  const notices = deps.notices ?? createNoticeService({ state, save, flush, adapter, now, log, db: noticeRowStore });
+  const notices = deps.notices ?? createNoticeService({ store: noticeRepo, adapter, now, log });
   const prompts = deps.prompts ?? createPrompts({ dir: config.promptsDir, userDir: config.userPromptsDir, log, cli: config.cli, configDir: config.configDir });
   const children = new Map();
   const stallTimers = new Map();
@@ -247,15 +207,13 @@ export function createCore({ adapter, config, deps = {} }: any) {
   }
 
   function latestJobFor(key: any) {
-    return Object.values(state.jobs)
-      .filter((job: any) => job.key === key)
-      .sort((a: any, b: any) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
+    return jobs.latestForKey(key);
   }
 
   function botIdOfJob(job: any) {
     if (job?.inbound?.botId) return String(job.inbound.botId);
     if (job?.loop?.id) {
-      const loop = state.loops?.[job.loop.id];
+      const loop = loops.get(job.loop.id);
       if (loop) return loopBotId(loop);
     }
     const match = String(job?.key ?? "").match(/^slack-\d+-([a-z][a-z0-9-]{0,15})$/);
@@ -264,8 +222,8 @@ export function createCore({ adapter, config, deps = {} }: any) {
 
   const rt: any = {
     adapter, config, deps, now, instanceId, spawn, readStartTicks, readBootIdImpl, kill, probeAlive,
-    log, stallGraceMs, exitProcess, timings, restartOpts, poolOpts, deliveryBackoff, db, state, save,
-    flush, persistJob, notices, prompts, children, stallTimers, workers, pools, poolByKey, idleTimers,
+    log, stallGraceMs, exitProcess, timings, restartOpts, poolOpts, deliveryBackoff, db, repos, jobs, convs, loops, seen, meta, restartRepo, noticeRepo,
+    notices, prompts, children, stallTimers, workers, pools, poolByKey, idleTimers,
     notes, runtimeInbounds, running, sessionJobHandlers, progressPromises, sessionDelivery,
     syntheticBuffers, lastDeliveredText, slotFor, mapGet, mapHas, mapSet, mapDelete, workerIdleMs,
     syntheticSettleMs, logDir, commandDir, isoNow, backlogLimit, identifierLine, appendLog,
@@ -285,7 +243,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   async function recover() {
     rt.migrateScheduledPrompts();
     let touched = 0;
-    for (const loop of Object.values(state.loops ?? {}) as any[]) {
+    for (const loop of loops.list()) {
       if (loop?.state !== "deleted" || rt.loopBusy(loop.id)) continue;
       rt.purgeLoopEverywhere(loop.id);
     }
@@ -293,10 +251,9 @@ export function createCore({ adapter, config, deps = {} }: any) {
     const orphanPoolPids = new Set<any>();
     /** Jobs cut down by this boot: resume with `<developer kind="restart">`, no interrupt notice. */
     const resumeAfter: any[] = [];
-    for (const job of Object.values(state.jobs) as any[]) {
+    for (const job of jobs.list()) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
-          if (state.inbox.includes(job.id)) state.inbox = state.inbox.filter((id: any) => id !== job.id);
           // A job finished in a crash window leaves its progress mark and its steer receipts on
           // messages no later turn touches; this start is the last chance to take them off.
           if (job.progress || (job.receipts ?? []).length) {
@@ -317,7 +274,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
         const action = nextAction(job, { canEdit: true, chunkLimit: adapter.chunkLimit, media: rt.mediaFor(job), readStartTicks, probeAlive });
         if (action.type === "none") continue;
         if (action.type === "rerun") {
-          if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
+          job.status = "queued";
           touched += 1;
           continue;
         }
@@ -387,13 +344,12 @@ export function createCore({ adapter, config, deps = {} }: any) {
       }
     }
     pauseLegacySchedules();
-    if (touched) save();
     rt.drainInbox();
     return touched;
   }
 
   function pauseLegacySchedules() {
-    const legacy = (Object.values(state.loops ?? {}) as any[]).filter((loop: any) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
+    const legacy: any[] = loops.list().filter((loop: any) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
     if (!legacy.length) return 0;
     for (const loop of legacy) {
       loop.state = "paused";
@@ -402,7 +358,6 @@ export function createCore({ adapter, config, deps = {} }: any) {
         .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
         .catch((error: any) => log("warn", "legacy-schedule-notice", String(error?.message ?? error)));
     }
-    save();
     log("warn", "legacy-schedule-paused", legacy.map((loop) => loop.id).join(","));
     return legacy.length;
   }
@@ -415,12 +370,11 @@ export function createCore({ adapter, config, deps = {} }: any) {
       log("warn", "boot-notice", "no-boot-id");
       return false;
     }
-    if (!shouldAnnounceBoot(state.meta.bootNotice?.bootId, bootId)) return false;
+    if (!shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
     const at = now();
     try {
       const notice = await notices.emit({ head: messageText("N1001", at), group: SYSTEM_GROUP, at });
-      state.meta.bootNotice = { bootId, at: isoAt(at), noticeId: notice.id };
-      save();
+      meta.setBootNotice({ bootId, at: isoAt(at), noticeId: notice.id });
       log("info", "boot-notice", bootId, notice.id);
       return true;
     } catch (error: any) {
@@ -430,9 +384,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   }
 
   return {
-    state,
-    save,
-    flushState: flush,
+    repos,
     handle: rt.handle,
     recover,
     onReady,
@@ -453,20 +405,19 @@ export function createCore({ adapter, config, deps = {} }: any) {
     notices,
     prompts,
     redeliver: rt.redeliver,
-    stats: () => ({ running: running.size, pending: state.inbox.length }),
+    stats: () => ({ running: running.size, pending: jobs.queuedCount() }),
     pruneLogs: () => {
       const logs = pruneOldFiles(logDir, RETENTION_MS, now());
       pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
       const roundsHistory = pruneHistory(loopHistoryDir, now());
-      const jobs = db ? pruneStateDb(db, now()) : pruneState(state, now());
-      if (jobs) save();
+      const prunedJobs = pruneStateDb(db, now());
       try {
         const pruned = adapter.prune();
         if (pruned && typeof pruned.catch === "function") pruned.catch((error: any) => log("warn", "prune", String(error?.message ?? error)));
       } catch (error: any) {
         log("warn", "prune", String(error?.message ?? error));
       }
-      return { logs, jobs, roundsHistory };
+      return { logs, jobs: prunedJobs, roundsHistory };
     },
     log,
   };

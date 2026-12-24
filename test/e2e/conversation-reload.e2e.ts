@@ -13,6 +13,7 @@ const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { openStateDb } = await import("../../src/infra/state/db.ts");
 const { setConversationSoul, upsertSoul } = await import("../../src/infra/state/souls.ts");
+const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 
 const KEY = "slack-1796633842660939-pi";
 const SESSION = KEY;
@@ -80,7 +81,7 @@ const prompts = [];
 // Each worker open swaps the session handle: otherwise the DB has the same id before and after the reload, and you can't tell whether it swapped.
 let workerLaunch = 0;
 const e2eWorkerFactory = e2eWorker({ answer: "answer body", delayMs: 1_200, dispatched: prompts });
-const core = createCore({
+const rawCore = createCore({
   adapter: {
     ...adapterSurface(),
     name: "e2e-reload",
@@ -104,6 +105,7 @@ const core = createCore({
     },
   },
 });
+const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 // The command queue polling is in serve (src/cli/serve.ts), not in core: e2e shakes it itself.
 const drain = setInterval(() => {

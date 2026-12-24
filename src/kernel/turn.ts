@@ -22,11 +22,11 @@ const NO_QUOTA_STOP = "rate_limit";
 
 export function createTurn(rt: any) {
   const {
-    adapter, config, deps, now, instanceId, spawn, log, timings, state, db, save, flush, persistJob,
+    adapter, config, deps, now, instanceId, spawn, log, timings, db,
     notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
     sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
     mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
-    botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts,
+    botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
   } = rt;
 
   let backlogNotified = false;
@@ -42,11 +42,12 @@ export function createTurn(rt: any) {
    * The incident drops exactly one message and tells the system group once.
    */
   function guardBacklog(job: any): boolean {
-    if (state.inbox.length < backlogLimit) {
+    const pending = jobs.queuedCount();
+    if (pending < backlogLimit) {
       backlogNotified = false;
       return false;
     }
-    appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: state.inbox.length });
+    appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: pending });
     if (!backlogNotified) {
       backlogNotified = true;
       const at = now();
@@ -182,8 +183,6 @@ export function createTurn(rt: any) {
           job.error = "empty-prompt";
           job.loopRoundStatus = "failed";
           job.updatedAt = isoNow();
-          persistJob(job);
-          save();
           return rt.finishRound(job);
         }
         return spawnWorker(job, entry, inbound, prompt, false);
@@ -196,7 +195,6 @@ export function createTurn(rt: any) {
       if (String(prompt ?? "").trim()) return spawnWorker(job, entry, inbound, prompt, true);
       appendLog({ event: "empty-prompt", job: job.id, key: inbound.key });
       job.error = "empty-prompt";
-      save();
       return applyWorkerResult(job, entry, inbound, { code: "E1001", raw: "empty-prompt", status: "failed", started: now(), mode: "print" });
     };
     if (typeof built?.then === "function") return built.then(run);
@@ -223,7 +221,6 @@ export function createTurn(rt: any) {
     job.askDeclines = n;
     job.askDeclinedAt = isoNow();
     job.updatedAt = job.askDeclinedAt;
-    save();
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
       notes.set(job.id, "E3002");
@@ -244,7 +241,6 @@ export function createTurn(rt: any) {
       // live turn). Cancel the turn; runRpcJob sends the note as the round's next prompt.
       // `chat_about_this` told the model someone is there to discuss; the note says nobody saw it.
       job.askRestart = true;
-      save();
       try {
         await worker?.abort?.();
       } catch (error: any) {
@@ -282,7 +278,6 @@ export function createTurn(rt: any) {
     if (isFinished(job)) {
       if (record) job.raw = record;
       job.updatedAt = isoNow();
-      save();
       appendLog({ event: "late-result-dropped", job: job.id, key: inbound.key, chars: record.length, status });
       runtimeInbounds.delete(job.id);
       return;
@@ -306,8 +301,6 @@ export function createTurn(rt: any) {
       job.status = "done";
       job.lease = null;
       job.updatedAt = isoNow();
-      persistJob(job);
-      save();
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
       runtimeInbounds.delete(job.id);
       return;
@@ -324,8 +317,6 @@ export function createTurn(rt: any) {
       job.loopOutput = null;
       job.loopRoundStatus = status;
       job.updatedAt = isoNow();
-      persistJob(job);
-      save();
       try {
         const at = now();
         await notices.emit({
@@ -352,7 +343,6 @@ export function createTurn(rt: any) {
       job.loopOutput = text;
       job.loopRoundStatus = status;
     }
-    save();
     if (rt.roundTargetOf(job)) await rt.settleRoundDelivery(job, delivered);
     else if (isConversationCategory(job)) await rt.deliver(job);
     else await rt.deliverRound(job);
@@ -382,7 +372,7 @@ export function createTurn(rt: any) {
       const run: { text: string; stopReason: string | null; segments: any[]; undelivered: any[]; sending: Promise<void>; index: number } = { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
       const roundState = { loop: rt.roundTargetOf(job), posted: false, sent: false, messageId: null as string | null, channel: null as string | null };
       if (roundState.loop) {
-        const recorded = state.convs[key];
+        const recorded = convs.get(key);
         roundState.posted = Boolean(recorded?.messageId);
         roundState.messageId = recorded?.messageId ? String(recorded.messageId) : null;
         roundState.channel = recorded?.channel ? String(recorded.channel) : null;
@@ -496,7 +486,6 @@ export function createTurn(rt: any) {
       };
       job.startedAt = started;
       job.updatedAt = isoNow();
-      save();
       rt.armStallTimer(job, key);
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
@@ -530,7 +519,6 @@ export function createTurn(rt: any) {
       while (job.askRestart && !outcome.handled) {
         delete job.askRestart;
         job.updatedAt = isoNow();
-        save();
         run.text = "";
         run.stopReason = null;
         run.segments = [];
@@ -556,7 +544,7 @@ export function createTurn(rt: any) {
         const skip = (reason: string, extra: any = {}) =>
           appendLog({ event: "empty-retry-skipped", job: job.id, key, reason, ...extra });
         let retry = false;
-        if (state.convs[key]?.activeJob !== job.id) {
+        if (convs.get(key)?.activeJob !== job.id) {
           skip("not-owner");
         } else {
           const probed = await probe(key);
@@ -571,7 +559,6 @@ export function createTurn(rt: any) {
         if (retry) {
           job.emptyRetryAt = isoNow();
           job.updatedAt = job.emptyRetryAt;
-          save();
           appendLog({ event: "empty-retry", job: job.id, key, stopReason: run.stopReason ?? null });
           run.text = "";
           run.stopReason = null;
@@ -678,12 +665,10 @@ export function createTurn(rt: any) {
     delete job.waitFor;
     job.attempts = Number(job.attempts ?? 0) + 1;
     job.retryAt = isoAt(now() + DEFER_RETRY_MS);
-    persistJob(job);
     job.lease = null;
     job.updatedAt = isoNow();
-    if (state.convs[job.key]?.activeJob === job.id) state.convs[job.key].activeJob = null;
-    if (!state.inbox.includes(job.id)) state.inbox.push(job.id);
-    save();
+    const entry = convs.get(job.key);
+    if (entry?.activeJob === job.id) entry.activeJob = null;
     appendLog({ event: "deferred", job: job.id, key: job.key, attempts: job.attempts, retryAt: job.retryAt });
     setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
     return job;
@@ -692,12 +677,11 @@ export function createTurn(rt: any) {
   async function drainUnconsumedSteers(job: any, worker: any) {
     // The rows are the record: a restart rebuilds memory from them, so "was this
     // interjection taken?" is asked of the database, not of a list this process happens to hold.
-    const pending = db ? pendingSteers(db, job.id) : (job.steers ?? []).filter((steer: any) => !steer.consumed);
+    const pending = pendingSteers(db, job.id);
     if (!pending.length) return;
     const markTaken = () => {
-      if (db) consumeSteers(db, job.id, pending.map((steer: any) => steer.seq));
+      consumeSteers(db, job.id, pending.map((steer: any) => steer.seq));
       for (const steer of job.steers ?? []) steer.consumed = true;
-      save();
     };
     let snapshot = null;
     try {
@@ -718,7 +702,6 @@ export function createTurn(rt: any) {
     await dropReceipts(job);
     const text = pending.map((steer: any) => steer.text).filter(Boolean).join("\n\n");
     const messageId = pending.map((steer: any) => steer.messageId).filter(Boolean).at(-1) ?? job.inbound?.messageId ?? null;
-    save();
     if (!text) return;
     const inbound = {
       ...job.inbound,
@@ -731,47 +714,37 @@ export function createTurn(rt: any) {
       messageId,
       attachments: [],
     };
-    const next = createJob(state, inbound, isoNow) as any;
-    next.auto = "steer-resend";
-    state.jobs[next.id] = next;
-    state.inbox.push(next.id);
-    state.seen[inbound.dedupeId] = next.id;
-    save();
+    const created = jobs.build(inbound, isoNow, { auto: "steer-resend" }) as any;
+    const next = jobs.add(created);
     appendLog({ event: "steer-resend", job: next.id, from: job.id, key: job.key });
     drainInbox();
   }
 
   function startJob(job: any) {
-    const entry = state.convs[job.key] ?? { session: job.session, rootText: job.inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
-    entry.channel = job.inbound.channel ?? entry.channel ?? null;
-    entry.activeJob = job.id;
-    state.convs[job.key] = entry;
+    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText });
+    if (entry) {
+      entry.channel = job.inbound.channel ?? entry.channel ?? null;
+      entry.activeJob = job.id;
+    }
     job.status = "running";
-    persistJob(job);
     job.instanceId = instanceId;
     delete job.retryAt;
     job.lease = { pid: null, startTicks: null, startedAt: now() };
     job.updatedAt = isoNow();
     running.add(job.id);
-    save();
     execute(job, entry)
       .catch((error: any) => {
         log("error", "execute", String(error?.message ?? error));
         job.status = "failed";
         job.error = String(error?.message ?? error);
-        persistJob(job);
       })
       .finally(async () => {
         running.delete(job.id);
         job.elapsedMs = now() - rt.roundStartedAt(job);
-        if (entry.activeJob === job.id) entry.activeJob = null;
+        if (entry?.activeJob === job.id) entry.activeJob = null;
         await dropReceipts(job);
         job.updatedAt = isoNow();
         runtimeInbounds.delete(job.id);
-        save();
-        // The turn is over: its outcome must be on disk before the next turn, a CLI read,
-        // or a restart can look at it.
-        flush();
         drainInbox();
       });
   }
@@ -792,16 +765,13 @@ export function createTurn(rt: any) {
 
   function releaseWaiter(key: string) {
     let touched = false;
-    for (const job of Object.values(state.jobs ?? {}) as any[]) {
+    for (const job of jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
       delete job.waitFor;
       job.updatedAt = isoNow();
-      persistJob(job);
       touched = true;
     }
-    if (!touched) return false;
-    save();
-    return true;
+    return touched;
   }
 
   function allowsJoin(inbound: any) {
@@ -827,43 +797,22 @@ export function createTurn(rt: any) {
       }) : null);
       if (address) return addressBusy(db, address, { excludeJobId });
     }
-    const activeId = state.convs[key]?.activeJob;
+    const activeId = convs.get(key)?.activeJob;
     if (!activeId) return false;
-    const holder = state.jobs[activeId];
+    const holder = jobs.get(activeId);
     return Boolean(holder) && !isFinished(holder) && holder.id !== job?.id;
   }
 
   function drainInbox() {
     while (running.size < adapter.maxWorkers) {
-      // With a db the queue is the rows with status='queued': ordered by most recent enqueue, skipping busy keys and retries not yet due
-      if (db) {
-        // The db's queued rows come first; rounds without a row (synthetic rounds, arbitrary keys) are still only in the memory queue and must not be lost
-        const ids = queuedJobs(db, now()).map((row) => `job-${row.id}`);
-        for (const id of state.inbox) if (!ids.includes(id)) ids.push(id);
-        const pick = ids.find((id) => {
-          const job = state.jobs[id];
-          if (!job || job.status !== "queued") return false;
-          if (job.waitFor === "settled") return false;
-          const retryAt = Date.parse(job.retryAt ?? "");
-          if (Number.isFinite(retryAt) && retryAt > now()) return false;
-          return !keyIsBusy(job.key, job);
-        });
-        if (!pick) return;
-        state.inbox = state.inbox.filter((entry: string) => entry !== pick);
-        startJob(state.jobs[pick]);
-        continue;
-      }
-      const index = state.inbox.findIndex((id: string) => {
-        const job = state.jobs[id];
-        if (!job || job.status !== "queued") return false;
+      const pick = jobs.queued(now()).find((job: any) => {
         if (job.waitFor === "settled") return false;
         const retryAt = Date.parse(job.retryAt ?? "");
         if (Number.isFinite(retryAt) && retryAt > now()) return false;
         return !keyIsBusy(job.key, job);
       });
-      if (index < 0) return;
-      const [jobId] = state.inbox.splice(index, 1);
-      startJob(state.jobs[jobId]);
+      if (!pick) return;
+      startJob(pick);
     }
   }
 
@@ -881,18 +830,15 @@ export function createTurn(rt: any) {
     // A reply in a notice's thread is still a word to the turn that thread belongs to:
     // while that turn runs it interjects, instead of queueing a second job behind it.
     if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
-      appendLog({ event: "notice-steer", job: state.seen[inbound.dedupeId] ?? null, key, notice: notice.id });
+      appendLog({ event: "notice-steer", job: seen.get(inbound.dedupeId) ?? null, key, notice: notice.id });
       return "steered";
     }
     const job = acceptJob(keyed, { notice }) as any;
     if (guardBacklog(job)) {
-      state.inbox = state.inbox.filter((id: string) => id !== job.id);
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
-      persistJob(job);
-      delete state.seen[keyed.dedupeId];
-      save();
+      seen.delete(keyed.dedupeId);
       return "backlog";
     }
     rt.startProgress(job);
@@ -904,8 +850,8 @@ export function createTurn(rt: any) {
     if (!allowsJoin(inbound)) return null;
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited()) return null;
-    const activeId = state.convs[inbound.key]?.activeJob;
-    const active = activeId ? state.jobs[activeId] : null;
+    const activeId = convs.get(inbound.key)?.activeJob;
+    const active = activeId ? jobs.get(activeId) : null;
     if (!active || isFinished(active)) return null;
     const snapshot = await probe(inbound.key);
     return snapshot.kind === "busy" ? { worker, job: active } : null;
@@ -955,11 +901,8 @@ export function createTurn(rt: any) {
       log("warn", "steer", String(error?.message ?? error));
     }
     if (!disposition) return null;
-    state.seen[inbound.dedupeId] = target.job.id;
     target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false, kind }];
     target.job.updatedAt = isoNow();
-    persistJob(target.job);
-    save();
     appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition, kind });
     return { job: target.job.id, outcome: "steered" };
   }
@@ -972,8 +915,8 @@ export function createTurn(rt: any) {
   async function replaceRunningTurn(inbound: any) {
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
-    const activeId = state.convs[inbound.key]?.activeJob;
-    const active = activeId ? state.jobs[activeId] : null;
+    const activeId = convs.get(inbound.key)?.activeJob;
+    const active = activeId ? jobs.get(activeId) : null;
     if (!active || isFinished(active)) return false;
     appendLog({ event: "interject-cancel", job: active.id, key: inbound.key });
     // Mark the job interrupted *before* the worker settles: the cancelled turn emits
@@ -992,7 +935,6 @@ export function createTurn(rt: any) {
   async function deliveredAsSteer(inbound: any) {
     const target = await steerTarget(inbound);
     if (!target) return false;
-    state.seen[inbound.dedupeId] = target.job.id;
     // Same block a turn's own message gets, so the session can tell who said it and where
     // the text ends; the attachment paths already ride inside it, only images take the side channel.
     const payload = expandAttachments({
@@ -1007,7 +949,6 @@ export function createTurn(rt: any) {
       log("warn", "steer", String(error?.message ?? error));
     }
     if (!disposition) {
-      delete state.seen[inbound.dedupeId];
       return false;
     }
     const receipt = await addReceipt(inbound, target.job.key);
@@ -1018,19 +959,17 @@ export function createTurn(rt: any) {
     }
     target.job.updatedAt = isoNow();
     // The row is the record: a restart must still know the words that were interjected.
-    persistJob(target.job);
-    save();
     appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition });
     return true;
   }
 
   async function handle(inbound: any) {
-    const known = state.seen[inbound.dedupeId];
+    const known = seen.get(inbound.dedupeId);
     // A root notice's owner is already in threadSpeak (the adapter writes it when
     // posting). An explicit @ or a bot handoff must not inherit an older round key.
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
     const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
-    const existing = known ? state.jobs[known] : null;
+    const existing = known ? jobs.get(known) : null;
     if (existing && !isFinished(existing)) {
       log("ignore", "duplicate-in-flight", existing.id);
       return "accepted";
@@ -1048,43 +987,32 @@ export function createTurn(rt: any) {
     // Guard before the probe: acceptJob and guardBacklog are synchronous, so no other
     // handler can run drainInbox and start this job before the backlog decision.
     if (guardBacklog(job)) {
-      state.inbox = state.inbox.filter((id: string) => id !== job.id);
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
-      persistJob(job);
-      delete state.seen[inbound.dedupeId];
-      save();
+      seen.delete(inbound.dedupeId);
       return "backlog";
     }
     const live = mapGet(workers, inbound.key);
     const probed = live && !live.exited() ? await probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       job.waitFor = "settled";
-      persistJob(job);
     }
     rt.startProgress(job);
     drainInbox();
     return "accepted";
   }
 
-  function acceptJob(inbound: any, { notice = null }: any = {}) {
-    const job = createJob(state, inbound, isoNow);
-    state.jobs[job.id] = job;
-    state.inbox.push(job.id);
-    state.seen[inbound.dedupeId] = job.id;
-    const entry = state.convs[job.key] ?? { session: job.session, rootText: job.inbound.rootText, lastMsgTs: null, messageId: null, activeJob: null };
-    if (!entry.activeJob) entry.activeJob = null;
-    entry.lastMsgTs = job.createdAt;
-    if (!entry.rootText) entry.rootText = job.inbound.rootText;
-    if (notice) entry.noticeId = notice.id;
-    state.convs[job.key] = entry;
-    if (db) {
-      const held = rememberConversation(db, job, { origin: notice ? "notice" : "user" });
-      if (held) saveJob(db, job, { conversationId: held.conversationId });
+  function acceptJob(inbound: any, { notice = null }: any = {}, overrides: Record<string, any> = {}) {
+    const created = jobs.build(inbound, isoNow, overrides) as any;
+    const job = jobs.add(created);
+    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText });
+    if (entry) {
+      entry.lastMsgTs = job.createdAt;
+      if (!entry.rootText) entry.rootText = job.inbound.rootText;
+      if (notice) entry.noticeId = notice.id;
     }
     rt.pruneSeen();
-    save();
     appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });
     return job;
   }

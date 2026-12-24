@@ -5,13 +5,13 @@ import { isoAt } from "../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "./consts.ts";
 
 export function createRestart(rt: any) {
-  const { state, save, flush, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = rt;
+  const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = rt;
 
   function busyCounts() {
     let running = 0;
     let queued = 0;
     let fresh = 0;
-    for (const job of Object.values(state.jobs ?? {}) as any[]) {
+    for (const job of jobs.list()) {
       if (!job) continue;
       if (job.status === "running") running += 1;
       else if (job.status === "queued") queued += 1;
@@ -26,7 +26,7 @@ export function createRestart(rt: any) {
   function finishedSince(requestedAt: any) {
     const since = Date.parse(requestedAt ?? "");
     if (!Number.isFinite(since)) return 0;
-    return (Object.values(state.jobs ?? {}) as any[]).filter((job: any) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
+    return jobs.list().filter((job: any) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
   }
 
   async function noticeRestart(code: any, event: any, fields: any = {}) {
@@ -43,13 +43,13 @@ export function createRestart(rt: any) {
   // knows when its own rounds are done, and the new instance closes the loop.
   // One slot, seq always grows: a newer request replaces the older one outright.
   function requestRestart({ waitMs = restartOpts.waitMs, reason = "", by = "" }: any = {}) {
-    const previous = state.restart ?? null;
+    const previous = restartRepo.get();
     const seq = Number(previous?.seq ?? 0) + 1;
     const at = now();
     const asked = Number(waitMs);
     const wait = Number.isFinite(asked) && asked > 0 ? asked : 0;
     const deadlineAt = wait > 0 ? isoAt(at + wait) : null;
-    state.restart = {
+    restartRepo.set({
       seq,
       status: "pending",
       requestedAt: isoAt(at),
@@ -62,8 +62,7 @@ export function createRestart(rt: any) {
       waitedMs: 0,
       finishedJobs: 0,
       error: null,
-    };
-    save();
+    });
     const busy = busyCounts();
     const replaced = previous?.seq ?? null;
     appendLog({ event: "restart-request", request: seq, replaced, waitMs: wait, active: busy.active, queued: busy.queued, deadlineAt });
@@ -71,26 +70,24 @@ export function createRestart(rt: any) {
   }
 
   function cancelRestart({ by = "" }: any = {}) {
-    const req = state.restart;
+    const req = restartRepo.get();
     if (!req) return { rejected: "nothing-pending" };
     if (req.status === "stopping") return { rejected: "already-stopping" };
     if (req.status !== "pending") return { rejected: "nothing-pending" };
     req.status = "cancelled";
     req.cancelledAt = isoNow();
     req.cancelledBy = String(by ?? "");
-    save();
     appendLog({ event: "restart-cancel", request: req.seq, by: String(by ?? "") });
     return { request: req.seq, outcome: "cancelled" };
   }
 
   async function checkRestart() {
-    const req = state.restart;
+    const req = restartRepo.get();
     if (!req || req.status !== "pending") return null;
     const at = now();
     if (req.deadlineAt && at >= Date.parse(req.deadlineAt)) {
       req.status = "expired";
       req.waitedMs = at - Date.parse(req.requestedAt);
-      save();
       await noticeRestart("E6001", "restart-expired", {
         request: req.seq,
         waitedMs: req.waitedMs,
@@ -103,10 +100,6 @@ export function createRestart(rt: any) {
     req.startedAt = isoAt(at);
     req.waitedMs = at - Date.parse(req.requestedAt);
     req.finishedJobs = finishedSince(req.requestedAt);
-    save();
-    // The exit is about to take this process down: the request's state has to be on
-    // disk before it is, or the next instance restarts all over again.
-    flush();
     appendLog({ event: "restart-stopping", request: req.seq, waitedMs: req.waitedMs, finished: req.finishedJobs });
     // 75 is the one cross-platform contract: systemd's Restart=always, launchd's
     // KeepAlive and the Windows task's wrapper loop all pull the daemon back up.
@@ -123,14 +116,13 @@ export function createRestart(rt: any) {
   // only fires after a reboot; the slot must close either way, and N1002 is the
   // success receipt for a requested restart).
   async function closeRestartSlot() {
-    const req = state.restart;
+    const req = restartRepo.get();
     if (!req || req.status !== "stopping") return null;
     req.status = "done";
     req.completedAt = isoNow();
     const waitedMs = Number(req.waitedMs ?? 0);
     const finished = Number(req.finishedJobs ?? 0);
     appendLog({ event: "restart-done", request: req.seq, waitedMs, finished });
-    save();
     const at = now();
     const parts = [`request ${req.seq}`, `waited ${Math.round(waitedMs / 1000)}s`, `finished ${finished}`];
     if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);

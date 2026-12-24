@@ -125,7 +125,7 @@ export function createOpencodeServerManager({
 
   /** Sessions relay created or resumed. Child and TUI sessions are never in here. */
   const ownedSessions = new Set<string>();
-  /** sessionId → runtime state; listeners belong to the current facade. */
+  /** sessionId → runtime sessionState; listeners belong to the current facade. */
   const sessions = new Map<string, SessionState>();
   /** `${sessionId}\0${assistantMessageID}` already emitted at least once. */
   const seenMessages = new Set<string>();
@@ -165,10 +165,10 @@ export function createOpencodeServerManager({
     return `ses_${randomUUID().replaceAll("-", "")}`;
   }
 
-  function sessionState(sessionId: string): SessionState {
-    let state = sessions.get(sessionId);
-    if (!state) {
-      state = {
+  function sessionEntry(sessionId: string): SessionState {
+    let sessionState = sessions.get(sessionId);
+    if (!sessionState) {
+      sessionState = {
         sessionId,
         key: null,
         openedGeneration: -1,
@@ -183,14 +183,14 @@ export function createOpencodeServerManager({
         toolNames: new Map<string, any>(),
         lastActivityEmittedAt: 0,
       };
-      sessions.set(sessionId, state);
+      sessions.set(sessionId, sessionState);
     }
-    return state;
+    return sessionState;
   }
 
   function busy() {
-    for (const state of sessions.values()) {
-      if (state.promptBusy || state.executing || state.wake) return true;
+    for (const sessionState of sessions.values()) {
+      if (sessionState.promptBusy || sessionState.executing || sessionState.wake) return true;
     }
     return false;
   }
@@ -214,18 +214,18 @@ export function createOpencodeServerManager({
     idleTimer = null;
   }
 
-  function touch(state: SessionState, { activity = false }: { activity?: boolean } = {}): void {
+  function touch(sessionState: SessionState, { activity = false }: { activity?: boolean } = {}): void {
     armIdle();
     // Text deltas arrive in bursts; one progress frame per couple of seconds is enough.
     if (!activity) return;
     const at = now();
-    if (at - state.lastActivityEmittedAt < ACTIVITY_THROTTLE_MS) return;
-    state.lastActivityEmittedAt = at;
-    emitFor(state, { type: "session_activity" });
+    if (at - sessionState.lastActivityEmittedAt < ACTIVITY_THROTTLE_MS) return;
+    sessionState.lastActivityEmittedAt = at;
+    emitFor(sessionState, { type: "session_activity" });
   }
 
-  function emitFor(state: SessionState, record: any): void {
-    for (const listener of [...state.listeners]) {
+  function emitFor(sessionState: SessionState, record: any): void {
+    for (const listener of [...sessionState.listeners]) {
       try {
         listener(record);
       } catch (error) {
@@ -234,28 +234,28 @@ export function createOpencodeServerManager({
     }
   }
 
-  function remember(state: SessionState, messageId: any): boolean {
+  function remember(sessionState: SessionState, messageId: any): boolean {
     if (!messageId) return true;
-    const key = `${state.sessionId}\u0000${messageId}`;
+    const key = `${sessionState.sessionId}\u0000${messageId}`;
     if (seenMessages.has(key)) return false;
     seenMessages.add(key);
     if (seenMessages.size > SEEN_CAP) seenMessages.delete(seenMessages.values().next().value as string);
     return true;
   }
 
-  function settleWaiters(state: SessionState): void {
-    for (const done of [...state.waiters]) done();
-    state.waiters.clear();
+  function settleWaiters(sessionState: SessionState): void {
+    for (const done of [...sessionState.waiters]) done();
+    sessionState.waiters.clear();
   }
 
-  function beginTurn(state: SessionState, emitStart: boolean): void {
-    if (state.turn?.settled) state.turn = null;
-    if (!state.turn) state.turn = { started: false, settled: false, replayed: false, texts: new Map<string, string>(), messageId: null, seq: 0 };
-    state.executing = true;
-    touch(state);
-    if (!state.turn.started) {
-      state.turn.started = true;
-      if (emitStart) emitFor(state, { type: "turn_start" });
+  function beginTurn(sessionState: SessionState, emitStart: boolean): void {
+    if (sessionState.turn?.settled) sessionState.turn = null;
+    if (!sessionState.turn) sessionState.turn = { started: false, settled: false, replayed: false, texts: new Map<string, string>(), messageId: null, seq: 0 };
+    sessionState.executing = true;
+    touch(sessionState);
+    if (!sessionState.turn.started) {
+      sessionState.turn.started = true;
+      if (emitStart) emitFor(sessionState, { type: "turn_start" });
     }
   }
 
@@ -267,38 +267,38 @@ export function createOpencodeServerManager({
    * replayed block updates in place instead of joining a second copy. The last block's
    * assistantMessageID remains the delivery dedupe key: a replay never emits a second frame.
    */
-  function flushMessages(state: SessionState, turn: TurnState, reason: string): boolean {
+  function flushMessages(sessionState: SessionState, turn: TurnState, reason: string): boolean {
     const text = [...turn.texts.values()].join("\n\n");
     turn.texts.clear();
     if (!text) return true;
-    if (!remember(state, turn.messageId)) return false;
-    emitFor(state, {
+    if (!remember(sessionState, turn.messageId)) return false;
+    emitFor(sessionState, {
       type: "message_end",
       message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
     });
     return true;
   }
 
-  function finishTurn(state: SessionState, reason: string): void {
-    const turn = state.turn;
-    state.turn = null;
-    state.executing = false;
-    state.promptBusy = false;
-    state.aborting = false;
+  function finishTurn(sessionState: SessionState, reason: string): void {
+    const turn = sessionState.turn;
+    sessionState.turn = null;
+    sessionState.executing = false;
+    sessionState.promptBusy = false;
+    sessionState.aborting = false;
     if (!turn || turn.settled) {
-      settleWaiters(state);
+      settleWaiters(sessionState);
       armIdle();
       return;
     }
     turn.settled = true;
-    if (turn.replayed || !flushMessages(state, turn, reason)) {
+    if (turn.replayed || !flushMessages(sessionState, turn, reason)) {
       // A replay of an already-emitted message must not settle a newer turn either.
-      settleWaiters(state);
+      settleWaiters(sessionState);
       armIdle();
       return;
     }
-    emitFor(state, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
-    settleWaiters(state);
+    emitFor(sessionState, { type: "agent_settled", stopReason: reason, ...(reason === "aborted" ? { aborted: true } : {}) });
+    settleWaiters(sessionState);
     armIdle();
   }
 
@@ -308,80 +308,80 @@ export function createOpencodeServerManager({
     if (!data || typeof data !== "object") return;
     const sessionId = data.sessionID ?? data.session?.id ?? null;
     if (!sessionId || !ownedSessions.has(sessionId)) return;
-    const state = sessions.get(sessionId);
-    if (!state) return;
+    const sessionState = sessions.get(sessionId);
+    if (!sessionState) return;
 
     if (type === "session.execution.started") {
-      state.turn = null;
-      state.toolNames.clear();
-      beginTurn(state, true);
+      sessionState.turn = null;
+      sessionState.toolNames.clear();
+      beginTurn(sessionState, true);
       return;
     }
     if (type === "session.text.ended") {
-      beginTurn(state, false);
+      beginTurn(sessionState, false);
       const text = typeof data.text === "string" ? data.text : "";
       if (text.trim()) {
         const messageId = data.assistantMessageID ? String(data.assistantMessageID) : null;
-        const key = messageId ? `${messageId}\u0000${data.ordinal ?? ""}` : `anon\u0000${(state.turn!.seq += 1)}`;
-        state.turn!.texts.set(key, text);
-        if (messageId) state.turn!.messageId = messageId;
+        const key = messageId ? `${messageId}\u0000${data.ordinal ?? ""}` : `anon\u0000${(sessionState.turn!.seq += 1)}`;
+        sessionState.turn!.texts.set(key, text);
+        if (messageId) sessionState.turn!.messageId = messageId;
       }
-      touch(state, { activity: true });
+      touch(sessionState, { activity: true });
       return;
     }
     if (type === "session.step.ended") {
-      const turn = state.turn;
-      if (turn && !turn.settled && !flushMessages(state, turn, stepStopReason(data.finish))) turn.replayed = true;
-      touch(state, { activity: true });
+      const turn = sessionState.turn;
+      if (turn && !turn.settled && !flushMessages(sessionState, turn, stepStopReason(data.finish))) turn.replayed = true;
+      touch(sessionState, { activity: true });
       return;
     }
     if (type === "session.execution.succeeded") {
-      finishTurn(state, "stop");
+      finishTurn(sessionState, "stop");
       return;
     }
     if (type === "session.execution.failed") {
-      finishTurn(state, "error");
+      finishTurn(sessionState, "error");
       return;
     }
     if (type === "session.execution.interrupted") {
-      finishTurn(state, "aborted");
+      finishTurn(sessionState, "aborted");
       return;
     }
     if (type === "session.idle") {
       // An interrupt without an explicit interrupted frame must not deliver half a turn.
-      finishTurn(state, state.aborting ? "aborted" : "stop");
+      finishTurn(sessionState, sessionState.aborting ? "aborted" : "stop");
       return;
     }
     if (type === "session.tool.input.started") {
       // The call's name lives here; `session.tool.called` carries the input but not the name.
-      if (data.id) state.toolNames.set(String(data.id), data.name ?? null);
-      touch(state, { activity: true });
+      if (data.id) sessionState.toolNames.set(String(data.id), data.name ?? null);
+      touch(sessionState, { activity: true });
       return;
     }
     if (type === "session.tool.called") {
-      touch(state, { activity: true });
+      touch(sessionState, { activity: true });
       const toolCallId = data.id ?? null;
-      emitFor(state, {
+      emitFor(sessionState, {
         type: "tool_execution_start",
-        toolName: data.name ?? (toolCallId ? state.toolNames.get(String(toolCallId)) : null) ?? null,
+        toolName: data.name ?? (toolCallId ? sessionState.toolNames.get(String(toolCallId)) : null) ?? null,
         toolCallId,
         args: data.input,
       });
       return;
     }
     if (type === "session.tool.success" || type === "session.tool.failed") {
-      touch(state, { activity: true });
+      touch(sessionState, { activity: true });
       const toolCallId = data.id ?? null;
-      emitFor(state, {
+      emitFor(sessionState, {
         type: "tool_execution_end",
-        toolName: data.name ?? (toolCallId ? state.toolNames.get(String(toolCallId)) : null) ?? null,
+        toolName: data.name ?? (toolCallId ? sessionState.toolNames.get(String(toolCallId)) : null) ?? null,
         toolCallId,
         isError: type === "session.tool.failed",
       });
-      if (toolCallId) state.toolNames.delete(String(toolCallId));
+      if (toolCallId) sessionState.toolNames.delete(String(toolCallId));
       return;
     }
-    if (ACTIVITY_TYPES.has(type)) touch(state, { activity: true });
+    if (ACTIVITY_TYPES.has(type)) touch(sessionState, { activity: true });
   }
 
   function handleSseBlock(block: string): void {
@@ -490,12 +490,12 @@ export function createOpencodeServerManager({
     if (exited) return;
     exited = record;
     clearIdle();
-    for (const state of sessions.values()) {
-      state.promptBusy = false;
-      state.executing = false;
-      state.turn = null;
-      settleWaiters(state);
-      for (const listener of [...state.exitListeners]) {
+    for (const sessionState of sessions.values()) {
+      sessionState.promptBusy = false;
+      sessionState.executing = false;
+      sessionState.turn = null;
+      settleWaiters(sessionState);
+      for (const listener of [...sessionState.exitListeners]) {
         try {
           listener(exited);
         } catch (error) {
@@ -665,23 +665,23 @@ export function createOpencodeServerManager({
       });
       const id = created?.data?.id ?? null;
       if (!id) throw new Error("opencode-server create returned no session id");
-      const state = sessionState(id);
-      if (key) state.key = key;
-      state.openedGeneration = generation;
+      const sessionState = sessionEntry(id);
+      if (key) sessionState.key = key;
+      sessionState.openedGeneration = generation;
       ownedSessions.add(id);
       log("info", "opencode-session", `key=${key ?? "-"} session=${id} resumed=false`);
       return { sessionId: id, managerId: id };
     }
-    const state = sessionState(sessionId);
-    if (key) state.key = key;
-    if (state.openedGeneration !== generation) {
+    const sessionState = sessionEntry(sessionId);
+    if (key) sessionState.key = key;
+    if (sessionState.openedGeneration !== generation) {
       const created = await request("POST", "/api/session", {
         id: sessionId,
         ...(title ? { title } : {}),
       });
       const createdId = created?.data?.id ?? sessionId;
       if (createdId !== sessionId) throw new Error(`opencode-server session id mismatch ${createdId}`);
-      state.openedGeneration = generation;
+      sessionState.openedGeneration = generation;
       ownedSessions.add(sessionId);
       log("info", "opencode-session", `key=${key ?? "-"} session=${sessionId} resumed=${Boolean(resumeSessionId)}`);
     }
@@ -692,7 +692,7 @@ export function createOpencodeServerManager({
     /** Resolved after open(); null means "ask the server for a new id". */
     let resolvedId = sessionId;
     if (resolvedId) {
-      const held = sessionState(resolvedId);
+      const held = sessionEntry(resolvedId);
       if (key) held.key = key;
     }
     /** Server generation this facade was opened against; a restart makes an old facade exited. */
@@ -704,10 +704,10 @@ export function createOpencodeServerManager({
       if (!opening) {
         opening = open({ sessionId: resolvedId, resumeSessionId, key, title: title ?? key }).then((result) => {
           resolvedId = result.sessionId;
-          const state = sessionState(resolvedId);
-          if (key) state.key = key;
-          for (const listener of earlyListeners) state.listeners.add(listener);
-          for (const listener of earlyExitListeners) state.exitListeners.add(listener);
+          const sessionState = sessionEntry(resolvedId);
+          if (key) sessionState.key = key;
+          for (const listener of earlyListeners) sessionState.listeners.add(listener);
+          for (const listener of earlyExitListeners) sessionState.exitListeners.add(listener);
           earlyListeners.clear();
           earlyExitListeners.clear();
           openedGeneration = generation;
@@ -718,7 +718,7 @@ export function createOpencodeServerManager({
     };
     const live = () => {
       if (!resolvedId) throw new Error("opencode session not opened");
-      return sessionState(resolvedId);
+      return sessionEntry(resolvedId);
     };
 
     return {
@@ -748,59 +748,59 @@ export function createOpencodeServerManager({
       },
       onEvent: (listener: (record: any) => void) => {
         if (resolvedId && openedGeneration >= 0) {
-          const state = live();
-          state.listeners.add(listener);
-          return () => state.listeners.delete(listener);
+          const sessionState = live();
+          sessionState.listeners.add(listener);
+          return () => sessionState.listeners.delete(listener);
         }
         earlyListeners.add(listener);
         return () => earlyListeners.delete(listener);
       },
       onExit: (listener: (exited: any) => void) => {
         if (resolvedId && openedGeneration >= 0) {
-          const state = live();
-          state.exitListeners.add(listener);
-          return () => state.exitListeners.delete(listener);
+          const sessionState = live();
+          sessionState.exitListeners.add(listener);
+          return () => sessionState.exitListeners.delete(listener);
         }
         earlyExitListeners.add(listener);
         return () => earlyExitListeners.delete(listener);
       },
       state: async () => {
         await readyFor();
-        const state = live();
+        const sessionState = live();
         return {
           sessionId: resolvedId,
-          isStreaming: Boolean(state.promptBusy || state.executing),
+          isStreaming: Boolean(sessionState.promptBusy || sessionState.executing),
           messageCount: 0,
           pendingMessageCount: 0,
         };
       },
       prompt: async ({ text, images }: { text: string; images?: any[] }) => {
         await readyFor();
-        const state = live();
-        state.promptBusy = true;
-        state.aborting = false;
-        state.turn = null;
-        touch(state);
-        emitFor(state, { type: "turn_waiting" });
+        const sessionState = live();
+        sessionState.promptBusy = true;
+        sessionState.aborting = false;
+        sessionState.turn = null;
+        touch(sessionState);
+        emitFor(sessionState, { type: "turn_waiting" });
         const body: Record<string, any> = { text: String(text ?? "") };
         const files = filesOf(images);
         if (files.length) body.files = files;
         try {
           await request("POST", `/api/session/${resolvedId}/prompt`, body);
         } catch (error) {
-          state.promptBusy = false;
-          state.executing = false;
+          sessionState.promptBusy = false;
+          sessionState.executing = false;
           throw error;
         }
         return "started";
       },
       steer: async ({ text, images }: { text: string; images?: any[] }) => {
         await readyFor();
-        const state = live();
+        const sessionState = live();
         const body: Record<string, any> = { text: String(text ?? "") };
         const files = filesOf(images);
         if (files.length) body.files = files;
-        if (!state.promptBusy && !state.executing) {
+        if (!sessionState.promptBusy && !sessionState.executing) {
           await request("POST", `/api/session/${resolvedId}/prompt`, body);
           return "started";
         }
@@ -818,27 +818,27 @@ export function createOpencodeServerManager({
         } catch {
           return { ok: true };
         }
-        const state = live();
-        state.aborting = true;
+        const sessionState = live();
+        sessionState.aborting = true;
         try {
           await request("POST", `/api/session/${resolvedId}/interrupt`, undefined, { timeoutMs: 15_000 });
         } catch (error) {
           log("warn", "opencode-abort", String(error instanceof Error ? error.message : error));
         }
         const settled = await waitSettled(ABORT_SETTLE_MS);
-        if (!settled) finishTurn(state, "aborted");
+        if (!settled) finishTurn(sessionState, "aborted");
         return { ok: true };
       },
       waitSettled,
       hasOtherRunning: () => {
-        const state = resolvedId ? sessions.get(resolvedId) : null;
-        return [...sessions.values()].some((other) => other !== state && (other.promptBusy || other.executing || other.wake));
+        const sessionState = resolvedId ? sessions.get(resolvedId) : null;
+        return [...sessions.values()].some((other) => other !== sessionState && (other.promptBusy || other.executing || other.wake));
       },
       setWakeBusy: (busyValue: any) => {
         if (!resolvedId) return;
-        const state = live();
-        state.wake = Boolean(busyValue);
-        if (state.wake) touch(state);
+        const sessionState = live();
+        sessionState.wake = Boolean(busyValue);
+        if (sessionState.wake) touch(sessionState);
         else armIdle();
       },
       close: async () => {
@@ -848,13 +848,13 @@ export function createOpencodeServerManager({
           armIdle();
           return;
         }
-        const state = live();
-        state.listeners.clear();
-        state.exitListeners.clear();
-        state.wake = false;
+        const sessionState = live();
+        sessionState.listeners.clear();
+        sessionState.exitListeners.clear();
+        sessionState.wake = false;
         // Nothing is running (core closes idle workers): drop the runtime slot. The next
         // message reopens the same session id, and the server still owns its history.
-        if (!state.promptBusy && !state.executing) {
+        if (!sessionState.promptBusy && !sessionState.executing) {
           sessions.delete(resolvedId);
           ownedSessions.delete(resolvedId);
         }
@@ -886,7 +886,7 @@ export function createOpencodeServerManager({
 
 /**
  * Worker factory entry used by core for the `opencode` kind.
- * Returns a facade over one session; `state()`/`prompt()` start the shared server lazily.
+ * Returns a facade over one session; `sessionEntry()`/`prompt()` start the shared server lazily.
  */
 export function createOpencodeServerWorker({
   bin = "opencode",

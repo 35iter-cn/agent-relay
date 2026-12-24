@@ -17,25 +17,23 @@ export function isFinished(job: Pick<Job, "status"> | null | undefined): boolean
   return Boolean(job) && FINISHED_STATUSES.has(job!.status);
 }
 
-export interface JobSeqState {
-  jobs?: Record<string, unknown>;
-  meta?: { jobSeq?: number };
-}
-
-function highestJobSeq(state: JobSeqState): number {
-  const existing = Object.keys(state.jobs ?? {})
-    .map((id) => Number(String(id).replace(/^job-/, "")))
-    .filter((value) => Number.isFinite(value));
-  return Math.max(Number(state.meta?.jobSeq ?? 0), 0, ...existing);
-}
-
-export function createJob(state: JobSeqState, inbound: JobInboundInput & { key: string }, nowIso: () => string = () => new Date().toISOString()): Job {
-  state.meta = state.meta ?? {};
-  const seq = highestJobSeq(state) + 1;
-  state.meta.jobSeq = seq;
+export function createJob(idOrSeq: any, inbound: JobInboundInput & { key: string }, nowIso: () => string = () => new Date().toISOString()): Job {
+  let id: string;
+  if (typeof idOrSeq === "string") {
+    id = idOrSeq;
+  } else {
+    const store = idOrSeq ?? {};
+    const existing = Object.keys(store.jobs ?? {})
+      .map((key) => Number(String(key).replace(/^job-/, "")))
+      .filter((value) => Number.isFinite(value));
+    const seq = Math.max(Number(store.meta?.jobSeq ?? 0), 0, ...existing) + 1;
+    store.meta = store.meta ?? {};
+    store.meta.jobSeq = seq;
+    id = `job-${seq}`;
+  }
   const at = nowIso();
   return {
-    id: `job-${seq}`,
+    id,
     key: inbound.key,
     session: inbound.session ?? null,
     noticeId: inbound.noticeId ?? null,
