@@ -1195,6 +1195,14 @@ test("TC-ST1 status reads the pid lock as process identity, and says what keeps 
   assert.equal(out, `running (pid ${process.pid})\nservice: none installed\n`);
 });
 
+test("TC-ST5 status does not mistake a recycled pid for the daemon", { skip: process.platform !== "linux" }, async () => {
+  const config = makeConfig();
+  writeFileSync(join(config.configDir, "serve-slack.pid"), `${process.pid} 1\n`);
+  const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });
+  assert.equal(code, 1);
+  assert.equal(out, "not running\nservice: none installed\n");
+});
+
 test("TC-ST2 status when nothing runs answers not running, exit 1", async () => {
   const config = makeConfig();
   const { code, out } = await runLifecycle(statusCommand, config, { service: noneService() });

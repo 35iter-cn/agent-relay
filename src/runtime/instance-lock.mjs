@@ -2,6 +2,7 @@ import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "no
 import { join } from "node:path";
 
 import { PLATFORM } from "../config.mjs";
+import { readProcStartTicks } from "../jobs/lease.mjs";
 import { ensurePrivateDir } from "../shared/fs.mjs";
 
 export function lockFileFor(dir) {
@@ -18,31 +19,50 @@ export function isProcessAlive(pid, probe = (target) => process.kill(target, 0))
   }
 }
 
-export function acquireInstanceLock({ dir, pid = process.pid, alive = isProcessAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync } = {}) {
+export function parseLock(text) {
+  const [pidPart, ticksPart] = String(text ?? "").trim().split(/\s+/);
+  const pid = Number(pidPart);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  return { pid, startTicks: ticksPart || null };
+}
+
+export function isLockHolderAlive(holder, { probe = (target) => process.kill(target, 0), readStartTicks = readProcStartTicks } = {}) {
+  if (!holder?.pid || !isProcessAlive(holder.pid, probe)) return false;
+  if (holder.startTicks == null) return true;
+  const ticks = readStartTicks(holder.pid);
+  if (ticks == null) return isProcessAlive(holder.pid, probe);
+  return String(ticks) === String(holder.startTicks);
+}
+
+export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHolderAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync, readStartTicks = readProcStartTicks } = {}) {
   ensurePrivateDir(dir);
   const file = lockFileFor(dir);
+  const own = { pid, startTicks: readStartTicks(pid) };
+  const text = own.startTicks == null ? `${pid}\n` : `${pid} ${own.startTicks}\n`;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const fd = open(file, "wx", 0o600);
-      write(fd, `${pid}\n`);
+      write(fd, text);
       close(fd);
       return { file, pid, release: () => { try { remove(file); } catch {} } };
     } catch (error) {
       if (error?.code !== "EEXIST") throw error;
-      const holder = Number(String(read(file, "utf8")).trim());
-      if (holder === pid) return { file, pid, release: () => { try { remove(file); } catch {} } };
-      if (alive(holder)) return null;
+      const holder = parseLock(read(file, "utf8"));
+      if (holder && holder.pid === pid) {
+        if (holder.startTicks !== own.startTicks) writeFileSync(file, text);
+        return { file, pid, release: () => { try { remove(file); } catch {} } };
+      }
+      if (holder && alive(holder)) return null;
       try { remove(file); } catch {}
     }
   }
   return null;
 }
 
-/** The pid the lock names, or null when there is no lock to read. */
+/** The pid and start time the lock names, or null when there is no lock to read. */
 export function readLock(dir) {
   try {
-    const pid = Number(readFileSync(lockFileFor(dir), "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
+    return parseLock(readFileSync(lockFileFor(dir), "utf8"));
   } catch {
     return null;
   }
@@ -51,22 +71,22 @@ export function readLock(dir) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The first live pid the lock names within the timeout, or null. */
-export async function waitForLock(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isProcessAlive } = {}) {
+export async function waitForLock(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const pid = read(dir);
-    if (pid && alive(pid)) return pid;
+    const holder = read(dir);
+    if (holder && alive(holder)) return holder.pid;
     if (Date.now() >= deadline) return null;
     await wait(pollMs);
   }
 }
 
 /** True once the lock names nobody, within the timeout. */
-export async function waitLockGone(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isProcessAlive } = {}) {
+export async function waitLockGone(dir, timeoutMs, { sleep: wait = sleep, pollMs = 250, read = readLock, alive = isLockHolderAlive } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const pid = read(dir);
-    if (!pid || !alive(pid)) return true;
+    const holder = read(dir);
+    if (!holder || !alive(holder)) return true;
     if (Date.now() >= deadline) return false;
     await wait(pollMs);
   }

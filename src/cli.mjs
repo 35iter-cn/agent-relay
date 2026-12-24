@@ -8,7 +8,7 @@ import { createConfig, MIGRATE_STATE_COMMAND, PLATFORM } from "./config.mjs";
 import { ensurePrivateDir } from "./shared/fs.mjs";
 import { createLog } from "./shared/log.mjs";
 import { createCore } from "./runtime/core.mjs";
-import { acquireInstanceLock, isProcessAlive, readLock, waitLockGone, waitForLock } from "./runtime/instance-lock.mjs";
+import { acquireInstanceLock, isLockHolderAlive, readLock, waitLockGone, waitForLock } from "./runtime/instance-lock.mjs";
 import { createPlatform } from "./platforms/slack.mjs";
 import { durationMs } from "./shared/duration.mjs";
 import { RESTART_WAIT_MS } from "./shared/limits.mjs";
@@ -506,7 +506,7 @@ function serviceLine(status) {
 export async function upCommand(config, deps = {}) {
   const spawn = deps.spawn ?? spawnProcess;
   const read = deps.readLock ?? readLock;
-  const alive = deps.alive ?? isProcessAlive;
+  const alive = deps.alive ?? isLockHolderAlive;
   const waitFor = deps.waitForLock ?? waitForLock;
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
@@ -514,7 +514,7 @@ export async function upCommand(config, deps = {}) {
     const status = await svc.status();
     const legacy = Array.isArray(status.legacy) ? status.legacy : [];
     const tail = legacy.length ? `\nlegacy unit still enabled: ${legacy.join(", ")} — the running daemon may not be this package` : "";
-    process.stdout.write(`already running (pid ${holder})${tail}\n`);
+    process.stdout.write(`already running (pid ${holder.pid})${tail}\n`);
     process.exitCode = 0;
     return;
   }
@@ -549,7 +549,7 @@ export async function upCommand(config, deps = {}) {
 export async function downCommand(config, deps = {}) {
   const dispatch = deps.sendCommand ?? sendCommand;
   const read = deps.readLock ?? readLock;
-  const alive = deps.alive ?? isProcessAlive;
+  const alive = deps.alive ?? isLockHolderAlive;
   const gone = deps.waitLockGone ?? waitLockGone;
   const kill = deps.kill ?? ((pid) => process.kill(pid, "SIGTERM"));
   const svc = deps.service ?? serviceFor(config);
@@ -572,19 +572,19 @@ export async function downCommand(config, deps = {}) {
   }
   const waitOpts = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
   if (await gone(config.configDir, deps.waitMs ?? DOWN_WAIT_MS, waitOpts)) {
-    process.stdout.write(`stopped (pid ${holder})\n`);
+    process.stdout.write(`stopped (pid ${holder.pid})\n`);
     process.exitCode = 0;
     return;
   }
   try {
-    kill(holder);
+    kill(holder.pid);
   } catch {}
   if (await gone(config.configDir, deps.killWaitMs ?? KILL_WAIT_MS, waitOpts)) {
-    process.stdout.write(`stopped (pid ${holder})\n`);
+    process.stdout.write(`stopped (pid ${holder.pid})\n`);
     process.exitCode = 0;
     return;
   }
-  process.stdout.write(`still running (pid ${holder})\n`);
+  process.stdout.write(`still running (pid ${holder.pid})\n`);
   process.exitCode = 1;
 }
 
@@ -594,12 +594,12 @@ export async function downCommand(config, deps = {}) {
  */
 export async function statusCommand(config, deps = {}) {
   const read = deps.readLock ?? readLock;
-  const alive = deps.alive ?? isProcessAlive;
+  const alive = deps.alive ?? isLockHolderAlive;
   const svc = deps.service ?? serviceFor(config);
   const holder = read(config.configDir);
   const running = Boolean(holder && alive(holder));
   const status = await svc.status();
-  process.stdout.write(`${running ? `running (pid ${holder})` : "not running"}\n${serviceLine(status)}\n`);
+  process.stdout.write(`${running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
   process.exitCode = running ? 0 : 1;
 }
 
