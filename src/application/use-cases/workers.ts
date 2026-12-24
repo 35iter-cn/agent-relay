@@ -8,45 +8,10 @@ import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import { createJob, isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
-export interface WorkersDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: JobCallback;
-  children: WorkerRegistry;
-  config: RelayConfig;
-  convs: ConversationStore;
-  db: unknown;
-  deps: Record<string, any>;
-  drainInbox: () => void;
-  idleTimers: RuntimeMap;
-  instanceId: string;
-  isAnswerSegment: RuntimeCallback;
-  isoNow: () => string;
-  jobs: JobStore;
-  keyIsBusy: KeyBusy;
-  lastDeliveredText: RuntimeMap;
-  log: Log;
-  mapDelete: MapOps["mapDelete"];
-  mapGet: MapOps["mapGet"];
-  mapSet: MapOps["mapSet"];
-  now: () => number;
-  poolByKey: PoolRegistry;
-  poolOpts: Record<string, unknown>;
-  pools: PoolRegistry;
-  probe: RuntimeCallback;
-  releaseWaiter: RuntimeCallback;
-  running: RunningSet;
-  sendAnswerSegment: RuntimeCallback;
-  services: ApplicationServices;
-  sessionDelivery: RuntimeMap;
-  sessionJobHandlers: RuntimeMap;
-  spawn: RuntimeCallback;
-  syntheticBuffers: RuntimeMap;
-  syntheticSettleMs: number;
-  timings: Record<string, number>;
-  workerIdleMs: number;
-  workers: WorkerRegistry;
-}
+export type { WorkersDeps } from "../contracts/workers-deps.ts";
+import type { WorkersDeps } from "../contracts/workers-deps.ts";
+
+
 
 export function createWorkers(input: WorkersDeps) {
   const { drainInbox, isAnswerSegment, keyIsBusy, probe, releaseWaiter, sendAnswerSegment } = input;
