@@ -9,7 +9,7 @@ import { createCore } from "../src/bootstrap/wire.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { listRounds } from "../src/infra/fs/loop-history.ts";
+import { listRounds } from "../src/adapters/persistence/loop-history.ts";
 import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/domain/loops/schedule.ts";
 import { cronNext, parseCron } from "../src/domain/loops/cron.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";

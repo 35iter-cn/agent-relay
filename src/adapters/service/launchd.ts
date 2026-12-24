@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo as osUserInfo } from "node:os";
 import { join } from "node:path";
-import { selfCommand } from "../../infra/process/self.ts";
+import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
 
 export const LABEL = "agent-relay";

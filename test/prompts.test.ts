@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPrompts, noticeIdForPrompt } from "../src/application/prompts/assemble.ts";
-import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
+import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");

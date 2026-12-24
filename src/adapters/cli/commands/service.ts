@@ -1,7 +1,7 @@
 import { spawn as spawnProcess } from "node:child_process";
-import { isLockHolderAlive, readLock, waitLockGone, waitForLock } from "../../../infra/process/instance-lock.ts";
+import { isLockHolderAlive, readLock, waitLockGone, waitForLock } from "../../../adapters/shared/instance-lock.ts";
 import { serviceFor } from "../../service/index.ts";
-import { selfCommand } from "../../../infra/process/self.ts";
+import { selfCommand } from "../../../adapters/shared/self.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";

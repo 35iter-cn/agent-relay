@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureRelayShim, pathWith, relayBinDir } from "../src/infra/process/relay-bin.ts";
+import { ensureRelayShim, pathWith, relayBinDir } from "../src/adapters/workers/relay-bin.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "relay-bin-"));
 const posix = process.platform === "win32" ? "linux" : process.platform;

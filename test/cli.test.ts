@@ -19,7 +19,7 @@ import { COMMANDS } from "../src/adapters/cli/index.ts";
 import { main } from "../src/bootstrap/main.ts";
 import { createProgram, parseCommand, runMain } from "../src/adapters/cli/engine.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
-import { selfCommand } from "../src/infra/process/self.ts";
+import { selfCommand } from "../src/adapters/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { ConfigError } from "../src/application/contracts/config.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";

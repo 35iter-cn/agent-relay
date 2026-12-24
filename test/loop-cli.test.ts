@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/adapters/cli/commands/loops.ts";
-import { appendRound } from "../src/infra/fs/loop-history.ts";
+import { appendRound } from "../src/adapters/persistence/loop-history.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

@@ -14,12 +14,12 @@ import {
   validateSchedule,
   validateSlug,
 } from "../src/domain/loops/model.ts";
-import { canonicalPromptPath, loopDir } from "../src/infra/fs/prompt-files.ts";
+import { canonicalPromptPath, loopDir } from "../src/adapters/persistence/prompt-files.ts";
 import { createLoop } from "../src/application/use-cases/loop-create.ts";
-import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validateLoopPrompt, validatePromptFile } from "../src/infra/fs/prompt-files.ts";
+import { MAX_PROMPT_FILE_BYTES, resolveLoopPrompt, validateLoopPrompt, validatePromptFile } from "../src/adapters/persistence/prompt-files.ts";
 import { loopDueAt, loopLateMs, roundSkipReason, roundsInLastHour } from "../src/domain/loops/schedule.ts";
 import { roundKeyFor, roundTitle, truncateOutput } from "../src/domain/loops/round.ts";
-import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/infra/fs/loop-history.ts";
+import { appendRound, findRound, listRounds, loopHistoryFile, pruneHistory, readRoundLines } from "../src/adapters/persistence/loop-history.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 
 configureTimeZone("Asia/Shanghai");

@@ -7,7 +7,7 @@ import { appendDailyJsonl } from "../src/infra/logging/log.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { ensurePrivateDir } from "../src/infra/fs/fs.ts";
 import { createPrompts } from "../src/application/prompts/assemble.ts";
-import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
+import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const SCAN = [join(ROOT, "src"), join(ROOT, "test"), join(ROOT, "scripts"), join(ROOT, "examples")];

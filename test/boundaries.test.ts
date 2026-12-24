@@ -11,7 +11,7 @@ const layers = ["domain", "application", "adapters", "infra", "bootstrap", "cli"
 const forbidden: Record<string, string[]> = {
   domain: ["application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
   application: ["adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
-  adapters: ["bootstrap", "cli", "ports", "kernel"],
+  adapters: ["infra", "bootstrap", "cli", "ports", "kernel"],
   infra: ["adapters", "bootstrap", "cli", "ports", "kernel"],
   bootstrap: [],
 };
