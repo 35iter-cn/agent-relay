@@ -1,5 +1,5 @@
 import { chunkText } from "../../domain/shared/chunk.ts";
-import { groupChannel } from "../../infra/config/config.ts";
+import { groupChannel } from "../../application/contracts/config.ts";
 import { CHUNK_LIMIT, sendMarkdown } from "./api.ts";
 
 const ALERT_COOLDOWN_MS = 30 * 60_000;

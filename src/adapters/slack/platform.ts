@@ -1,12 +1,11 @@
 #!/usr/bin/env bun
-import { groupChannel } from "../../infra/config/config.ts";
 import { pruneUploads } from "./uploads.ts";
 import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./membership.ts";
 import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from "./route.ts";
 import { createIdentityResolver } from "./identity.ts";
 import { replyText } from "../../domain/replies.ts";
-import { ConfigError } from "../../application/contracts/config.ts";
+import { ConfigError, groupChannel } from "../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
 import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./api.ts";
 import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./socket.ts";
