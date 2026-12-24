@@ -1,9 +1,9 @@
-import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PLATFORM } from "../../application/contracts/config.ts";
 import { readProcStartTicks } from "./proc.ts";
-import { ensurePrivateDir } from "../fs/fs.ts";
+
 
 export function lockFileFor(dir: any) {
   return join(dir, `serve-${PLATFORM}.pid`);
@@ -35,7 +35,7 @@ export function isLockHolderAlive(holder: any, { probe = (target: any) => proces
 }
 
 export function acquireInstanceLock({ dir, pid = process.pid, alive = isLockHolderAlive, read = readFileSync, remove = unlinkSync, open = openSync, write = writeFileSync, close = closeSync, readStartTicks = readProcStartTicks }: any = {}) {
-  ensurePrivateDir(dir);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = lockFileFor(dir);
   const own = { pid, startTicks: readStartTicks(pid) };
   const text = own.startTicks == null ? `${pid}\n` : `${pid} ${own.startTicks}\n`;

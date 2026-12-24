@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCore } from "../src/bootstrap/wire.ts";
 import { createPrompts } from "../src/application/prompts/assemble.ts";
-import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
+import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 import { pruneStateDb } from "../src/infra/sqlite/prune.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 import { createJob } from "../src/domain/jobs/model.ts";

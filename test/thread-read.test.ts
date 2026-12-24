@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceCursors, mergeMessages, newestTs, selectWindow } from "../src/domain/threads/model.ts";
-import { threadStoreFile } from "../src/infra/fs/thread-store.ts";
+import { threadStoreFile } from "../src/adapters/persistence/thread-store.ts";
 import { fetchThreadReplies } from "../src/adapters/slack/thread-reader.ts";
 import { handleThreadCommand, readThread } from "../src/adapters/cli/commands/threads.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";

@@ -2,7 +2,7 @@ import { watch } from "node:fs";
 import { PLATFORM } from "../application/contracts/config.ts";
 import { ensurePrivateDir } from "../infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
-import { acquireInstanceLock } from "../infra/process/instance-lock.ts";
+import { acquireInstanceLock } from "../adapters/shared/instance-lock.ts";
 import { createPlatform } from "../adapters/slack/platform.ts";
 import { createPoolFactory, createWorkerFactory } from "../adapters/workers/factory.ts";
 import { openStateDb } from "../infra/sqlite/db.ts";

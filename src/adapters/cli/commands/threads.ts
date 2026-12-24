@@ -2,7 +2,7 @@ import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { ioOf, refuse } from "../io.ts";
 import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "../../../domain/threads/model.ts";
-import { readThreadStore, threadStoreFile, writeThreadStore } from "../../../infra/fs/thread-store.ts";
+import { readThreadStore, threadStoreFile, writeThreadStore } from "../../../adapters/persistence/thread-store.ts";
 import { fetchConversationMembers, fetchThreadReplies } from "../../slack/thread-reader.ts";
 import { createIdentityResolver } from "../../slack/identity.ts";
 

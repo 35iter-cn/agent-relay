@@ -2,7 +2,6 @@ import { withHead } from "../../../domain/notices/title.ts";
 import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "../../slack/notice-target.ts";
 import { messageText } from "../../../domain/replies.ts";
 import { createPlatform } from "../../slack/platform.ts";
-import { createLog } from "../../../infra/logging/log.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
@@ -50,7 +49,7 @@ export function unknownNoticeFlag(flags: any, allowed: any = NOTICE_EMIT_FLAGS) 
   return Object.keys(flags ?? {}).find((name: any) => !allowed.has(name)) ?? null;
 }
 
-export async function emitNotice(config: any, text: any, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = createLog(), adapter = null, dispatch = sendCommand }: any = {}) {
+export async function emitNotice(config: any, text: any, { title = "", group = "", channel = null, thread = null, code = "N9000", at = Date.now(), log = () => {}, adapter = null, dispatch = sendCommand }: any = {}) {
   const head = messageText(code, at, title ? { title } : {});
   const sentAt = new Date(at).toISOString();
   const sent = await dispatch(config, { op: "emit", head, text, group, channel, thread, at: sentAt }).catch((error: any) => {

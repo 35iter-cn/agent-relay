@@ -9,7 +9,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { handleLoopCommand } = await import("../../src/adapters/cli/commands/loops.ts");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
-const { listRounds } = await import("../../src/infra/fs/loop-history.ts");
+const { listRounds } = await import("../../src/adapters/persistence/loop-history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 

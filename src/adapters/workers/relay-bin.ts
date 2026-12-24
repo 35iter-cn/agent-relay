@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { selfCommand } from "./self.ts";
+import { selfCommand } from "../shared/self.ts";
 
 /**
  * The daemon must hand its workers its own CLI, not whatever `agent-relay` PATH happens

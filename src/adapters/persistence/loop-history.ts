@@ -1,6 +1,6 @@
-import { appendFileSync, existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePrivateDir } from "./fs.ts";
+
 
 export const MAX_ROUNDS_KEPT = 50;
 export const HISTORY_RETENTION_MS = 90 * 86_400_000;
@@ -16,7 +16,7 @@ export function loopHistoryFile(dir: string, loopId: string): string {
 }
 
 export function appendRound(dir: string, loopId: string, entry: unknown): void {
-  ensurePrivateDir(dir);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   appendFileSync(loopHistoryFile(dir, loopId), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
 }
 
