@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback , JobRecord} from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
@@ -24,7 +24,7 @@ export interface WatchDeps {
   progressPromises: RuntimeMap;
   services: ApplicationServices;
   stallTimers: RuntimeMap;
-  terminate: RuntimeCallback;
+  terminate: (key: string, code: string, job: JobRecord) => Promise<unknown>;
   timings: Record<string, number>;
 }
 
