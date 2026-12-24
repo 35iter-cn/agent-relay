@@ -10,7 +10,7 @@ export interface TurnSteerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   convs: any;
-  db: any;
+  db: unknown;
   drainInbox: any;
   guardBacklog: any;
   interrupt: any;

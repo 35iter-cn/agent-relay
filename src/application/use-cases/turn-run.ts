@@ -19,7 +19,7 @@ export interface TurnWorkerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   armStallTimer: any;
-  backlogLimit: any;
+  backlogLimit: number;
   botIdOfJob: any;
   children: any;
   clearProgress: any;
@@ -27,7 +27,7 @@ export interface TurnWorkerDeps {
   clearTurnWaiting: any;
   config: RelayConfig;
   convs: any;
-  db: any;
+  db: unknown;
   deliver: any;
   deliverRound: any;
   deliverRoundMessage: any;
@@ -38,7 +38,7 @@ export interface TurnWorkerDeps {
   finishRound: any;
   identifierLine: any;
   idleTimers: any;
-  instanceId: any;
+  instanceId: string;
   isAnswerSegment: any;
   isScheduledLike: any;
   isoNow: () => string;
@@ -81,9 +81,9 @@ export interface TurnWorkerDeps {
   slotFor: any;
   startProgress: any;
   syntheticBuffers: any;
-  syntheticSettleMs: any;
+  syntheticSettleMs: number;
   timings: Record<string, number>;
-  workerIdleMs: any;
+  workerIdleMs: number;
   workers: any;
 }
 

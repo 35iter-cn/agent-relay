@@ -21,7 +21,7 @@ export interface SchedulerDeps {
   botIdOfJob: any;
   config: RelayConfig;
   convs: any;
-  db: any;
+  db: unknown;
   drainInbox: any;
   isoNow: () => string;
   jobs: any;

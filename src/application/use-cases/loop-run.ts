@@ -15,12 +15,12 @@ export interface LoopRunnerDeps {
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
   convs: any;
-  db: any;
+  db: unknown;
   drainInbox: any;
   isoNow: () => string;
   jobs: any;
   log: Log;
-  loopHistoryDir: any;
+  loopHistoryDir: string;
   loops: any;
   meta: any;
   notices: any;

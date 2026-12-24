@@ -14,11 +14,11 @@ export interface WorkersDeps {
   children: any;
   config: RelayConfig;
   convs: any;
-  db: any;
+  db: unknown;
   deps: Record<string, any>;
   drainInbox: any;
   idleTimers: any;
-  instanceId: any;
+  instanceId: string;
   isAnswerSegment: any;
   isoNow: () => string;
   jobs: any;
@@ -41,9 +41,9 @@ export interface WorkersDeps {
   sessionJobHandlers: any;
   spawn: any;
   syntheticBuffers: any;
-  syntheticSettleMs: any;
+  syntheticSettleMs: number;
   timings: Record<string, number>;
-  workerIdleMs: any;
+  workerIdleMs: number;
   workers: any;
 }
 
