@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback , AcceptJobFn, CommandAction, DropReceiptsFn, GuardBacklogFn, InterruptFn, ProbeFn, PruneSeenFn, RoundStartedAtFn,} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -14,9 +14,9 @@ const COMMAND_TTL_MS = 10 * 60_000;
 export interface CommandHandlerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  cancelJob: RuntimeCallback;
-  cancelRestart: RuntimeCallback;
-  cancelScheduled: RuntimeCallback;
+  cancelJob: CommandAction;
+  cancelRestart: CommandAction;
+  cancelScheduled: CommandAction;
   commandDir: string;
   config: RelayConfig;
   convs: ConversationStore;
@@ -25,18 +25,18 @@ export interface CommandHandlerDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  loopBusy: RuntimeCallback;
+  loopBusy: CommandAction;
   loops: LoopStore;
   notices: NoticeService;
   now: () => number;
-  openRoundJob: RuntimeCallback;
-  purgeLoopEverywhere: RuntimeCallback;
-  redeliver: RuntimeCallback;
-  requestRestart: RuntimeCallback;
-  restartJob: RuntimeCallback;
+  openRoundJob: CommandAction;
+  purgeLoopEverywhere: CommandAction;
+  redeliver: CommandAction;
+  requestRestart: CommandAction;
+  restartJob: CommandAction;
   restartRepo: LooseRecord;
-  runLoopRound: RuntimeCallback;
-  scheduleJob: RuntimeCallback;
+  runLoopRound: CommandAction;
+  scheduleJob: CommandAction;
   services: ApplicationServices;
 }
 

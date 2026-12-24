@@ -84,3 +84,12 @@ export interface JobDelivery {
 }
 
 export type RuntimeCallback = (...args: any[]) => any;
+
+export type CommandAction = RuntimeCallback;
+export type AcceptJobFn = (...args: any[]) => JobRecord;
+export type InterruptFn = (job: JobRecord, opts?: unknown) => Promise<unknown> | unknown;
+export type PruneSeenFn = () => void;
+export type RoundStartedAtFn = (job: JobRecord) => number;
+export type GuardBacklogFn = (job: JobRecord) => boolean;
+export type ProbeFn = (key: string, job?: JobRecord) => Promise<unknown>;
+export type DropReceiptsFn = (job: JobRecord) => Promise<unknown> | void;
