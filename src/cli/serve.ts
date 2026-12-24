@@ -109,6 +109,7 @@ export async function serve(config: any, log: any, deps: any = {}) {
   } catch (error) {
     if (error instanceof ConfigError) {
       log("error", "config", String(error.message));
+      shutdown();
       exit(1);
       return { core, adapter, shutdown, boot };
     }
