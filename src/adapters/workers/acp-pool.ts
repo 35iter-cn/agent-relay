@@ -13,7 +13,7 @@ import {
 import { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp.ts";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
-import type { PoolHandshakeApi, PoolSlot } from "./acp-pool-types.ts";
+import type { AcpPoolOptions, PoolHandshakeApi, PoolSlot } from "./acp-pool-types.ts";
 
 export function createAcpPool({
   kind,
@@ -31,22 +31,7 @@ export function createAcpPool({
   /** External byKey map shared across pools (key → { poolId, sessionId }). */
   byKey = null,
   poolId = null,
-}: {
-  kind: string;
-  bin: string;
-  session?: any;
-  cwd?: string;
-  env?: Record<string, string>;
-  log?: (...args: any[]) => void;
-  deps?: { spawn?: typeof spawnProcess; maxSessions?: number; maxAgeMs?: number } & Record<string, any>;
-  handshakeMs?: number;
-  args?: string[] | null;
-  defaultArgs: string[];
-  handshake: (api: PoolHandshakeApi) => Promise<any>;
-  promptCompleteMethods?: string[];
-  byKey?: Map<string, { poolId: string; sessionId: string }> | null;
-  poolId?: string | null;
-}) {
+}: AcpPoolOptions) {
   if (!kind) throw new Error("acp pool requires kind");
   if (typeof handshake !== "function") throw new Error("acp pool requires handshake");
 
