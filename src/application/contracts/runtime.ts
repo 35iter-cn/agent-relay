@@ -12,3 +12,73 @@ export interface MapOps {
   mapDelete(map: Map<unknown, any>, key: unknown, job?: unknown): void;
   slotFor(key: unknown, job?: unknown): any;
 }
+
+import type { Job, JobInboundInput } from "../../domain/jobs/types.ts";
+import type { Loop } from "../../domain/loops/types.ts";
+
+export type LooseRecord = Record<string, any>;
+export type JobRecord = Job & LooseRecord;
+export type LoopRecord = LooseRecord;
+
+export interface JobStore {
+  get(id: string): JobRecord | null;
+  list(): JobRecord[];
+  add(job: JobRecord): JobRecord;
+  save(job: JobRecord): JobRecord | null;
+  build(inbound: JobInboundInput, nowIso: () => string, overrides?: Record<string, unknown>): JobRecord;
+  queued(nowMs?: number): JobRecord[];
+  queuedCount(): number;
+  latestForKey(key: string): JobRecord | null;
+  findByDedupe(key: string): JobRecord | null;
+  findByName(name: string): JobRecord | null;
+  delete(id: string): void;
+}
+
+export interface ConversationStore {
+  get(key: string): LooseRecord;
+  ensure(key: string, opts?: Record<string, unknown>): LooseRecord;
+  channelMap(): Record<string, string>;
+  prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
+}
+
+export interface LoopStore {
+  get(id: string): LoopRecord | null;
+  list(): LoopRecord[];
+  add(loop: LoopRecord): LoopRecord | null;
+  purge(loopId: string, jobIds?: string[]): void;
+}
+
+export interface MetaStore {
+  get(key: string): string | null;
+  set(key: string, value: unknown): void;
+  bootNotice(): LooseRecord | null;
+  setBootNotice(boot: unknown): void;
+  addRoundStamp(atMs: number): void;
+  roundStamps(): string[];
+}
+
+export interface SeenStore {
+  get(key: string): string | null;
+  has(key: string): boolean;
+  set(key: string, id: string): void;
+  delete(key: string): void;
+  prune(): void;
+}
+
+export interface NoticeRepositoryPort {
+  get(id: string): LooseRecord | null;
+  byMessageId(messageId: string): LooseRecord | null;
+  all(): Record<string, LooseRecord>;
+}
+
+export type RuntimeMap = Map<unknown, any>;
+export type WorkerRegistry = Map<unknown, any>;
+export type PoolRegistry = Map<unknown, any>;
+export type RunningSet = Set<unknown>;
+export type LatestJobLookup = (key: string) => JobRecord | null;
+export interface KeyBusy {
+  (key: string, job?: JobRecord | null): boolean;
+}
+export interface JobDelivery {
+  (job: JobRecord): Promise<unknown>;
+}

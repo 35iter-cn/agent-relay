@@ -1,3 +1,4 @@
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -14,11 +15,11 @@ export interface BootRecoveryDeps {
   delivery: any;
   instanceId: string;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   kill: any;
   log: Log;
-  loops: any;
-  meta: any;
+  loops: LoopStore;
+  meta: MetaStore;
   notices: NoticeService;
   now: () => number;
   probeAlive: any;
@@ -113,7 +114,7 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
           touched += 1;
           continue;
         }
-        job.answer = undefined;
+        job.answer = null;
         job.progress = null;
         touched += 1;
       } catch (error: any) {

@@ -1,3 +1,4 @@
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -18,14 +19,14 @@ export interface CommandHandlerDeps {
   cancelScheduled: any;
   commandDir: string;
   config: RelayConfig;
-  convs: any;
+  convs: ConversationStore;
   db: unknown;
   exitProcess: any;
   isoNow: () => string;
-  jobs: any;
+  jobs: JobStore;
   log: Log;
   loopBusy: any;
-  loops: any;
+  loops: LoopStore;
   notices: NoticeService;
   now: () => number;
   openRoundJob: any;
