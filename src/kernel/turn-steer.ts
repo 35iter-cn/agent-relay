@@ -1,0 +1,216 @@
+import { expandAttachments } from "../infra/shared/attachments.ts";
+import { isFinished, kindOf } from "../domain/jobs/model.ts";
+import { addressOfJob } from "../infra/state/address.ts";
+import { addressBusy, conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/queries.ts";
+
+const PROBE_TIMEOUT_MS = 2_000;
+
+export function createTurnSteer(input: any) {
+  const { adapter, log, appendLog, isoNow, prompts, jobs, convs, seen, workers, mapGet, db, interrupt, acceptJob, guardBacklog, startProgress, drainInbox } = input;
+
+  async function probe(key: string) {
+    const worker = mapGet(workers, key);
+    if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
+    let snapshot = null;
+    try {
+      snapshot = await worker.state({ timeoutMs: PROBE_TIMEOUT_MS });
+    } catch {
+      snapshot = null;
+    }
+    if (!snapshot) return { kind: "stale", pending: 0 };
+    if (snapshot.isStreaming) return { kind: "busy", pending: 0 };
+    return { kind: "idle", pending: Number(snapshot.pendingMessageCount ?? 0) };
+  }
+
+  function releaseWaiter(key: string) {
+    let touched = false;
+    for (const job of jobs.list()) {
+      if (!job || job.waitFor !== "settled" || job.key !== key) continue;
+      delete job.waitFor;
+      job.updatedAt = isoNow();
+      touched = true;
+    }
+    return touched;
+  }
+
+  function allowsJoin(inbound: any) {
+    const kind = kindOf({ kind: inbound.kind });
+    return kind === "conversation" || kind === "wake";
+  }
+
+  /**
+   * With a db and the job/row has an address, decide busy by row; otherwise fall back to activeJob on the display key (the no-db unit-test path).
+   */
+  function keyIsBusy(key: string, job: any = null) {
+    // When asking "is this key still held by someone", the asking row itself does not count as holding it: a delivery retry is this row
+    // waiting on itself, and counting itself as busy would mean the retry never happens.
+    const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
+    if (db) {
+      const address = addressOfJob(job) ?? (job?.key || key ? addressOfJob({
+        conversationId: conversationIdForKey(db, job?.key ?? key),
+        targetRoundId: (() => {
+          const parsed = parseRoundKey(job?.key ?? key);
+          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          return round?.id ?? null;
+        })(),
+      }) : null);
+      if (address) return addressBusy(db, address, { excludeJobId });
+    }
+    const activeId = convs.get(key)?.activeJob;
+    if (!activeId) return false;
+    const holder = jobs.get(activeId);
+    return Boolean(holder) && !isFinished(holder) && holder.id !== job?.id;
+  }
+
+  async function handleNoticeReply(inbound: any, notice: any) {
+    // A notice posted as a channel root is context, not a session: the reply joins
+    // the ordinary thread conversation keyed by that root and the bot that owns it.
+    const key = String(inbound.key ?? "") || `notice-${notice.id}`;
+    const keyed = {
+      ...inbound,
+      key,
+      session: adapter.sessionFor(key),
+      noticeId: notice.id,
+      rootText: notice.text ?? inbound.text,
+    };
+    // A reply in a notice's thread is still a word to the turn that thread belongs to:
+    // while that turn runs it interjects, instead of queueing a second job behind it.
+    if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
+      appendLog({ event: "notice-steer", job: seen.get(inbound.dedupeId) ?? null, key, notice: notice.id });
+      return "steered";
+    }
+    const job = acceptJob(keyed, { notice }) as any;
+    if (guardBacklog(job)) {
+      job.status = "failed";
+      job.error = "queue-backlog";
+      job.updatedAt = isoNow();
+      seen.delete(keyed.dedupeId);
+      return "backlog";
+    }
+    startProgress(job);
+    drainInbox();
+    return "accepted";
+  }
+
+  async function steerTarget(inbound: any) {
+    if (!allowsJoin(inbound)) return null;
+    const worker = mapGet(workers, inbound.key);
+    if (!worker || worker.exited()) return null;
+    const activeId = convs.get(inbound.key)?.activeJob;
+    const active = activeId ? jobs.get(activeId) : null;
+    if (!active || isFinished(active)) return null;
+    const snapshot = await probe(inbound.key);
+    return snapshot.kind === "busy" ? { worker, job: active } : null;
+  }
+
+  async function addReceipt(inbound: any, key = inbound.key ?? null) {
+    try {
+      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, channel: inbound.channel ?? null, thread: inbound.thread ?? null, key });
+      return receipt ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null } : null;
+    } catch (error: any) {
+      log("warn", "receipt-add", String(error?.message ?? error));
+      return null;
+    }
+  }
+
+  async function dropReceipts(job: any) {
+    const receipts = job.receipts ?? [];
+    job.receipts = [];
+    if (!receipts.length) return;
+    for (const receipt of receipts) {
+      try {
+        // The channel and bot travel with the receipt: by now the job's inbound context is gone,
+        // and a platform's fallback channel is its default group, not this message's.
+        await adapter.removeReceipt({
+          messageId: receipt.messageId ?? null,
+          channel: receipt.channel ?? job.inbound?.channel ?? null,
+          botId: receipt.botId ?? job.inbound?.botId ?? null,
+          key: job.key,
+          receipt,
+        });
+      } catch (error: any) {
+        log("warn", "receipt-remove", String(error?.message ?? error));
+      }
+    }
+  }
+
+  // A wake is the relay's own brief, not a person's message: it steers the words as they
+  // are, without a `<message>` block naming a sender who never wrote them.
+  async function steerIntoRunning(inbound: any, kind: string) {
+    const target = await steerTarget({ ...inbound, kind });
+    if (!target) return null;
+    const payload = expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
+    let disposition = null;
+    try {
+      disposition = await target.worker.steer(payload);
+    } catch (error: any) {
+      log("warn", "steer", String(error?.message ?? error));
+    }
+    if (!disposition) return null;
+    target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false, kind }];
+    target.job.updatedAt = isoNow();
+    appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition, kind });
+    return { job: target.job.id, outcome: "steered" };
+  }
+
+  /**
+   * ACP refuses a second prompt on a live session, so a new message *replaces*
+   * the running turn instead of waiting behind it: stop the turn, then let the
+   * message become its own job. A harness with a native steer keeps steering.
+   */
+  async function replaceRunningTurn(inbound: any) {
+    const worker = mapGet(workers, inbound.key);
+    if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
+    const activeId = convs.get(inbound.key)?.activeJob;
+    const active = activeId ? jobs.get(activeId) : null;
+    if (!active || isFinished(active)) return false;
+    appendLog({ event: "interject-cancel", job: active.id, key: inbound.key });
+    // Mark the job interrupted *before* the worker settles: the cancelled turn emits
+    // its final message_end and agent_settled, and the stale result must find a
+    // finished job, not a live one.
+    // No "reply to continue" notice: the message that caused the stop is already here.
+    await interrupt(active, { notice: false });
+    try {
+      await worker.abort?.();
+    } catch (error: any) {
+      log("warn", "interject-abort", String(error?.message ?? error));
+    }
+    return true;
+  }
+
+  async function deliveredAsSteer(inbound: any) {
+    const target = await steerTarget(inbound);
+    if (!target) return false;
+    // Same block a turn's own message gets, so the session can tell who said it and where
+    // the text ends; the attachment paths already ride inside it, only images take the side channel.
+    const payload = expandAttachments({
+      prompt: prompts.steerMessage({ adapter, inbound }),
+      attachments: inbound.attachments,
+      includeText: false,
+    });
+    let disposition = null;
+    try {
+      disposition = await target.worker.steer(payload);
+    } catch (error: any) {
+      log("warn", "steer", String(error?.message ?? error));
+    }
+    if (!disposition) {
+      return false;
+    }
+    const receipt = await addReceipt(inbound, target.job.key);
+    target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: inbound.messageId ?? null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false }];
+    if (receipt) {
+      target.job.receipts = [...(target.job.receipts ?? []), receipt];
+      if (isFinished(target.job)) await dropReceipts(target.job);
+    }
+    target.job.updatedAt = isoNow();
+    // The row is the record: a restart must still know the words that were interjected.
+    appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition });
+    return true;
+  }
+
+  return {
+    probe, releaseWaiter, allowsJoin, keyIsBusy, handleNoticeReply, steerTarget, addReceipt,
+    dropReceipts, steerIntoRunning, replaceRunningTurn, deliveredAsSteer,
+  };
+}
