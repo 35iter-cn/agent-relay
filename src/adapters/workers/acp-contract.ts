@@ -1,6 +1,6 @@
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
-const ABORT_SETTLE_MS = 10_000;
+export const ABORT_SETTLE_MS = 10_000;
 
 /**
  * ACP content blocks carry images as `{ type: "image", data, mimeType }` — exactly the
