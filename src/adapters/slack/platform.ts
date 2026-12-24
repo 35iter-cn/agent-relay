@@ -7,42 +7,18 @@ import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from ".
 import { createIdentityResolver } from "./identity.ts";
 import { replyText } from "../../domain/replies.ts";
 import { ConfigError } from "../../application/contracts/config.ts";
+import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
 import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./api.ts";
 import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./socket.ts";
 import { alertAllowed, createAlerter, createNoticeSender } from "./notify.ts";
 import { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./threads.ts";
+import { acceptsEvent, stripMentions } from "./events.ts";
+export { acceptsEvent, stripMentions } from "./events.ts";
 
-
-const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
 const DUP_EVENT_TTL_MS = 10 * 60_000;
 
-export function stripMentions(text: unknown): string {
-  return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();
-}
 
-export function acceptsEvent(event: any, { botUser = null, botId = null, botUsers = null, botIds = null }: { botUser?: string | null; botId?: string | null; botUsers?: Set<string> | null; botIds?: Set<string> | null } = {}) {
-  if (!event) return { ok: false, why: "empty" };
-  if (event.subtype && !PASSING_SUBTYPES.includes(event.subtype)) return { ok: false, why: "subtype" };
-
-  const ours = botUsers ? new Set(botUsers) : new Set(botUser ? [botUser] : []);
-  const ids = botIds ? new Set(botIds) : new Set<string>();
-  const authorIsBot = Boolean((event.user && ours.has(event.user)) || (event.bot_id && ids.has(event.bot_id)));
-  if (authorIsBot) {
-    // A configured bot may hand a thread to another configured bot: it has to
-    // name that bot and carry a real body. Self-mentions and bare bot chatter
-    // stay ignored, and the hop limit lives in the adapter (it needs state).
-    const self = new Set([botUser, botId].filter(Boolean));
-    if (![...mentionedUserIds(event.text)].some((id) => self.has(id))) return { ok: false, why: "bot" };
-    if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
-    return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel, relayed: true };
-  }
-  if (event.bot_id) return { ok: false, why: "bot" };
-  if (!stripMentions(event.text) && !event.files?.length) return { ok: false, why: "empty-text" };
-  return { ok: true, thread: event.thread_ts ?? event.ts, channel: event.channel };
-}
-
-
-export function createPlatform({ config, log: baseLog, deps = {} }: { config: any; log: (...args: any[]) => void; deps?: Record<string, any> }) {
+export function createPlatform({ config, log: baseLog, deps = {} }: { config: any; log: (...args: any[]) => void; deps?: Record<string, any> }): PlatformAdapter {
   const bots: Record<string, any> = config.bots ?? {};
   const botIds = Object.keys(bots);
   const primaryId = botIds[0] ?? null;

@@ -14,10 +14,9 @@ import { messageText, replyText } from "../../domain/replies.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { LOOP_GROUP, SYSTEM_GROUP } from "../shared/consts.ts";
+import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;
-const QUIET_WORD = "NOOP";
-const QUIET_DECORATION = /[`*_~]/g;
 
 export function createDelivery(deps: any) {
   const {
@@ -400,27 +399,6 @@ export function createDelivery(deps: any) {
       }
     }
     appendLog({ event: "answer-sent", job: job.id, key: job.key, index: segment.index, chars: text.length, parts: 1 });
-  }
-
-  function isAnswerSegment(reason: any, text: any) {
-    if (reason !== "stop" && reason !== "length") return false;
-    return String(text ?? "").trim().length > 0;
-  }
-
-  function isQuietBody(text: any) {
-    const body = String(text ?? "");
-    if (!body.trim()) return true;
-    return isQuietAnswer(body);
-  }
-
-  // The quiet word is a loop-round rule only: one message that is exactly this word,
-  // whitespace and markdown decoration aside, is quiet in full; the word anywhere else
-  // in a body is text. Conversation-category replies are never filtered on it. A blank
-  // body is not "quiet" here; isQuietBody's blank check drops empty rounds.
-  function isQuietAnswer(text: any) {
-    const body = String(text ?? "").trim();
-    if (!body) return false;
-    return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
   }
 
   async function settleRoundDelivery(job: any, delivered: any) {
