@@ -1,6 +1,5 @@
-import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
+import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
 
-export { HANDSHAKE_MS, STDERR_CAP };
 
 /**
  * Claude ACP worker via `@agentclientprotocol/claude-agent-acp` (bin `claude-agent-acp`).

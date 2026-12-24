@@ -1,4 +1,4 @@
-import { createPiWorker } from "./pi.ts";
+import { createRpcWorker as createPiWorker } from "./worker-rpc.ts";
 import { createGrokWorker } from "./grok.ts";
 import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";

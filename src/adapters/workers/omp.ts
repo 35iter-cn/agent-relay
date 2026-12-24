@@ -1,6 +1,5 @@
 import { createRpcWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
 
-export { HANDSHAKE_MS };
 
 /**
  * OMP RPC worker: Pi-shaped RPC.

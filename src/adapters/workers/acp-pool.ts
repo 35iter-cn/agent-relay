@@ -10,8 +10,9 @@ import {
   turnCompletedFromWire,
   turnResultFromWire,
 } from "./acp-frames.ts";
-import { HANDSHAKE_MS, STDERR_CAP, acpLoadOrNewSession, contentOf } from "./acp.ts";
-import { ASK_DECLINE_OUTCOME, ASK_METHODS, INTERACTION_REQUEST } from "./contract.ts";
+import { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp.ts";
+import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
+import { INTERACTION_REQUEST } from "../../ports/worker.ts";
 
 /**
  * One ACP process, N session slots. Frames route by params.sessionId (via childToParent).
@@ -832,4 +833,3 @@ export function createGrokPool(opts: Record<string, any> = {}) {
   });
 }
 
-export { acpLoadOrNewSession, HANDSHAKE_MS, STDERR_CAP };

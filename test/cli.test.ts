@@ -4,7 +4,8 @@ import { chmodSync, mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { DEFAULT_GRACE_MS, dueFrom, durationMs, jobCancelName, readNoticeText, reportSent, sendCommand } from "../src/cli/plumbing.ts";
+import { DEFAULT_GRACE_MS, dueFrom, jobCancelName, readNoticeText, reportSent, sendCommand } from "../src/cli/plumbing.ts";
+import { durationMs } from "../src/infra/shared/duration.ts";
 import { emitNotice, handleNoticeCommand, parseNoticeId, readNotice, unknownNoticeFlag } from "../src/cli/notices.ts";
 import { JOB_ACTIONS, handleJobCommand, handleScheduleCommand, jobDescriptor, scheduleDescriptor } from "../src/cli/jobs.ts";
 import { LOOP_ACTIONS, handleLoopCommand, loopCommand } from "../src/cli/loops.ts";

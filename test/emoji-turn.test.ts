@@ -9,7 +9,7 @@ import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
-import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack.ts";
+import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack-api.ts";
 
 configureTimeZone("Asia/Shanghai");
 

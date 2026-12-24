@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createBotDirectory, createMemberCache } from "../src/adapters/platforms/slack-membership.ts";
-import { classifyMentions, MAX_RELAY_HOPS, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/adapters/platforms/slack-route.ts";
+import { classifyMentions, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/adapters/platforms/slack-route.ts";
+import { MAX_RELAY_HOPS } from "../src/infra/shared/limits.ts";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },

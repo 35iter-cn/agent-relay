@@ -5,8 +5,8 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore, WORKER_IDLE_MS, SYNTHETIC_SETTLE_MS } from "../src/kernel/core.ts";
-import { MAX_WORKERS } from "../src/infra/shared/limits.ts";
+import { createCore } from "../src/kernel/core.ts";
+import { MAX_WORKERS, SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS } from "../src/infra/shared/limits.ts";
 import { writeJsonAtomic } from "../src/infra/shared/json.ts";
 import { openStateDb } from "../src/infra/state/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";

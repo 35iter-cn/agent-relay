@@ -12,12 +12,6 @@ import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./slack-so
 import { alertAllowed, createAlerter, createNoticeSender } from "./slack-notify.ts";
 import { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./slack-threads.ts";
 
-export { routeInbound, classifyMentions, mentionsBot, mentionedUserIds, repliesToBotMessage } from "./slack-route.ts";
-export { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./slack-membership.ts";
-export { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, decideProgressMode, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles, sendMarkdown, normalizeForMatch, createSlackApi } from "./slack-api.ts";
-export { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./slack-socket.ts";
-export { alertAllowed, createAlerter, createNoticeSender } from "./slack-notify.ts";
-export { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./slack-threads.ts";
 
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
 const DUP_EVENT_TTL_MS = 10 * 60_000;

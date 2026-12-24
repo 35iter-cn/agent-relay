@@ -1,5 +1,5 @@
 import { spawn as spawnProcess } from "node:child_process";
-import { INTERACTION_REQUEST } from "./contract.ts";
+import { INTERACTION_REQUEST } from "../../ports/worker.ts";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;

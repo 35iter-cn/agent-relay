@@ -1,7 +1,5 @@
-import { HANDSHAKE_MS, STDERR_CAP, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
-import { createGrokPool } from "./acp-pool.ts";
+import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
 
-export { HANDSHAKE_MS, STDERR_CAP, createGrokPool };
 
 /**
  * Grok ACP worker: `grok agent --always-approve stdio`.
