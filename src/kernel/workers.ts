@@ -1,5 +1,6 @@
 import { createPoolFactory, createWorkerFactory, isPoolableKind, workerKindFromBin } from "../adapters/workers/index.ts";
 import { INTERACTION_REQUEST } from "../ports/worker.ts";
+import type { JobInboundInput } from "../ports/job.ts";
 import { createJob, isFinished } from "../domain/jobs/model.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "../infra/state/queries.ts";
 import { rememberConversation, setAgentSession, setRoundAgentSession } from "../infra/state/write.ts";
@@ -69,7 +70,7 @@ export function createWorkers(rt: any) {
     if (inbound.channel) entry.channel = inbound.channel;
   }
 
-  function deliveryInboundFor(key: any) {
+  function deliveryInboundFor(key: any): JobInboundInput & { key: string } {
     const entry = state.convs[key];
     const ctx = entry?.deliveryCtx ?? {};
     return {

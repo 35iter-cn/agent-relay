@@ -39,6 +39,30 @@ export interface JobPart {
   sentAt?: string;
   located?: boolean;
   kind?: string;
+  uncertainSince?: number;
+}
+
+export interface JobLease {
+  pid?: number | null;
+  startTicks?: string | null;
+  startedAt?: number | null;
+  poolId?: string | null;
+  sessionId?: string | null;
+  instanceId?: string | null;
+}
+
+export interface MediaFile {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+  mtimeMs: number;
+}
+
+export interface MediaPayload {
+  text: string;
+  files: MediaFile[];
+  invalid: string[];
 }
 
 export interface Job {
@@ -56,7 +80,7 @@ export interface Job {
   answer: string | null;
   parts: JobPart[];
   progress: unknown;
-  lease: unknown;
+  lease: JobLease | null;
   noticeSent: boolean;
   retriedBy: string | null;
   attempts: number;

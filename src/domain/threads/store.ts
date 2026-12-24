@@ -1,6 +1,23 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { RawMessage, ThreadMessage } from "./model.ts";
 import { mergeMessages } from "./model.ts";
+
+export interface ThreadStoreFile {
+  channel?: string | null;
+  thread?: string | null;
+  updatedAt?: string | null;
+  cursors?: Record<string, string>;
+  messages?: RawMessage[];
+}
+
+export interface ThreadStore {
+  channel: string | null;
+  thread: string | null;
+  updatedAt: string | null;
+  cursors: Record<string, string>;
+  messages: ThreadMessage[];
+}
 
 const SAFE = /[^A-Za-z0-9._-]/g;
 
@@ -8,15 +25,15 @@ export function threadStoreFile(configDir: string, channel: unknown, thread: unk
   return join(configDir, "threads", `${String(channel ?? "").replace(SAFE, "_")}__${String(thread ?? "").replace(SAFE, "_")}.json`);
 }
 
-export function readThreadStore(file: string, { channel = null, thread = null }: { channel?: any; thread?: any } = {}) {
-  const empty = { channel, thread, updatedAt: null, cursors: {}, messages: [] };
-  let raw: any;
+export function readThreadStore(file: string, { channel = null, thread = null }: { channel?: string | null; thread?: string | null } = {}): ThreadStore {
+  const empty: ThreadStore = { channel, thread, updatedAt: null, cursors: {}, messages: [] };
+  let raw: ThreadStoreFile | null;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return empty;
   }
-  const messages = mergeMessages(raw?.messages);
+  const messages = mergeMessages(raw?.messages ?? []);
   return {
     channel: raw?.channel ?? channel,
     thread: raw?.thread ?? thread,
@@ -27,9 +44,9 @@ export function readThreadStore(file: string, { channel = null, thread = null }:
 }
 
 /** Thread bodies are conversation content: keep the cache private like the state file. */
-export function writeThreadStore(file: string, store: any) {
+export function writeThreadStore(file: string, store: ThreadStore): ThreadStore {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const body = {
+  const body: ThreadStore = {
     channel: store.channel ?? null,
     thread: store.thread ?? null,
     updatedAt: store.updatedAt ?? new Date().toISOString(),

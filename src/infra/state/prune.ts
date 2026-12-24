@@ -1,3 +1,4 @@
+import type { Job } from "../../ports/job.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 
 export const JOB_RETENTION_MS = 30 * 86_400_000;
@@ -18,7 +19,7 @@ function ageOf(job: any): number {
 
 export function pruneState(state: any, nowMs: number = Date.now(), { jobRetentionMs = JOB_RETENTION_MS, maxJobs = MAX_JOBS }: { jobRetentionMs?: number; maxJobs?: number } = {}): number {
   const held = heldJobIds(state);
-  const jobs = state.jobs ?? {};
+  const jobs = (state.jobs ?? {}) as Record<string, Job>;
   const removable = new Set<string>();
 
   for (const [id, job] of Object.entries(jobs)) {

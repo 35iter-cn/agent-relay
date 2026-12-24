@@ -1,10 +1,7 @@
-export interface Lease {
-  pid?: number | null;
-  startTicks?: string | null;
-}
+import type { JobLease } from "../../ports/job.ts";
 
 export function isLeaseAlive(
-  lease: Lease,
+  lease: JobLease | null | undefined,
   { readStartTicks, probeAlive }: { readStartTicks: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean },
 ): boolean {
   if (!lease?.pid) return false;

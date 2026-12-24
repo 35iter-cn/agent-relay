@@ -1,7 +1,18 @@
-import { planParts } from "./delivery.ts";
+import type { Job, MediaPayload } from "../../ports/job.ts";
+import { planParts, type DeliveryStep } from "./delivery.ts";
 import { isLeaseAlive } from "./lease.ts";
 
-export function nextAction(job: any, { canEdit = false, chunkLimit, media = null, readStartTicks, probeAlive }: { canEdit?: boolean; chunkLimit: number; media?: any; readStartTicks: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean }) {
+export type NextAction =
+  | { type: "none" }
+  | { type: "rerun" }
+  | { type: "reap-then-interrupt"; pid: number | null }
+  | { type: "interrupt-pooled"; pid: number | null; poolId: string; sessionId: string | null }
+  | { type: "interrupt" }
+  | { type: "resend"; parts: DeliveryStep[] }
+  | { type: "retry-delivery" }
+  | { type: "finish" };
+
+export function nextAction(job: Job, { canEdit = false, chunkLimit, media = null, readStartTicks, probeAlive }: { canEdit?: boolean; chunkLimit: number; media?: MediaPayload | null; readStartTicks: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean }): NextAction {
   switch (job.status) {
     case "scheduled":
       return { type: "none" };
@@ -11,11 +22,11 @@ export function nextAction(job: any, { canEdit = false, chunkLimit, media = null
       // Pooled ACP leases share a pid across sessions — never SIGTERM by pid alone (C-7).
       if (job.lease?.poolId) {
         return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
-          ? { type: "interrupt-pooled", pid: job.lease.pid, poolId: job.lease.poolId, sessionId: job.lease.sessionId ?? null }
+          ? { type: "interrupt-pooled", pid: job.lease.pid ?? null, poolId: job.lease.poolId, sessionId: job.lease.sessionId ?? null }
           : { type: "interrupt" };
       }
       return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
-        ? { type: "reap-then-interrupt", pid: job.lease.pid }
+        ? { type: "reap-then-interrupt", pid: job.lease?.pid ?? null }
         : { type: "interrupt" };
     case "answered":
       return { type: "resend", parts: planParts({ answer: media ? media.text : job.answer, parts: job.parts, chunkLimit, canEdit, media }) };

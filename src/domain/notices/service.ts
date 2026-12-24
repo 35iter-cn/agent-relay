@@ -1,4 +1,7 @@
 import { isoAt } from "../../infra/shared/time.ts";
+import type { Log } from "../../ports/config.ts";
+import type { PlatformAdapter } from "../../ports/platform.ts";
+import type { Notice, NoticeEmitInput, NoticeMap } from "../../ports/notice.ts";
 import { withHead } from "./title.ts";
 
 export const MAX_PROMPT_BYTES = 8 * 1024;
@@ -18,26 +21,51 @@ export function truncatePrompt(prompt: unknown, limit: number = MAX_PROMPT_BYTES
   return { prompt: text.slice(0, length), truncated: true };
 }
 
-export function matchNotice(notices: any, replyIds: any[] = []): any {
+export function matchNotice(notices: NoticeMap | null | undefined, replyIds: unknown[] = []): Notice | null {
   const ids = new Set((replyIds ?? []).filter(Boolean).map(String));
   if (!ids.size) return null;
-  let best: any = null;
-  for (const notice of Object.values(notices ?? {}) as any[]) {
+  let best: Notice | null = null;
+  for (const notice of Object.values(notices ?? {})) {
     if (!notice.messageId || !ids.has(String(notice.messageId))) continue;
     if (!best || String(notice.sentAt) > String(best.sentAt)) best = notice;
   }
   return best;
 }
 
-export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {}, db = null }: { state: any; save: () => void; flush?: () => void; adapter: any; now?: () => number; log?: (...args: any[]) => void; db?: any }) {
-  state.notices = state.notices ?? {};
-  state.meta = state.meta ?? {};
+export interface NoticesState {
+  notices?: NoticeMap;
+  meta?: { noticeSeq?: number };
+}
 
-  function post(text: unknown, { channel = null, group = "", botId = null, thread = null }: { channel?: any; group?: string; botId?: any; thread?: any } = {}) {
+export interface NoticeDbWriter {
+  query(sql: string): { run(...params: unknown[]): unknown };
+}
+
+export interface NoticeServiceDeps {
+  state: NoticesState;
+  save: () => void;
+  flush?: () => void;
+  adapter: PlatformAdapter;
+  now?: () => number;
+  log?: Log;
+  db?: NoticeDbWriter | null;
+}
+
+export interface NoticeService {
+  emit(input?: NoticeEmitInput): Promise<Notice & { channel: string | null }>;
+  get(id: string): Notice | null;
+  match(replyIds: unknown): Notice | null;
+}
+
+export function createNoticeService({ state, save, flush = () => {}, adapter, now = () => Date.now(), log = () => {}, db = null }: NoticeServiceDeps): NoticeService {
+  const notices = (state.notices ??= {});
+  const meta = (state.meta ??= {});
+
+  function post(text: string, { channel = null, group = "", botId = null, thread = null }: { channel?: string | null; group?: string; botId?: string | null; thread?: string | null } = {}) {
     return adapter.postNotice(text, { ...(channel ? { channel } : {}), group, thread, ...(botId ? { botId } : {}) });
   }
 
-  async function emit({ head = "", text = "", prompt = "", channel = null, group = "", botId = null, thread = null, at = null }: { head?: string; text?: string; prompt?: string; channel?: any; group?: string; botId?: any; thread?: any; at?: number | null } = {}) {
+  async function emit({ head = "", text = "", prompt = "", channel = null, group = "", botId = null, thread = null, at = null }: NoticeEmitInput = {}) {
     const body = String(text ?? "").trim();
     if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
     const sentAtMs = at ?? now();
@@ -49,10 +77,10 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     // explain later; whatever the state decided before that is written first.
     flush();
     const sent = await post(shown, { channel, group, botId: owner, thread });
-    const seq = Number(state.meta.noticeSeq ?? 0) + 1;
-    state.meta.noticeSeq = seq;
+    const seq = Number(meta.noticeSeq ?? 0) + 1;
+    meta.noticeSeq = seq;
     const code = headCode(head);
-    const notice = {
+    const notice: Notice = {
       id: `ntc-${seq}`,
       platform: adapter.name,
       messageId: sent?.messageId ? String(sent.messageId) : null,
@@ -62,11 +90,11 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
       text: shown,
       prompt: kept.prompt,
     };
-    state.notices[notice.id] = notice;
+    notices[notice.id] = notice;
     if (db) {
-      const seq = Number(String(notice.id).replace(/^ntc-/, ""));
+      const rowNum = Number(String(notice.id).replace(/^ntc-/, ""));
       db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
-        .run(seq, String(notice.messageId ?? ""), Date.parse(String(notice.sentAt ?? "")) || now(), owner, code || null, notice.text ?? null, notice.prompt ?? null);
+        .run(rowNum, String(notice.messageId ?? ""), Date.parse(String(notice.sentAt ?? "")) || now(), owner, code || null, notice.text ?? null, notice.prompt ?? null);
     }
     save();
     // The message is already in the channel. If this record were still only in memory
@@ -77,12 +105,12 @@ export function createNoticeService({ state, save, flush = () => {}, adapter, no
     return { ...notice, channel: sent?.channel ? String(sent.channel) : null };
   }
 
-  function get(id: any) {
-    return state.notices[id] ?? null;
+  function get(id: string): Notice | null {
+    return notices[id] ?? null;
   }
 
-  function match(replyIds: any) {
-    return matchNotice(state.notices, replyIds);
+  function match(replyIds: unknown): Notice | null {
+    return matchNotice(notices, replyIds as unknown[]);
   }
 
   return { emit, get, match };

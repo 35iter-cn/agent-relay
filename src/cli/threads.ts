@@ -92,7 +92,7 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
     };
   }
 
-  let memberIds = [];
+  let memberIds: string[] = [];
   let membersMore = false;
   try {
     const got = await fetchConversationMembers({ channel, botToken: bots[botId]?.botToken, ...(fetchFn ? { fetchFn } : {}) });
