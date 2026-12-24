@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback , DeliveryOps, RestartOps, ScheduleOps, StopOps, TurnOps, RestartRepoOps} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -12,7 +12,7 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 export interface BootRecoveryDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  delivery: LooseRecord;
+  delivery: DeliveryOps;
   instanceId: string;
   isoNow: () => string;
   jobs: JobStore;
@@ -25,11 +25,11 @@ export interface BootRecoveryDeps {
   probeAlive: (pid: unknown) => boolean;
   readBootIdImpl: () => string | null;
   readStartTicks: (pid: unknown) => string | null;
-  restart: LooseRecord;
-  schedule: LooseRecord;
+  restart: RestartOps;
+  schedule: ScheduleOps;
   services: ApplicationServices;
-  stop: LooseRecord;
-  turn: LooseRecord;
+  stop: StopOps;
+  turn: TurnOps;
 }
 
 export function createBootRecovery(deps: BootRecoveryDeps) {
