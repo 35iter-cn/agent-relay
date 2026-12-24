@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EXIT_CODES, createProgram, indexHelp } from "../src/adapters/cli/engine.ts";
 import { handleRestartCommand } from "../src/adapters/cli/commands/restart.ts";
-import { COMMANDS, main } from "../src/adapters/cli/index.ts";
+import { COMMANDS } from "../src/adapters/cli/index.ts";
+import { main } from "../src/bootstrap/main.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 // One flag, two pages: the index and one page per command. Everything below is a
