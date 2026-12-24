@@ -1,11 +1,35 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
-import { createTurnWorker } from "./turn-run.ts";
+import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
 
 export interface TurnDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  backlogLimit: any;
+  convs: any;
+  db: any;
+  instanceId: any;
+  interrupt: any;
+  isoNow: () => string;
+  jobs: any;
+  log: Log;
+  mapGet: any;
+  notices: any;
+  now: () => number;
+  prompts: any;
+  pruneSeen: any;
+  roundStartedAt: any;
+  running: any;
+  runtimeInbounds: any;
+  seen: any;
+  services: ApplicationServices;
+  startProgress: any;
+  workers: any;
 }
 
 export function createTurn(input: TurnDeps) {
@@ -48,7 +72,7 @@ export function createTurn(input: TurnDeps) {
     probe: steer.probe,
     dropReceipts: steer.dropReceipts,
     drainInbox: () => drainInbox(),
-  });
+  } as unknown as TurnWorkerDeps);
 
   function startJob(job: any) {
     const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText });

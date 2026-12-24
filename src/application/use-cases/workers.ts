@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
@@ -5,7 +8,43 @@ import { createJob, isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
 export interface WorkersDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: any;
+  children: any;
+  config: RelayConfig;
+  convs: any;
+  db: any;
+  deps: Record<string, any>;
+  drainInbox: any;
+  idleTimers: any;
+  instanceId: any;
+  isAnswerSegment: any;
+  isoNow: () => string;
+  jobs: any;
+  keyIsBusy: any;
+  lastDeliveredText: any;
+  log: Log;
+  mapDelete: any;
+  mapGet: any;
+  mapSet: any;
+  now: () => number;
+  poolByKey: any;
+  poolOpts: Record<string, unknown>;
+  pools: any;
+  probe: any;
+  releaseWaiter: any;
+  running: any;
+  sendAnswerSegment: any;
+  services: ApplicationServices;
+  sessionDelivery: any;
+  sessionJobHandlers: any;
+  spawn: any;
+  syntheticBuffers: any;
+  syntheticSettleMs: any;
+  timings: Record<string, number>;
+  workerIdleMs: any;
+  workers: any;
 }
 
 export function createWorkers(input: WorkersDeps) {

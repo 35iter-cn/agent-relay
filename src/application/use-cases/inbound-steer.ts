@@ -1,9 +1,28 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
 export interface TurnSteerDeps {
-  [key: string]: any;
+  acceptJob: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  convs: any;
+  db: any;
+  drainInbox: any;
+  guardBacklog: any;
+  interrupt: any;
+  isoNow: () => string;
+  jobs: any;
+  log: Log;
+  mapGet: any;
+  prompts: any;
+  seen: any;
+  services: ApplicationServices;
+  startProgress: any;
+  workers: any;
 }
 
 export function createTurnSteer(input: TurnSteerDeps) {

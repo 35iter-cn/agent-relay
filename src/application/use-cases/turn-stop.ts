@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { createJob, isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -6,7 +9,40 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 const REAP_POLL_MS = 50;
 
 export interface StopDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: any;
+  children: any;
+  clearProgress: any;
+  clearSyntheticBuffer: any;
+  clearTurnWaiting: any;
+  convs: any;
+  db: any;
+  drainInbox: any;
+  dropQueued: any;
+  dropReceipts: any;
+  identifierLine: any;
+  isScheduled: any;
+  isoNow: () => string;
+  jobs: any;
+  kill: any;
+  latestJobFor: any;
+  log: Log;
+  loopOfRound: any;
+  mapGet: any;
+  mapHas: any;
+  notRunningText: any;
+  notes: any;
+  notices: any;
+  now: () => number;
+  probeAlive: any;
+  prompts: any;
+  replyToJob: any;
+  running: any;
+  sendContext: any;
+  services: ApplicationServices;
+  stallGraceMs: any;
+  workers: any;
 }
 
 export function createStop(deps: StopDeps) {
@@ -48,7 +84,7 @@ export function createStop(deps: StopDeps) {
       const lastAt = Date.parse(job.lastActivityAt ?? "");
       const notifiedAt = Date.parse(job.stallNotifiedAt ?? "");
       const stalled = [lastAt, notifiedAt].some(Number.isFinite);
-      const at = stalled ? [lastAt, notifiedAt].find(Number.isFinite) : now();
+      const at = stalled ? ([lastAt, notifiedAt].find(Number.isFinite) ?? now()) : now();
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";

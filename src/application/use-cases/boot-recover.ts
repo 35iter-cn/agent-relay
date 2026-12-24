@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
@@ -5,7 +8,26 @@ import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface BootRecoveryDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  delivery: any;
+  instanceId: any;
+  isoNow: () => string;
+  jobs: any;
+  kill: any;
+  log: Log;
+  loops: any;
+  meta: any;
+  notices: any;
+  now: () => number;
+  probeAlive: any;
+  readBootIdImpl: any;
+  readStartTicks: any;
+  restart: any;
+  schedule: any;
+  services: ApplicationServices;
+  stop: any;
+  turn: any;
 }
 
 export function createBootRecovery(deps: BootRecoveryDeps) {

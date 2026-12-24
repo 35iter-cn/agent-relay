@@ -1,3 +1,4 @@
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shared/limits.ts";
@@ -5,7 +6,15 @@ import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface RestartDeps {
-  [key: string]: any;
+  appendLog: (record: Record<string, unknown>) => void;
+  exitProcess: any;
+  isoNow: () => string;
+  jobs: any;
+  log: Log;
+  notices: any;
+  now: () => number;
+  restartOpts: Record<string, number>;
+  restartRepo: any;
 }
 
 export function createRestart(deps: RestartDeps) {

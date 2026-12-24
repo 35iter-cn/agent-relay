@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -7,7 +10,20 @@ const BUDGET_OVERRIDE_CAP = 2;
 const BUDGET_NOTICE_RATIO = 0.75;
 
 export interface WatchDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: any;
+  convs: any;
+  identifierLine: any;
+  isoNow: () => string;
+  log: Log;
+  notices: any;
+  now: () => number;
+  progressPromises: any;
+  services: ApplicationServices;
+  stallTimers: any;
+  terminate: any;
+  timings: Record<string, number>;
 }
 
 export function createWatch(deps: WatchDeps) {

@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { loopBotId } from "../../domain/loops/model.ts";
@@ -7,7 +10,23 @@ import { isoAt, localStamp } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface LoopRunnerDeps {
-  [key: string]: any;
+  acceptJob: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  config: RelayConfig;
+  convs: any;
+  db: any;
+  drainInbox: any;
+  isoNow: () => string;
+  jobs: any;
+  log: Log;
+  loopHistoryDir: any;
+  loops: any;
+  meta: any;
+  notices: any;
+  now: () => number;
+  running: any;
+  services: ApplicationServices;
 }
 
 export function createLoopRunner(deps: LoopRunnerDeps) {

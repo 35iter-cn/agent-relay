@@ -1,10 +1,21 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
 
 const RETENTION_MS = 72 * 3_600_000;
 const COMMAND_TTL_MS = 10 * 60_000;
 
 export interface StatePruneDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  commandDir: any;
+  convs: any;
+  db: any;
+  log: Log;
+  logDir: any;
+  loopHistoryDir: any;
+  now: () => number;
+  services: ApplicationServices;
 }
 
 export function createStatePrune(deps: StatePruneDeps) {

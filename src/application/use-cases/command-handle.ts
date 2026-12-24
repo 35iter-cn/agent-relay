@@ -1,3 +1,6 @@
+import type { ApplicationServices } from "../contracts/services.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
 import { activeLoopCount, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../../domain/loops/model.ts";
 import { createLoop } from "./loop-create.ts";
@@ -7,7 +10,32 @@ import type { Command, CommandExactOp, CommandPrefix } from "../models/command.t
 const COMMAND_TTL_MS = 10 * 60_000;
 
 export interface CommandHandlerDeps {
-  [key: string]: any;
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  cancelJob: any;
+  cancelRestart: any;
+  cancelScheduled: any;
+  commandDir: any;
+  config: RelayConfig;
+  convs: any;
+  db: any;
+  exitProcess: any;
+  isoNow: () => string;
+  jobs: any;
+  log: Log;
+  loopBusy: any;
+  loops: any;
+  notices: any;
+  now: () => number;
+  openRoundJob: any;
+  purgeLoopEverywhere: any;
+  redeliver: any;
+  requestRestart: any;
+  restartJob: any;
+  restartRepo: any;
+  runLoopRound: any;
+  scheduleJob: any;
+  services: ApplicationServices;
 }
 
 export function createCommands(deps: CommandHandlerDeps) {
