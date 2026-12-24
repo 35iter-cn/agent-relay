@@ -107,6 +107,8 @@ const JOB_COLUMNS = [
   "loop_output", "loop_round_status", "noop", "ephemeral", "auto", "notice_id", "notice_sent", "attempts",
   "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "delivery_error", "delivery_retry_at", "error_code", "error_text",
   "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
+  "key", "raw", "cutoff_at", "cutoff_basis", "auto_terminated", "stall_cancelled", "merged_into",
+  "turn_started_at", "channel_post", "last_activity_at", "budget_ms", "prompt_file", "bound_key",
 ];
 
 const ms = (value: any): number | null => {
@@ -176,6 +178,19 @@ export function saveJob(db: any, job: any, { conversationId = null, targetRoundI
     ask_declined_at: ms(job.askDeclinedAt),
     wait_for: opt(job.waitFor),
     wait_logged_at: ms(job.waitLoggedAt),
+    key: opt(job.key),
+    raw: opt(job.raw),
+    cutoff_at: ms(job.cutoffAt),
+    cutoff_basis: opt(job.cutoffBasis),
+    auto_terminated: opt(job.autoTerminated),
+    stall_cancelled: job.stallCancelled ? 1 : 0,
+    merged_into: opt(job.mergedInto),
+    turn_started_at: typeof job.turnStartedAt === "number" ? job.turnStartedAt : ms(job.turnStartedAt),
+    channel_post: opt(inbound.channelPost ?? job.channelPost),
+    last_activity_at: ms(job.lastActivityAt),
+    budget_ms: Number.isFinite(Number(job.budgetMs)) ? Number(job.budgetMs) : null,
+    prompt_file: opt(inbound.promptFile ?? job.promptFile),
+    bound_key: opt(inbound.boundKey ?? job.boundKey),
     target_loop_round_id: targetRoundId,
   };
   // Foreign keys not passed this time keep the db's values. Must read before the INSERT: the CHECK
@@ -196,6 +211,14 @@ export function saveJob(db: any, job: any, { conversationId = null, targetRoundI
     const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at) VALUES (?,?,?,?,?)");
     for (const item of job.parts) insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt));
   }
+  if (Array.isArray(job.receipts)) {
+    db.query("DELETE FROM job_receipts WHERE job_id = ?").run(id);
+    const insertReceipt = db.prepare("INSERT INTO job_receipts (job_id,seq,channel,message_id,at) VALUES (?,?,?,?,?)");
+    job.receipts.forEach((item: any, seq: any) => {
+      insertReceipt.run(id, seq, opt(item.channel), opt(item.messageId), ms(item.at));
+    });
+  }
+  saveJobRuntime(db, job);
   // Inbound attachments: rewritten wholesale, same shape as job_parts. mime is not stored (the table
   // has no such column) — kind=image plus the extension is enough to rebuild on read (expandAttachments infers it).
   db.query("DELETE FROM job_attachments WHERE job_id = ?").run(id);
@@ -265,6 +288,53 @@ export function ensureLoop(db: any, loop: any, at: number = Date.now()): string 
   return id;
 }
 
+/** Runtime fields of one running round: the row follows the job it belongs to. */
+export function saveJobRuntime(db: any, job: any): void {
+  const id = Number(String(job?.id ?? "").replace(/^job-/, ""));
+  if (!Number.isFinite(id)) return;
+  const lease = job.lease;
+  const activity = job.activity;
+  const progress = job.progress;
+  const runtime = {
+    instance_id: String(lease?.instanceId ?? job.instanceId ?? "unknown"),
+    pid: lease?.pid ?? null,
+    pid_start_ticks: lease?.startTicks ?? null,
+    pool_id: lease?.poolId ?? null,
+    pool_session_id: lease?.sessionId ?? null,
+    started_at: lease?.startedAt ?? (Number.isFinite(Number(job.startedAt)) ? Number(job.startedAt) : null),
+    activity_open: activity?.open ? JSON.stringify({ ...activity.open, at: activity.at ?? null }) : null,
+    turn_waiting_at: Number.isFinite(Number(job.turnWaitingAt)) ? Number(job.turnWaitingAt) : null,
+    waiting_first_frame: job.waitingFirstFrame ? 1 : 0,
+    progress_mode: progress?.mode ?? null,
+    progress_message_id: progress?.messageId ?? null,
+    progress_name: progress?.name ?? null,
+    stall_at: ms(job.stallNotifiedAt),
+    stall_silence_ms: Number.isFinite(Number(job.stallSilenceMs)) ? Number(job.stallSilenceMs) : null,
+    stall_reason: opt(job.stallReason),
+    stall_tool: opt(job.stallTool),
+    stall_running_ms: Number.isFinite(Number(job.stallRunningMs)) ? Number(job.stallRunningMs) : null,
+    budget_noticed_at: ms(job.budgetNoticedAt),
+    budget_graced_at: ms(job.budgetGracedAt),
+    budget_ends_at: ms(job.budgetEndsAt),
+    budget_ended_at: ms(job.budgetEndedAt),
+    loop_notice_at: ms(job.loopNoticeAt),
+    loop_notice_count: Number(job.loopNoticeCount ?? 0),
+    ask_restart: job.askRestart ? 1 : 0,
+    loop_parked_at: ms(job.loopParkedAt),
+    parked_round_minutes: Number.isFinite(Number(job.parkedRoundMinutes)) ? Number(job.parkedRoundMinutes) : null,
+    cutoff_at: ms(job.cutoffAt),
+    cutoff_basis: opt(job.cutoffBasis),
+    budget_ms: Number.isFinite(Number(job.budgetMs)) ? Number(job.budgetMs) : null,
+    last_activity_at: ms(job.lastActivityAt),
+  };
+  const columns = Object.keys(runtime);
+  const updates = columns.filter((name) => name !== "job_id").map((name) => `${name} = excluded.${name}`);
+  db.query(
+    `INSERT INTO job_runtime (job_id,${columns.join(",")}) VALUES (?,${columns.map(() => "?").join(",")})
+     ON CONFLICT(job_id) DO UPDATE SET ${updates.join(", ")}`,
+  ).run(id, ...columns.map((name) => (runtime as any)[name]));
+}
+
 /** The round counter on the loop row: ensureLoop writes it only on first insert; every round advances it after that. */
 export function touchLoop(db: any, { loopId, round, runId = null, at = Date.now() }: { loopId?: any; round?: any; runId?: any; at?: number } = {}): void {
   db.query("UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?")
@@ -275,17 +345,19 @@ export function touchLoop(db: any, { loopId, round, runId = null, at = Date.now(
 export function saveLoop(db: any, loop: any, at: number = Date.now()): string {
   const id = String(loop?.id ?? "");
   if (!id) throw new Error("saveLoop needs an id");
-  db.query(`INSERT INTO loops (id,title,cron,state,bot_id,prompt,prompt_file,prompt_inline,created_at,last_run_at,last_run_id,last_round,last_outcome,last_skip_at,fail_streak)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  db.query(`INSERT INTO loops (id,title,cron,state,bot_id,prompt,prompt_file,prompt_inline,created_at,last_run_at,last_run_id,last_round,last_outcome,last_skip_at,fail_streak,last_message_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title, cron=excluded.cron, state=excluded.state, bot_id=excluded.bot_id,
               prompt=excluded.prompt, prompt_file=excluded.prompt_file, prompt_inline=excluded.prompt_inline,
               last_run_at=excluded.last_run_at, last_run_id=excluded.last_run_id, last_round=excluded.last_round,
-              last_outcome=excluded.last_outcome, last_skip_at=excluded.last_skip_at, fail_streak=excluded.fail_streak`)
+              last_outcome=excluded.last_outcome, last_skip_at=excluded.last_skip_at, fail_streak=excluded.fail_streak,
+              last_message_id=excluded.last_message_id`)
     .run(id, loop.title ?? null, String(loop.cron ?? ""), String(loop.state ?? "armed"), loop.botId ?? null,
       loop.prompt ?? null, loop.promptFile ?? null, loop.promptInline ? 1 : 0,
       Date.parse(String(loop.createdAt ?? "")) || at,
       Date.parse(String(loop.lastRunAt ?? "")) || null, loop.lastRunId ?? null, Number(loop.lastRound ?? 0),
-      loop.lastOutcome ?? null, Date.parse(String(loop.lastSkipAt ?? "")) || null, Number(loop.failStreak ?? 0));
+      loop.lastOutcome ?? null, Date.parse(String(loop.lastSkipAt ?? "")) || null, Number(loop.failStreak ?? 0),
+      loop.lastMessageId ?? null);
   return id;
 }
 
@@ -313,6 +385,87 @@ export function purgeLoop(db: any, loopId: unknown, jobIds: any[] = []): void {
     db.query("DELETE FROM loop_rounds WHERE loop_id = ?").run(id);
     db.query("DELETE FROM loops WHERE id = ?").run(id);
   })();
+}
+
+/** Conversation columns that only existed in the projection: each write lands on the row directly. */
+export function saveConversationFields(db: any, conversationId: any, fields: Record<string, any>): boolean {
+  const id = Number(conversationId);
+  if (!Number.isFinite(id)) return false;
+  const allowed = ["agent_session_id", "harness_session_file", "delivery_ctx", "notice_id", "reset_reason", "reset_session", "root_message_id"];
+  const names = Object.keys(fields).filter((name) => allowed.includes(name));
+  if (!names.length) return false;
+  const values = names.map((name) => {
+    const value = fields[name];
+    if (value === undefined) return null;
+    return value === null ? null : typeof value === "object" ? JSON.stringify(value) : String(value);
+  });
+  const result = db.query(`UPDATE conversations SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(...values, id);
+  return result.changes === 1;
+}
+
+export function setConversationHarnessFile(db: any, conversationId: any, file: any): boolean {
+  return saveConversationFields(db, conversationId, { harness_session_file: file ?? null });
+}
+
+export function setRoundHarnessFile(db: any, roundId: any, file: any): boolean {
+  const result = db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(file == null ? null : String(file), Number(roundId));
+  return result.changes === 1;
+}
+
+export function setThreadSpeakers(db: any, threadTs: any, botIds: any[]): void {
+  const ts = String(threadTs ?? "");
+  if (!ts) return;
+  db.transaction(() => {
+    db.query("DELETE FROM thread_speakers WHERE thread_ts = ?").run(ts);
+    const insert = db.prepare("INSERT OR REPLACE INTO thread_speakers (thread_ts,bot_id) VALUES (?,?)");
+    for (const bot of [...new Set((botIds ?? []).map(String))]) insert.run(ts, bot);
+  })();
+}
+
+export function setAlertMute(db: any, kind: any, atIso: any): void {
+  const at = Date.parse(String(atIso ?? ""));
+  if (!Number.isFinite(at)) return;
+  db.query("INSERT OR REPLACE INTO alert_mutes (kind,at) VALUES (?,?)").run(String(kind), at);
+}
+
+export function setMeta(db: any, key: any, value: any): void {
+  if (value === null || value === undefined) {
+    db.query("DELETE FROM meta WHERE k = ?").run(String(key));
+    return;
+  }
+  db.query("INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)").run(String(key), String(value));
+}
+
+export function saveRestartRow(db: any, restart: any): void {
+  db.query("DELETE FROM restart").run();
+  if (!restart) return;
+  db.query("INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)")
+    .run(
+      Number(restart.seq ?? 0),
+      String(restart.status ?? "pending"),
+      Date.parse(String(restart.requestedAt ?? "")) || null,
+      restart.reason ?? "",
+      Date.parse(String(restart.deadlineAt ?? "")) || null,
+      Number(restart.waitedMs ?? 0),
+      Number(restart.finishedJobs ?? 0),
+      restart.error ?? null,
+    );
+}
+
+export function appendLoopRoundStamp(db: any, atMs: number): void {
+  db.query("INSERT OR IGNORE INTO loop_round_stamps (at) VALUES (?)").run(Number(atMs));
+  db.query("DELETE FROM loop_round_stamps WHERE at NOT IN (SELECT at FROM loop_round_stamps ORDER BY at DESC LIMIT 400)").run();
+}
+
+export function saveThreadRelayHop(db: any, threadTs: any, hop: any): void {
+  const ts = String(threadTs ?? "");
+  if (!ts || !hop) return;
+  db.query("INSERT OR REPLACE INTO thread_relay_hops (thread_ts,count,ts) VALUES (?,?,?)")
+    .run(ts, Number(hop.count ?? 0), Number(hop.ts ?? 0));
+}
+
+export function deleteThreadRelayHop(db: any, threadTs: any): void {
+  db.query("DELETE FROM thread_relay_hops WHERE thread_ts = ?").run(String(threadTs ?? ""));
 }
 
 /** After a loop round sends its result out, that message is the thread this round opened; schedule landing spots rely on it. */
