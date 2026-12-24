@@ -1,4 +1,6 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
@@ -18,21 +20,21 @@ export interface SchedulerDeps {
   acceptJob: any;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: any;
+  botIdOfJob: JobCallback;
   config: RelayConfig;
   convs: any;
   db: unknown;
-  drainInbox: any;
+  drainInbox: () => void;
   isoNow: () => string;
   jobs: any;
   keyIsBusy: any;
   log: Log;
   noticeRepo: any;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   seen: any;
   services: ApplicationServices;
-  sessionBound: any;
+  sessionBound: BoolCallback;
   steerIntoRunning: any;
 }
 

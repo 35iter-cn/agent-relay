@@ -1,4 +1,6 @@
+import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
+import type { AppendLog, BoolCallback, IsoNow, JobCallback, JobVoidCallback, MapOps, Now } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
@@ -16,14 +18,14 @@ export interface LoopRunnerDeps {
   config: RelayConfig;
   convs: any;
   db: unknown;
-  drainInbox: any;
+  drainInbox: () => void;
   isoNow: () => string;
   jobs: any;
   log: Log;
   loopHistoryDir: string;
   loops: any;
   meta: any;
-  notices: any;
+  notices: NoticeService;
   now: () => number;
   running: any;
   services: ApplicationServices;
