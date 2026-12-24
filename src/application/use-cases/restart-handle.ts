@@ -1,6 +1,6 @@
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
-import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../infra/config/limits.ts";
+import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 

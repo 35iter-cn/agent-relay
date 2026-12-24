@@ -6,7 +6,7 @@ import { createTurnWorker } from "./turn-run.ts";
 
 export function createTurn(input: any) {
   const {
-    adapter, now, isoNow, instanceId, log, appendLog, notices, running, runtimeInbounds,
+    services, adapter, now, isoNow, instanceId, log, appendLog, notices, running, runtimeInbounds,
     workers, mapGet, backlogLimit, jobs, convs, seen, startProgress, pruneSeen, roundStartedAt,
   } = input;
 
@@ -34,7 +34,7 @@ export function createTurn(input: any) {
   }
 
   const steer = createTurnSteer({
-    adapter, log, appendLog: input.appendLog, isoNow, prompts: input.prompts, jobs, convs, seen,
+    services, adapter, log, appendLog: input.appendLog, isoNow, prompts: input.prompts, jobs, convs, seen,
     workers, mapGet, db: input.db, interrupt: input.interrupt, acceptJob, guardBacklog,
     startProgress, drainInbox: () => drainInbox(),
   });

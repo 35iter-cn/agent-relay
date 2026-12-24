@@ -1,5 +1,5 @@
 import { PLATFORM } from "../../../application/contracts/config.ts";
-import { RESTART_WAIT_MS } from "../../../infra/config/limits.ts";
+import { RESTART_WAIT_MS } from "../../../application/shared/limits.ts";
 import { localStamp } from "../../../domain/shared/time.ts";
 import { parseDurationMs } from "../../../domain/shared/duration.ts";
 import { serviceFor } from "../../service/index.ts";

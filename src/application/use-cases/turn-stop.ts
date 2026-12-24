@@ -1,6 +1,5 @@
 import { createJob, isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
-import { roundFor } from "../../adapters/persistence/queries.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
@@ -9,7 +8,7 @@ const REAP_POLL_MS = 50;
 export function createStop(deps: any) {
   const { clearProgress, clearSyntheticBuffer, clearTurnWaiting, drainInbox, dropQueued, dropReceipts, isScheduled, latestJobFor, loopOfRound, notRunningText, replyToJob, sendContext } = deps;
   const {
-    mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
+    services, mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
     prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
   } = deps;
 
@@ -80,7 +79,7 @@ export function createStop(deps: any) {
     if (loop) {
       created.kind = "loop";
       created.loop = { ...loop, resume: true };
-      created.targetRoundId = base.targetRoundId ?? (db ? roundFor(db, loop.id, loop.round)?.id ?? null : null);
+      created.targetRoundId = base.targetRoundId ?? (db ? services.roundFor(db, loop.id, loop.round)?.id ?? null : null);
     }
     const next = jobs.add(created);
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });

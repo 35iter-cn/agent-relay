@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { log as defaultLog } from "../logging/log.ts";
-import { DEFAULT_WORKER_BIN } from "./limits.ts";
+import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { PLATFORM } from "../../application/contracts/config.ts";
 import { BOT_ID_PATTERN } from "../../domain/loops/model.ts";
 

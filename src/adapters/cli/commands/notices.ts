@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import { Database } from "bun:sqlite";
 import { withHead } from "../../../domain/notices/title.ts";
 import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "../../slack/notice-target.ts";
 import { messageText } from "../../../domain/replies.ts";
@@ -9,6 +7,8 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, sendCommand } from "../plumbing.ts";
+import { parseNoticeId, readNotice } from "../../persistence/notices.ts";
+export { parseNoticeId, readNotice } from "../../persistence/notices.ts";
 
 const NOTICE_VERBS = [
   {
@@ -41,40 +41,6 @@ const NOTICE_SUMMARY = ["one notice, posted where its group says, or read back b
 
 function noticeHelp() {
   return renderHelp({ title: "agent-relay notice — a notice posted, or read back", summary: NOTICE_SUMMARY, verbs: NOTICE_VERBS, sections: NOTICE_SECTIONS });
-}
-
-export function parseNoticeId(id: any) {
-  const raw = String(id ?? "").trim();
-  if (!raw) return null;
-  const stripped = raw.replace(/^ntc-/i, "");
-  const n = Number(stripped);
-  return Number.isInteger(n) && n > 0 ? n : null;
-}
-
-/**
- * A notice body lives in the SQLite notices table now; the JSON snapshot stopped being
- * written when the daemon moved to the database, so there is nothing to fall back to.
- * A missing database is reported as such instead of as "this notice has no body".
- */
-export function readNotice(stateDbFile: any, id: any) {
-  const seq = parseNoticeId(id);
-  if (seq == null) return { error: "notice-id-invalid" };
-  if (!stateDbFile || !existsSync(stateDbFile)) return { error: "no-state-db" };
-  try {
-    const db = new Database(stateDbFile, { readonly: true });
-    try {
-      const row = db.query("SELECT id, text, prompt FROM notices WHERE id = ?").get(seq) as any;
-      if (!row) return { notice: null };
-      const text = row.text ?? "";
-      const prompt = row.prompt ?? "";
-      if (!String(text).trim() && !String(prompt).trim()) return { notice: null };
-      return { notice: { id: String(row.id), text, prompt } };
-    } finally {
-      db.close();
-    }
-  } catch {
-    return { error: "state-db-unreadable" };
-  }
 }
 
 /** Flags `notice emit` accepts; every other name is refused, not silently ignored. */

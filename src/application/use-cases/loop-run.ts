@@ -1,19 +1,14 @@
-import { unlinkSync } from "node:fs";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { loopBotId } from "../../domain/loops/model.ts";
-import { canonicalPromptPath, loopDir, resolveLoopPrompt } from "../../infra/fs/prompt-files.ts";
 import { LOOP_ROUNDS_PER_HOUR, loopLateMs, roundSkipReason, roundsInLastHour } from "../../domain/loops/schedule.ts";
-import { appendRound, loopHistoryFile } from "../../infra/fs/loop-history.ts";
 import { roundKeyFor, roundTitle, truncateOutput } from "../../domain/loops/round.ts";
-import { parseRoundKey } from "../../adapters/persistence/queries.ts";
-import { ensureLoop, rememberRound, touchLoop } from "../../adapters/persistence/write.ts";
 import { isoAt, localStamp } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export function createLoopRunner(deps: any) {
   const { acceptJob, drainInbox } = deps;
-  const { db, adapter, notices, log, appendLog, isoNow, now, config, running, loopHistoryDir, jobs, convs, loops, meta } = deps;
+  const { services, db, adapter, notices, log, appendLog, isoNow, now, config, running, loopHistoryDir, jobs, convs, loops, meta } = deps;
 
   function loopLastLine(loop: any) {
     const at = Date.parse(loop.lastRunAt ?? "");
@@ -23,16 +18,16 @@ export function createLoopRunner(deps: any) {
 
   function loopOfRound(job: any) {
     if (job?.loop?.id) return job.loop;
-    const parsed = parseRoundKey(job?.key);
+    const parsed = services.parseRoundKey(job?.key);
     const loop = parsed ? loops.get(parsed.loopId) : null;
     if (!parsed || !loop) return null;
     return {
       id: loop.id,
       title: loop.title ?? null,
       round: parsed.round,
-      prompt: resolveLoopPrompt(canonicalPromptPath(config.configDir, loop.id)).text ?? "",
-      promptFile: canonicalPromptPath(config.configDir, loop.id),
-      dir: loopDir(config.configDir, loop.id),
+      prompt: services.resolveLoopPrompt(services.canonicalPromptPath(config.configDir, loop.id)).text ?? "",
+      promptFile: services.canonicalPromptPath(config.configDir, loop.id),
+      dir: services.loopDir(config.configDir, loop.id),
       last: loopLastLine(loop),
       trigger: "resume",
       lateMs: 0,
@@ -66,7 +61,7 @@ export function createLoopRunner(deps: any) {
     loops.purge(loopId, jobIds);
     for (const id of jobIds) jobs.delete(id);
     try {
-      unlinkSync(loopHistoryFile(loopHistoryDir, loopId));
+      services.removeLoopHistory(loopHistoryDir, loopId);
     } catch (error: any) {}
     appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
   }
@@ -77,10 +72,10 @@ export function createLoopRunner(deps: any) {
     const runId = roundKeyFor(loop.id, round);
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, at);
-    const promptFile = canonicalPromptPath(config.configDir, loop.id);
-    const source = resolveLoopPrompt(promptFile);
+    const promptFile = services.canonicalPromptPath(config.configDir, loop.id);
+    const source = services.resolveLoopPrompt(promptFile);
     const ownerBot = loopBotId(loop);
-    ensureLoop(db, loop, at);
+    services.ensureLoop(db, loop, at);
     const job = acceptJob({
       key: runId,
       session: adapter.sessionFor(runId, ownerBot),
@@ -104,14 +99,14 @@ export function createLoopRunner(deps: any) {
       round,
       prompt: source.text ?? "",
       promptFile,
-      dir: loopDir(config.configDir, loop.id),
+      dir: services.loopDir(config.configDir, loop.id),
       last: loopLastLine(loop),
       trigger,
       lateMs,
       botId: ownerBot,
     };
-    rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
-    touchLoop(db, { loopId: loop.id, round, runId, at });
+    services.rememberRound(db, { loopId: loop.id, round, jobId: job.id, startedAt: at });
+    services.touchLoop(db, { loopId: loop.id, round, runId, at });
     meta.addRoundStamp(at);
     loop.lastRound = round;
     loop.lastRunId = runId;
@@ -196,7 +191,7 @@ export function createLoopRunner(deps: any) {
         }
       }
     }
-    appendRound(loopHistoryDir, job.loop.id, {
+    services.appendRound(loopHistoryDir, job.loop.id, {
       runId,
       loopId: job.loop.id,
       round: job.loop.round,

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createBotDirectory, createMemberCache } from "../src/adapters/slack/membership.ts";
 import { classifyMentions, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/adapters/slack/route.ts";
-import { MAX_RELAY_HOPS } from "../src/infra/config/limits.ts";
+import { MAX_RELAY_HOPS } from "../src/application/shared/limits.ts";
 
 const bots = {
   pi: { botUser: "UPI", botId: "BPI", botToken: "xoxb-pi", appToken: "xapp-pi" },

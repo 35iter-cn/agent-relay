@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RESTART_EXIT_CODE } from "../../infra/config/limits.ts";
+import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
 import { selfCommand } from "../../infra/process/self.ts";
 import { runCommand } from "./exec.ts";
 

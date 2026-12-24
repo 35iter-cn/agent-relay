@@ -1,3 +1,19 @@
+import * as addressSvc from "../adapters/persistence/address.ts";
+import * as querySvc from "../adapters/persistence/queries.ts";
+import * as writeSvc from "../adapters/persistence/write.ts";
+import * as soulSvc from "../adapters/persistence/souls.ts";
+import * as promptSvc from "../infra/fs/prompt-files.ts";
+import * as historySvc from "../infra/fs/loop-history.ts";
+import * as commandSvc from "../infra/fs/command-queue.ts";
+import * as mediaSvc from "../infra/fs/media.ts";
+import * as attachmentSvc from "../infra/fs/attachments.ts";
+import * as retentionSvc from "../infra/fs/retention.ts";
+import * as pruneSvc from "../infra/sqlite/prune.ts";
+import * as noticeTargetSvc from "../adapters/slack/notice-target.ts";
+import * as workerSignalSvc from "../adapters/workers/signals.ts";
+import * as relayBinSvc from "../infra/process/relay-bin.ts";
+import * as fsSvc from "../infra/fs/fs.ts";
+import * as bootSvc from "../infra/process/boot.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -21,7 +37,7 @@ import {
   SYNTHETIC_SETTLE_MS,
   THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
-} from "../infra/config/limits.ts";
+} from "../application/shared/limits.ts";
 import { isoAt } from "../domain/shared/time.ts";
 import { pruneOldFiles } from "../infra/fs/retention.ts";
 import { ensurePrivateDir } from "../infra/fs/fs.ts";
@@ -159,7 +175,14 @@ export function createCore({ adapter, config, deps = {} }: any) {
     return match?.[1] ?? "pi";
   }
 
-  const registry = createSessionRegistry(db);
+  const services = {
+    ...addressSvc, ...querySvc, ...writeSvc, ...soulSvc, ...promptSvc, ...historySvc,
+    ...commandSvc, ...mediaSvc, ...attachmentSvc, ...retentionSvc, ...pruneSvc,
+    ...noticeTargetSvc, ...workerSignalSvc, ...relayBinSvc, ...fsSvc,
+    shouldAnnounceBoot: bootSvc.shouldAnnounceBoot,
+    selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
+  };
+  const registry = createSessionRegistry(db, services);
   const handles = createRunHandles();
   const {
     workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers,
@@ -179,11 +202,13 @@ export function createCore({ adapter, config, deps = {} }: any) {
   });
 
   const watch: any = createWatch({
+    services,
     terminate: (...args: any[]) => stop.terminate(...args),
     convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter,
   });
 
   const workersModule: any = createWorkers({
+    services,
     drainInbox: (...args: any[]) => turn.drainInbox(...args),
     isAnswerSegment: (...args: any[]) => delivery.isAnswerSegment(...args),
     keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
@@ -197,6 +222,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   });
 
   stop = createStop({
+    services,
     clearProgress: watch.clearProgress,
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
     clearTurnWaiting: watch.clearTurnWaiting,
@@ -214,6 +240,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   });
 
   const scheduleDeps = {
+    services,
     acceptJob: (...args: any[]) => turn.acceptJob(...args),
     drainInbox: (...args: any[]) => turn.drainInbox(...args),
     keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
@@ -224,12 +251,14 @@ export function createCore({ adapter, config, deps = {} }: any) {
   schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
 
   delivery = createDelivery({
+    services,
     adapter, notices, log, appendLog, isoNow, now, latestJobFor, lastDeliveredText, deliveryBackoff,
     botIdOfJob, clearProgress: watch.clearProgress, keyIsBusy: (...args: any[]) => turn.keyIsBusy(...args),
     db, jobs, convs, noticeRepo,
   });
 
   turn = createTurn({
+    services,
     acquireWorker: (...args: any[]) => workersModule.acquireWorker(...args),
     armStallTimer: watch.armStallTimer,
     clearProgress: watch.clearProgress,
@@ -265,6 +294,7 @@ export function createCore({ adapter, config, deps = {} }: any) {
   });
 
   const commands: any = createCommands({
+    services,
     cancelJob: stop.cancelJob,
     restartJob: stop.restartJob,
     cancelRestart: restart.cancelRestart,
@@ -280,10 +310,11 @@ export function createCore({ adapter, config, deps = {} }: any) {
   });
 
   const bootRecovery = createBootRecovery({
+    services,
     schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow,
     instanceId, readStartTicks, probeAlive, kill, readBootIdImpl,
   });
-  const statePrune = createStatePrune({ now, logDir, commandDir, loopHistoryDir, db, convs, adapter, log });
+  const statePrune = createStatePrune({ services, now, logDir, commandDir, loopHistoryDir, db, convs, adapter, log });
   const { recover, onReady } = bootRecovery;
 
   return {

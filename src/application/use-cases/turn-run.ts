@@ -1,12 +1,7 @@
-import { expandAttachments } from "../../infra/fs/attachments.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import { createJob, isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
-import { headOfArgs } from "../../adapters/workers/signals.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
-import { conversationIdForKey, lastTurnEndedAt, pendingSteers } from "../../adapters/persistence/queries.ts";
-import { consumeSteers, setAgentSession } from "../../adapters/persistence/write.ts";
-import { clearResetPending, conversationNeedsReset, soulForConversation } from "../../adapters/persistence/souls.ts";
-import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../infra/config/limits.ts";
+import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
 
@@ -16,7 +11,7 @@ const NO_QUOTA_STOP = "rate_limit";
 export function createTurnWorker(input: any) {
   const { acquireWorker, armStallTimer, clearProgress, clearSyntheticBuffer, clearTurnWaiting, deliver, deliverRound, deliverRoundMessage, disarmStallTimer, finishRound, identifierLine, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, pruneSeen, rememberDeliveryCtx, roundStartedAt, roundTargetOf, scheduleIdleClose, scheduledBrief, scheduledFields, sendAnswerSegment, settleRoundDelivery, startProgress } = input;
   const {
-    adapter, config, deps, now, instanceId, log, timings, db,
+    services, adapter, config, deps, now, instanceId, log, timings, db,
     notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
     sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
     mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
@@ -45,7 +40,7 @@ export function createTurnWorker(input: any) {
    */
   function idleReloadDue(conversationId: any, job: any, entry: any): boolean {
     if (!sessionBound(entry)) return false;
-    const endedAt = lastTurnEndedAt(db, conversationId, { excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")) });
+    const endedAt = services.lastTurnEndedAt(db, conversationId, { excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")) });
     if (endedAt == null) return false;
     return now() - endedAt > CONVERSATION_RELOAD_IDLE_MS;
   }
@@ -56,10 +51,10 @@ export function createTurnWorker(input: any) {
     // schedule / wake are rounds that "continue the previous session": they do not carry a cold start, and should not
     // lose memory because of one reload (after #135 scheduled has no cold prompt). The mark stays on the session, landing on the next ordinary message.
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
-    const conversationId = conversationIdForKey(db, job.key);
+    const conversationId = services.conversationIdForKey(db, job.key);
     if (conversationId == null) return null;
     // the set ones (identity swap / `conversation reload`) go first: that is a cold start the person explicitly asked for.
-    if (conversationNeedsReset(db, conversationId)) return resetConversationSession(job, entry, "reset");
+    if (services.conversationNeedsReset(db, conversationId)) return resetConversationSession(job, entry, "reset");
     if (!idleReloadDue(conversationId, job, entry)) return null;
     return resetConversationSession(job, entry, "idle");
   }
@@ -71,7 +66,7 @@ export function createTurnWorker(input: any) {
    * The close happens at the round's start, without interrupting the round that is answering. The session's identity (`soul_id`) does not move.
    */
   async function resetConversationSession(job: any, entry: any, reason: string = "reset"): Promise<boolean> {
-    const conversationId = db ? conversationIdForKey(db, job.key) : null;
+    const conversationId = db ? services.conversationIdForKey(db, job.key) : null;
     if (conversationId == null) return false;
     // the dropped handle must be taken before it is cleared: the reloaded round's first prompt must say who it was.
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
@@ -96,8 +91,8 @@ export function createTurnWorker(input: any) {
       entry.resetReason = reason;
       entry.resetSession = dropped;
     }
-    setAgentSession(db, conversationId, null);
-    clearResetPending(db, conversationId);
+    services.setAgentSession(db, conversationId, null);
+    services.clearResetPending(db, conversationId);
     appendLog({ event: "session-reset", key: job.key, conversation: conversationId, reason, session: dropped });
     return true;
   }
@@ -114,10 +109,10 @@ export function createTurnWorker(input: any) {
 
   function buildPrompt(job: any, entry: any, full: boolean): any {
     const inbound = runtimeInbound(job);
-    const conversationId = db ? conversationIdForKey(db, job.key) : null;
+    const conversationId = db ? services.conversationIdForKey(db, job.key) : null;
     const extra = { conversation_id: conversationId == null ? "" : String(conversationId) };
     // the identity enters the prompt only on the session's first round: binding already forced a session swap, and later rounds still have it in context.
-    const soul = full && db && conversationId != null ? soulForConversation(db, conversationId) : null;
+    const soul = full && db && conversationId != null ? services.soulForConversation(db, conversationId) : null;
     // the cold-start's cause lives only for this round: once said it is gone, not stored in any db column.
     const reload = takeReload(entry);
     const base = { adapter, inbound, extra, soul, reload };
@@ -388,7 +383,7 @@ export function createTurnWorker(input: any) {
         }
         if (record.type === "tool_execution_start") {
           if (job.waitingFirstFrame) void markTurnStarted(job).catch((error: any) => log("warn", "turn-start", String(error?.message ?? error)));
-          job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: headOfArgs(record.args), tools: [] } };
+          job.activity = { at: now(), open: { name: record.toolName ?? null, startedAt: now(), declaredMs: null, callIds: [record.toolCallId].filter(Boolean), head: services.headOfArgs(record.args), tools: [] } };
           return;
         }
         if (record.type === "session_activity") {
@@ -466,7 +461,7 @@ export function createTurnWorker(input: any) {
 
       let disposition = "started";
       try {
-        disposition = await worker.prompt(expandAttachments({ prompt, attachments: inbound.attachments, includeText: false }));
+        disposition = await worker.prompt(services.expandAttachments({ prompt, attachments: inbound.attachments, includeText: false }));
       } catch (error: any) {
         if (isBusyError(error)) return deferJob(job);
         sessionJobHandlers.delete(key);
@@ -649,10 +644,10 @@ export function createTurnWorker(input: any) {
   async function drainUnconsumedSteers(job: any, worker: any) {
     // The rows are the record: a restart rebuilds memory from them, so "was this
     // interjection taken?" is asked of the database, not of a list this process happens to hold.
-    const pending = pendingSteers(db, job.id);
+    const pending = services.pendingSteers(db, job.id);
     if (!pending.length) return;
     const markTaken = () => {
-      consumeSteers(db, job.id, pending.map((steer: any) => steer.seq));
+      services.consumeSteers(db, job.id, pending.map((steer: any) => steer.seq));
       for (const steer of job.steers ?? []) steer.consumed = true;
     };
     let snapshot = null;

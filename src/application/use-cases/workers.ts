@@ -2,15 +2,12 @@ import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import { createJob, isFinished } from "../../domain/jobs/model.ts";
-import { conversationIdForKey, parseRoundKey, roundFor } from "../../adapters/persistence/queries.ts";
-import { rememberConversation, setAgentSession, setRoundAgentSession } from "../../adapters/persistence/write.ts";
-import { NARRATION_MIN_CHARS } from "../../infra/config/limits.ts";
-import { ensureRelayShim, pathWith } from "../../infra/process/relay-bin.ts";
+import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
 export function createWorkers(input: any) {
   const { drainInbox, isAnswerSegment, keyIsBusy, probe, releaseWaiter, sendAnswerSegment } = input;
   const {
-    adapter, config, deps, now, spawn, log, timings, db,
+    services, adapter, config, deps, now, spawn, log, timings, db,
     workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
     syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
     workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
@@ -387,12 +384,12 @@ export function createWorkers(input: any) {
     if (!db) return {};
     if (job?.targetRoundId != null) return { loopRoundId: Number(job.targetRoundId) };
     if (job?.loop) {
-      const round = roundFor(db, job.loop.id, job.loop.round);
+      const round = services.roundFor(db, job.loop.id, job.loop.round);
       if (round?.id != null) return { loopRoundId: Number(round.id) };
     }
-    let conversationId = conversationIdForKey(db, key ?? job?.key);
+    let conversationId = services.conversationIdForKey(db, key ?? job?.key);
     if (!conversationId && job) {
-      conversationId = rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
+      conversationId = services.rememberConversation(db, job, { origin: job.noticeId ? "notice" : "user" })?.conversationId ?? null;
     }
     return conversationId != null ? { conversationId: Number(conversationId) } : {};
   }
@@ -411,31 +408,27 @@ export function createWorkers(input: any) {
       if (changed) entry.harnessSessionId = sessionId;
       return changed;
     }
-    const conversationId = conversationIdForKey(db, key);
+    const conversationId = services.conversationIdForKey(db, key);
     if (conversationId) {
-      const row = db.query("SELECT agent_session_id FROM conversations WHERE id = ?").get(conversationId);
-      const changed = row?.agent_session_id !== sessionId;
-      if (changed) setAgentSession(db, conversationId, sessionId);
+      const currentSession = services.agentSessionIdForConversation(db, conversationId);
+      const changed = currentSession !== sessionId;
+      if (changed) services.setAgentSession(db, conversationId, sessionId);
       return changed;
     }
-    const parsed = parseRoundKey(key);
-    const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+    const parsed = services.parseRoundKey(key);
+    const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
     if (round) {
       const changed = round.agent_session_id !== sessionId;
-      if (changed) setRoundAgentSession(db, round.id, sessionId);
+      if (changed) services.setRoundAgentSession(db, round.id, sessionId);
       return changed;
     }
     return false;
   }
 
   function workerEnv(key: any, chain: any, botId: any, inbound: any, identity: any = {}) {
-    const inherited = { ...process.env };
-    for (const name of Object.keys(inherited)) {
-      if (name.toLowerCase() === "path") delete inherited[name];
-    }
+    const inherited = services.workerEnvWithShim(config.configDir);
     const env: Record<string, string> = {
       ...inherited,
-      PATH: pathWith(ensureRelayShim({ configDir: config.configDir }), process.env.PATH),
       AGENT_RELAY_SELF_CHAIN: String(chain ?? 0),
       AGENT_RELAY_BOT: botId,
       ...(inbound?.channel ? { AGENT_RELAY_CHANNEL: String(inbound.channel) } : {}),

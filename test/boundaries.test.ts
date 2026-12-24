@@ -10,12 +10,12 @@ const layers = ["domain", "application", "adapters", "infra", "bootstrap", "cli"
 
 const forbidden: Record<string, string[]> = {
   domain: ["application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
-  application: ["bootstrap", "cli", "ports", "kernel"],
+  application: ["adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
   adapters: ["bootstrap", "cli", "ports", "kernel"],
   infra: ["adapters", "bootstrap", "cli", "ports", "kernel"],
   bootstrap: [],
 };
-const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite", "node:child_process"]);
+const purityLayers = new Set(["domain", "application"]);
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -67,8 +67,16 @@ function scan(): Violation[] {
     const rel = relative(repoRoot, file);
     const text = readFileSync(file, "utf8");
     for (const { spec, line } of specifiers(text)) {
-      if (layer === "domain" && domainForbiddenBuiltins.has(spec)) {
-        violations.push({ key: `${rel}::builtin`, detail: `${rel}:${line} -> ${spec} (domain forbidden builtin)` });
+      if (purityLayers.has(layer) && (spec.startsWith("node:") || spec.startsWith("bun:"))) {
+        violations.push({ key: `${rel}::builtin`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden builtin)` });
+        continue;
+      }
+      if (layer === "domain" && !spec.startsWith(".") && spec !== "croner") {
+        violations.push({ key: `${rel}::package`, detail: `${rel}:${line} -> ${spec} (domain forbidden package)` });
+        continue;
+      }
+      if (purityLayers.has(layer) && !spec.startsWith(".") && spec !== "croner") {
+        violations.push({ key: `${rel}::package`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden package)` });
         continue;
       }
       const target = targetLayer(spec, file);
@@ -83,7 +91,7 @@ function scan(): Violation[] {
   return violations;
 }
 
-test("layer boundaries: no new cross-layer imports", () => {
+test("layer boundaries: no cross-layer imports beyond the dependency rule", () => {
   const violations = scan();
   assert.deepEqual(
     violations.map((v) => v.detail),

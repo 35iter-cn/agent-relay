@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../shared/sha256.ts";
 import type { MediaFile } from "./types.ts";
 
 export function mediaHash(files: MediaFile[]): string {
   const text = files.map((file) => `${file.path}:${file.size}:${file.mtimeMs}`).join("|");
-  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+  return sha256Hex(text).slice(0, 16);
 }

@@ -44,3 +44,15 @@ export function pathWith(dir: string | null | undefined, path: string = process.
   if (!dir) return path;
   return path ? `${dir}${sep}${path}` : dir;
 }
+
+export function workerEnvWithShim(configDir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const inherited: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || name.toLowerCase() === "path") continue;
+    inherited[name] = value;
+  }
+  return {
+    ...inherited,
+    PATH: pathWith(ensureRelayShim({ configDir }), env.PATH),
+  };
+}

@@ -2,7 +2,7 @@
 import { groupChannel } from "../../infra/config/config.ts";
 import { pruneUploads } from "./uploads.ts";
 import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./membership.ts";
-import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../infra/config/limits.ts";
+import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from "./route.ts";
 import { createIdentityResolver } from "./identity.ts";
 import { replyText } from "../../domain/replies.ts";

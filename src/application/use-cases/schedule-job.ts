@@ -1,8 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
-import { conversationById, roundById } from "../../adapters/persistence/queries.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
@@ -16,7 +13,7 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export function createScheduler(deps: any) {
   const { acceptJob, drainInbox, keyIsBusy, steerIntoRunning } = deps;
-  const { db, adapter, notices, log, appendLog, isoNow, now, config, sessionBound, botIdOfJob, jobs, convs, seen, noticeRepo } = deps;
+  const { services, db, adapter, notices, log, appendLog, isoNow, now, config, sessionBound, botIdOfJob, jobs, convs, seen, noticeRepo } = deps;
 
   function migrateScheduledPrompts() {
     let moved = 0;
@@ -30,14 +27,14 @@ export function createScheduler(deps: any) {
       if (!name) continue;
       if (name.length > 64) name = name.slice(0, 64);
       if (!NAME_PATTERN.test(name)) continue;
-      if (name !== raw && (seen.has(name) || existsSync(promptPathFor(name)))) {
+      if (name !== raw && (seen.has(name) || services.promptFileExists(promptPathFor(name)))) {
         const base = name.slice(0, 60);
         let seq = 2;
-        while (seen.has(`${base}-${seq}`) || existsSync(promptPathFor(`${base}-${seq}`))) seq += 1;
+        while (seen.has(`${base}-${seq}`) || services.promptFileExists(promptPathFor(`${base}-${seq}`))) seq += 1;
         name = `${base}-${seq}`;
       }
       try {
-        if (!existsSync(promptPathFor(name))) writePromptFile(name, String(inbound.text ?? ""));
+        if (!services.promptFileExists(promptPathFor(name))) writePromptFile(name, String(inbound.text ?? ""));
         inbound.name = name;
         inbound.promptFile = promptPathFor(name);
         jobs.save(job);
@@ -61,7 +58,7 @@ export function createScheduler(deps: any) {
     const file = String(job.inbound?.promptFile ?? "").trim();
     if (file) {
       try {
-        const text = readFileSync(file, "utf8").trim();
+        const text = services.readPromptText(file);
         if (text) return text;
       } catch (error: any) {}
     }
@@ -82,17 +79,11 @@ export function createScheduler(deps: any) {
   }
 
   function promptPathFor(name: any) {
-    return join(config.userPromptsDir, "jobs", name, "prompt.md");
+    return services.jobPromptPath(config.userPromptsDir, name);
   }
 
   function writePromptFile(name: any, prompt: any) {
-    const file = promptPathFor(name);
-    const dir = join(config.userPromptsDir, "jobs", name);
-    const temp = join(dir, `.prompt.md.${process.pid}.tmp`);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(temp, prompt, { mode: 0o600 });
-    renameSync(temp, file);
-    return file;
+    return services.writeJobPromptFile(config.userPromptsDir, name, prompt);
   }
 
   function recentlyScheduled(key: any) {
@@ -101,7 +92,7 @@ export function createScheduler(deps: any) {
   }
 
   function callerChain() {
-    const inside = process.env.AGENT_RELAY_SELF_CHAIN;
+    const inside = services.selfChain();
     return { inside: inside !== undefined, depth: Number(inside ?? 0) + 1 };
   }
 
@@ -214,12 +205,12 @@ export function createScheduler(deps: any) {
     if (!NAME_PATTERN.test(String(name ?? ""))) return { rejected: "name-invalid" };
     let key2 = key;
     if (conversationId != null) {
-      const conv = conversationById(db, conversationId);
-      const thread = conv ? db.query("SELECT t.thread_ts FROM threads t WHERE t.id = ?").get(conv.thread_id) : null;
-      if (!conv || !thread) return { rejected: "unknown-conversation" };
-      key2 = `slack-${String(thread.thread_ts).replaceAll(".", "")}-${conv.bot_id}`;
+      const conv = services.conversationById(db, conversationId);
+      const threadTs = conv ? services.threadTsForConversation(db, conv.thread_id) : null;
+      if (!conv || !threadTs) return { rejected: "unknown-conversation" };
+      key2 = `slack-${String(threadTs).replaceAll(".", "")}-${conv.bot_id}`;
     } else if (targetRoundId != null) {
-      const round = roundById(db, targetRoundId);
+      const round = services.roundById(db, targetRoundId);
       if (!round) return { rejected: "unknown-round" };
       key2 = `${round.loop_id}-r${round.round}`;
     } else if (!convs.get(key)) return { rejected: "unknown-key" };
@@ -227,7 +218,7 @@ export function createScheduler(deps: any) {
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
-    if (seen.has(name) || existsSync(promptPathFor(name))) return { rejected: "name-taken" };
+    if (seen.has(name) || services.promptFileExists(promptPathFor(name))) return { rejected: "name-taken" };
     if (recentlyScheduled(key) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
     const parsed = Date.parse(dueAt ?? "");
     const at = Number.isFinite(parsed) ? parsed : now();

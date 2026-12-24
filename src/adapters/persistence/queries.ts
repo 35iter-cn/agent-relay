@@ -169,3 +169,19 @@ export function conversationIdForKey(db: any, key: unknown): number | null {
     .get(text);
   return row?.id ?? null;
 }
+
+export function threadTsForConversation(db: any, threadId: any): string | null {
+  return db.query("SELECT thread_ts FROM threads WHERE id = ?").get(threadId)?.thread_ts ?? null;
+}
+
+export function latestJobSender(db: any, conversationId: any): { author_type?: string | null; bot_id?: string | null } | null {
+  return db
+    .query(`SELECT author_type, bot_id FROM jobs
+             WHERE conversation_id = ? AND status IN ('running','retrying','answered')
+             ORDER BY id DESC LIMIT 1`)
+    .get(conversationId) ?? null;
+}
+
+export function agentSessionIdForConversation(db: any, conversationId: any): string | null {
+  return db.query("SELECT agent_session_id FROM conversations WHERE id = ?").get(conversationId)?.agent_session_id ?? null;
+}

@@ -1,23 +1,6 @@
-import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { validateLoopPrompt } from "../../infra/fs/prompt-files.ts";
-import { resolveNoticeTarget } from "../../adapters/slack/notice-target.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
 import { activeLoopCount, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../../domain/loops/model.ts";
 import { createLoop } from "./loop-create.ts";
-import { conversationById } from "../../adapters/persistence/queries.ts";
-import {
-  conversationSoulId,
-  conversationsUsingSoul,
-  deleteSoul,
-  listSouls,
-  markSoulChanged,
-  requestConversationReset,
-  setConversationSoul,
-  soulByName,
-  soulForConversation,
-  upsertSoul,
-} from "../../adapters/persistence/souls.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import type { Command, CommandExactOp, CommandPrefix } from "../models/command.ts";
 
@@ -25,7 +8,7 @@ const COMMAND_TTL_MS = 10 * 60_000;
 
 export function createCommands(deps: any) {
   const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
-  const { config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
+  const { services, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
 
   type Handler = (command: any, writtenAt?: number) => any;
   type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
@@ -37,7 +20,7 @@ export function createCommands(deps: any) {
       const thread = String(command.thread ?? "").trim() || null;
       // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
       // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
-      const target = resolveNoticeTarget(config, {
+      const target = services.resolveNoticeTarget(config, {
         channel: command.channel || command.group || "",
         thread,
         state: { convs: convs.channelMap() },
@@ -120,19 +103,19 @@ export function createCommands(deps: any) {
   async function drainCommands() {
     let names = [];
     try {
-      names = readdirSync(commandDir).filter((name) => name.endsWith(".json")).sort();
+      names = services.listCommandFiles(commandDir);
     } catch {
       return 0;
     }
     let handled = 0;
     for (const name of names) {
-      const file = join(commandDir, name);
+      const file = services.commandFilePath(commandDir, name);
       let command = null;
       try {
-        command = JSON.parse(readFileSync(file, "utf8"));
+        command = services.readCommandJson(file);
       } catch {}
       try {
-        unlinkSync(file);
+        services.removeCommandFile(file);
       } catch {}
       if (!command) continue;
       const writtenAt = Date.parse(command.at ?? "");
@@ -158,7 +141,7 @@ export function createCommands(deps: any) {
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
-        writeFileSync(`${file}.result`, JSON.stringify(result), { mode: 0o600 });
+        services.writeCommandResult(file, result);
       } catch (error: any) {
         log("warn", "command-result", String(error?.message ?? error));
       }
@@ -180,13 +163,9 @@ export function createCommands(deps: any) {
   function soulCaller(command: any) {
     const conversationId = Number(command.conversationId);
     if (Number.isFinite(conversationId) && conversationId > 0) {
-      const row = conversationById(db, conversationId);
+      const row = services.conversationById(db, conversationId);
       if (!row) return { refused: "not-in-turn" };
-      const job = db
-        .query(`SELECT author_type, bot_id FROM jobs
-                 WHERE conversation_id = ? AND status IN ('running','retrying','answered')
-                 ORDER BY id DESC LIMIT 1`)
-        .get(conversationId);
+      const job = services.latestJobSender(db, conversationId);
       if (!job) return { refused: "not-in-turn" };
       return { conversationId, human: String(job.author_type ?? "") === "human", botId: job.bot_id ?? row.bot_id };
     }
@@ -207,14 +186,14 @@ export function createCommands(deps: any) {
       const name = String(command.name ?? "");
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
-      const soul = upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
-      const reload = soul.created || !soul.changed ? [] : markSoulChanged(db, soul.id);
+      const soul = services.upsertSoul(db, { name, content: command.content, createdBy: caller.botId, at: now() });
+      const reload = soul.created || !soul.changed ? [] : services.markSoulChanged(db, soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }
     if (op === "soul-list") {
-      const activeId = caller.conversationId == null ? null : conversationSoulId(db, caller.conversationId);
-      const rows = listSouls(db).map((row: any) => ({
+      const activeId = caller.conversationId == null ? null : services.conversationSoulId(db, caller.conversationId);
+      const rows = services.listSouls(db).map((row: any) => ({
         name: row.name,
         bytes: Buffer.byteLength(row.content),
         edited: isoAt(row.updated_at),
@@ -223,34 +202,34 @@ export function createCommands(deps: any) {
       return { op, rows };
     }
     if (op === "soul-show") {
-      const row = soulByName(db, command.name);
+      const row = services.soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
       return { op, name: row.name, content: row.content };
     }
     if (op === "soul-delete") {
       if (!caller.human) return { op, refused: "human-only" };
-      const row = soulByName(db, command.name);
+      const row = services.soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
-      const inUse = conversationsUsingSoul(db, row.id);
+      const inUse = services.conversationsUsingSoul(db, row.id);
       if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item: any) => item.id) };
-      deleteSoul(db, row.id);
+      services.deleteSoul(db, row.id);
       appendLog({ event: "soul-delete", name: row.name });
       return { op, name: row.name };
     }
     if (op === "soul-load") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      const row = soulByName(db, command.name);
+      const row = services.soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
-      const current = conversationSoulId(db, caller.conversationId);
+      const current = services.conversationSoulId(db, caller.conversationId);
       if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
-      setConversationSoul(db, caller.conversationId, row.id);
+      services.setConversationSoul(db, caller.conversationId, row.id);
       appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
       return { op, name: row.name, content: row.content, reset: true };
     }
     if (op === "soul-unload") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      if (conversationSoulId(db, caller.conversationId) == null) return { op, refused: "no-soul" };
-      setConversationSoul(db, caller.conversationId, null);
+      if (services.conversationSoulId(db, caller.conversationId) == null) return { op, refused: "no-soul" };
+      services.setConversationSoul(db, caller.conversationId, null);
       appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
       return { op, reset: true };
     }
@@ -269,11 +248,11 @@ export function createCommands(deps: any) {
     const op = String(command.op ?? "");
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
-    const row = conversationById(db, caller.conversationId);
+    const row = services.conversationById(db, caller.conversationId);
     if (!row) return { op, refused: "not-in-turn" };
     const conversationId = row.id;
     if (op === "conversation-status") {
-      const soul = soulForConversation(db, conversationId);
+      const soul = services.soulForConversation(db, conversationId);
       return {
         op,
         conversation: conversationId,
@@ -286,7 +265,7 @@ export function createCommands(deps: any) {
       if (!caller.human) return { op, refused: "human-only" };
       // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
       const session = row.agent_session_id ?? null;
-      requestConversationReset(db, conversationId);
+      services.requestConversationReset(db, conversationId);
       appendLog({ event: "conversation-reload", conversation: conversationId, session });
       return { op, conversation: conversationId, session, takesEffect: "next-message" };
     }
@@ -308,7 +287,7 @@ export function createCommands(deps: any) {
       const refused =
         validateSchedule({ cron: command.cron }) ??
         validateLoopTitle(command.title) ??
-        validateLoopPrompt({ id, configDir: config.configDir });
+        services.validateLoopPrompt({ id, configDir: config.configDir });
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
@@ -316,6 +295,7 @@ export function createCommands(deps: any) {
       const botRefused = botProblem(botId);
       if (botRefused) return { op, refused: botRefused };
       const created = createLoop({
+        promptFile: services.canonicalPromptPath(config.configDir, id),
         id,
         configDir: config.configDir,
         cron: command.cron ?? null,
