@@ -93,7 +93,10 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
     if (wakeTimer) return;
     wakeTimer = setTimeout(() => {
       wakeTimer = null;
-      drainChain = drainChain.then(() => core.drainCommands()).catch((error) => log("error", "command", errorStack(error)));
+      drainChain = drainChain
+        .then(() => core.drainCommands())
+        .then(() => core.checkRestart())
+        .catch((error) => log("error", "command", errorStack(error)));
     }, 25);
     wakeTimer.unref?.();
   };

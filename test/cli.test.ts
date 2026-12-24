@@ -721,6 +721,32 @@ test("TC-SV5 a command file landing wakes a drain before the next tick", async (
   assert.ok(calls.filter((call) => call === "drain").length > drainsBefore, "the watch wakes a drain without waiting for the 15s tick");
 });
 
+test("TC-SV7 a woken drain checks a pending restart right after it, without waiting for the 15s tick", async () => {
+  const config = makeConfig();
+  openStateDb(config.stateDb()).close();
+  const calls = [];
+  const core = coreStub(calls);
+  let fire = null;
+  await serve(config, () => {}, {
+    on: () => {},
+    exit: () => {},
+    setInterval: () => ({ unref() {} }),
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
+    createCore: () => core,
+    watch: (_dir, handler) => {
+      fire = handler;
+      return { unref() {}, close() {} };
+    },
+  });
+  await settle();
+  const before = calls.length;
+  fire();
+  const deadline = Date.now() + 500;
+  while (!calls.slice(before).includes("restart") && Date.now() < deadline) await settle();
+  assert.deepEqual(calls.slice(before, before + 2), ["drain", "restart"]);
+});
+
 test("TC-SV6 serve logs a platform ConfigError and exits 1", async () => {
   const config = makeConfig();
   const exits = [];
