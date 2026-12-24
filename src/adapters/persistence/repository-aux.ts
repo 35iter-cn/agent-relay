@@ -13,7 +13,7 @@ export function createNoticeRepository(db: SqliteDb, metaGet: (key: string) => s
   const notices = {
     get(id: unknown): Notice | null {
       if (!id) return null;
-      const n = /^ntc-/.test(String(id)) ? String(id) : `ntc-${String(id).replace(/^notice-/, "")}`;
+      const n = String(id).startsWith("ntc-") ? String(id) : `ntc-${String(id).replace(/^notice-/, "")}`;
       const row = db.query("SELECT * FROM notices WHERE id = ?").get(Number(String(n).replace(/^ntc-/, "")));
       if (!row) return null;
       return {

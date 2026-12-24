@@ -118,7 +118,7 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
     replyRules: "RULES",
     sessionFor: (key) => `fs-${key}`,
     reply: async (inbound, text) => (replies.push({ key: inbound.key, text, channel: inbound.channel }), { messageId: `m-${replies.length}` }),
-    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, thread: options.thread ?? null, group: options.group ?? "", channel: options.channel ?? null }), { messageId: `notice-${replies.length}` }),
+    postNotice: async (text, options = {}) => (replies.push({ key: "notice", text, thread: options.thread ?? null, group: options.group ?? "", channel: options.channel ?? null }), { messageId: `notice-${replies.length}` }),
     ...adapterOverrides,
   };
   const logs = [];
@@ -997,7 +997,7 @@ test("TC-RS24 a restart resumes an interrupted scheduled, wake, or auto-wake tur
       deps: { readStartTicks: () => null, probeAlive: () => false },
     });
     assert.equal(await core.recover(), 2, `${JSON.stringify(shape)}: interrupt + one boot-resume successor`);
-    assert.equal(replies.filter((reply) => /^E500/.test(reply.text)).length, 0, "no interrupt notice — the resume is the signal");
+    assert.equal(replies.filter((reply) => reply.text.startsWith("E500")).length, 0, "no interrupt notice — the resume is the signal");
     const resumed = Object.values(core.state.jobs).find((row) => row.auto === "boot-resume");
     assert.ok(resumed, `${JSON.stringify(shape)} gets a boot-resume successor`);
     assert.equal(resumed.key, "th-abc");
@@ -3106,7 +3106,7 @@ test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking
   await tick();
   assert.equal(first.status, "cancelled");
   assert.equal(first.code, "E5001");
-  assert.equal(replies.filter((reply) => /^E5001:/.test(reply.text)).length, 1);
+  assert.equal(replies.filter((reply) => reply.text.startsWith("E5001:")).length, 1);
 
   await core.handle(inbound({ dedupeId: "m2", text: "report the progress" }));
   await tick();
@@ -4442,9 +4442,9 @@ test("TC-CMD11 loop-delete drops the loop, its rounds and history, and the same 
   const deleted = await drain({ op: "loop-delete", id: "loop-slack-1" });
   assert.deepEqual(deleted, { ok: true, op: "loop-delete", id: "loop-slack-1", deleted: true });
   assert.equal(core.state.loops["loop-slack-1"], undefined);
-  assert.equal(Object.values(core.state.jobs).some((job) => /^loop-slack-1-r/.test(job.key)), false, "round jobs are gone");
-  assert.equal(Object.keys(core.state.convs).some((key) => /^loop-slack-1-r/.test(key)), false, "round sessions are gone");
-  assert.equal(Object.keys(core.state.seen).some((key) => /^loop-slack-1-r/.test(key)), false, "round dedupe keys are gone");
+  assert.equal(Object.values(core.state.jobs).some((job) => job.key.startsWith("loop-slack-1-r")), false, "round jobs are gone");
+  assert.equal(Object.keys(core.state.convs).some((key) => key.startsWith("loop-slack-1-r")), false, "round sessions are gone");
+  assert.equal(Object.keys(core.state.seen).some((key) => key.startsWith("loop-slack-1-r")), false, "round dedupe keys are gone");
   assert.equal(db.query("SELECT 1 FROM loops WHERE id = 'loop-slack-1'").get(), null);
   assert.equal(db.query("SELECT 1 FROM loop_rounds WHERE loop_id = 'loop-slack-1'").get(), null);
   assert.equal(db.query("SELECT 1 FROM jobs WHERE dedupe_id = 'loop-slack-1-r1'").get(), null);
