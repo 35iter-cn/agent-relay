@@ -1,5 +1,6 @@
 import type { SessionState, TurnState } from "./opencode-protocol.ts";
 import { createOpenCodeSessionFacade } from "./opencode-session.ts";
+import { createOpencodeManagerApi } from "./opencode-api.ts";
 import { ABORT_SETTLE_MS, ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS, filesOf, stepStopReason } from "./opencode-protocol.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -56,23 +57,10 @@ export function createOpencodeServerManager({
   let sseTimer: ReturnType<typeof setTimeout> | null = null;
   let sseDelay = SSE_BACKOFF_START_MS;
 
-  const api = {
-    id,
-    kind: "opencode",
-    get pid() {
-      return proc?.pid ?? null;
-    },
-    get url() {
-      return url;
-    },
-    exited: () => exited,
-    busy,
-    stderrTail: (limit: number = 1024) => stderr.slice(-limit),
-    newSessionId,
-    open,
-    sessionWorker,
-    close: () => stopServer("closed"),
-  };
+  const api = createOpencodeManagerApi({
+    id, get proc() { return proc; }, get url() { return url; }, get exited() { return exited; }, busy, get stderr() { return stderr; },
+    newSessionId, open, sessionWorker, stopServer,
+  });
 
   function newSessionId() {
     return `ses_${randomUUID().replaceAll("-", "")}`;
