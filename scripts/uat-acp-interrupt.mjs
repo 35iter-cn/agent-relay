@@ -12,7 +12,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createGrokWorker } from "../src/adapters/workers/grok.mjs";
+import { createGrokWorker } from "../src/adapters/workers/grok.ts";
 
 const kind = process.argv[2] ?? "grok";
 if (kind !== "grok") {

@@ -11,7 +11,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyMigrations, MIGRATIONS_DIR } from "../src/infra/state/db.mjs";
+import { applyMigrations, MIGRATIONS_DIR } from "../src/infra/state/db.ts";
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback = "") => {

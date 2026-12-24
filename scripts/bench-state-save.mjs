@@ -3,7 +3,7 @@
  * What one conversation turn costs the main thread in state writes.
  *
  * Seeds a throwaway config dir with a state file of the production shape, drives one
- * turn through the real core and the real RPC child (`test/fixtures/rpc-e2e.mjs`), and
+ * turn through the real core and the real RPC child (`test/fixtures/rpc-e2e.ts`), and
  * prints one machine-readable JSON line:
  *
  *   {"saves":…,"flushes":…,"blockedMs":…,"burstSpanMs":…,"bytes":…,"stateBytes":…,
@@ -26,11 +26,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createCore } from "../src/kernel/core.mjs";
-import { createStateStore } from "../src/infra/state/store.mjs";
-import { emptyState } from "../src/infra/state/schema.mjs";
-import { isoAt } from "../src/infra/shared/time.mjs";
-import { e2eWorker } from "../test/fixtures/rpc-e2e.mjs";
+import { createCore } from "../src/kernel/core.ts";
+import { createStateStore } from "../src/infra/state/store.ts";
+import { emptyState } from "../src/infra/state/schema.ts";
+import { isoAt } from "../src/infra/shared/time.ts";
+import { e2eWorker } from "../test/fixtures/rpc-e2e.ts";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
 const PLATFORM = "bench";
