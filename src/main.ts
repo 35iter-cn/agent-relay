@@ -28,9 +28,11 @@ export async function main(argv: string[] = process.argv.slice(2), io: Partial<C
   await runMain(argv, COMMANDS, { config, log, deps: {}, version: readPackageVersion(), io });
 }
 
-if (import.meta.main) {
+export function runCli() {
   main().catch((error) => {
     createLog()("error", "fatal", errorStack(error));
     ioOf().exit(1);
   });
 }
+
+if (import.meta.main) runCli();

@@ -891,6 +891,14 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
   assert.deepEqual(calls, ["prune", "ready", "recover", "drain", "restart", "jobs", "deliveries", "loops"]);
 });
 
+test("TC-MAIN3 src/cli.mjs, the entry path older service triggers still start, runs the CLI", () => {
+  const entry = join(import.meta.dir, "..", "src", "cli.mjs");
+  const version = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).version;
+  const run = Bun.spawnSync([process.execPath, entry, "--version"], { env: { ...process.env, AGENT_RELAY_CONFIG_DIR: mkdtempSync(join(tmpdir(), "relay-cli-")) } });
+  assert.equal(run.exitCode, 0);
+  assert.equal(run.stdout.toString().trim(), version);
+});
+
 test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache entry falls back to its filename", async () => {
   const config = makeConfig();
   const adapter = { postNotice: async (text, options) => ({ messageId: "m", channel: options.channel }) };
