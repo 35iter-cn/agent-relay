@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
-import { conversationFor } from "../src/infra/state/queries.ts";
-import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/infra/state/write.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
+import { conversationFor } from "../src/adapters/persistence/queries.ts";
+import { ensureConversation, ensureLoop, ensureThread, rememberConversation, rememberRound, saveJob, setAgentSession, setRoundAgentSession, touchLoop, touchThread } from "../src/adapters/persistence/write.ts";
 
 const now = Date.now();
 

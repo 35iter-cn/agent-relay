@@ -1,4 +1,4 @@
-import type { JobLease } from "../../ports/job.ts";
+import type { JobLease } from "./types.ts";
 
 export function isLeaseAlive(
   lease: JobLease | null | undefined,

@@ -10,7 +10,7 @@ import {
   turnResultFromWire,
 } from "./acp-frames.ts";
 import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
-import { INTERACTION_REQUEST } from "../../ports/worker.ts";
+import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;

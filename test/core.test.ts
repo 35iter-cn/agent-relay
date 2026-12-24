@@ -5,19 +5,19 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore } from "../src/kernel/core.ts";
-import { DELIVERY_BACKOFF_MS } from "../src/kernel/consts.ts";
-import { renderPrompt } from "../src/infra/shared/prompt.ts";
-import { pruneOldFiles } from "../src/infra/shared/retention.ts";
-import { readJson, writeJsonAtomic } from "../src/infra/shared/json.ts";
+import { createCore } from "../src/bootstrap/wire.ts";
+import { DELIVERY_BACKOFF_MS } from "../src/application/shared/consts.ts";
+import { renderPrompt } from "../src/domain/shared/prompt.ts";
+import { pruneOldFiles } from "../src/infra/fs/retention.ts";
+import { readJson, writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/index.ts";
+import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
-import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/infra/state/souls.ts";
+import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/adapters/persistence/souls.ts";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {

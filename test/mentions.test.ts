@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { unquoteMentions } from "../src/adapters/platforms/shared/mentions.ts";
+import { unquoteMentions } from "../src/adapters/slack/mentions.ts";
 
 test("a native mention is already the wire format", () => {
   assert.equal(unquoteMentions("<@UPI12345> got it"), "<@UPI12345> got it");

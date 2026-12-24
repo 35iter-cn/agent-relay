@@ -4,12 +4,12 @@ import { adapterSurface } from "./fixtures/adapter-surface.ts";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createCore } from "../src/kernel/core.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { createCore } from "../src/bootstrap/wire.ts";
+import { writeJsonAtomic } from "../src/infra/fs/json.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
-import { PROGRESS_EMOJI } from "../src/adapters/platforms/slack-api.ts";
+import { PROGRESS_EMOJI } from "../src/adapters/slack/api.ts";
 
 configureTimeZone("Asia/Shanghai");
 

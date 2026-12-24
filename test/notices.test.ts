@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/domain/notices/service.ts";
-import { channelForThread, resolveNoticeTarget } from "../src/infra/notices/target.ts";
+import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/application/use-cases/notice-emit.ts";
+import { channelForThread, resolveNoticeTarget } from "../src/adapters/slack/notice-target.ts";
 import { withHead } from "../src/domain/notices/title.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 
 
 const store = () => createRepositories(openStateDb(":memory:")).notices;

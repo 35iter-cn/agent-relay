@@ -1,4 +1,4 @@
-import type { Loop } from "../../ports/loop.ts";
+import type { Loop } from "./types.ts";
 
 export const MAX_OUTPUT_BYTES = 32 * 1024;
 

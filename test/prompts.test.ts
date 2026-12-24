@@ -4,11 +4,12 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPrompts, noticeIdForPrompt } from "../src/kernel/prompts.ts";
+import { createPrompts, noticeIdForPrompt } from "../src/application/prompts/assemble.ts";
+import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
-const builtin = (configDir) => createPrompts({ dir: PROMPTS, userDir: "/nonexistent-user-prompts", configDir });
+const builtin = (configDir) => createPrompts({ store: createPromptStore({ dir: PROMPTS, userDir: "/nonexistent-user-prompts" }), dir: PROMPTS, userDir: "/nonexistent-user-prompts", configDir });
 const adapter = { name: "slack", surface: "this thread", chunkLimit: 3500, identityFor: () => null, workspaceFor: () => "" };
 const identity = { pi: "pi:U-PI", grok: "grok:U-GROK", opencode: "opencode:U-OC" };
 const addressAdapter = { ...adapter, identityFor: (id) => identity[id] ?? null };
@@ -247,7 +248,7 @@ test("TC-P12 a user prompt directory overrides the built-in file", () => {
     writeFileSync(join(dir, name), `BUILTIN-${name}`);
   }
   writeFileSync(join(userDir, "developer-identity.md"), "USER-IDENTITY");
-  const text = createPrompts({ dir, userDir }).conversation({ platform: "slack", adapter, inbound });
+  const text = createPrompts({ store: createPromptStore({ dir, userDir }), dir, userDir }).conversation({ platform: "slack", adapter, inbound });
   assert.match(text, /USER-IDENTITY/);
   assert.match(text, /BUILTIN-message\.md/);
 });
@@ -257,7 +258,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   const userDir = join(root, "user", "messages");
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
-  const prompts = createPrompts({ dir: PROMPTS, userDir: join(root, "user") });
+  const prompts = createPrompts({ store: createPromptStore({ dir: PROMPTS, userDir: join(root, "user") }), dir: PROMPTS, userDir: join(root, "user") });
   assert.match(prompts.restartPrompt(), /^<developer kind="restart">\nYou were just interrupted by a restart/);
 });
 

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { appendDailyJsonl } from "../src/infra/shared/log.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { ensurePrivateDir } from "../src/infra/shared/fs.ts";
-import { createPrompts } from "../src/kernel/prompts.ts";
+import { appendDailyJsonl } from "../src/infra/logging/log.ts";
+import { writeJsonAtomic } from "../src/infra/fs/json.ts";
+import { ensurePrivateDir } from "../src/infra/fs/fs.ts";
+import { createPrompts } from "../src/application/prompts/assemble.ts";
+import { createPromptStore } from "../src/infra/fs/prompt-files.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const SCAN = [join(ROOT, "src"), join(ROOT, "test"), join(ROOT, "scripts"), join(ROOT, "examples")];
@@ -67,7 +68,7 @@ test("user prompt sections override the built-in ones without touching the repo"
   const userDir = join(dir, "prompts");
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "developer-identity.md"), "USER-OVERRIDE {{key}}");
-  const prompts = createPrompts({ dir: join(ROOT, "src", "infra", "prompts"), userDir });
+  const prompts = createPrompts({ store: createPromptStore({ dir: join(ROOT, "src", "infra", "prompts"), userDir }), dir: join(ROOT, "src", "infra", "prompts"), userDir });
   assert.equal(prompts.read("developer-identity.md"), "USER-OVERRIDE {{key}}");
   assert.match(prompts.read("developer-notice.md"), /\{\{notice_id\}\}/);
 });

@@ -4,8 +4,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { handleSoulCommand, soulDescriptor } from "../src/cli/souls.ts";
-import { parseCommand } from "../src/cli/command.ts";
+import { handleSoulCommand, soulDescriptor } from "../src/adapters/cli/commands/souls.ts";
+import { parseCommand } from "../src/adapters/cli/engine.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

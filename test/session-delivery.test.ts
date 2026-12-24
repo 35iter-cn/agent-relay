@@ -5,10 +5,10 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore } from "../src/kernel/core.ts";
-import { MAX_WORKERS, SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS } from "../src/infra/shared/limits.ts";
-import { writeJsonAtomic } from "../src/infra/shared/json.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
+import { createCore } from "../src/bootstrap/wire.ts";
+import { MAX_WORKERS, SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS } from "../src/infra/config/limits.ts";
+import { writeJsonAtomic } from "../src/infra/fs/json.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";

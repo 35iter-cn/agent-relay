@@ -1,4 +1,4 @@
-import type { Job, MediaPayload } from "../../ports/job.ts";
+import type { Job, MediaPayload } from "./types.ts";
 import { planParts, type DeliveryStep } from "./delivery.ts";
 import { isLeaseAlive } from "./lease.ts";
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { chunkText } from "../../domain/shared/chunk.ts";
-import type { JobPart, MediaPayload } from "../../ports/job.ts";
+import { chunkText } from "../shared/chunk.ts";
+import type { JobPart, MediaPayload } from "./types.ts";
 import { mediaHash } from "./media.ts";
 
 export function hashOf(text: unknown): string {

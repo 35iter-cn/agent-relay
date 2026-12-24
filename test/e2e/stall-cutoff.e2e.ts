@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 
-const { createCore } = await import("../../src/kernel/core.ts");
+const { createCore } = await import("../../src/bootstrap/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { localDay, localStamp, isoAt } = await import("../../src/domain/shared/time.ts");

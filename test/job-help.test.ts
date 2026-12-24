@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/cli/jobs.ts";
-import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/cli/jobs.ts";
+import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/adapters/cli/commands/jobs.ts";
+import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/adapters/cli/commands/jobs.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

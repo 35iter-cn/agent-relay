@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { uploadDirFor, pruneUploads, extFor } from "../src/adapters/platforms/shared/uploads.ts";
+import { uploadDirFor, pruneUploads, extFor } from "../src/adapters/slack/uploads.ts";
 
 test("TC-34 uploads land under chat/date with a content-type extension", () => {
   const dir = uploadDirFor("/cfg", "oc_1", new Date("2026-10-25T04:00:00Z"));

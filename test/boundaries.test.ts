@@ -1,20 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcRoot = join(repoRoot, "src");
-const layers = ["kernel", "domain", "adapters", "infra", "cli", "ports"];
+const layers = ["domain", "application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"];
 
 const forbidden: Record<string, string[]> = {
-  kernel: ["adapters"],
-  domain: ["infra", "adapters", "kernel"],
-  infra: ["kernel", "adapters"],
-  adapters: ["kernel", "cli"],
+  domain: ["application", "adapters", "infra", "bootstrap", "cli", "ports", "kernel"],
+  application: ["bootstrap", "cli", "ports", "kernel"],
+  adapters: ["bootstrap", "cli", "ports", "kernel"],
+  infra: ["adapters", "bootstrap", "cli", "ports", "kernel"],
+  bootstrap: [],
 };
-const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite"]);
+const domainForbiddenBuiltins = new Set(["node:fs", "bun:sqlite", "node:child_process"]);
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -91,7 +92,8 @@ test("layer boundaries: no new cross-layer imports", () => {
   );
 });
 
-test("layer boundaries: kernel does not import adapters", () => {
-  const violations = scan().filter((v) => v.key.endsWith("::adapters") && v.key.startsWith("src/kernel/"));
-  assert.deepEqual(violations.map((v) => v.detail), [], `kernel -> adapters violations:\n${violations.map((v) => v.detail).join("\n")}`);
+test("legacy layer directories are gone", () => {
+  for (const name of ["kernel", "ports", "cli"]) {
+    assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);
+  }
 });

@@ -4,7 +4,7 @@
   "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "type": "module",
   "bin": {
-    "agent-relay": "./src/cli/index.ts"
+    "agent-relay": "./src/bootstrap/main.ts"
   },
   "engines": {
     "bun": ">=1.1"
@@ -12,7 +12,7 @@
   "scripts": {
     "test": "bun test --parallel",
     "typecheck": "tsc --noEmit",
-    "start": "bun src/cli/index.ts serve",
+    "start": "bun src/bootstrap/main.ts serve",
     "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
   },
   "license": "MIT",

@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/cli/loops.ts";
-import { appendRound } from "../src/infra/loops/history.ts";
+import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from "../src/adapters/cli/commands/loops.ts";
+import { appendRound } from "../src/infra/fs/loop-history.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {

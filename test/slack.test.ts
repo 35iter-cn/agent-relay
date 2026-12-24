@@ -3,16 +3,16 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { stripMentions, acceptsEvent, createPlatform } from "../src/adapters/platforms/slack.ts";
-import { decideProgressMode, createRuntime, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/adapters/platforms/slack-api.ts";
-import { heartbeatVerdict, refreshDelayMs } from "../src/adapters/platforms/slack-socket.ts";
-import { alertAllowed } from "../src/adapters/platforms/slack-notify.ts";
-import { sessionFor, pruneThreads } from "../src/adapters/platforms/slack-threads.ts";
-import { uploadDirFor } from "../src/adapters/platforms/shared/uploads.ts";
-import { normalizeConfig } from "../src/infra/config.ts";
+import { stripMentions, acceptsEvent, createPlatform } from "../src/adapters/slack/platform.ts";
+import { decideProgressMode, createRuntime, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/adapters/slack/api.ts";
+import { heartbeatVerdict, refreshDelayMs } from "../src/adapters/slack/socket.ts";
+import { alertAllowed } from "../src/adapters/slack/notify.ts";
+import { sessionFor, pruneThreads } from "../src/adapters/slack/threads.ts";
+import { uploadDirFor } from "../src/adapters/slack/uploads.ts";
+import { normalizeConfig } from "../src/infra/config/config.ts";
 import { planParts } from "../src/domain/jobs/delivery.ts";
-import { openStateDb } from "../src/infra/state/db.ts";
-import { createRepositories } from "../src/infra/state/repositories.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 const testCore = () => ({ repos: createRepositories(openStateDb(":memory:")) });
 
 const TEST_SCOPE = { botUser: "UBOT" };
@@ -129,8 +129,8 @@ test("stop words cancel only the exact match", () => {
 });
 
 test("slack announces readiness once and only from the start scope", () => {
-  const source = readFileSync(new URL("../src/adapters/platforms/slack.ts", import.meta.url), "utf8");
-  const socketSource = readFileSync(new URL("../src/adapters/platforms/slack-socket.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
+  const socketSource = readFileSync(new URL("../src/adapters/slack/socket.ts", import.meta.url), "utf8");
   const helloBlock = socketSource.slice(socketSource.indexOf('if (envelope.type === "hello")'), socketSource.indexOf('if (envelope.type === "disconnect")'));
   assert.doesNotMatch(helloBlock, /onReady/);
   assert.match(source, /let readyAnnounced = false;/);
@@ -541,7 +541,7 @@ test("AC-6 every download failing raises one alert naming the missing scope", as
   assert.equal(shouldAlertFiles(parsed), true);
   assert.equal(shouldAlertFiles({ saved: [{}], failed: [{}], truncated: 0 }), false);
   assert.match(FILES_ALERT, /files:read/);
-  const source = readFileSync(new URL("../src/adapters/platforms/slack.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
   assert.match(source, /if \(shouldAlertFiles\(parsed\)\) alertOnce\("files", FILES_ALERT\)/);
 });
 
@@ -569,7 +569,7 @@ test("AC-8 a file without a download url is resolved through files.info", async 
 });
 
 test("AC-9 messages without files never download anything", () => {
-  const source = readFileSync(new URL("../src/adapters/platforms/slack.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
   assert.match(source, /event\.files\?\.length \? await downloadAttachments\(event\.files, verdict\.channel\)/);
   assert.match(source, /downloadAttachmentsFor\(botId\)/);
   assert.equal(acceptsEvent({ ...base, text: "   " }, TEST_SCOPE).ok, false);
