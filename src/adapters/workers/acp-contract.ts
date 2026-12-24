@@ -1,3 +1,4 @@
+import type { spawn as spawnProcess } from "node:child_process";
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
 export const ABORT_SETTLE_MS = 10_000;
@@ -35,6 +36,22 @@ export function contentOf(text: unknown, images?: any[]): any[] {
  * }) => Promise<string>} opts.handshake resolves to the live sessionId
  * @param {string[]} [opts.promptCompleteMethods] extra/alias methods that settle a turn
  */
+export type AcpWorkerOptions = {
+  kind: string;
+  bin: string;
+  session?: any;
+  cwd?: string;
+  env?: Record<string, string>;
+  log?: (...args: any[]) => void;
+  deps?: { spawn?: typeof spawnProcess } & Record<string, any>;
+  handshakeMs?: number;
+  args?: string[] | null;
+  defaultArgs: string[];
+  resumeSessionId?: string | null;
+  handshake: (api: AcpHandshakeApi) => Promise<string>;
+  promptCompleteMethods?: string[];
+};
+
 export type AcpHandshakeApi = {
   request: (method: string, params?: Record<string, any>, timeoutMs?: number) => Promise<any>;
   notify: (method: string, params?: Record<string, any>) => boolean;

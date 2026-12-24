@@ -14,7 +14,7 @@ import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 
 export { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
-import type { AcpHandshakeApi } from "./acp-contract.ts";
+import type { AcpHandshakeApi, AcpWorkerOptions } from "./acp-contract.ts";
 
 export function createAcpWorker({
   kind,
@@ -30,21 +30,7 @@ export function createAcpWorker({
   resumeSessionId = null,
   handshake,
   promptCompleteMethods = ["session/prompt_complete"],
-}: {
-  kind: string;
-  bin: string;
-  session?: any;
-  cwd?: string;
-  env?: Record<string, string>;
-  log?: (...args: any[]) => void;
-  deps?: { spawn?: typeof spawnProcess } & Record<string, any>;
-  handshakeMs?: number;
-  args?: string[] | null;
-  defaultArgs: string[];
-  resumeSessionId?: string | null;
-  handshake: (api: AcpHandshakeApi) => Promise<string>;
-  promptCompleteMethods?: string[];
-}) {
+}: AcpWorkerOptions) {
   if (!kind) throw new Error("acp worker requires kind");
   if (typeof handshake !== "function") throw new Error("acp worker requires handshake");
   const spawn = deps.spawn ?? spawnProcess;
