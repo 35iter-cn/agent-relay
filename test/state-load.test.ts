@@ -9,7 +9,7 @@ import { Database } from "bun:sqlite";
 import { loadState } from "../src/infra/state/load.ts";
 import { createStateStore } from "../src/infra/state/store.ts";
 import { createNoticeService } from "../src/domain/notices/service.ts";
-import { ensureConversation, ensureThread, saveJob } from "../src/infra/state/write.ts";
+import { ensureConversation, ensureThread, saveJob, saveNotice } from "../src/infra/state/write.ts";
 
 const freshDb = () => openStateDb(":memory:");
 import { openStateDb } from "../src/infra/state/db.ts";
@@ -86,7 +86,7 @@ test("TC-DB37 a restart keeps notice ids whole: the seq comes back from the rows
 
   const posted = [];
   const adapter = { name: "fake", postNotice: async (text) => (posted.push(text), { messageId: `m-${posted.length + 861}` }) };
-  const service = createNoticeService({ state: store.state, save: store.save, flush: store.flush, db, adapter, now: () => Date.now() });
+  const service = createNoticeService({ state: store.state, save: store.save, flush: store.flush, db: { insert: (notice, sentAtMs) => saveNotice(db, notice, sentAtMs) }, adapter, now: () => Date.now() });
   const notice = await service.emit({ head: "N9000:2026-12-12T21:00:00+08:00 new notice", text: "body" });
   assert.equal(notice.id, "ntc-861", "the new notice continues from the max id");
   assert.equal(db.query("SELECT text FROM notices WHERE id = 1").get().text, "old boot notice", "the old row with id=1 is not overwritten");

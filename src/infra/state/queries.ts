@@ -108,6 +108,11 @@ export function roundById(db: any, id: any): any {
   return db.query("SELECT * FROM loop_rounds WHERE id = ?").get(Number(id)) ?? null;
 }
 
+/** The notice row by its message id, or null when nothing matches. */
+export function noticeByMessageId(db: any, messageId: any): any | null {
+  return db.query("SELECT * FROM notices WHERE message_id = ?").get(String(messageId ?? "")) ?? null;
+}
+
 export function jobById(db: any, id: any): any {
   return db.query("SELECT * FROM jobs WHERE id = ?").get(Number(id)) ?? null;
 }
