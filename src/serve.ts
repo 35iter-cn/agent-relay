@@ -1,14 +1,14 @@
 import { watch } from "node:fs";
-import { PLATFORM } from "../application/contracts/config.ts";
-import { ensurePrivateDir } from "../infra/fs/fs.ts";
+import { PLATFORM } from "./application/contracts/config.ts";
+import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
-import { acquireInstanceLock } from "../adapters/shared/instance-lock.ts";
-import { createPlatform } from "../adapters/slack/platform.ts";
-import { createPoolFactory, createWorkerFactory } from "../adapters/workers/factory.ts";
-import { openStateDb } from "../infra/sqlite/db.ts";
-import { createRepositories } from "../adapters/persistence/repositories.ts";
-import { ConfigError } from "../application/contracts/config.ts";
-import { ioOf } from "../adapters/cli/io.ts";
+import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
+import { createPlatform } from "./adapters/slack/platform.ts";
+import { createPoolFactory, createWorkerFactory } from "./adapters/workers/factory.ts";
+import { openStateDb } from "./infra/sqlite/db.ts";
+import { createRepositories } from "./adapters/persistence/repositories.ts";
+import { ConfigError } from "./application/contracts/config.ts";
+import { ioOf } from "./adapters/cli/io.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is

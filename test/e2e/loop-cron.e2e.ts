@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, write
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
-const { createCore } = await import("../../src/bootstrap/wire.ts");
+const { createCore } = await import("../../src/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { handleLoopCommand } = await import("../../src/adapters/cli/commands/loops.ts");

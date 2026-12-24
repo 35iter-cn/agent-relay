@@ -22,7 +22,7 @@ changes. The code is the source of truth: this file points at it, it does not re
 
 ## Where the code lives
 
-`src/` is split into Clean Architecture layers: `domain/` (entities and pure rules), `application/` (use cases, models, contracts, prompt assembly), `adapters/` (Slack, worker harnesses, persistence, CLI commands, startup service), `infra/` (SQLite, filesystem, process, logging, config, prompt templates), and `bootstrap/` (composition root, daemon serve, CLI entry). `docs/` holds the Slack manifest template and how to write a loop; `test/` holds one `*.test.ts` per module and `test/e2e/` the process-level suites.
+`src/` is split into Clean Architecture layers: `domain/` (entities and pure rules), `application/` (use cases, models, contracts, prompt assembly), `adapters/` (Slack, worker harnesses, persistence, CLI commands, startup service), and `infra/` (SQLite, filesystem, process, logging, config, prompt templates). `src/main.ts`, `src/serve.ts`, and `src/wire.ts` hold the CLI entry, daemon serve, and composition root at the top of `src/`. `docs/` holds the Slack manifest template and how to write a loop; `test/` holds one `*.test.ts` per module and `test/e2e/` the process-level suites.
 
 ## Conventions that keep the design intact
 
@@ -66,7 +66,7 @@ why in the PR.
 ## Shipping
 
 The daemon runs from an installed package, not a checkout, and bun is the prerequisite —
-`src/bootstrap/main.ts`'s shebang is `#!/usr/bin/env bun`.
+`src/main.ts`'s shebang is `#!/usr/bin/env bun`.
 
 ```bash
 bun add -g github:35iter-cn/agent-relay#<commit-sha>   # install; the sha is the version

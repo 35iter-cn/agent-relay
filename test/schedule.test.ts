@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCore } from "../src/bootstrap/wire.ts";
+import { createCore } from "../src/wire.ts";
 import { createPrompts } from "../src/application/prompts/assemble.ts";
 import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 import { pruneStateDb } from "../src/infra/sqlite/prune.ts";

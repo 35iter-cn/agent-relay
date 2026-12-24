@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
-import { createCore } from "../src/bootstrap/wire.ts";
+import { createCore } from "../src/wire.ts";
 import { MAX_WORKERS, SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS } from "../src/application/shared/limits.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
