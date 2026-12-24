@@ -3,7 +3,7 @@ import { createGrokWorker } from "./grok.ts";
 import { createOmpWorker } from "./omp.ts";
 import { createClaudeWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode-worker.ts";
-import { createGrokPool } from "./acp-pool.ts";
+import { createGrokPool } from "./grok-pool.ts";
 
 /** Factory for a worker kind. Tests may pass deps.workerFactory to bypass. */
 export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}) {
