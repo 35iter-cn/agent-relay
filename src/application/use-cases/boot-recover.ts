@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -12,24 +12,24 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 export interface BootRecoveryDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  delivery: any;
+  delivery: LooseRecord;
   instanceId: string;
   isoNow: () => string;
   jobs: JobStore;
-  kill: any;
+  kill: (pid: number, signal?: NodeJS.Signals) => void;
   log: Log;
   loops: LoopStore;
   meta: MetaStore;
   notices: NoticeService;
   now: () => number;
-  probeAlive: any;
-  readBootIdImpl: any;
-  readStartTicks: any;
-  restart: any;
-  schedule: any;
+  probeAlive: (pid: unknown) => boolean;
+  readBootIdImpl: () => string | null;
+  readStartTicks: (pid: unknown) => string | null;
+  restart: LooseRecord;
+  schedule: LooseRecord;
   services: ApplicationServices;
-  stop: any;
-  turn: any;
+  stop: LooseRecord;
+  turn: LooseRecord;
 }
 
 export function createBootRecovery(deps: BootRecoveryDeps) {

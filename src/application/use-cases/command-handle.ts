@@ -1,4 +1,4 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry } from "../contracts/runtime.ts";
+import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, LooseRecord, RuntimeCallback } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -14,29 +14,29 @@ const COMMAND_TTL_MS = 10 * 60_000;
 export interface CommandHandlerDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
-  cancelJob: any;
-  cancelRestart: any;
-  cancelScheduled: any;
+  cancelJob: RuntimeCallback;
+  cancelRestart: RuntimeCallback;
+  cancelScheduled: RuntimeCallback;
   commandDir: string;
   config: RelayConfig;
   convs: ConversationStore;
   db: unknown;
-  exitProcess: any;
+  exitProcess: (code: number) => void;
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  loopBusy: any;
+  loopBusy: RuntimeCallback;
   loops: LoopStore;
   notices: NoticeService;
   now: () => number;
-  openRoundJob: any;
-  purgeLoopEverywhere: any;
-  redeliver: any;
-  requestRestart: any;
-  restartJob: any;
-  restartRepo: any;
-  runLoopRound: any;
-  scheduleJob: any;
+  openRoundJob: RuntimeCallback;
+  purgeLoopEverywhere: RuntimeCallback;
+  redeliver: RuntimeCallback;
+  requestRestart: RuntimeCallback;
+  restartJob: RuntimeCallback;
+  restartRepo: LooseRecord;
+  runLoopRound: RuntimeCallback;
+  scheduleJob: RuntimeCallback;
   services: ApplicationServices;
 }
 

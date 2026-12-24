@@ -82,3 +82,5 @@ export interface KeyBusy {
 export interface JobDelivery {
   (job: JobRecord): Promise<unknown>;
 }
+
+export type RuntimeCallback = (...args: any[]) => any;
