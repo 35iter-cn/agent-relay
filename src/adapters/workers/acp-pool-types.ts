@@ -8,6 +8,7 @@ export type PoolSlot = {
   key: unknown;
   idleSince: number | null;
   promptBusy: boolean;
+  promptGeneration: number;
   turnOpen: boolean;
   firstContentAt: number | null;
   lastActivityAt: number | null;

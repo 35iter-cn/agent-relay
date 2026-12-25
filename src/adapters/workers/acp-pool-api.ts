@@ -48,10 +48,20 @@ export function createAcpPoolApi(ctx: AcpPoolApiContext) {
     slot.firstContentAt = null;
     slot.turnHadText = false;
     slot.promptBusy = true;
+    slot.promptGeneration += 1;
+    const promptGeneration = slot.promptGeneration;
     slot.running = true;
     slot.idleSince = null;
     ctx.emitFor(sessionId, { type: "turn_waiting" });
     const result = await ctx.request("session/prompt", { sessionId, prompt: ctx.contentOf(text, images) }, 0);
+    if (
+      ctx.pool.slots.get(String(sessionId)) !== slot ||
+      slot.promptGeneration !== promptGeneration ||
+      !slot.promptBusy
+    ) {
+      ctx.log("info", "stale-rpc-dropped", `${sessionId} ${promptGeneration}`);
+      return "started";
+    }
     const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
     const meta = result && typeof result._meta === "object" ? (result._meta as Record<string, unknown>) : {};
     ctx.settleTurn(sessionId, stopReason, { via: "rpc", promptId: meta.promptId ?? null });

@@ -323,3 +323,76 @@ test("TC-MB17 a permission request is answered with the offered option and journ
   assert.equal(wire?.options.length, 3);
   await worker.close();
 });
+
+test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () => {
+  const child = fakeAcpChild();
+  const write = child.stdin.write;
+  let resolvePrompt: (id: number) => void = () => {};
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    if (msg.method !== "session/prompt") return write(chunk);
+    child.written.push(msg);
+    child.heldPromptId = msg.id;
+    resolvePrompt(msg.id);
+    return true;
+  };
+  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const events = [];
+  worker.onEvent((record) => events.push(record));
+  await worker.state();
+  const firstPrompt = Promise.withResolvers<number>();
+  resolvePrompt = firstPrompt.resolve;
+  const first = worker.prompt({ text: "old" });
+  const oldPromptId = await firstPrompt.promise;
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/prompt_complete",
+      params: { sessionId: "sess-grok-1", stopReason: "cancelled", promptId: "old" },
+    })}\n`,
+  );
+  const secondPrompt = Promise.withResolvers<number>();
+  resolvePrompt = secondPrompt.resolve;
+  const second = worker.prompt({ text: "new" });
+  const newPromptId = await secondPrompt.promise;
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: oldPromptId,
+      result: { stopReason: "cancelled", _meta: { promptId: "old" } },
+    })}\n`,
+  );
+  await first;
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "_x.ai/session_notification",
+      params: {
+        sessionId: "sess-grok-1",
+        update: { sessionUpdate: "turn_completed", stopReason: "end_turn", promptId: "new" },
+      },
+    })}\n`,
+  );
+  assert.equal((await worker.state()).isStreaming, true);
+  assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } } },
+    })}\n`,
+  );
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: newPromptId, result: { stopReason: "end_turn" } })}\n`,
+  );
+  await second;
+  const settled = events.filter((record) => record.type === "agent_settled");
+  assert.deepEqual(settled.map((record) => record.stopReason), ["aborted", "stop"]);
+  assert.ok(events.some((record) => record.type === "message_end" && record.message?.content?.[0]?.text === "new answer"));
+  await worker.close();
+});
