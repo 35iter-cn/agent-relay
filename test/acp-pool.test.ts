@@ -527,3 +527,66 @@ test("TC-AP28 a pooled round that ends after a tool call still settles on the co
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
 });
+
+test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async () => {
+  const child = fakePoolChild({ hold: true, chunks: false });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const { sessionId } = await pool.open({ key: "k-stale" });
+  const events = [];
+  pool.onEvent(sessionId, (record) => events.push(record));
+  let resolvePrompt: (id: number) => void = () => {};
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    const result = write(chunk);
+    if (msg.method === "session/prompt") resolvePrompt(msg.id);
+    return result;
+  };
+  const firstPrompt = Promise.withResolvers<number>();
+  resolvePrompt = firstPrompt.resolve;
+  const first = pool.prompt({ sessionId, text: "old" });
+  const oldPromptId = await firstPrompt.promise;
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/prompt_complete",
+      params: { sessionId, stopReason: "cancelled", promptId: "old" },
+    })}\n`,
+  );
+  const secondPrompt = Promise.withResolvers<number>();
+  resolvePrompt = secondPrompt.resolve;
+  const second = pool.prompt({ sessionId, text: "new" });
+  const newPromptId = await secondPrompt.promise;
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: oldPromptId,
+      result: { stopReason: "cancelled", _meta: { promptId: "old" } },
+    })}\n`,
+  );
+  await first;
+  assert.equal(pool.slots.get(sessionId)?.promptBusy, true);
+  assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } } },
+    })}\n`,
+  );
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: newPromptId, result: { stopReason: "end_turn" } })}\n`,
+  );
+  await second;
+  const settled = events.filter((record) => record.type === "agent_settled");
+  assert.deepEqual(settled.map((record) => record.stopReason), ["aborted", "stop"]);
+  assert.ok(events.some((record) => record.type === "message_end" && record.message?.content?.[0]?.text === "new answer"));
+});

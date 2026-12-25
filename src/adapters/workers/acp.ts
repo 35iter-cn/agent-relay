@@ -60,6 +60,7 @@ export function createAcpWorker({
   let turnHadText = false;
   let promptBusy = false;
   let activePrompt: Promise<Record<string, unknown> | null> | null = null;
+  let promptGeneration = 0;
   let steering = false;
   let steerDegraded = 0;
 
@@ -315,14 +316,21 @@ export function createAcpWorker({
       assistantText = "";
       turnOpen = false;
       promptBusy = true;
+      promptGeneration += 1;
+      const generation = promptGeneration;
       // Waiting for first content frame; turn_start fires when turnOpen flips in handleUpdate.
       emit({ type: "turn_waiting" });
-      activePrompt = request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
+      const inflight = request("session/prompt", { sessionId, prompt: contentOf(text, images) }, 0);
+      activePrompt = inflight;
       let result;
       try {
-        result = await activePrompt;
+        result = await inflight;
       } finally {
-        activePrompt = null;
+        if (activePrompt === inflight) activePrompt = null;
+      }
+      if (generation !== promptGeneration || !promptBusy) {
+        log("info", "stale-rpc-dropped", `${sessionId} ${generation}`);
+        return "started";
       }
       const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
       settleTurn(stopReason);

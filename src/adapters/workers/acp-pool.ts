@@ -137,6 +137,7 @@ export function createAcpPool({
         key,
         idleSince: Date.now(),
         promptBusy: false,
+        promptGeneration: 0,
         turnOpen: false,
         firstContentAt: null,
         lastActivityAt: null,
