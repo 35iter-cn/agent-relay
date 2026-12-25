@@ -14,6 +14,7 @@ export const WORKER_IDLE_MS = 3 * 3_600_000;
 export const CONVERSATION_RELOAD_IDLE_MS = 30 * 60_000;
 /** No ACP terminal: flush the buffered closing message after this much silence. */
 export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
+export const SYNTHETIC_TOOL_MAX_MS = 90 * 60_000;
 /**
  * Narration posted as its own message. Text an assistant writes before a tool call
  * (stopReason toolUse) is dropped by default; in a conversation-category turn, narration
@@ -21,8 +22,6 @@ export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
  * Short narration stays inside the session. Changing this is a code change, not a knob.
  */
 export const NARRATION_MIN_CHARS = 120;
-/** Wall-clock budget of a conversation turn. */
-export const ROUND_MAX_MS = 90 * 60_000;
 /** Default harness binary; a bot may name its own under bots[].agent. */
 export const DEFAULT_WORKER_BIN = "pi";
 
@@ -33,9 +32,6 @@ export const MAX_WORKERS = 10;
 export const STALL_SILENCE_MS = 10 * 60_000;
 export const STALL_TOOL_MS = 10 * 60_000;
 export const STALL_CHECK_MS = 60_000;
-
-/** How long a round already mid-tool may overrun its budget. */
-export const BUDGET_GRACE_MS = 10 * 60_000;
 
 /** Bot→bot handoffs in one thread before a person has to speak again. */
 export const MAX_RELAY_HOPS = 60;

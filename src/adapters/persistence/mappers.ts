@@ -135,7 +135,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     ...(row.merged_into ? { mergedInto: String(row.merged_into) } : {}),
     ...(row.turn_started_at ? { turnStartedAt: num(row.turn_started_at) } : {}),
     ...(row.last_activity_at ? { lastActivityAt: iso(row.last_activity_at) } : {}),
-    ...(row.budget_ms != null ? { budgetMs: num(row.budget_ms) } : {}),
     ...(row.ask_declines ? { askDeclines: num(row.ask_declines) } : {}),
     ...(row.ask_declined_at ? { askDeclinedAt: iso(row.ask_declined_at) } : {}),
     ...(row.run_started_at != null ? { startedAt: num(row.run_started_at) } : {}),
@@ -167,10 +166,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     job.progress = runtime.progress_message_id
       ? { mode: runtime.progress_mode, messageId: runtime.progress_message_id, name: runtime.progress_name }
       : null;
-    if (runtime.budget_noticed_at != null) job.budgetNoticedAt = iso(runtime.budget_noticed_at);
-    if (runtime.budget_graced_at != null) job.budgetGracedAt = iso(runtime.budget_graced_at);
-    if (runtime.budget_ends_at != null) job.budgetEndsAt = iso(runtime.budget_ends_at);
-    if (runtime.budget_ended_at != null) job.budgetEndedAt = iso(runtime.budget_ended_at);
     if (runtime.loop_notice_at != null) job.loopNoticeAt = iso(runtime.loop_notice_at);
     if (runtime.loop_notice_count) job.loopNoticeCount = num(runtime.loop_notice_count);
     if (runtime.ask_restart) job.askRestart = true;
@@ -178,7 +173,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     if (runtime.parked_round_minutes != null) job.parkedRoundMinutes = num(runtime.parked_round_minutes);
     if (runtime.cutoff_at != null && job.cutoffAt == null) job.cutoffAt = iso(runtime.cutoff_at);
     if (runtime.cutoff_basis != null && job.cutoffBasis == null) job.cutoffBasis = String(runtime.cutoff_basis);
-    if (runtime.budget_ms != null && job.budgetMs == null) job.budgetMs = num(runtime.budget_ms);
     if (runtime.last_activity_at != null && job.lastActivityAt == null) job.lastActivityAt = iso(runtime.last_activity_at);
   }
   return job;

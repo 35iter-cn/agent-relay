@@ -19,7 +19,6 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
 import {
-  BUDGET_GRACE_MS,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
@@ -30,11 +29,11 @@ import {
   POOL_MAX_SESSIONS,
   RESTART_SETTLE_MS,
   RESTART_WAIT_MS,
-  ROUND_MAX_MS,
   STALL_CHECK_MS,
   STALL_SILENCE_MS,
   STALL_TOOL_MS,
   SYNTHETIC_SETTLE_MS,
+  SYNTHETIC_TOOL_MAX_MS,
   THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
@@ -128,9 +127,8 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     stallMs: STALL_SILENCE_MS,
     toolStallMs: STALL_TOOL_MS,
     checkMs: STALL_CHECK_MS,
-    budgetGraceMs: BUDGET_GRACE_MS,
     firstFrameMs: POOL_FIRST_FRAME_MS,
-    roundMaxMs: ROUND_MAX_MS,
+    syntheticToolMaxMs: SYNTHETIC_TOOL_MAX_MS,
     loopNoticeMs: LOOP_NOTICE_MS,
     loopRenoticeMs: LOOP_RENOTICE_MS,
     loopNoticeMax: LOOP_NOTICE_MAX,
@@ -360,8 +358,6 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     drainCommands: commands.drainCommands,
     checkStall: watch.checkStall,
     checkLoopHealth: watch.checkLoopHealth,
-    checkBudget: watch.checkBudget,
-    budgetOf: watch.budgetOf,
     scheduleJob: schedule.scheduleJob,
     cancelScheduled: schedule.cancelScheduled,
     startDueJobs: schedule.startDueJobs,
