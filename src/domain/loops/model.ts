@@ -1,4 +1,4 @@
-import type { Loop, LoopMap } from "./types.ts";
+import type { LoopMap } from "./types.ts";
 import { cronNext, parseCron } from "./cron.ts";
 
 const DEFAULT_PLATFORM = "slack";

@@ -2,7 +2,6 @@
 // A real child that speaks just enough of the RPC protocol: it answers the
 // handshake and the prompt, then stays silent so the relay keeps the round open.
 // RPC_FIXTURE_ANSWER=<text> makes it answer and settle instead.
-import { writeFileSync } from "node:fs";
 
 const answer = process.env.RPC_FIXTURE_ANSWER ?? "";
 const holdOn = process.env.RPC_FIXTURE_HOLD_ON ?? "";

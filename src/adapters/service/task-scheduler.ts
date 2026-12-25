@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
 import { selfCommand } from "../../adapters/shared/self.ts";
@@ -134,7 +134,6 @@ export function taskSchedulerAdapter(config: ServiceConfig, deps: ServiceDeps = 
   const comspec = env.ComSpec || env.COMSPEC || DEFAULT_COMSPEC;
   const self = deps.selfCommand ?? selfCommand;
   const run = deps.run ?? runCommand;
-  const exists = deps.exists ?? existsSync;
   const write = deps.write ?? writeFileSync;
   const mkdir = deps.mkdir ?? mkdirSync;
   const remove = deps.remove ?? rmSync;

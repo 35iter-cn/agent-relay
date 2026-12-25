@@ -1,10 +1,5 @@
-import type { PromptLibrary } from "../prompts/assemble.ts";
-import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
-import type { ConversationStore, InterruptFn, JobRecord, JobStore, JobVoidCallback, MapOps, NoticeRecord, PruneSeenFn, RoundStartedAtFn, RunningSet, RuntimeInboundMap, SeenStore, TurnInbound, WorkerRegistry } from "../contracts/runtime.ts";
+import type { InterruptFn, JobRecord, TurnInbound } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";

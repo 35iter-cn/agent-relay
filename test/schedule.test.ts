@@ -13,10 +13,8 @@ import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 import { pruneStateDb } from "../src/infra/sqlite/prune.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
 import { createJob } from "../src/domain/jobs/model.ts";
-import { normalizeConfig } from "../src/infra/config/config.ts";
 import { createPlatform as createSlack } from "../src/adapters/slack/platform.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
-import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
@@ -184,7 +182,7 @@ test("TC-SJ4 while the same key is busy the due job keeps waiting instead of que
   hold.stdout = new EventEmitter();
   hold.stderr = new EventEmitter();
   hold.kill = () => {};
-  const { core, prompts } = harness({ clock, spawn: () => hold });
+  const { core } = harness({ clock, spawn: () => hold });
   await core.handle({ key: "th-1", session: "th-1", dedupeId: "msg-1", authorId: "u-ok", text: "the user's work", channel: "c1" });
   const job = await core.scheduleJob({ ...brief({ name: "d-wait" }), dueAt: new Date(clock.value + 1000).toISOString() });
   clock.value += 2000;
@@ -420,7 +418,7 @@ function rpcChild({ answer = "answer" } = {}) {
 test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a new job", async () => {
   const child = rpcChild();
   child.hold = true;
-  const { core, replies, adapter } = harness({ spawn: () => child, rpc: true });
+  const { core, adapter } = harness({ spawn: () => child, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   await core.handle({ key: "th-1", session: "th-1", dedupeId: "m1", messageId: "m1", text: "first question", channel: "c1", authorId: "u-ok" });

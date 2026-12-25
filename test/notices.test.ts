@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createNoticeService, matchNotice, MAX_PROMPT_BYTES, truncatePrompt } from "../src/application/use-cases/notice-emit.ts";
@@ -158,7 +158,7 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
   assert.equal(notice.thread, undefined);
   assert.equal(service.match([notice.messageId]).id, notice.id);
 
-  const threaded = await service.emit({ text: "hint inside the thread", thread: "1792558000.000100" });
+  await service.emit({ text: "hint inside the thread", thread: "1792558000.000100" });
   assert.deepEqual(calls[1][1], { group: "", thread: "1792558000.000100" });
   assert.equal(service.match(["1792558000.000100"]), null, "a reply in that thread carries the root, not the notice's own ts");
 });

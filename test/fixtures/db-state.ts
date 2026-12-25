@@ -107,11 +107,6 @@ export interface StateSeed {
   restart?: RestartSeed;
 }
 
-function convKeyFor(threadTs: string, botId: string): string {
-  if (/^\d{10}\.\d+$/.test(threadTs)) return `slack-${threadTs.replaceAll(".", "")}-${botId}`;
-  return threadTs;
-}
-
 export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void {
   if (!key) return;
   const round = ROUND_KEY.exec(key);
@@ -431,6 +426,7 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
 }
 
 export function createTestDb(prefix = "relay-db-"): { db: SqliteDb; file: string } {
+  void prefix;
   return { db: openStateDb(":memory:"), file: ":memory:" };
 }
 

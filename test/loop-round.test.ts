@@ -211,7 +211,6 @@ test("TC-LR3 replying to a round message starts a new conversation on the notice
   const { core, replies } = harness({ state: { loops: { "loop-slack-1": seededLoop() } } });
   await core.startDueLoops();
   await settle();
-  const roundKey = "loop-slack-1-r1";
   assert.equal(replies.length, 1);
   const roundJob = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   await core.handle({
@@ -254,7 +253,7 @@ test("TC-LR4 a round still running keeps the next tick from starting another one
 });
 
 test("TC-LR5 three failed rounds pause the loop and raise one notice", async () => {
-  const { core, replies } = harness({
+  const { core } = harness({
     state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "boom", code: 1 }),
   });

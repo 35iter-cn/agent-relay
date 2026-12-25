@@ -10,7 +10,6 @@ export interface EventVerdict {
 }
 
 const PASSING_SUBTYPES = ["thread_broadcast", "file_share"];
-const DUP_EVENT_TTL_MS = 10 * 60_000;
 
 export function stripMentions(text: unknown): string {
   return String(text ?? "").replace(/\s*<@[A-Z0-9]+>/g, "").trim();

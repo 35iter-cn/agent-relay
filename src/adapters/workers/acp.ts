@@ -1,6 +1,5 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
-  choosePermissionOption,
   isContentUpdate,
   isTextOpenUpdate,
   sessionUpdateKind,
@@ -9,12 +8,10 @@ import {
   turnCompletedFromWire,
   turnResultFromWire,
 } from "./acp-frames.ts";
-import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
-import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 
 export { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
-import type { AcpHandshakeApi, AcpWorkerOptions } from "./acp-contract.ts";
+import type { AcpWorkerOptions } from "./acp-contract.ts";
 import { createServerRequestHandler } from "./acp-server-request.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { WorkerExit, WorkerPromptInput, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";

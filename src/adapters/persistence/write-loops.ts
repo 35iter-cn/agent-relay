@@ -1,7 +1,6 @@
 import { ensureThread } from "./write-threads.ts";
 import type { SqliteDb } from "../../application/contracts/storage.ts";
 import type { LoopRecord } from "../../application/contracts/runtime.ts";
-import type { Loop } from "../../domain/loops/types.ts";
 
 export function setRoundAgentSession(db: SqliteDb, roundId: unknown, sessionId: unknown): boolean {
   const id = Number(roundId);

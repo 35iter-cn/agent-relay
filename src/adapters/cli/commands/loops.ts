@@ -1,7 +1,3 @@
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { localStamp } from "../../../domain/shared/time.ts";
 import { MAX_LOOPS, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopTitle, validateSchedule, validateSlug } from "../../../domain/loops/model.ts";
 import { loopDueAt } from "../../../domain/loops/schedule.ts";
@@ -9,16 +5,15 @@ import { canonicalPromptPath, validateLoopPrompt, validatePromptFile } from "../
 import { findRound, listRounds } from "../../../adapters/persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
-import { renderHelp } from "../help.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
-import type { CliFlags, CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand, SendCommandFn } from "../types.ts";
+import type { CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand, SendCommandFn } from "../types.ts";
 
 export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
 
-import { LOOP_VERBS, loopHelp } from "./loops-help.ts";
+import { loopHelp } from "./loops-help.ts";
 export { LOOP_VERBS, loopHelp } from "./loops-help.ts";
 
 interface LoopRow {

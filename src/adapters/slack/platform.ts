@@ -1,21 +1,20 @@
 #!/usr/bin/env bun
 import { pruneUploads } from "./uploads.ts";
 import { createBotDirectory, createMemberCache, isMembershipEvent, listConversationMembers, listWorkspaceUsers } from "./membership.ts";
-import { MAX_RELAY_HOPS, MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
+import { MAX_WORKERS, DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { classifyMentions, routeInbound, mentionsBot, mentionedUserIds } from "./route.ts";
 import { createIdentityResolver } from "./identity.ts";
-import { replyText } from "../../domain/replies.ts";
 import { ConfigError, groupChannel, type BotConfig, type Log, type RelayConfig } from "../../application/contracts/config.ts";
 import type { InboundDelivery, PlatformAdapter, ReplyTarget } from "../../application/contracts/messaging.ts";
 import type { MediaFile } from "../../domain/jobs/types.ts";
 import type { Repositories } from "../persistence/repositories.ts";
 import type { SocketCtor } from "./socket.ts";
 import type { SlackContext, SlackEvent, SlackFetch } from "./types.ts";
-import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, MEDIA_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./api.ts";
-import { createSocketClient, heartbeatVerdict, refreshDelayMs } from "./socket.ts";
-import { alertAllowed, createAlerter, createNoticeSender } from "./notify.ts";
-import { createThreadState, pruneThreads, sessionFor, resolveThread, parseSessionKey } from "./threads.ts";
-import { acceptsEvent, stripMentions } from "./events.ts";
+import { CHUNK_LIMIT, PROGRESS_EMOJI, FILES_ALERT, createSlackApi, createRuntime, createMediaUploader, createReplyLocator, createAttachmentDownloader, composeText, shouldAlertFiles } from "./api.ts";
+import { createSocketClient } from "./socket.ts";
+import { createAlerter, createNoticeSender } from "./notify.ts";
+import { createThreadState, sessionFor, resolveThread, parseSessionKey } from "./threads.ts";
+import { acceptsEvent } from "./events.ts";
 import { createPlatformHops } from "./platform-hops.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 export { acceptsEvent, stripMentions } from "./events.ts";
@@ -44,7 +43,6 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: Re
   const identity = createIdentityResolver({ bots, configDir: config.configDir ?? null, fetchFn, log });
   const Socket: SocketCtor = deps.WebSocket ?? (WebSocket as unknown as SocketCtor);
   const abortSignal = deps.abortSignal ?? null;
-  const typing: { timer: ReturnType<typeof setTimeout> | null; cursor: number; busy: boolean; keys: Set<string> } = { timer: null, cursor: 0, busy: false, keys: new Set<string>() };
   const repos: Repositories | null = deps.repos ?? null;
   const seenEvents = new Map<string, number>();
 
@@ -93,7 +91,7 @@ export function createPlatform({ config, log: baseLog, deps = {} }: { config: Re
     log,
   });
 
-  const { speakerIdForBot, normalizeSpeakerId, threadSpeakers, setThreadSpeakers, relayHopAllowed, resetRelayHops, crossHostNotices, clearCrossHostNotices } = createThreadState({ repos, bots, botIds, log });
+  const { speakerIdForBot, threadSpeakers, setThreadSpeakers, relayHopAllowed, resetRelayHops, crossHostNotices, clearCrossHostNotices } = createThreadState({ repos, bots, botIds, log });
 
   const { notifyCrossHostHandoff, postHopNotice, firstDelivery, resolveSlackBotIds } = createPlatformHops({
     apiFor, botIds, bots, log, botDirectory, runtimeFor, crossHostNotices, repos, defaultChannel, seenEvents, DUP_EVENT_TTL_MS,

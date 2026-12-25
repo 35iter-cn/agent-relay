@@ -1,25 +1,18 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { ConversationStore, DeliverySegment, JobCallback, JobRecord, JobStore, JobVoidCallback, KeyBusy, LatestJobLookup, NoticeRepositoryPort, RoundState, StringMap, TurnRunRecord } from "../contracts/runtime.ts";
-import type { RoundLoop } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { Log } from "../contracts/config.ts";
 import {
-  DELIVERY_RETRY_INTERVAL_MS,
-  DELIVERY_RETRY_WINDOW_MS,
-  MEDIA_RETRY_INTERVAL_MS,
-  MEDIA_RETRY_WINDOW_MS,
   deliveryError,
   hashOf,
   isRetryable,
   planParts,
 } from "../../domain/jobs/delivery.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
-import { ctxOf } from "../../domain/jobs/model.ts";
-import { messageText, replyText } from "../../domain/replies.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
-import { LOOP_GROUP, SYSTEM_GROUP } from "../shared/consts.ts";
+import { LOOP_GROUP } from "../shared/consts.ts";
 import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
 import { createDeliveryControls } from "./delivery-controls.ts";
 import { createDeliveryRetry } from "./delivery-retry.ts";
@@ -49,8 +42,8 @@ export interface DeliveryDeps {
 
 export function createDelivery(deps: DeliveryDeps) {
   const {
-    services, adapter, notices, log, appendLog, isoNow, now, latestJobFor,
-    lastDeliveredText, deliveryBackoff, botIdOfJob, clearProgress, keyIsBusy, db, jobs, convs, noticeRepo,
+    services, adapter, notices, log, appendLog, isoNow, now,
+    lastDeliveredText, deliveryBackoff, botIdOfJob, clearProgress, keyIsBusy, db, jobs, convs,
   } = deps;
 
   async function replyToJob(job: JobRecord | null, text: string) {

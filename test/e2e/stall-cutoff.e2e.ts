@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 const { createCore } = await import("../../src/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
-const { localDay, localStamp, isoAt } = await import("../../src/domain/shared/time.ts");
+const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 

@@ -1,6 +1,5 @@
 import type { TurnWorkerDeps } from "./turn-run.ts";
 import type { InteractionRecord, JobInboundRecord, JobRecord, PendingSteer, WorkerHandle } from "../contracts/runtime.ts";
-import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";

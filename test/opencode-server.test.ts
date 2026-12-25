@@ -7,14 +7,13 @@ import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createOpencodeServerManager } from "../src/adapters/workers/opencode-server.ts";
-import { getOpencodeServerManager, resetOpencodeServerManagers } from "../src/adapters/workers/opencode-managers.ts";
+import { resetOpencodeServerManagers } from "../src/adapters/workers/opencode-managers.ts";
 import { createOpencodeServerWorker } from "../src/adapters/workers/opencode-worker.ts";
 import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { isPoolableKind } from "../src/application/contracts/workers.ts";
 import { createCore } from "../src/wire.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 

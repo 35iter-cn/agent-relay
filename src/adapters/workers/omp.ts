@@ -1,8 +1,6 @@
 import { createRpcWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
-import type { Log } from "../../application/contracts/config.ts";
 import type { WorkerFactoryOptions, WorkerPromptInput } from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
-import { errorMessage } from "../../domain/shared/errors.ts";
 
 
 /**

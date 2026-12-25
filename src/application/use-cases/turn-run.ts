@@ -1,15 +1,11 @@
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import { createJob, isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
-import { messageText, replyText } from "../../domain/replies.ts";
-import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
-import { isoAt } from "../../domain/shared/time.ts";
-import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
+import { isConversationCategory, kindOf } from "../../domain/jobs/model.ts";
+import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { createTurnPrompt } from "./turn-prompt.ts";
 import { createTurnResult } from "./turn-result.ts";
 import { createTurnInteraction } from "./turn-interaction.ts";
 
-const DEFER_RETRY_MS = 30_000;
 const NO_QUOTA_STOP = "rate_limit";
 
 export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
@@ -24,14 +20,11 @@ function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
 }
 
 export function createTurnWorker(input: TurnWorkerDeps) {
-  const { acquireWorker, armStallTimer, clearProgress, clearSyntheticBuffer, clearTurnWaiting, deliver, deliverRound, deliverRoundMessage, disarmStallTimer, finishRound, identifierLine, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, pruneSeen, rememberDeliveryCtx, roundStartedAt, roundTargetOf, scheduleIdleClose, scheduledBrief, scheduledFields, sendAnswerSegment, settleRoundDelivery, startProgress } = input;
+  const { acquireWorker, armStallTimer, clearSyntheticBuffer, clearTurnWaiting, deliverRoundMessage, finishRound, isAnswerSegment, isScheduledLike, loopOfRound, markTurnStarted, markTurnWaiting, rememberDeliveryCtx, roundTargetOf, scheduleIdleClose, sendAnswerSegment, startProgress } = input;
   const {
-    services, adapter, config, deps, now, instanceId, log, timings, db,
-    notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
-    sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
-    mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
-    botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
-    dropReceipts, drainInbox, probe,
+    services, adapter, now, instanceId, log, prompts, children, notes, runtimeInbounds,
+    sessionJobHandlers, progressPromises, mapSet, isoNow, appendLog,
+    sessionBound, readStartTicks, convs, probe,
   } = input;
 
   function takeNote(job: JobRecord): string | undefined {
@@ -112,6 +105,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
    * Three asks in one round (`ASK_DECLINE_LIMIT`): stop the round and bill it to E3002.
    */
   function runRpcJob(job: JobRecord, entry: ConversationRecord, inbound: JobInboundRecord, prompt: string, full: boolean): Promise<void> {
+    void full;
     const key = inbound.key;
     const started = now();
     return (async () => {

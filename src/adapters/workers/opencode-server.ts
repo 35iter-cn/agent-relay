@@ -1,15 +1,14 @@
-import type { SessionState, TurnState } from "./opencode-protocol.ts";
+import type { SessionState } from "./opencode-protocol.ts";
 import { createOpenCodeSessionFacade } from "./opencode-session.ts";
 import { createOpencodeManagerApi } from "./opencode-api.ts";
 import { createOpencodeEvents } from "./opencode-events.ts";
 import { pumpSse } from "./opencode-sse.ts";
 import { readStartup } from "./opencode-startup.ts";
-import { ABORT_SETTLE_MS, ACTIVITY_THROTTLE_MS, ACTIVITY_TYPES, SEEN_CAP, SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS, filesOf, stepStopReason } from "./opencode-protocol.ts";
+import { SERVER_STARTUP_MS, SSE_BACKOFF_MAX_MS, SSE_BACKOFF_START_MS, STDERR_CAP, STOP_GRACE_MS } from "./opencode-protocol.ts";
 import { spawn as spawnProcess, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { Log } from "../../application/contracts/config.ts";
 import type { WorkerExit, WorkerFactoryOptions, WorkerHandle } from "../../application/contracts/runtime.ts";
 import type { OpencodeManagerApi } from "./opencode-api.ts";
 import type { OpenCodeSessionContext } from "./opencode-session.ts";
@@ -135,7 +134,7 @@ export function createOpencodeServerManager({
     idleTimer = null;
   }
 
-  const { touch, emitFor, settleWaiters, finishTurn, handleEvent, handleSseBlock } = createOpencodeEvents({
+  const { touch, emitFor, settleWaiters, finishTurn, handleSseBlock } = createOpencodeEvents({
     ownedSessions, sessions, seenMessages, now, armIdle, log,
   });
 

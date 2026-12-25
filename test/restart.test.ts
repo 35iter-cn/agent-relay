@@ -279,7 +279,7 @@ test("TC-RS9 the boot notice and N1002 both fire when a requested restart lands 
 });
 
 test("TC-RS23 op stop flushes and exits 0: down without a supervisor leaves through the front door", async () => {
-  const { core, exits, send } = harness();
+  const { exits, send } = harness();
   const sent = await send({ op: "stop" });
   assert.equal(sent.ok, true);
   assert.deepEqual(exits, [0], "a plain exit 0 — no supervisor pulls that up, and nothing should");

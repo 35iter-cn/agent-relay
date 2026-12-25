@@ -6,7 +6,7 @@ import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, sendCommand } from "../plumbing.ts";
-import { parseNoticeId, readNotice } from "../../persistence/notices.ts";
+import { readNotice } from "../../persistence/notices.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../../application/contracts/messaging.ts";
 import type { CliFlags, CommandDeps, ParsedCommand, SendCommandFn } from "../types.ts";

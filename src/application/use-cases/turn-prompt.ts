@@ -5,7 +5,7 @@ import { CONVERSATION_RELOAD_IDLE_MS } from "../shared/limits.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export function createTurnPrompt(input: TurnWorkerDeps, deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord }) {
-  const { services, adapter, now, db, notices, prompts, workers, children, pools, poolByKey, mapGet, mapDelete, appendLog, log, isScheduledLike, scheduledFields, scheduledBrief, sessionBound } = input;
+  const { services, adapter, now, db, notices, prompts, workers, children, poolByKey, mapGet, mapDelete, appendLog, log, isScheduledLike, scheduledFields, scheduledBrief, sessionBound } = input;
   const { runtimeInbound } = deps;
 
 function idleReloadDue(conversationId: number, job: JobRecord, entry: ConversationRecord): boolean {

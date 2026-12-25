@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
@@ -418,7 +418,6 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   const seen = [];
   const posted = [];
   const adapter = { postNotice: async (...args) => (posted.push(args), { messageId: "m" }) };
-  const at = Date.parse("2026-12-04T01:00:00Z");
   const ok = await invoke(handleNoticeCommand, ["emit", "--text", "on the hour", "--title", "worklog", "--channel", "system", "--thread", "1.2"], config, {
     adapter,
     sendCommand: async (cfg, command) => (seen.push(command), { delivered: true, result: { ok: true } }),
@@ -627,7 +626,6 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
   const handlers = {};
   const exits = [];
   let ready = null;
-  let inbound = null;
   let platformDeps = null;
   const platform = {
     start: async ({ onMessage, onReady }) => {

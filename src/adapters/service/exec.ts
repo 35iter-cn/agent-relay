@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { CommandResult, RunCommand } from "./types.ts";
+import type { CommandResult } from "./types.ts";
 
 export type { CommandResult, RunCommand } from "./types.ts";
 

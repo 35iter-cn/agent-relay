@@ -69,8 +69,8 @@ export function createSeenRepository(db: SqliteDb) {
     has(key: unknown): boolean {
       return seen.get(key) != null;
     },
-    set(_key: unknown, _id: unknown): void {},
-    delete(_key: unknown): void {},
+    set(_key: unknown, _id: unknown): void { void _key; void _id; },
+    delete(_key: unknown): void { void _key; },
     prune(): void {},
   };
 

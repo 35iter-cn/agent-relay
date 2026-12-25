@@ -1,6 +1,5 @@
 import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
 import type { WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
-import type { AcpHandshakeApi } from "./acp-contract.ts";
 
 
 /**

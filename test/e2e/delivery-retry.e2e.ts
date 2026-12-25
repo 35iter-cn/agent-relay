@@ -200,7 +200,6 @@ await core.startDueDeliveries();
 await tick(400);
 
 const recovered = jobFor(KEY);
-const recoveredReplies = readReplies().filter((item) => item.key === KEY);
 check(
   "E-8 the queued delivery lands once the platform is back, and the queue marker is cleared",
   recovered?.status === "done" && recovered?.deliveryRetryAt === undefined && recovered?.answer === undefined,
