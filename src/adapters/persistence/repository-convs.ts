@@ -2,15 +2,12 @@ import {
   ensureConversation,
   ensureThread,
   saveConversationFields,
-  setThreadSpeakers,
-  touchThread,
 } from "./write.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
 import type { ConversationRecord, DeliveryContext } from "../../application/contracts/runtime.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
 import { iso } from "./mappers.ts";
 
-const text = (value: SqlValue | undefined): string => (value == null ? "" : String(value));
 const textOrNull = (value: SqlValue | undefined): string | null => (value == null ? null : String(value));
 const num = (value: SqlValue | undefined): number => Number(value ?? 0);
 

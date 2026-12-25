@@ -27,7 +27,6 @@ export function ensureConversation(db: SqliteDb, { threadId, botId, at = Date.no
   );
 }
 
-import type { Notice } from "../../domain/notices/types.ts";
 
 /**
  * The notice record, written before the flush that makes it survive: the platform

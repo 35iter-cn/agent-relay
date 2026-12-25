@@ -7,9 +7,9 @@ import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
-import type { ServiceAdapter, ServiceStatus } from "../../service/types.ts";
+import type { ServiceStatus } from "../../service/types.ts";
 import type { WaitLockDeps } from "../../shared/instance-lock.ts";
-import type { CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand } from "../types.ts";
+import type { CommandDeps, CommandDescriptor, ParsedCommand } from "../types.ts";
 
 // ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
 

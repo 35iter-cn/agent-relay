@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/adapters/cli/commands/jobs.ts";
@@ -114,6 +114,7 @@ test("TC-JH4 the job page and the dispatch table hold the same verbs", () => {
 });
 
 function stateWith(_jobs) {
+  void _jobs;
   return makeConfig();
 }
 

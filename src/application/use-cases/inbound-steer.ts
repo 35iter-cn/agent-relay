@@ -4,7 +4,7 @@ import type { AcceptJobFn, ConversationStore, GuardBacklogFn, InterruptFn, JobRe
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { Log } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 

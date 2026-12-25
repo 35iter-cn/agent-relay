@@ -1,20 +1,12 @@
-import type { ApplicationServices } from "../contracts/services.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
-import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import { createJob, isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
-import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
-import { isoAt } from "../../domain/shared/time.ts";
-import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
-import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
-import { createTurnPrompt } from "./turn-prompt.ts";
+import { SYSTEM_GROUP } from "../shared/consts.ts";
 import type { TurnWorkerDeps } from "./turn-run.ts";
 import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export function createTurnResult(input: TurnWorkerDeps) {
-  const { services, now, log, notices, isoNow, appendLog, botIdOfJob, children, notes, runtimeInbounds, clearProgress, clearTurnWaiting, deliver, deliverRound, disarmStallTimer, dropReceipts, finishRound, identifierLine, mapDelete, roundTargetOf, settleRoundDelivery } = input;
+  const { now, log, notices, isoNow, appendLog, botIdOfJob, children, notes, runtimeInbounds, clearProgress, deliver, deliverRound, disarmStallTimer, dropReceipts, finishRound, identifierLine, mapDelete, roundTargetOf, settleRoundDelivery } = input;
 
 async function applyWorkerResult(
   job: JobRecord,

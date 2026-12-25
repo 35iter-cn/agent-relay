@@ -437,6 +437,7 @@ test("slack refuses to start with a bad config", async () => {
 });
 
 function attachmentHarness({ files, response, info } = {}) {
+  void files;
   const dir = mkdtempSync(join(tmpdir(), "relay-slack-attach-"));
   const logs = [];
   const fetches = [];
@@ -1275,6 +1276,7 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
 test("TC-MB47 a retried Socket Mode event reaches onMessage once per bot", async () => {
   const event = { type: "message", event_id: "Ev-DUP-1", channel: "CTEST", ts: "1792558469.808939", text: "hi", user: "UTEST" };
   const fetchFn = async (url, init) => {
+    void init;
     if (String(url).includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
     if (String(url).includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
     return { ok: true, json: async () => ({ ok: true }) };
@@ -1316,7 +1318,6 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
-  const state = { convs: {}, alerts: {}, threadSpeak: {} };
   const adapter = createPlatform({
     config: slackConfig({ ...dualBotSection(), groups: [{ name: "system", channel: "CCHANSYS" }, { name: "hours", channel: "CCHANHOURS" }] }),
     log: () => {},

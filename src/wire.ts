@@ -34,30 +34,21 @@ import {
   STALL_TOOL_MS,
   SYNTHETIC_SETTLE_MS,
   SYNTHETIC_TOOL_MAX_MS,
-  THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
 import { isoAt } from "./domain/shared/time.ts";
-import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
-import { pruneStateDb } from "./infra/sqlite/prune.ts";
-import { readBootId, shouldAnnounceBoot } from "./infra/process/boot.ts";
-import { ctxOf, isFinished } from "./domain/jobs/model.ts";
+import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
-import { nextAction } from "./domain/jobs/next-action.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
-import { addressKey, addressOfJob } from "./adapters/persistence/address.ts";
-import { conversationIdForKey, parseRoundKey, roundFor } from "./adapters/persistence/queries.ts";
-import { messageText } from "./domain/replies.ts";
 import { createNoticeService } from "./application/use-cases/notice-emit.ts";
 import { loopBotId } from "./domain/loops/model.ts";
-import { pruneHistory } from "./adapters/persistence/loop-history.ts";
 import { createPrompts } from "./application/prompts/assemble.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { createSessionRegistry } from "./application/shared/session-registry.ts";
 import { createRunHandles } from "./application/shared/runtime.ts";
-import { ASK_DECLINE_LIMIT, DELIVERY_BACKOFF_MS, LOOP_GROUP, SYSTEM_GROUP } from "./application/shared/consts.ts";
+import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
 import { createCommands } from "./application/use-cases/command-handle.ts";
 import { createDelivery } from "./application/use-cases/delivery-deliver.ts";
 import { createRestart } from "./application/use-cases/restart-handle.ts";
@@ -101,8 +92,6 @@ export interface CoreDeps extends RuntimeDeps {
   backlogLimit?: number;
 }
 
-const RETENTION_MS = 72 * 3_600_000;
-const COMMAND_TTL_MS = 10 * 60_000;
 
 export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAdapter; config: RelayConfig; deps?: CoreDeps }) {
   const now = deps.now ?? (() => Date.now());
@@ -222,11 +211,6 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     running, notes, runtimeInbounds, children, stallTimers, sessionJobHandlers, progressPromises, lastDeliveredText,
   } = handles;
 
-  let turn!: ReturnType<typeof createTurn>;
-  let stop!: ReturnType<typeof createStop>;
-  let schedule!: ReturnType<typeof createScheduler> & ReturnType<typeof createLoopRunner>;
-  let delivery!: ReturnType<typeof createDelivery>;
-
   const restart: ReturnType<typeof createRestart> = createRestart({
     jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts,
   });
@@ -251,7 +235,7 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
   });
 
-  stop = createStop({
+  const stop = createStop({
     services,
     clearProgress: watch.clearProgress,
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
@@ -278,16 +262,16 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     db, adapter, notices, log, appendLog, isoNow, now, config, running, sessionBound, botIdOfJob, loopHistoryDir,
     jobs, convs, loops, seen, meta, noticeRepo,
   };
-  schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
+  const schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
 
-  delivery = createDelivery({
+  const delivery = createDelivery({
     services,
     adapter, notices, log, appendLog, isoNow, now, latestJobFor, lastDeliveredText, deliveryBackoff,
     botIdOfJob, clearProgress: watch.clearProgress, keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
     db, jobs, convs, noticeRepo,
   });
 
-  turn = createTurn({
+  const turn = createTurn({
     services,
     acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) => workersModule.acquireWorker(...args),
     armStallTimer: watch.armStallTimer,

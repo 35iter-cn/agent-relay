@@ -5,7 +5,6 @@ import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../src/do
 import {
   clearResetPending,
   conversationNeedsReset,
-  requestConversationReset,
   conversationSoulId,
   conversationsUsingSoul,
   deleteSoul,

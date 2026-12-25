@@ -1,19 +1,9 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "../use-cases/notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, JobRecord, JobInboundRecord, DeliverySegment, TurnRunRecord, RoundState, RoundLoop, ProbeResult, RuntimeDeps } from "../contracts/runtime.ts";
+import type { BoolCallback, ConversationStore, JobStore, JobCallback, JobVoidCallback, MapOps, PoolRegistry, IdleTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, RunningSet, SeenStore, WorkerRegistry, JobRecord, JobInboundRecord, DeliverySegment, TurnRunRecord, RoundState, RoundLoop, ProbeResult, RuntimeDeps } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
-import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import { createJob, isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
-import { messageText, replyText } from "../../domain/replies.ts";
-import { CONVERSATION_RELOAD_IDLE_MS, NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
-import { isoAt } from "../../domain/shared/time.ts";
-import { ASK_DECLINE_LIMIT, SYSTEM_GROUP } from "../shared/consts.ts";
-import { isBusyError, isEmptyTurn, mayRetryEmpty } from "../use-cases/turn-rules.ts";
-import { createTurnPrompt } from "../use-cases/turn-prompt.ts";
-import { createTurnResult } from "../use-cases/turn-result.ts";
-import { createTurnInteraction } from "../use-cases/turn-interaction.ts";
 
 export interface TurnWorkerDeps {
   acquireWorker: (key: string, session: string, chain: number, inbound: JobInboundRecord, job?: JobRecord) => Promise<WorkerHandle>;

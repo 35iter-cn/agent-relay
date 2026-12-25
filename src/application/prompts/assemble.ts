@@ -113,6 +113,7 @@ export interface PromptsDeps {
 }
 
 export function createPrompts({ store, dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }: PromptsDeps) {
+  void userDir;
   const promptStore: PromptStore = store;
 
   function read(name: string): string {
@@ -282,6 +283,7 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
   function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }: ScheduledPromptArgs): string {
+    void _full;
     const v = values({ adapter, inbound });
     v.task_kind = String(task_kind ?? "").trim();
     v.schedule_name = String(schedule_name ?? "").trim();

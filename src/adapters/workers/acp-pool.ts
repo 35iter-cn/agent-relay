@@ -1,18 +1,6 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  choosePermissionOption,
-  isContentUpdate,
-  isTextOpenUpdate,
-  sessionUpdateKind,
-  shouldJournalAcpWire,
-  summarizeAcpWire,
-  turnCompletedFromWire,
-  turnResultFromWire,
-} from "./acp-frames.ts";
 import { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp.ts";
-import { ASK_DECLINE_OUTCOME, ASK_METHODS } from "./contract.ts";
-import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import type { AcpPoolOptions, PendingEntry, PoolSlot } from "./acp-pool-types.ts";
 import type { WorkerExit } from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
@@ -37,6 +25,7 @@ export function createAcpPool({
   byKey = null,
   poolId = null,
 }: AcpPoolOptions) {
+  void _legacySession;
   if (!kind) throw new Error("acp pool requires kind");
   if (typeof handshake !== "function") throw new Error("acp pool requires handshake");
 
@@ -75,7 +64,7 @@ export function createAcpPool({
   let closed = false;
   let pendingOpens = 0;
 
-  const { resolveParentSessionId, handleLine, handleUpdate, settleTurn } = createAcpPoolFrames({
+  const { resolveParentSessionId, handleLine, settleTurn } = createAcpPoolFrames({
     pool, completeMethods, pending, write, emitFor, log, droppedOnce,
   });
   void resolveParentSessionId;

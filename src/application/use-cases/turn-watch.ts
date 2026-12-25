@@ -1,10 +1,10 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { ConversationStore, JobCallback, JobRecord, NoticeMap, ProgressPromises, StallTimerMap, ToolActivity } from "../contracts/runtime.ts";
+import type { ConversationStore, JobCallback, JobRecord, ProgressPromises, StallTimerMap, ToolActivity } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { ProgressMark } from "../contracts/messaging.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { Log } from "../contracts/config.ts";
 import { ctxOf, kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";

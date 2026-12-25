@@ -7,7 +7,6 @@ import type { SqliteDb } from "../src/application/contracts/storage.ts";
 
 const now = Date.parse("2026-10-26T12:00:00Z");
 const ago = (ms) => now - ms;
-const STATUSES = new Set(["scheduled", "queued", "running", "retrying", "answered", "done", "failed", "cancelled", "interrupted"]);
 
 function insertJob(db: SqliteDb, { key, status, updatedAt, name = null, dedupe = null }: { key: string; status: string; updatedAt: number; name?: string | null; dedupe?: string | null }) {
   const row = db

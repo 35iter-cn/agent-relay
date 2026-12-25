@@ -1,12 +1,7 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, IdleTimerMap, StallTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, JobRecord, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, DeliverySegment, TurnRunRecord, ProbeResult, RuntimeDeps, SpawnFn } from "../contracts/runtime.ts";
+import type { ConversationStore, JobStore, KeyBusy, JobCallback, MapOps, PoolRegistry, IdleTimerMap, StringMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, PoolByKey, JobRecord, RunningSet, WorkerRegistry, DeliverySegment, TurnRunRecord, ProbeResult, RuntimeDeps, SpawnFn } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
-import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
-import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import type { JobInboundInput } from "../../domain/jobs/types.ts";
-import { createJob, isFinished } from "../../domain/jobs/model.ts";
-import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
 export interface WorkersDeps {
   adapter: PlatformAdapter;

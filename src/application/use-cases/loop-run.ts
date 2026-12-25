@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AcceptJobFn, ConversationStore, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore, NoticeMap, RoundLoop, RunningSet } from "../contracts/runtime.ts";
+import type { AcceptJobFn, ConversationStore, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore, RoundLoop, RunningSet } from "../contracts/runtime.ts";
 import type { Loop } from "../../domain/loops/types.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -89,7 +89,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     for (const id of jobIds) jobs.delete(id);
     try {
       services.removeLoopHistory(loopHistoryDir, loopId);
-    } catch (error) {}
+    } catch  {}
     appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
   }
 

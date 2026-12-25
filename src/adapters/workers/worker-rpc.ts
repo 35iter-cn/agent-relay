@@ -1,7 +1,6 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { Log } from "../../application/contracts/config.ts";
 import type { WorkerExit, WorkerFactoryOptions, WorkerPromptInput, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
 

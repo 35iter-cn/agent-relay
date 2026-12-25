@@ -4,7 +4,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
 
 export function createWorkerDelivery(input: WorkersDeps, hooks: { handleSessionOrphanEvent: (key: string, record: InteractionRecord) => Promise<void> }) {
-  const { drainInbox, releaseWaiter, services, log, appendLog, convs, workers, sessionDelivery, sessionJobHandlers, syntheticBuffers, lastDeliveredText, mapGet, mapSet, mapDelete, now, instanceId, isoNow, botIdOfJob, poolOpts, jobs } = input;
+  const { drainInbox, releaseWaiter, log, appendLog, convs, sessionDelivery, sessionJobHandlers, syntheticBuffers, now } = input;
   const { handleSessionOrphanEvent } = hooks;
 
 function attachSessionDelivery(key: string, worker: WorkerHandle): void {
@@ -19,6 +19,7 @@ function attachSessionDelivery(key: string, worker: WorkerHandle): void {
     // Wire traces for host auto-wake / orphan turns (no owning prompt job).
     if (record?.type === "acp_wire") {
       const { type: _t, ...fields } = record;
+      void _t;
       if (!sessionJobHandlers.get(key) || syntheticBuffers.has(key) || fields.method === "session/request_permission") {
         appendLog({ event: "acp-wire", key, ...fields });
       }

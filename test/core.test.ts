@@ -9,7 +9,6 @@ import { createCore } from "../src/wire.ts";
 import { DELIVERY_BACKOFF_MS } from "../src/application/shared/consts.ts";
 import { renderPrompt } from "../src/domain/shared/prompt.ts";
 import { pruneOldFiles } from "../src/infra/fs/retention.ts";
-import { readJson, writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
@@ -17,7 +16,7 @@ import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
-import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/adapters/persistence/souls.ts";
+import { conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/adapters/persistence/souls.ts";
 
 configureTimeZone("Asia/Shanghai");
 function controlledChild() {
@@ -426,7 +425,6 @@ test("TC-MB11 a follow-up turn carries the address card and the user text — no
 
 test("TC-20 a queued job walks queued → running → answered → done", async () => {
   const observed = [];
-  let core;
   const built = harness({
     adapterOverrides: {
       reply: async () => {
@@ -436,7 +434,7 @@ test("TC-20 a queued job walks queued → running → answered → done", async 
       },
     },
   });
-  core = built.core;
+  const core = built.core;
   assert.equal(await core.handle(inbound()), "accepted");
   const job = Object.values(core.state.jobs)[0];
   assert.equal(job.status, "running");
@@ -710,6 +708,8 @@ test("TC-RT1 a retryable failure enters the retry queue and the scheduled delive
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
+        void ctx;
+        void text;
         if (broken) return null;
         return { messageId: `m-${replies.length}` };
       },
@@ -865,6 +865,8 @@ test("TC-RT3 a delivery waits while the same key is busy", async () => {
     deps: { deliveryRetryMs: 0, now: () => clock.now },
     adapterOverrides: {
       reply: async (ctx, text) => {
+        void ctx;
+        void text;
         if (broken) return null;
         return { messageId: `m-${replies.length}` };
       },
@@ -1502,7 +1504,7 @@ test("TC-20 a queued job left by a crash is picked up again", async () => {
 test("TC-ST14 a stall action with nothing running replies instead of staying silent", async () => {
   const state = jobState({ status: "done", lease: null });
   state.convs["th-abc"].activeJob = null;
-  const { core, replies, dir } = harness({ state });
+  const { core, replies } = harness({ state });
   const outcome = await core.cancelJob({ job: jobIdOf(core) });
   assert.equal(outcome.rejected, "nothing-to-cancel");
   assert.equal(replies.length, 0);
@@ -3936,7 +3938,7 @@ test("TC-DB22 the accepted turn has a job row with its conversation", async () =
 test("TC-DB24 a finished turn ends its row, not just the in-memory job", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
-  const { core, prompts } = harness({ deps: { db } });
+  const { core } = harness({ deps: { db } });
   assert.equal(await core.handle(inbound({ key, session: "fs-" + key, text: "complete this row", channel: "C0" })), "accepted");
   await tick();
   assert.equal(core.state.jobs[core.state.seen.m1].status, "done", "The round ends in memory");
@@ -4261,7 +4263,6 @@ test("TC-CMD2 loop-list and restart-status answer from the live state", async ()
   state.loops = { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *" } };
   state.restart = { seq: 3, status: "pending", requestedAt: new Date().toISOString() };
   const built = harness({ state });
-  const db = built.db;
   const drain = wireDrain(built);
 
   const loops = await drain({ op: "loop-list" });

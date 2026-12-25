@@ -226,7 +226,7 @@ test("TC-SVC6c install uses $SHELL when it names a shell that exists, and report
 });
 
 test("TC-SVC7 install refuses when a drop-in already overrides ExecStart, and names it", async () => {
-  const { deps, adapter } = systemdHarness({
+  const { adapter } = systemdHarness({
     readdir: () => ["override.conf"],
     read: (p) => (p.endsWith("override.conf") ? "[Service]\nExecStart=/somewhere/else\n" : ""),
   });

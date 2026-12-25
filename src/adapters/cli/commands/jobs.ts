@@ -1,5 +1,5 @@
 import { PLATFORM, type Log, type RelayConfig } from "../../../application/contracts/config.ts";
-import type { CliFlags, CommandDeps, CommandDescriptor, CommandPayload, ParsedCommand } from "../types.ts";
+import type { CommandDeps, CommandDescriptor, CommandPayload, ParsedCommand } from "../types.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";

@@ -1,4 +1,3 @@
-import type { spawn as spawnProcess } from "node:child_process";
 
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";

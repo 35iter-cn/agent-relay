@@ -1,6 +1,6 @@
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, DeliveryOps, RestartOps, ScheduleOps, StopOps, TurnOps, RestartRepoOps} from "../contracts/runtime.ts";
+import type { JobStore, RestartRepoOps} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { Log } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shared/limits.ts";

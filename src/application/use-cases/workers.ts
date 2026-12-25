@@ -1,12 +1,7 @@
-import type { ApplicationServices } from "../contracts/services.ts";
-import type { AppendLog, BoolCallback, ConversationStore, IsoNow, JobStore, KeyBusy, JobCallback, JobDelivery, JobVoidCallback, LatestJobLookup, LoopStore, MapOps, MetaStore, NoticeRepositoryPort, Now, PoolRegistry, RunningSet, RuntimeMap, SeenStore, WorkerRegistry, } from "../contracts/runtime.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import type { DeliverySegment, InteractionRecord, JobInboundRecord, JobRecord, PoolHandle, TurnInbound, TurnRunRecord, WorkerHandle } from "../contracts/runtime.ts";
-import { createJob, isFinished } from "../../domain/jobs/model.ts";
+import { isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
@@ -20,10 +15,10 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 
 
 export function createWorkers(input: WorkersDeps) {
-  const { drainInbox, isAnswerSegment, keyIsBusy, probe, releaseWaiter, sendAnswerSegment } = input;
+  const { drainInbox, isAnswerSegment, keyIsBusy, sendAnswerSegment } = input;
   const {
-    services, adapter, config, deps, now, spawn, log, timings, db,
-    workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
+    adapter, config, deps, now, spawn, log, timings,
+    workers, pools, poolByKey, children,
     syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
     workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
   } = input;
@@ -245,6 +240,7 @@ export function createWorkers(input: WorkersDeps) {
   const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, { sweepPoolAge });
 
   async function acquirePooledSession(key: string, session: string, chain: number, inbound: TurnInbound | JobInboundRecord | null, kind: string, bin: string, resumeSessionId: string | null, job: JobRecord | null = null): Promise<WorkerHandle> {
+    void session;
     const existing = mapGet(poolByKey, key, job);
     if (existing) {
       const pool = pools.get(existing.poolId);

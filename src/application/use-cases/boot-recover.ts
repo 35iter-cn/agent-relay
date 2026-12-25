@@ -2,7 +2,7 @@ import type { DeliveryOps, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
@@ -34,7 +34,7 @@ export interface BootRecoveryDeps {
 }
 
 export function createBootRecovery(deps: BootRecoveryDeps) {
-  const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
+  const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
 
   function pauseLegacySchedules() {
     const legacy: LoopRecord[] = loops.list().filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());

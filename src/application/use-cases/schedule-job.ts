@@ -1,6 +1,6 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AcceptJobFn, BoolCallback, ConversationStore, JobCallback, JobInboundRecord, JobRecord, JobStore, KeyBusy, NoticeRepositoryPort, SeenStore, TurnInbound } from "../contracts/runtime.ts";
+import type { AcceptJobFn, BoolCallback, ConversationStore, JobCallback, JobRecord, JobStore, KeyBusy, NoticeRepositoryPort, SeenStore, TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
@@ -11,8 +11,6 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 const RUNAWAY_PER_HOUR = 12;
-const SEEN_RETENTION_MS = 72 * 3_600_000;
-const MAX_SEEN = 5000;
 const PROMPT_MAX_BYTES = 8 * 1024;
 const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
@@ -41,7 +39,7 @@ export interface SchedulerDeps {
 }
 
 export function createScheduler(deps: SchedulerDeps) {
-  const { acceptJob, drainInbox, keyIsBusy, steerIntoRunning } = deps;
+  const { drainInbox, keyIsBusy, steerIntoRunning } = deps;
   const { services, db, adapter, notices, log, appendLog, isoNow, now, config, sessionBound, botIdOfJob, jobs, convs, seen, noticeRepo } = deps;
 
   function migrateScheduledPrompts() {
@@ -89,7 +87,7 @@ export function createScheduler(deps: SchedulerDeps) {
       try {
         const text = services.readPromptText(file);
         if (text) return text;
-      } catch (error) {}
+      } catch  {}
     }
     return String(job.inbound?.text ?? "").trim();
   }

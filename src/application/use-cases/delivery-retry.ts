@@ -10,7 +10,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 const MAX_DELIVERY_ATTEMPTS = 3;
 
 export function createDeliveryRetry(deps: DeliveryDeps, hooks: { mediaFor: (job: { answer?: string | null }) => MediaPayload | null; sendContext: (job: JobRecord) => ReplyTarget }) {
-  const { adapter, notices, log, now, isoNow, botIdOfJob, appendLog, deliveryBackoff } = deps;
+  const { adapter, notices, log, now, botIdOfJob, appendLog, deliveryBackoff } = deps;
   const { mediaFor, sendContext } = hooks;
 
 function uncertainPartOf(job: JobRecord): number | null {
