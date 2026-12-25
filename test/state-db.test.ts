@@ -47,7 +47,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-db-"));
   const file = join(dir, "relay-slack.db");
   const first = openStateDb(file);
-  assert.equal(schemaVersion(first), 5);
+  assert.equal(schemaVersion(first), 6);
   const tables = first.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name);
   for (const table of [
     "meta", "restart", "alert_mutes", "notices", "loops", "threads", "conversations", "jobs",
@@ -58,7 +58,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   }
   first.close();
   const second = openStateDb(file);
-  assert.equal(schemaVersion(second), 5, "reopening must not re-run a migration");
+  assert.equal(schemaVersion(second), 6, "reopening must not re-run a migration");
   assert.equal(second.query("SELECT count(*) c FROM loops").get().c, 0);
 });
 
@@ -191,7 +191,7 @@ test("TC-DB39 rebuilding jobs in 005 keeps every child row and loop round link o
   db.query("INSERT INTO job_receipts (job_id,seq) VALUES (?,?)").run(turn, 0);
   db.query("INSERT INTO job_steers (job_id,seq,text) VALUES (?,?,?)").run(turn, 0, "steer");
 
-  assert.equal(applyMigrations(db), 5);
+  assert.equal(applyMigrations(db), 6);
 
   const count = (table) => db.query(`SELECT count(*) c FROM ${table}`).get().c;
   assert.equal(count("job_runtime"), 1);
@@ -202,5 +202,33 @@ test("TC-DB39 rebuilding jobs in 005 keeps every child row and loop round link o
   assert.equal(db.query("SELECT job_id FROM loop_rounds WHERE round = 1").get().job_id, loopJob);
   assert.equal(db.query("SELECT key FROM jobs WHERE id = ?").get(turn).key, `slack-1796633842660939-pi`);
   assert.equal(db.query("PRAGMA foreign_keys").get().foreign_keys, 1, "the connection keeps foreign keys on after migrating");
+  assert.equal(db.query("PRAGMA foreign_key_check").all().length, 0);
+});
+
+test("TC-DB40 006 drops the round budget columns and keeps every job and runtime row of a version-5 database", () => {
+  const root = mkdtempSync(join(tmpdir(), "relay-db-"));
+  const upTo5 = join(root, "migrations");
+  mkdirSync(upTo5);
+  for (const name of readdirSync(MIGRATIONS_DIR)) {
+    const number = migrationNumber(name);
+    if (number !== null && number <= 5) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo5, name));
+  }
+  const db = openStateDb(join(root, "relay-slack.db"), { migrationsDir: upTo5 });
+  assert.equal(schemaVersion(db), 5);
+  const conv = conversation(db, thread(db));
+  const turn = job(db, { conversation_id: conv, status: "running", budget_ms: 45 * 60_000 });
+  db.query("INSERT INTO job_runtime (job_id,instance_id,budget_ms,budget_noticed_at,budget_graced_at,budget_ends_at,budget_ended_at,loop_notice_count) VALUES (?,?,?,?,?,?,?,?)")
+    .run(turn, "i-1", 45 * 60_000, 1, 2, 3, 4, 2);
+  db.query("INSERT INTO job_parts (job_id,seq,message_id) VALUES (?,?,?)").run(turn, 0, "1796633842.000001");
+
+  assert.equal(applyMigrations(db), 6);
+
+  const columns = (table) => db.query(`PRAGMA table_info(${table})`).all().map((column) => column.name);
+  for (const table of ["jobs", "job_runtime"]) {
+    assert.deepEqual(columns(table).filter((name) => name.startsWith("budget_")), [], `${table} keeps no budget column`);
+  }
+  assert.equal(db.query("SELECT status FROM jobs WHERE id = ?").get(turn).status, "running");
+  assert.deepEqual(db.query("SELECT instance_id, loop_notice_count FROM job_runtime WHERE job_id = ?").get(turn), { instance_id: "i-1", loop_notice_count: 2 });
+  assert.equal(db.query("SELECT count(*) c FROM job_parts WHERE job_id = ?").get(turn).c, 1);
   assert.equal(db.query("PRAGMA foreign_key_check").all().length, 0);
 });

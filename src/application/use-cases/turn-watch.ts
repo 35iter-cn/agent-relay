@@ -11,9 +11,6 @@ import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-const BUDGET_OVERRIDE_CAP = 2;
-const BUDGET_NOTICE_RATIO = 0.75;
-
 export interface WatchDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
@@ -167,56 +164,9 @@ export function createWatch(deps: WatchDeps) {
     return "parked";
   }
 
-  function budgetOf(job: JobRecord): number {
-    if (kindOf(job) === "loop") return 0;
-    const asked = Number(job.budgetMs);
-    if (!Number.isFinite(asked) || asked <= 0) return timings.roundMaxMs;
-    return Math.min(asked, timings.roundMaxMs * BUDGET_OVERRIDE_CAP);
-  }
-
-  async function checkBudget(job: JobRecord): Promise<string | null> {
-    if (job.status !== "running" || job.budgetEndedAt) return null;
-    const budget = budgetOf(job);
-    if (!(budget > 0)) return null;
-    const elapsed = now() - roundStartedAt(job);
-    if (elapsed < budget) {
-      if (elapsed >= budget * BUDGET_NOTICE_RATIO && !job.budgetNoticedAt) {
-        job.budgetNoticedAt = isoNow();
-        appendLog({ event: "budget-notice", job: job.id, key: job.key, elapsedMs: elapsed, budgetMs: budget });
-        try {
-          const noticedAt = now();
-          await notices.emit({
-            head: messageText("N3002", noticedAt),
-            text: identifierLine(job),
-            group: SYSTEM_GROUP,
-            at: noticedAt,
-          });
-        } catch (error) {
-          log("error", "budget-notice", errorMessage(error));
-        }
-      }
-      return null;
-    }
-    const { tool } = progress(job, job.key);
-    if (tool && !job.budgetGracedAt) {
-      job.budgetGracedAt = isoNow();
-      job.budgetEndsAt = isoAt(now() + timings.budgetGraceMs);
-      appendLog({ event: "budget-grace", job: job.id, key: job.key, tool: tool.name ?? null, graceMs: timings.budgetGraceMs });
-      return null;
-    }
-    if (job.budgetGracedAt && now() < Date.parse(job.budgetEndsAt ?? "")) return null;
-    job.budgetEndedAt = isoNow();
-    job.autoTerminated = isoNow();
-    job.cutoffAt = isoAt(now());
-    appendLog({ event: "budget-timeout", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, budgetMs: budget });
-    await terminate(job.key, "E5001", job);
-    return "terminated";
-  }
-
   function armStallTimer(job: JobRecord, key: string): void {
     const timer = setInterval(() => {
       checkStall(job)
-        .then(() => checkBudget(job))
         .then(() => checkLoopHealth(job))
         .catch((error) => log("warn", "stall", errorMessage(error)));
     }, timings.checkMs);
@@ -290,8 +240,6 @@ export function createWatch(deps: WatchDeps) {
     roundStartedAt,
     checkLoopHealth,
     parkLoopRound,
-    budgetOf,
-    checkBudget,
     armStallTimer,
     disarmStallTimer,
     startProgress,

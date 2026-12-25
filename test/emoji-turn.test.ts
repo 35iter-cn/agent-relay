@@ -71,8 +71,6 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     ["restart.md", "restart"],
     ["interrupt.md", "interrupt"],
     ["empty-prompt.md", "EMPTY"],
-    ["budget-notice.md", "budget"],
-    ["budget-terminated.md", "capped"],
     ["loop-running.md", "loop-run"],
     ["loop-parked.md", "loop-park"],
     ["terminated-cancel.md", "cancel"],

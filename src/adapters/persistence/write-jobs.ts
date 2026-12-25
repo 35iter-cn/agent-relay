@@ -12,7 +12,7 @@ const JOB_COLUMNS = [
   "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "delivery_error", "delivery_retry_at", "error_code", "error_text",
   "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
   "key", "raw", "cutoff_at", "cutoff_basis", "auto_terminated", "stall_cancelled", "merged_into",
-  "turn_started_at", "channel_post", "last_activity_at", "budget_ms", "prompt_file", "bound_key", "session", "run_started_at",
+  "turn_started_at", "channel_post", "last_activity_at", "prompt_file", "bound_key", "session", "run_started_at",
 ];
 
 const ms = (value: unknown): number | null => {
@@ -93,7 +93,6 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
     turn_started_at: typeof job.turnStartedAt === "number" ? job.turnStartedAt : ms(job.turnStartedAt),
     channel_post: opt(inbound.channelPost ?? job.channelPost),
     last_activity_at: ms(job.lastActivityAt),
-    budget_ms: Number.isFinite(Number(job.budgetMs)) ? Number(job.budgetMs) : null,
     prompt_file: opt(inbound.promptFile ?? job.promptFile),
     bound_key: opt(inbound.boundKey ?? job.boundKey),
     session: opt(job.session ?? job.key),
@@ -206,10 +205,6 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     stall_reason: opt(job.stallReason),
     stall_tool: opt(job.stallTool),
     stall_running_ms: Number.isFinite(Number(job.stallRunningMs)) ? Number(job.stallRunningMs) : null,
-    budget_noticed_at: ms(job.budgetNoticedAt),
-    budget_graced_at: ms(job.budgetGracedAt),
-    budget_ends_at: ms(job.budgetEndsAt),
-    budget_ended_at: ms(job.budgetEndedAt),
     loop_notice_at: ms(job.loopNoticeAt),
     loop_notice_count: Number(job.loopNoticeCount ?? 0),
     ask_restart: job.askRestart ? 1 : 0,
@@ -217,7 +212,6 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     parked_round_minutes: Number.isFinite(Number(job.parkedRoundMinutes)) ? Number(job.parkedRoundMinutes) : null,
     cutoff_at: ms(job.cutoffAt),
     cutoff_basis: opt(job.cutoffBasis),
-    budget_ms: Number.isFinite(Number(job.budgetMs)) ? Number(job.budgetMs) : null,
     last_activity_at: ms(job.lastActivityAt),
   };
   const columns = Object.keys(runtime);

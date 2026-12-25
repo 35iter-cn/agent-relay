@@ -84,7 +84,6 @@ export interface JobRecord extends Job {
   mergedInto?: string | null;
   turnStartedAt?: number | null;
   lastActivityAt?: string | null;
-  budgetMs?: number | null;
   askDeclines?: number;
   askDeclinedAt?: string | null;
   startedAt?: number | null;
@@ -97,10 +96,6 @@ export interface JobRecord extends Job {
   stallSilenceMs?: number | null;
   stallTool?: string | null;
   stallRunningMs?: number | null;
-  budgetNoticedAt?: string | null;
-  budgetGracedAt?: string | null;
-  budgetEndsAt?: string | null;
-  budgetEndedAt?: string | null;
   loopNoticeAt?: string | null;
   loopNoticeCount?: number;
   askRestart?: boolean;

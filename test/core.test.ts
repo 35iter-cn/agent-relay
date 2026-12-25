@@ -81,8 +81,6 @@ function harness({ spawn, replies = [], adapterOverrides = {}, state = emptyStat
   writeFileSync(join(messagesDir, "ask-unavailable.md"), '<developer kind="ask-unavailable">ASK-UNAVAILABLE</developer>');
   writeFileSync(join(messagesDir, "interrupt.md"), "INTERRUPTED reply to this message to carry on in the same session.");
   writeFileSync(join(messagesDir, "empty-prompt.md"), "EMPTY {{prompts_dir}}");
-  writeFileSync(join(messagesDir, "budget-notice.md"), "This round is at 75% of its {{minutes}} min cap, about {{left}} min left.");
-  writeFileSync(join(messagesDir, "budget-terminated.md"), "STOPPED-AT-CAP {{minutes}} ({{job}})");
   writeFileSync(join(messagesDir, "loop-running.md"), "⏳ This round has been running for {{elapsed_minutes}} minutes (notice #{{notice_count}}).\n{{identity_line}}\nA reply won't resume this round — \"kill\" only stops; \"continue <what to change>\" stops and reopens.\n{{park_line}}");
   writeFileSync(join(messagesDir, "loop-parked.md"), "⏹ Ran {{elapsed_minutes}} minutes, past the cap; stopped, session still alive.\n{{identity_line}}\nReply \"continue <what to change>\" to keep going, reply \"drop\" to give up.");
   writeFileSync(join(messagesDir, "terminated-cancel.md"), "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} → {{to}}; answer in flight was dropped");
@@ -3063,25 +3061,6 @@ test("TC-ST23 a notice stays at the channel top so its reply can reach the stuck
   assert.equal(Object.values(built.core.state.convs).some((entry) => entry.noticeId === stored.id), true);
 });
 
-test("TC-ST27 the round budget warns with N3002 and terminates with E5001", async () => {
-  const { core, replies, sessionsDir, clock, job } = await runningJob({ spawn: closingSpawn(), adapterOverrides: { chunkLimit: 1000 } });
-  const startedAt = Number(job.startedAt ?? clock.now);
-  clock.now = startedAt + 68 * 60_000;
-  await core.checkBudget(job);
-  const warned = replies.filter((reply) => reply.key === "notice").map((reply) => reply.text).join("\n");
-  assert.match(warned, /^N3002:.* Round running long$/m);
-  assert.match(warned, new RegExp(`^${job.id}$`, "m"));
-  clock.now = startedAt + 69 * 60_000;
-  await core.checkBudget(job);
-  assert.equal(replies.filter((reply) => reply.key === "notice").length, 1);
-  clock.now = startedAt + 90 * 60_000;
-  writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 60_000, [{ id: "c1" }]), sessionToolResult(clock.now - 30_000, "c1")]);
-  await core.checkBudget(job);
-  await tick();
-  assert.match(replies.map((reply) => reply.text).join(""), /E5001:.* Turn was aborted/);
-  assert.ok(job.budgetEndedAt);
-});
-
 test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking the note to the next round", async () => {
   const budgetWorker = promptRejectingWorker();
   const reportWorker = settledWorker("progress report");
@@ -3101,8 +3080,7 @@ test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking
   await tick();
   const first = core.state.jobs[core.state.seen.m1];
   assert.equal(first.status, "running");
-  clock.now = first.lease.startedAt + 90 * 60_000 + 1;
-  await core.checkBudget(first);
+  await core.cancelJob({ job: first.id });
   await tick();
   assert.equal(first.status, "cancelled");
   assert.equal(first.code, "E5001");
@@ -3115,21 +3093,6 @@ test("TC-ST35 a terminated round whose prompt rejects ends E5001 without leaking
   assert.equal(second.code, undefined);
   assert.equal(replies.at(-1).text, "progress report");
   assert.equal(replies.filter((reply) => /E5001:/.test(reply.text)).length, 1);
-});
-
-test("TC-ST28 a conversation round keeps the 90-minute budget; a loop round has none", async () => {
-  const { core, job } = await runningJob();
-  assert.equal(core.budgetOf(job), 90 * 60_000);
-  job.budgetMs = 45 * 60_000;
-  assert.equal(core.budgetOf(job), 45 * 60_000);
-  job.budgetMs = 600 * 60_000;
-  assert.equal(core.budgetOf(job), 180 * 60_000);
-  job.budgetMs = -5;
-  assert.equal(core.budgetOf(job), 90 * 60_000);
-  job.kind = "loop";
-  assert.equal(core.budgetOf(job), 0);
-  job.budgetMs = 600 * 60_000;
-  assert.equal(core.budgetOf(job), 0);
 });
 
 async function loopRoundJob() {
@@ -3155,6 +3118,20 @@ test("TC-ST30 an unanswered stall notice is no longer a fuse: the round keeps ru
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(job.autoTerminated, undefined);
   assert.equal(job.status, "running");
+});
+
+test("TC-ST40 a conversation round that keeps working past 90 minutes is neither warned nor terminated", async () => {
+  const { replies, sessionsDir, clock, job } = await runningJob({ spawn: closingSpawn(), deps: { timings: { checkMs: 2 } } });
+  const startedAt = Number(job.startedAt ?? clock.now);
+  for (const minutes of [30, 60, 68, 90, 101, 120, 180]) {
+    clock.now = startedAt + minutes * 60_000;
+    writeSession(sessionsDir, "fs-th-abc", [sessionAssistant(clock.now - 60_000, [{ id: `c${minutes}` }]), sessionToolResult(clock.now - 30_000, `c${minutes}`)]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(noticesOf(replies).length, 0);
+  assert.equal(job.status, "running");
+  assert.equal(job.autoTerminated, undefined);
+  assert.doesNotMatch(replies.map((reply) => reply.text).join("\n"), /E5001|N3002/);
 });
 
 test("TC-ST31 the loop running notice names the job, the loop and the round on a bare line", async () => {

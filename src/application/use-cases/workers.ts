@@ -67,7 +67,7 @@ export function createWorkers(input: WorkersDeps) {
     if (entry) entry.activeJob = job.id;
     running.add(job.id);
     const buf = syntheticBuffers.get(key);
-    if (buf) buf.deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    if (buf) buf.deadline = buf.deadline ?? now() + timings.syntheticToolMaxMs;
     mapGet(workers, key)?.setWakeBusy?.(true);
     appendLog({ event: "synthetic-open", job: job.id, key });
     return job;
@@ -126,9 +126,9 @@ export function createWorkers(input: WorkersDeps) {
     const buf = syntheticBuffers.get(key);
     if (!buf || !buf.jobId) return;
     if (buf.timer) clearTimeout(buf.timer);
-    // An open tool pauses the silence timer, but roundMaxMs is a hard cap: an agent that
+    // An open tool pauses the silence timer, but syntheticToolMaxMs is a hard cap: an agent that
     // never sends a terminal must not hold the conversation activeJob forever.
-    const deadline = buf.deadline ?? now() + timings.roundMaxMs;
+    const deadline = buf.deadline ?? now() + timings.syntheticToolMaxMs;
     buf.deadline = deadline;
     const delay = buf.openTool ? Math.max(1, deadline - now()) : syntheticSettleMs;
     buf.timer = setTimeout(() => {
