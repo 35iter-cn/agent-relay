@@ -1,7 +1,7 @@
 import { ensureConversation, ensureThread, saveConversationFields } from "./write.ts";
 import { conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
 import type { ConversationRecord, DeliveryContext } from "../../application/contracts/runtime.ts";
-import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
+import type { DbRow, SqliteDb, SqlValue } from "../../storage.ts";
 import { iso } from "./mappers.ts";
 
 const textOrNull = (value: SqlValue | undefined): string | null =>

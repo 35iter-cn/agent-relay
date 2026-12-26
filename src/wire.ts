@@ -78,7 +78,7 @@ import type {
 } from "./application/contracts/runtime.ts";
 import type { NoticeService } from "./application/use-cases/notice-emit.ts";
 import type { PromptLibrary } from "./application/prompts/assemble.ts";
-import type { SqliteDb } from "./application/contracts/storage.ts";
+import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
 
 export interface CoreDeps extends RuntimeDeps {

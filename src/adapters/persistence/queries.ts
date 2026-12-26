@@ -9,7 +9,7 @@ import type {
   RowAddress,
   RoundRow,
 } from "../../application/contracts/services.ts";
-import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
+import type { DbRow, SqliteDb, SqlValue } from "../../storage.ts";
 import { parseRoundKey } from "../../application/shared/round-key.ts";
 export { parseRoundKey };
 

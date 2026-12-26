@@ -1,6 +1,6 @@
 import { matchNotice } from "../../application/use-cases/notice-emit.ts";
 import type { BootNoticeRecord, RestartRecord } from "../../application/contracts/runtime.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import { iso } from "./mappers.ts";
 import {

@@ -1,5 +1,5 @@
 import type { JobRecord, JobReceipt, JobSteer } from "../../application/contracts/runtime.ts";
-import type { SqlValue, SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqlValue, SqliteDb } from "../../storage.ts";
 import type { JobPart } from "../../domain/jobs/types.ts";
 
 const DB_STATUSES = new Set([

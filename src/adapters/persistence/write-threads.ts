@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 
 export function ensureThread(
   db: SqliteDb,

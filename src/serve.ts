@@ -13,7 +13,7 @@ import { createPlatform } from "./adapters/slack/platform.ts";
 import { createWorkerFactory } from "./adapters/workers/factory.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
-import type { SqliteDb } from "./application/contracts/storage.ts";
+import type { SqliteDb } from "./storage.ts";
 import type { InboundDelivery } from "./application/contracts/messaging.ts";
 import { ConfigError } from "./application/contracts/config.ts";
 import { ioOf, type CliIo } from "./adapters/cli/io.ts";

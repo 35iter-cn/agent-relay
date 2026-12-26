@@ -9,7 +9,7 @@
  * There is no "whole state" here: every function answers with one row, and the caller gets the table's shape.
  */
 
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import type { SoulRow } from "../../application/contracts/services.ts";
 
 function toSoul(row: Record<string, unknown>): SoulRow {
