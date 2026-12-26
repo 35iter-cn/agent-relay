@@ -4,6 +4,7 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import type { TurnWorkerDeps } from "./turn-run.ts";
 import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { identifierLine } from "../shared/job-labels.ts";
 
 export function createTurnResult(input: TurnWorkerDeps) {
   const {
@@ -22,7 +23,6 @@ export function createTurnResult(input: TurnWorkerDeps) {
     disarmStallTimer,
     dropReceipts,
     finishRound,
-    identifierLine,
     mapDelete,
     roundTargetOf,
     settleRoundDelivery,

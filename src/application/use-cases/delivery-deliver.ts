@@ -1,5 +1,5 @@
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type { LoopRepositoryPort, MediaPort } from "../contracts/persistence.ts";
 import type {
   ConversationStore,
   DeliverySegment,
@@ -34,7 +34,6 @@ export interface DeliveryDeps {
   botIdOfJob: JobCallback;
   clearProgress: JobVoidCallback;
   convs: ConversationStore;
-  db: unknown;
   deliveryBackoff: number[];
   isoNow: () => string;
   jobs: JobStore;
@@ -45,12 +44,14 @@ export interface DeliveryDeps {
   noticeRepo: NoticeRepositoryPort;
   notices: NoticeService;
   now: () => number;
-  services: ApplicationServices;
+  loops: LoopRepositoryPort;
+  mediaPort: MediaPort;
 }
 
 export function createDelivery(deps: DeliveryDeps) {
   const {
-    services,
+    loops,
+    mediaPort,
     adapter,
     notices,
     log,
@@ -62,7 +63,6 @@ export function createDelivery(deps: DeliveryDeps) {
     botIdOfJob,
     clearProgress,
     keyIsBusy,
-    db,
     jobs,
     convs,
   } = deps;
@@ -327,7 +327,7 @@ export function createDelivery(deps: DeliveryDeps) {
     run: TurnRunRecord,
     roundState: RoundState,
   ) {
-    const media = services.extractMedia(segment.text);
+    const media = mediaPort.extractMedia(segment.text);
     const text = media.text.trim();
     const files = media.files;
     if (isQuietBody(text) && !files.length) {
@@ -431,8 +431,8 @@ export function createDelivery(deps: DeliveryDeps) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
     }
-    if (db && notice.messageId && loop) {
-      services.attachRoundThread(db, {
+    if (notice.messageId && loop) {
+      loops.attachRoundThread({
         loopId: loop.id,
         round: loop.round,
         messageTs: notice.messageId,
@@ -498,7 +498,7 @@ export function createDelivery(deps: DeliveryDeps) {
     const mainId = entry?.messageId ?? null;
     if (!mainId) return deliverRound(job);
     const answer = String(job.answer ?? "");
-    const media = services.extractMedia(answer);
+    const media = mediaPort.extractMedia(answer);
     const text = media.text.trim();
     const files = media.files;
     if (!text && !files.length) return deliverRound(job);
@@ -549,7 +549,7 @@ export function createDelivery(deps: DeliveryDeps) {
 
   async function deliverRound(job: JobRecord) {
     const answer = String(job.answer ?? "");
-    const media = services.extractMedia(answer);
+    const media = mediaPort.extractMedia(answer);
     const text = media.text.trim();
     const files = media.files;
     if (isQuietBody(text) && !files.length) {
@@ -601,8 +601,8 @@ export function createDelivery(deps: DeliveryDeps) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
     }
-    if (db && notice.messageId && job.loop) {
-      services.attachRoundThread(db, {
+    if (notice.messageId && job.loop) {
+      loops.attachRoundThread({
         loopId: job.loop.id,
         round: job.loop.round,
         messageTs: notice.messageId,

@@ -8,7 +8,7 @@ export function createDeliveryControls(
   deps: DeliveryDeps,
   hooks: { deliver: (job: JobRecord) => Promise<string | undefined> },
 ) {
-  const { services, adapter, convs, noticeRepo, jobs, latestJobFor, isoNow, now } = deps;
+  const { mediaPort, adapter, convs, noticeRepo, jobs, latestJobFor, isoNow, now } = deps;
 
   async function redeliver({
     job: jobId = null,
@@ -58,7 +58,7 @@ export function createDeliveryControls(
   }
 
   function mediaFor(job: { answer?: string | null }) {
-    const media = services.extractMedia(job.answer ?? "");
+    const media = mediaPort.extractMedia(job.answer ?? "");
     return media.files.length || media.invalid.length ? media : null;
   }
 

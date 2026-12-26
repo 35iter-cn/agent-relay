@@ -47,7 +47,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
     startProgress,
   } = input;
   const {
-    services,
+    attachments,
     adapter,
     now,
     instanceId,
@@ -396,7 +396,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       let disposition = "started";
       try {
         disposition = await worker.prompt(
-          services.expandAttachments({
+          attachments.expandAttachments({
             prompt,
             attachments: inbound.attachments,
             includeText: false,

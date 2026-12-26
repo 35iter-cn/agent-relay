@@ -12,7 +12,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 
 export function createTurnInteraction(input: TurnWorkerDeps) {
   const {
-    services,
+    steers,
     mapGet,
     children,
     notes,
@@ -23,7 +23,6 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
     isoNow,
     convs,
     drainInbox,
-    db,
     jobs,
     dropReceipts,
   } = input;
@@ -103,11 +102,10 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
   async function drainUnconsumedSteers(job: JobRecord, worker: WorkerHandle) {
     // The rows are the record: a restart rebuilds memory from them, so "was this
     // interjection taken?" is asked of the database, not of a list this process happens to hold.
-    const pending = services.pendingSteers(db, job.id);
+    const pending = steers.pendingSteers(job.id);
     if (!pending.length) return;
     const markTaken = () => {
-      services.consumeSteers(
-        db,
+      steers.consumeSteers(
         job.id,
         pending.map((steer: PendingSteer) => steer.seq),
       );

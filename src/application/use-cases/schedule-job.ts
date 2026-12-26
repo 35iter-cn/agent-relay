@@ -1,5 +1,9 @@
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type {
+  ConversationRepositoryPort,
+  LoopRepositoryPort,
+  PromptRepositoryPort,
+} from "../contracts/persistence.ts";
 import type {
   AcceptJobFn,
   BoolCallback,
@@ -34,7 +38,6 @@ export interface SchedulerDeps {
   botIdOfJob: JobCallback;
   config: RelayConfig;
   convs: ConversationStore;
-  db: unknown;
   drainInbox: () => void;
   isoNow: () => string;
   jobs: JobStore;
@@ -44,7 +47,10 @@ export interface SchedulerDeps {
   notices: NoticeService;
   now: () => number;
   seen: SeenStore;
-  services: ApplicationServices;
+  conversations: ConversationRepositoryPort;
+  loops: LoopRepositoryPort;
+  prompts: PromptRepositoryPort;
+  selfChain: () => string | undefined;
   sessionBound: BoolCallback;
   steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
@@ -52,8 +58,10 @@ export interface SchedulerDeps {
 export function createScheduler(deps: SchedulerDeps) {
   const { drainInbox, keyIsBusy, steerIntoRunning } = deps;
   const {
-    services,
-    db,
+    conversations,
+    loops: loopsPort,
+    prompts,
+    selfChain,
     adapter,
     notices,
     log,
@@ -84,18 +92,18 @@ export function createScheduler(deps: SchedulerDeps) {
       if (!name) continue;
       if (name.length > 64) name = name.slice(0, 64);
       if (!NAME_PATTERN.test(name)) continue;
-      if (name !== raw && (seen.has(name) || services.promptFileExists(promptPathFor(name)))) {
+      if (name !== raw && (seen.has(name) || prompts.promptFileExists(promptPathFor(name)))) {
         const base = name.slice(0, 60);
         let seq = 2;
         while (
           seen.has(`${base}-${seq}`) ||
-          services.promptFileExists(promptPathFor(`${base}-${seq}`))
+          prompts.promptFileExists(promptPathFor(`${base}-${seq}`))
         )
           seq += 1;
         name = `${base}-${seq}`;
       }
       try {
-        if (!services.promptFileExists(promptPathFor(name)))
+        if (!prompts.promptFileExists(promptPathFor(name)))
           writePromptFile(name, String(inbound.text ?? ""));
         inbound.name = name;
         inbound.promptFile = promptPathFor(name);
@@ -120,7 +128,7 @@ export function createScheduler(deps: SchedulerDeps) {
     const file = String(job.inbound?.promptFile ?? "").trim();
     if (file) {
       try {
-        const text = services.readPromptText(file);
+        const text = prompts.readPromptText(file);
         if (text) return text;
       } catch {}
     }
@@ -142,11 +150,11 @@ export function createScheduler(deps: SchedulerDeps) {
   }
 
   function promptPathFor(name: string): string {
-    return services.jobPromptPath(config.userPromptsDir, name);
+    return prompts.jobPromptPath(config.userPromptsDir, name);
   }
 
   function writePromptFile(name: string, prompt: string): string {
-    return services.writeJobPromptFile(config.userPromptsDir, name, prompt);
+    return prompts.writeJobPromptFile(config.userPromptsDir, name, prompt);
   }
 
   function recentlyScheduled(key: string): number {
@@ -162,7 +170,7 @@ export function createScheduler(deps: SchedulerDeps) {
   }
 
   function callerChain() {
-    const inside = services.selfChain();
+    const inside = selfChain();
     return { inside: inside !== undefined, depth: Number(inside ?? 0) + 1 };
   }
 
@@ -326,19 +334,19 @@ export function createScheduler(deps: SchedulerDeps) {
     if (!NAME_PATTERN.test(scheduleName)) return { rejected: "name-invalid" };
     let scheduleKey = String(key ?? "");
     if (conversationId != null) {
-      const conv = services.conversationById(db, conversationId);
-      const threadTs = conv ? services.threadTsForConversation(db, conv.thread_id) : null;
+      const conv = conversations.conversationById(conversationId);
+      const threadTs = conv ? conversations.threadTsForConversation(conv.thread_id) : null;
       if (!conv || !threadTs) return { rejected: "unknown-conversation" };
       scheduleKey = `slack-${String(threadTs).replaceAll(".", "")}-${conv.bot_id}`;
     } else if (targetRoundId != null) {
-      const round = services.roundById(db, targetRoundId);
+      const round = loopsPort.roundById(targetRoundId);
       if (!round) return { rejected: "unknown-round" };
       scheduleKey = `${round.loop_id}-r${round.round}`;
     } else if (!scheduleKey || !convs.get(scheduleKey)) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
-    if (seen.has(scheduleName) || services.promptFileExists(promptPathFor(scheduleName)))
+    if (seen.has(scheduleName) || prompts.promptFileExists(promptPathFor(scheduleName)))
       return { rejected: "name-taken" };
     if (recentlyScheduled(scheduleKey) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
     const parsed = Date.parse(dueAt ?? "");

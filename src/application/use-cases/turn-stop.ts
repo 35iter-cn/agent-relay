@@ -1,7 +1,8 @@
 import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type { AddressRepository } from "../contracts/persistence.ts";
+import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
   DropReceiptsFn,
@@ -36,11 +37,9 @@ export interface StopDeps {
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
   convs: ConversationStore;
-  db: unknown;
   drainInbox: () => void;
   dropQueued: (key: string) => string[];
   dropReceipts: DropReceiptsFn;
-  identifierLine: JobCallback;
   isScheduled: (job: JobRecord) => boolean;
   isoNow: () => string;
   jobs: JobStore;
@@ -59,7 +58,7 @@ export interface StopDeps {
   replyToJob: (job: JobRecord | null, text: string) => Promise<boolean>;
   running: RunningSet;
   sendContext: (job: JobRecord) => ReplyTarget;
-  services: ApplicationServices;
+  addresses: AddressRepository;
   stallGraceMs: number;
   workers: WorkerRegistry;
 }
@@ -80,7 +79,7 @@ export function createStop(deps: StopDeps) {
     sendContext,
   } = deps;
   const {
-    services,
+    addresses,
     mapGet,
     mapHas,
     children,
@@ -93,9 +92,7 @@ export function createStop(deps: StopDeps) {
     now,
     notices,
     prompts,
-    db,
     stallGraceMs,
-    identifierLine,
     botIdOfJob,
     running,
     workers,
@@ -182,8 +179,7 @@ export function createStop(deps: StopDeps) {
       created.kind = "loop";
       created.loop = { ...loop, resume: true };
       created.targetRoundId =
-        base.targetRoundId ??
-        (db ? (services.roundFor(db, loop.id, loop.round)?.id ?? null) : null);
+        base.targetRoundId ?? (loop ? addresses.roundIdFor(loop.id, loop.round) : null);
     }
     const next = jobs.add(created);
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });

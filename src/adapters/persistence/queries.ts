@@ -10,6 +10,8 @@ import type {
   RoundRow,
 } from "../../application/contracts/services.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
+import { parseRoundKey } from "../../application/shared/round-key.ts";
+export { parseRoundKey };
 
 const FINISHED = `('done','failed','cancelled','interrupted')`;
 const textOrNull = (value: SqlValue | undefined): string | null =>
@@ -165,11 +167,6 @@ export function jobById(db: SqliteDb, id: unknown): DbRow | null {
 }
 
 /** `<loopId>-r<N>` → `(loopId, N)`; null when it is not a round key. */
-export function parseRoundKey(key: unknown): { loopId: string; round: number } | null {
-  const match = /^(.+)-r(\d+)$/.exec(String(key ?? ""));
-  return match ? { loopId: match[1], round: Number(match[2]) } : null;
-}
-
 /**
  * The previous round's job that hasn't finished. Round rows outlive jobs, so the row's presence
  * proves nothing: an empty job_id (job cleaned up) or a terminal job both mean no round is running.

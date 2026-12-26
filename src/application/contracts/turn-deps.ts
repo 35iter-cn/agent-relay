@@ -1,6 +1,11 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "../use-cases/notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type {
+  AttachmentPort,
+  ConversationRepositoryPort,
+  SoulRepositoryPort,
+  SteerRepositoryPort,
+} from "./persistence.ts";
 import type {
   BoolCallback,
   ConversationStore,
@@ -41,6 +46,7 @@ export interface TurnWorkerDeps {
     job?: JobRecord,
   ) => Promise<WorkerHandle>;
   adapter: PlatformAdapter;
+  attachments: AttachmentPort;
   appendLog: (record: Record<string, unknown>) => void;
   armStallTimer: (job: JobRecord, key: string) => void;
   backlogLimit: number;
@@ -50,8 +56,8 @@ export interface TurnWorkerDeps {
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
   config: RelayConfig;
+  conversations: ConversationRepositoryPort;
   convs: ConversationStore;
-  db: unknown;
   deliver: (job: JobRecord) => Promise<string | undefined>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
   deliverRoundMessage: (
@@ -65,7 +71,6 @@ export interface TurnWorkerDeps {
   drainInbox: () => void;
   dropReceipts: (job: JobRecord) => Promise<unknown>;
   finishRound: (job: JobRecord) => Promise<void>;
-  identifierLine: JobCallback;
   idleTimers: IdleTimerMap;
   instanceId: string;
   isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
@@ -83,6 +88,8 @@ export interface TurnWorkerDeps {
   markTurnWaiting: (job: JobRecord) => void | Promise<void>;
   notes: NoticeMap;
   notices: NoticeService;
+  souls: SoulRepositoryPort;
+  steers: SteerRepositoryPort;
   now: () => number;
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   progressPromises: ProgressPromises;
@@ -91,7 +98,6 @@ export interface TurnWorkerDeps {
   readStartTicks: (pid: unknown) => string | null;
   reloadIdleMs: number;
   rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
-  roundStartedAt: (job: JobRecord) => number;
   roundTargetOf: (job: JobRecord) => RoundLoop | null;
   running: RunningSet;
   runtimeInbounds: RuntimeInboundMap;
@@ -104,7 +110,6 @@ export interface TurnWorkerDeps {
     segment: DeliverySegment,
     run: TurnRunRecord,
   ) => Promise<void>;
-  services: ApplicationServices;
   sessionBound: BoolCallback;
   sessionDelivery: SessionDeliveryMap;
   sessionJobHandlers: SessionJobHandlers;

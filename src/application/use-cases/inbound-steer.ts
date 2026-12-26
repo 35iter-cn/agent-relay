@@ -1,5 +1,5 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type { AddressRepository, AttachmentPort } from "../contracts/persistence.ts";
 import type {
   AcceptJobFn,
   ConversationStore,
@@ -25,9 +25,10 @@ const PROBE_TIMEOUT_MS = 2_000;
 export interface TurnSteerDeps {
   acceptJob: AcceptJobFn;
   adapter: PlatformAdapter;
+  addresses: AddressRepository;
   appendLog: (record: Record<string, unknown>) => void;
+  attachments: AttachmentPort;
   convs: ConversationStore;
-  db: unknown;
   drainInbox: () => void;
   guardBacklog: GuardBacklogFn;
   interrupt: InterruptFn;
@@ -37,14 +38,14 @@ export interface TurnSteerDeps {
   mapGet: MapOps["mapGet"];
   prompts: PromptLibrary;
   seen: SeenStore;
-  services: ApplicationServices;
   startProgress: JobVoidCallback;
   workers: WorkerRegistry;
 }
 
 export function createTurnSteer(input: TurnSteerDeps) {
   const {
-    services,
+    addresses,
+    attachments,
     adapter,
     log,
     appendLog,
@@ -55,7 +56,6 @@ export function createTurnSteer(input: TurnSteerDeps) {
     seen,
     workers,
     mapGet,
-    db,
     interrupt,
     acceptJob,
     guardBacklog,
@@ -100,21 +100,8 @@ export function createTurnSteer(input: TurnSteerDeps) {
     // When asking "is this key still held by someone", the asking row itself does not count as holding it: a delivery retry is this row
     // waiting on itself, and counting itself as busy would mean the retry never happens.
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
-    if (db) {
-      const address =
-        services.addressOfJob(job) ??
-        (job?.key || key
-          ? services.addressOfJob({
-              conversationId: services.conversationIdForKey(db, job?.key ?? key),
-              targetRoundId: (() => {
-                const parsed = services.parseRoundKey(job?.key ?? key);
-                const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
-                return round?.id ?? null;
-              })(),
-            })
-          : null);
-      if (address) return services.addressBusy(db, address, { excludeJobId });
-    }
+    const address = addresses.jobAddress(job, job?.key ?? key);
+    if (address) return addresses.addressBusy(address, { excludeJobId });
     const activeId = convs.get(key)?.activeJob;
     if (!activeId) return false;
     const holder = jobs.get(activeId);
@@ -211,7 +198,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
   async function steerIntoRunning(inbound: TurnInbound, kind: JobKind) {
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
-    const payload = services.expandAttachments({
+    const payload = attachments.expandAttachments({
       prompt: inbound.text,
       attachments: inbound.attachments,
     });
@@ -277,7 +264,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
     if (!target) return false;
     // Same block a turn's own message gets, so the session can tell who said it and where
     // the text ends; the attachment paths already ride inside it, only images take the side channel.
-    const payload = services.expandAttachments({
+    const payload = attachments.expandAttachments({
       prompt: prompts.steerMessage({ adapter, inbound }),
       attachments: inbound.attachments,
       includeText: false,

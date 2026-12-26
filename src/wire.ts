@@ -1,15 +1,5 @@
-import * as addressSvc from "./adapters/persistence/address.ts";
-import * as querySvc from "./adapters/persistence/queries.ts";
-import * as writeSvc from "./adapters/persistence/write.ts";
-import * as soulSvc from "./adapters/persistence/souls.ts";
-import * as promptSvc from "./adapters/persistence/prompt-files.ts";
-import * as historySvc from "./adapters/persistence/loop-history.ts";
-import * as commandSvc from "./infra/fs/command-queue.ts";
-import * as mediaSvc from "./infra/fs/media.ts";
-import * as attachmentSvc from "./infra/fs/attachments.ts";
-import * as retentionSvc from "./infra/fs/retention.ts";
-import * as pruneSvc from "./infra/sqlite/prune.ts";
-import * as noticeTargetSvc from "./adapters/slack/notice-target.ts";
+import { extractMedia } from "./infra/fs/media.ts";
+import { expandAttachments } from "./infra/fs/attachments.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -39,6 +29,16 @@ import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
+import { createAddressRepository } from "./adapters/persistence/addresses.ts";
+import {
+  createConversationPort,
+  createHistoryPort,
+  createPromptPort,
+  createSoulPort,
+  createSteerPort,
+} from "./adapters/persistence/application-ports.ts";
+import { createNoticeTargetPort } from "./adapters/slack/notice-target.ts";
+import { createCommandFilePort } from "./infra/fs/command-queue.ts";
 import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
 import { pruneHistory } from "./adapters/persistence/loop-history.ts";
 import { pruneOldFiles } from "./infra/fs/retention.ts";
@@ -48,7 +48,7 @@ import { createNoticeService } from "./application/use-cases/notice-emit.ts";
 import { loopBotId } from "./domain/loops/model.ts";
 import { createPrompts } from "./application/prompts/assemble.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
-import { createSessionRegistry } from "./application/shared/session-registry.ts";
+import { SessionRegistry } from "./application/shared/session-registry.ts";
 import { createRunHandles } from "./application/shared/runtime.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
 import { createCommands } from "./application/use-cases/command-handle.ts";
@@ -64,7 +64,6 @@ import { TurnProgress } from "./application/use-cases/turn-progress.ts";
 import { TurnState } from "./application/use-cases/turn-state.ts";
 import { StallWatch } from "./application/use-cases/turn-stall-watch.ts";
 import { LoopHealth } from "./application/use-cases/turn-loop-health.ts";
-import { identifierLine, roundStartedAt } from "./application/shared/job-labels.ts";
 import { createWorkers } from "./application/use-cases/workers.ts";
 import { BootRecovery } from "./application/use-cases/boot-recover.ts";
 import { StatePrune } from "./application/use-cases/state-prune.ts";
@@ -227,34 +226,25 @@ export function createCore({
     return match?.[1] ?? "pi";
   }
 
-  const services = {
-    ...addressSvc,
-    ...querySvc,
-    ...writeSvc,
-    ...soulSvc,
-    ...promptSvc,
-    ...historySvc,
-    ...commandSvc,
-    ...mediaSvc,
-    ...attachmentSvc,
-    ...retentionSvc,
-    ...pruneSvc,
-    ...noticeTargetSvc,
-    selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
-  };
-  const registry = createSessionRegistry(db, services);
+  const addressesPort = createAddressRepository(db);
+  const conversationsPort = createConversationPort(db);
+  const soulsPort = createSoulPort(db);
+  const historyPort = createHistoryPort();
+  const promptPort = createPromptPort();
+  const steersPort = createSteerPort(db);
+  const commandFilePort = createCommandFilePort();
+  const noticeTargetPort = createNoticeTargetPort();
+  const attachmentsPort = { expandAttachments };
+  const mediaPort = { extractMedia };
+
+  const registry = new SessionRegistry(addressesPort);
   const handles = createRunHandles();
-  const {
-    workers,
-    idleTimers,
-    sessionDelivery,
-    syntheticBuffers,
-    slotFor,
-    mapGet,
-    mapHas,
-    mapSet,
-    mapDelete,
-  } = registry;
+  const { workers, idleTimers, sessionDelivery, syntheticBuffers } = registry;
+  const slotFor = registry.slotFor.bind(registry);
+  const mapGet = registry.mapGet.bind(registry);
+  const mapHas = registry.mapHas.bind(registry);
+  const mapSet = registry.mapSet.bind(registry);
+  const mapDelete = registry.mapDelete.bind(registry);
   const {
     running,
     notes,
@@ -352,7 +342,7 @@ export function createCore({
   });
 
   const stop = createStop({
-    services,
+    addresses: addressesPort,
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
     clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
@@ -381,9 +371,7 @@ export function createCore({
     now,
     notices,
     prompts,
-    db,
     stallGraceMs,
-    identifierLine,
     botIdOfJob,
     running,
     workers,
@@ -393,7 +381,11 @@ export function createCore({
   });
 
   const scheduleDeps = {
-    services,
+    conversations: conversationsPort,
+    history: historyPort,
+    loopsRepo: loops,
+    prompts: promptPort,
+    selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
     acceptJob: (...args: Parameters<typeof turn.acceptJob>) => turn.acceptJob(...args),
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
@@ -422,7 +414,8 @@ export function createCore({
   const schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
 
   const delivery = createDelivery({
-    services,
+    loops,
+    mediaPort,
     adapter,
     notices,
     log,
@@ -435,14 +428,17 @@ export function createCore({
     botIdOfJob,
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
-    db,
     jobs,
     convs,
     noticeRepo,
   });
 
   const turn = createTurn({
-    services,
+    addresses: addressesPort,
+    attachments: attachmentsPort,
+    conversations: conversationsPort,
+    souls: soulsPort,
+    steers: steersPort,
     acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
       workersModule.acquireWorker(...args),
     armStallTimer: watch.armStallTimer.bind(watch),
@@ -454,7 +450,6 @@ export function createCore({
     deliverRoundMessage: delivery.deliverRoundMessage,
     disarmStallTimer: watch.disarmStallTimer.bind(watch),
     finishRound: schedule.finishRound,
-    identifierLine,
     interrupt: stop.interrupt,
     isAnswerSegment: delivery.isAnswerSegment,
     isScheduledLike: schedule.isScheduledLike,
@@ -463,7 +458,6 @@ export function createCore({
     markTurnWaiting: turnState.markTurnWaiting.bind(turnState),
     pruneSeen: schedule.pruneSeen,
     rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
-    roundStartedAt,
     roundTargetOf: schedule.roundTargetOf,
     scheduleIdleClose: workersModule.scheduleIdleClose,
     scheduledBrief: schedule.scheduledBrief,
@@ -478,7 +472,6 @@ export function createCore({
     instanceId,
     log,
     timings,
-    db,
     notices,
     prompts,
     children,
@@ -511,7 +504,11 @@ export function createCore({
     seen,
   });
   const commands: ReturnType<typeof createCommands> = createCommands({
-    services,
+    commandFiles: commandFilePort,
+    conversations: conversationsPort,
+    noticeTargets: noticeTargetPort,
+    prompts: promptPort,
+    souls: soulsPort,
     cancelJob: stop.cancelJob,
     restartJob: stop.restartJob,
     cancelRestart: restart.cancelRestart,
@@ -531,7 +528,6 @@ export function createCore({
     now,
     exitProcess,
     commandDir,
-    db,
     isoNow,
     jobs,
     loops,
