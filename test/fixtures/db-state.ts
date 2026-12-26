@@ -382,6 +382,7 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
         for (const field of CONV_FIELDS) {
           if (field in patch) held[field] = patch[field];
         }
+        repos.convs.save(existing);
       } else {
         seedConv(db, prop, value ?? {});
       }
