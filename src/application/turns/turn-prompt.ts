@@ -3,72 +3,42 @@ import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contrac
 import { kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-export function createTurnPrompt(
-  input: TurnWorkerDeps,
-  deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
-) {
-  const {
-    convs,
-    conversations,
-    souls,
-    adapter,
-    now,
-    notices,
-    prompts,
-    workers,
-    children,
-    mapGet,
-    mapDelete,
-    appendLog,
-    log,
-    isScheduledLike,
-    scheduledFields,
-    scheduledBrief,
-    sessionBound,
-  } = input;
-  const { runtimeInbound } = deps;
+export class TurnPrompt {
+  constructor(
+    private readonly input: TurnWorkerDeps,
+    private readonly deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
+  ) {}
 
-  function idleReloadDue(
-    conversationId: number,
-    job: JobRecord,
-    entry: ConversationRecord,
-  ): boolean {
+  idleReloadDue = (conversationId: number, job: JobRecord, entry: ConversationRecord): boolean => {
+    const { sessionBound, conversations, now } = this.input;
     if (!sessionBound(entry)) return false;
     const endedAt = conversations.lastTurnEndedAt(conversationId, {
       excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")),
     });
     if (endedAt == null) return false;
-    return now() - endedAt > input.reloadIdleMs;
-  }
+    return now() - endedAt > this.input.reloadIdleMs;
+  };
 
-  /** When due, first swap the session that should be swapped, then enter this round; when not due, just run. */
-  function prepareTurn(job: JobRecord, entry: ConversationRecord): Promise<boolean> | null {
-    // schedule / wake are rounds that "continue the previous session": they do not carry a cold start, and should not
-    // lose memory because of one reload (after #135 scheduled has no cold prompt). The mark stays on the session, landing on the next ordinary message.
+  prepareTurn = (job: JobRecord, entry: ConversationRecord): Promise<boolean> | null => {
+    const { isScheduledLike, conversations } = this.input;
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return null;
-    // the set ones (identity swap / `conversation reload`) go first: that is a cold start the person explicitly asked for.
     if (conversations.conversationNeedsReset(conversationId))
-      return resetConversationSession(job, entry, "reset");
-    if (!idleReloadDue(conversationId, job, entry)) return null;
-    return resetConversationSession(job, entry, "idle");
-  }
+      return this.resetConversationSession(job, entry, "reset");
+    if (!this.idleReloadDue(conversationId, job, entry)) return null;
+    return this.resetConversationSession(job, entry, "idle");
+  };
 
-  /**
-   * Make the next round really swap the harness session: clear both handles (the one in the db and the in-memory projection), and close
-   * the still-live worker — otherwise acquireWorker would reuse it directly and the old context would stay inside.
-   * Four things set this: swapping the identity, editing the identity's body, `conversation reload`, idle too long; they all come here the same way.
-   * The close happens at the round's start, without interrupting the round that is answering. The session's identity (`soul_id`) does not move.
-   */
-  async function resetConversationSession(
+  resetConversationSession = async (
     job: JobRecord,
     entry: ConversationRecord,
     reason: string = "reset",
-  ): Promise<boolean> {
+  ): Promise<boolean> => {
+    const { conversations, mapGet, workers, mapDelete, children, log, convs, appendLog } =
+      this.input;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return false;
-    // the dropped handle must be taken before it is cleared: the reloaded round's first prompt must say who it was.
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
     const worker = mapGet(workers, job.key, job);
     if (worker && !worker.exited()) {
@@ -83,7 +53,6 @@ export function createTurnPrompt(
     if (entry) {
       entry.harnessSessionId = null;
       entry.harnessSessionFile = null;
-      // this round's first prompt uses these two fields to know "it is a cold start, and who the previous session was".
       entry.resetReason = reason;
       entry.resetSession = dropped;
       convs.save(entry);
@@ -98,31 +67,38 @@ export function createTurnPrompt(
       session: dropped,
     });
     return true;
-  }
+  };
 
-  /** The cold-start note belongs only to that round's first prompt: taking it consumes it, a retry will not get it again. */
-  function takeReload(entry: ConversationRecord): { reason: string; previous: unknown } | null {
+  takeReload = (entry: ConversationRecord): { reason: string; previous: unknown } | null => {
     const reason = String(entry?.resetReason ?? "");
     if (!reason) return null;
     const reload = { reason, previous: entry.resetSession ?? null };
     delete entry.resetReason;
     delete entry.resetSession;
-    convs.save(entry);
+    this.input.convs.save(entry);
     return reload;
-  }
+  };
 
-  function buildPrompt(
+  buildPrompt = (
     job: JobRecord,
     entry: ConversationRecord,
     full: boolean,
-  ): string | Promise<string> {
-    const inbound = runtimeInbound(job);
+  ): string | Promise<string> => {
+    const {
+      conversations,
+      souls,
+      adapter,
+      notices,
+      prompts,
+      isScheduledLike,
+      scheduledFields,
+      scheduledBrief,
+    } = this.input;
+    const inbound = this.deps.runtimeInbound(job);
     const conversationId = conversations.conversationIdForKey(job.key);
     const extra = { conversation_id: conversationId == null ? "" : String(conversationId) };
-    // the identity enters the prompt only on the session's first round: binding already forced a session swap, and later rounds still have it in context.
     const soul = full && conversationId != null ? souls.soulForConversation(conversationId) : null;
-    // the cold-start's cause lives only for this round: once said it is gone, not stored in a db column.
-    const reload = takeReload(entry);
+    const reload = this.takeReload(entry);
     const base = { adapter, inbound, extra, soul, reload };
     if (kindOf(job) === "loop" && job.loop) {
       if (job.loop.resume && !full) return prompts.turnMessage({ adapter, inbound });
@@ -140,7 +116,12 @@ export function createTurnPrompt(
       if (notice) return prompts.noticeReply({ ...base, notice });
     }
     return prompts.conversation(base);
-  }
+  };
+}
 
-  return { prepareTurn, buildPrompt, idleReloadDue, resetConversationSession, takeReload };
+export function createTurnPrompt(
+  input: TurnWorkerDeps,
+  deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
+): TurnPrompt {
+  return new TurnPrompt(input, deps);
 }

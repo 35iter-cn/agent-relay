@@ -6,30 +6,10 @@ import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contrac
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 
-export function createTurnResult(input: TurnWorkerDeps) {
-  const {
-    now,
-    log,
-    notices,
-    isoNow,
-    appendLog,
-    botIdOfJob,
-    children,
-    notes,
-    runtimeInbounds,
-    clearProgress,
-    deliver,
-    deliverRound,
-    disarmStallTimer,
-    dropReceipts,
-    finishRound,
-    mapDelete,
-    jobs,
-    roundTargetOf,
-    settleRoundDelivery,
-  } = input;
+export class TurnResultApplier {
+  constructor(private readonly input: TurnWorkerDeps) {}
 
-  async function applyWorkerResult(
+  applyWorkerResult = async (
     job: JobRecord,
     entry: ConversationRecord,
     inbound: JobInboundRecord,
@@ -56,13 +36,31 @@ export function createTurnResult(input: TurnWorkerDeps) {
       delivered?: boolean;
       handled?: boolean;
     },
-  ): Promise<void> {
+  ): Promise<void> => {
+    const {
+      disarmStallTimer,
+      mapDelete,
+      children,
+      notes,
+      isoNow,
+      jobs,
+      appendLog,
+      runtimeInbounds,
+      now,
+      clearProgress,
+      notices,
+      log,
+      botIdOfJob,
+      finishRound,
+      roundTargetOf,
+      settleRoundDelivery,
+      deliver,
+      deliverRound,
+      dropReceipts,
+    } = this.input;
     disarmStallTimer(inbound.key);
     mapDelete(children, inbound.key);
     notes.delete(job.id);
-    // A turn that was stopped on purpose still settles: its unfinished text must not be
-    // posted as an answer, and the interrupted status must not be overwritten. Keep the
-    // text for the record only.
     const record = String(text ?? raw ?? "");
     if (isFinished(job)) {
       if (record) job.raw = record;
@@ -90,7 +88,6 @@ export function createTurnResult(input: TurnWorkerDeps) {
       mode,
       ...(handled ? { handled: true } : {}),
     });
-    // A pi extension command answers through its own output; the round is simply done.
     if (handled) {
       await clearProgress(job);
       job.answer = null;
@@ -102,8 +99,6 @@ export function createTurnResult(input: TurnWorkerDeps) {
       runtimeInbounds.delete(job.id);
       return;
     }
-    // A terminated loop round has no result to deliver: it becomes one E5002 in the
-    // system group, and the loop channel stays empty for that round.
     if (kindOf(job) === "loop" && code) {
       await clearProgress(job);
       job.answer = null;
@@ -148,7 +143,9 @@ export function createTurnResult(input: TurnWorkerDeps) {
     await dropReceipts(job);
     if (kindOf(job) === "loop") await finishRound(job);
     runtimeInbounds.delete(job.id);
-  }
+  };
+}
 
-  return { applyWorkerResult };
+export function createTurnResult(input: TurnWorkerDeps): TurnResultApplier {
+  return new TurnResultApplier(input);
 }
