@@ -10,35 +10,23 @@ import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-export function createTurnInteraction(input: TurnWorkerDeps) {
-  const {
-    steers,
-    mapGet,
-    children,
-    notes,
-    prompts,
-    log,
-    appendLog,
-    now,
-    isoNow,
-    convs,
-    drainInbox,
-    jobs,
-    dropReceipts,
-  } = input;
-  const DEFER_RETRY_MS = 30_000;
+const DEFER_RETRY_MS = 30_000;
 
-  async function noteInteractionRequest(
+export class TurnInteraction {
+  constructor(private readonly input: TurnWorkerDeps) {}
+
+  noteInteractionRequest = async (
     job: JobRecord,
     key: string,
     record: InteractionRecord,
-  ): Promise<number> {
+  ): Promise<number> => {
+    const { mapGet, children, notes, appendLog, isoNow, prompts, log } = this.input;
     const worker = mapGet(children, key);
     const n = Number(job.askDeclines ?? 0) + 1;
     job.askDeclines = n;
     job.askDeclinedAt = isoNow();
     job.updatedAt = job.askDeclinedAt;
-    jobs.save(job);
+    this.input.jobs.save(job);
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
       notes.set(job.id, "E3002");
@@ -55,11 +43,8 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
         log("warn", "ask-steer", errorMessage(error));
       }
     } else {
-      // No native steer: the note cannot land in this turn (ACP refuses a second prompt on a
-      // live turn). Cancel the turn; runRpcJob sends the note as the round's next prompt.
-      // `chat_about_this` told the model someone is there to discuss; the note says nobody saw it.
       job.askRestart = true;
-      jobs.save(job);
+      this.input.jobs.save(job);
       try {
         await worker?.abort?.();
       } catch (error) {
@@ -79,9 +64,10 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
       n,
     });
     return n;
-  }
+  };
 
-  function deferJob(job: JobRecord) {
+  deferJob = (job: JobRecord) => {
+    const { now, isoNow, jobs, convs, appendLog, drainInbox } = this.input;
     job.status = "queued";
     delete job.waitFor;
     job.attempts = Number(job.attempts ?? 0) + 1;
@@ -103,11 +89,10 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
     });
     setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
     return job;
-  }
+  };
 
-  async function drainUnconsumedSteers(job: JobRecord, worker: WorkerHandle) {
-    // The rows are the record: a restart rebuilds memory from them, so "was this
-    // interjection taken?" is asked of the database, not of a list this process happens to hold.
+  drainUnconsumedSteers = async (job: JobRecord, worker: WorkerHandle): Promise<void> => {
+    const { steers, log, dropReceipts, isoNow, jobs, appendLog, drainInbox } = this.input;
     const pending = steers.pendingSteers(job.id);
     if (!pending.length) return;
     const markTaken = () => {
@@ -161,7 +146,9 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
     const next = jobs.add(created);
     appendLog({ event: "steer-resend", job: next.id, from: job.id, key: job.key });
     drainInbox();
-  }
+  };
+}
 
-  return { noteInteractionRequest, deferJob, drainUnconsumedSteers };
+export function createTurnInteraction(input: TurnWorkerDeps): TurnInteraction {
+  return new TurnInteraction(input);
 }
