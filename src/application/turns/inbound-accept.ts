@@ -99,12 +99,14 @@ export function createTurn(input: TurnDeps) {
     {
       entry.channel = job.inbound.channel ?? entry.channel ?? null;
       entry.activeJob = job.id;
+      convs.save(entry);
     }
     job.status = "running";
     job.instanceId = instanceId;
     delete job.retryAt;
     job.lease = { pid: null, startTicks: null, startedAt: now() };
     job.updatedAt = isoNow();
+    jobs.save(job);
     running.add(job.id);
     worker
       .execute(job, entry)
@@ -112,13 +114,19 @@ export function createTurn(input: TurnDeps) {
         log("error", "execute", errorMessage(error));
         job.status = "failed";
         job.error = errorMessage(error);
+        job.updatedAt = isoNow();
+        jobs.save(job);
       })
       .finally(async () => {
         running.delete(job.id);
         job.elapsedMs = now() - roundStartedAt(job);
-        if (entry?.activeJob === job.id) entry.activeJob = null;
+        if (entry?.activeJob === job.id) {
+          entry.activeJob = null;
+          convs.save(entry);
+        }
         await steer.dropReceipts(job);
         job.updatedAt = isoNow();
+        jobs.save(job);
         runtimeInbounds.delete(job.id);
         drainInbox();
       });
@@ -164,6 +172,7 @@ export function createTurn(input: TurnDeps) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      jobs.save(job);
       seen.delete(inbound.dedupeId);
       return "backlog";
     }
@@ -171,6 +180,7 @@ export function createTurn(input: TurnDeps) {
     const probed = live && !live.exited() ? await steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       job.waitFor = "settled";
+      jobs.save(job);
     }
     startProgress(job);
     drainInbox();
@@ -193,6 +203,7 @@ export function createTurn(input: TurnDeps) {
       entry.lastMsgTs = added.createdAt;
       if (!entry.rootText) entry.rootText = added.inbound.rootText;
       if (notice) entry.noticeId = notice.id;
+      convs.save(entry);
       pruneSeen();
       return added;
     });

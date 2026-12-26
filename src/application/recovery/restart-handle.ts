@@ -142,6 +142,7 @@ export class RestartService {
     req.status = "cancelled";
     req.cancelledAt = this.isoNow();
     req.cancelledBy = String(by ?? "");
+    this.restartRepo.save(req);
     this.appendLog({ event: "restart-cancel", request: req.seq, by: String(by ?? "") });
     return { request: req.seq, outcome: "cancelled" };
   }
@@ -153,6 +154,7 @@ export class RestartService {
     if (req.deadlineAt && at >= Date.parse(req.deadlineAt)) {
       req.status = "expired";
       req.waitedMs = at - Date.parse(req.requestedAt);
+      this.restartRepo.save(req);
       await this.noticeRestart("E6001", "restart-expired", {
         request: req.seq,
         waitedMs: req.waitedMs,
@@ -165,6 +167,7 @@ export class RestartService {
     req.startedAt = isoAt(at);
     req.waitedMs = at - Date.parse(req.requestedAt);
     req.finishedJobs = this.finishedSince(req.requestedAt);
+    this.restartRepo.save(req);
     this.appendLog({
       event: "restart-stopping",
       request: req.seq,
@@ -183,6 +186,7 @@ export class RestartService {
     if (!req || req.status !== "stopping") return null;
     req.status = "done";
     req.completedAt = this.isoNow();
+    this.restartRepo.save(req);
     const waitedMs = Number(req.waitedMs ?? 0);
     const finished = Number(req.finishedJobs ?? 0);
     this.appendLog({ event: "restart-done", request: req.seq, waitedMs, finished });

@@ -235,6 +235,7 @@ export function createScheduler(deps: SchedulerDeps) {
     job.code = code;
     job.error = code;
     job.updatedAt = isoNow();
+    jobs.save(job);
     appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
     try {
       const at = now();
@@ -266,6 +267,7 @@ export function createScheduler(deps: SchedulerDeps) {
         job.answer = null;
         job.mergedInto = steered.job;
         job.updatedAt = isoNow();
+        jobs.save(job);
         appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
       }
@@ -282,10 +284,12 @@ export function createScheduler(deps: SchedulerDeps) {
         channel: (target.round ? target.channel : (target.channel ?? job.inbound?.channel)) ?? null,
         replyTo: target.thread ?? null,
       };
+      jobs.save(job);
     }
     if (keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
         job.waitLoggedAt = isoNow();
+        jobs.save(job);
         appendLog({
           event: "job-waiting-key",
           job: job.id,
@@ -299,6 +303,7 @@ export function createScheduler(deps: SchedulerDeps) {
     job.lateMs = now() - Date.parse(job.dueAt ?? "");
     job.waitLoggedAt = undefined;
     job.updatedAt = isoNow();
+    jobs.save(job);
     appendLog({
       event: "job-due",
       job: job.id,
@@ -393,7 +398,10 @@ export function createScheduler(deps: SchedulerDeps) {
     });
     const job = jobs.add(created);
     const entry = convs.get(scheduleKey);
-    if (entry && !entry.rootText) entry.rootText = job.inbound.rootText;
+    if (entry && !entry.rootText) {
+      entry.rootText = job.inbound.rootText;
+      convs.save(entry);
+    }
     pruneSeen();
     appendLog({
       event: "job-scheduled",
@@ -425,6 +433,7 @@ export function createScheduler(deps: SchedulerDeps) {
     job.status = "cancelled";
     job.error = "cancelled";
     job.updatedAt = isoNow();
+    jobs.save(job);
     appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
     return { job: job.id };
   }
@@ -439,6 +448,7 @@ export function createScheduler(deps: SchedulerDeps) {
         job.status = "cancelled";
         job.error = "expired";
         job.updatedAt = isoNow();
+        jobs.save(job);
         appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
         touched += 1;
         continue;

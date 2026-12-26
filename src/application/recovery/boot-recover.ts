@@ -54,6 +54,7 @@ export class BootRecovery {
     if (!legacy.length) return 0;
     for (const loop of legacy) {
       loop.state = "paused";
+      loops.save(loop);
       const at = now();
       notices
         .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
@@ -98,6 +99,7 @@ export class BootRecovery {
                 log("warn", "progress-done", errorMessage(error));
               }
               job.progress = null;
+              jobs.save(job);
             }
             await turn.dropReceipts(job);
             touched += 1;
@@ -115,6 +117,7 @@ export class BootRecovery {
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           job.status = "queued";
+          jobs.save(job);
           touched += 1;
           continue;
         }
@@ -145,12 +148,14 @@ export class BootRecovery {
         }
         if (action.type === "retry-delivery") {
           job.status = "answered";
+          jobs.save(job);
           await delivery.deliver(job);
           touched += 1;
           continue;
         }
         job.answer = null;
         job.progress = null;
+        jobs.save(job);
         touched += 1;
       } catch (error) {
         log("error", "recover-job", job.id, errorMessage(error));

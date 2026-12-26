@@ -36,7 +36,10 @@ export function createWorkerSessionRepository(
       const entry = convs.get(key) ?? convs.ensure(key, { session: key });
       if (entry) {
         const changed = entry.harnessSessionId !== sessionId;
-        if (changed) entry.harnessSessionId = sessionId;
+        if (changed) {
+          entry.harnessSessionId = sessionId;
+          convs.save(entry);
+        }
         return changed;
       }
       const conversationId = conversationIdForKey(db, key);

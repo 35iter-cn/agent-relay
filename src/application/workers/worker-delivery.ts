@@ -68,6 +68,7 @@ export function createWorkerDelivery(
       channelPost: inbound.channelPost ?? null,
     };
     if (inbound.channel) entry.channel = inbound.channel;
+    convs.save(entry);
   }
 
   function deliveryInboundFor(

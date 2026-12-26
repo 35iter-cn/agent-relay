@@ -24,7 +24,7 @@ export function createDeliveryRetry(
     sendContext: (job: JobRecord) => ReplyTarget;
   },
 ) {
-  const { adapter, notices, log, now, botIdOfJob, appendLog, deliveryBackoff } = deps;
+  const { adapter, notices, log, now, botIdOfJob, appendLog, deliveryBackoff, jobs } = deps;
   const { mediaFor, sendContext } = hooks;
 
   function uncertainPartOf(job: JobRecord): number | null {
@@ -80,6 +80,7 @@ export function createDeliveryRetry(
       if (!sent?.messageId)
         throw deliveryError("reply returned no messageId", { code: "no-message-id" });
       job.code = "E4001";
+      jobs.save(job);
       return "thread";
     } catch (error) {
       log("warn", "e4001-thread", errorMessage(error));
@@ -91,10 +92,12 @@ export function createDeliveryRetry(
           at,
         });
         job.code = "E4001";
+        jobs.save(job);
         return "system";
       } catch (noticeError) {
         log("warn", "e4001-system", errorMessage(noticeError));
         job.code = "E4001";
+        jobs.save(job);
         return "none";
       }
     }

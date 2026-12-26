@@ -8,6 +8,7 @@ export function createTurnPrompt(
   deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
 ) {
   const {
+    convs,
     conversations,
     souls,
     adapter,
@@ -85,6 +86,7 @@ export function createTurnPrompt(
       // this round's first prompt uses these two fields to know "it is a cold start, and who the previous session was".
       entry.resetReason = reason;
       entry.resetSession = dropped;
+      convs.save(entry);
     }
     conversations.setAgentSession(conversationId, null);
     conversations.clearResetPending(conversationId);
@@ -105,6 +107,7 @@ export function createTurnPrompt(
     const reload = { reason, previous: entry.resetSession ?? null };
     delete entry.resetReason;
     delete entry.resetSession;
+    convs.save(entry);
     return reload;
   }
 

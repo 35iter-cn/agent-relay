@@ -273,13 +273,14 @@ export function createCore({
     conversations: convs,
     files: { readSignal: readSessionSignal, mtimeMs: fileMtimeMs },
   });
-  const turnProgress = new TurnProgress({ adapter, isoNow, log, progressPromises });
-  const turnState = new TurnState({ appendLog, isoNow, now });
+  const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log, progressPromises });
+  const turnState = new TurnState({ appendLog, isoNow, jobs, now });
   const stallWatch = new StallWatch({
     activity: turnActivity,
     appendLog,
     botIdOfJob,
     isoNow,
+    jobs,
     log,
     notices,
     now,
@@ -290,6 +291,7 @@ export function createCore({
     appendLog,
     botIdOfJob,
     isoNow,
+    jobs,
     log,
     notices,
     now,

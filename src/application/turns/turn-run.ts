@@ -64,6 +64,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
     sessionBound,
     readStartTicks,
     convs,
+    jobs,
     probe,
   } = input;
 
@@ -105,7 +106,10 @@ export function createTurnWorker(input: TurnWorkerDeps) {
   function runTurn(job: JobRecord, entry: ConversationRecord): Promise<unknown> {
     if (!job.loop && job.targetRoundId != null) {
       const loop = loopOfRound(job);
-      if (loop) job.loop = { ...loop, resume: true };
+      if (loop) {
+        job.loop = { ...loop, resume: true };
+        jobs.save(job);
+      }
     }
     const inbound = runtimeInbound(job);
     const full = !sessionBound(entry);
@@ -118,6 +122,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
           job.error = "empty-prompt";
           job.loopRoundStatus = "failed";
           job.updatedAt = isoNow();
+          jobs.save(job);
           return finishRound(job);
         }
         return spawnWorker(job, entry, inbound, prompt, false);
@@ -387,6 +392,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       };
       job.startedAt = started;
       job.updatedAt = isoNow();
+      jobs.save(job);
       armStallTimer(job, key);
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
@@ -435,6 +441,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       while (job.askRestart && !outcome.handled) {
         delete job.askRestart;
         job.updatedAt = isoNow();
+        jobs.save(job);
         run.text = "";
         run.stopReason = null;
         run.segments = [];

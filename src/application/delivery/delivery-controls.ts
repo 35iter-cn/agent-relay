@@ -27,6 +27,7 @@ export function createDeliveryControls(
     target.error = null;
     target.deliveryAttempts = 0;
     target.updatedAt = isoNow();
+    jobs.save(target);
     const status = await hooks.deliver(target);
     // deliver's terminal states are done / retrying / failed. Only done counts as delivered; failed is already a rejection,
     // and retrying must be told to the caller as-is, not read as "already redelivered".
@@ -42,6 +43,7 @@ export function createDeliveryControls(
       job.status = "cancelled";
       job.error = "stopped";
       job.updatedAt = isoNow();
+      jobs.save(job);
       dropped.push(job.id);
     }
     return dropped;

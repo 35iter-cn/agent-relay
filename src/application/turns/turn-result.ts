@@ -24,6 +24,7 @@ export function createTurnResult(input: TurnWorkerDeps) {
     dropReceipts,
     finishRound,
     mapDelete,
+    jobs,
     roundTargetOf,
     settleRoundDelivery,
   } = input;
@@ -66,6 +67,7 @@ export function createTurnResult(input: TurnWorkerDeps) {
     if (isFinished(job)) {
       if (record) job.raw = record;
       job.updatedAt = isoNow();
+      jobs.save(job);
       appendLog({
         event: "late-result-dropped",
         job: job.id,
@@ -95,6 +97,7 @@ export function createTurnResult(input: TurnWorkerDeps) {
       job.status = "done";
       job.lease = null;
       job.updatedAt = isoNow();
+      jobs.save(job);
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
       runtimeInbounds.delete(job.id);
       return;
@@ -111,6 +114,7 @@ export function createTurnResult(input: TurnWorkerDeps) {
       job.loopOutput = null;
       job.loopRoundStatus = status;
       job.updatedAt = isoNow();
+      jobs.save(job);
       try {
         const at = now();
         await notices.emit({
@@ -133,6 +137,7 @@ export function createTurnResult(input: TurnWorkerDeps) {
     job.status = status;
     job.lease = null;
     job.updatedAt = isoNow();
+    jobs.save(job);
     if (kindOf(job) === "loop") {
       job.loopOutput = text;
       job.loopRoundStatus = status;

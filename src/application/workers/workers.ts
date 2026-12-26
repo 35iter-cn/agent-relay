@@ -140,8 +140,12 @@ export function createWorkers(input: WorkersDeps) {
     } finally {
       running.delete(job.id);
       mapGet(workers, key)?.setWakeBusy?.(false);
-      if (entry?.activeJob === job.id) entry.activeJob = null;
+      if (entry?.activeJob === job.id) {
+        entry.activeJob = null;
+        convs.save(entry);
+      }
       job.updatedAt = isoNow();
+      jobs.save(job);
       job.elapsedMs = now() - (job.startedAt ?? now());
       appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       scheduleIdleClose(key);
@@ -362,6 +366,7 @@ export function createWorkers(input: WorkersDeps) {
       const entry = convs.get(key) ?? convs.ensure(key, { session: key });
       if (entry && entry.harnessSessionFile !== snapshot.sessionFile) {
         entry.harnessSessionFile = snapshot.sessionFile;
+        convs.save(entry);
         appendLog({
           event: kind === "omp" ? "omp-session" : "session-file",
           key,

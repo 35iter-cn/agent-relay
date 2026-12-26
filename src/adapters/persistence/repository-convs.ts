@@ -135,6 +135,9 @@ export function createConversationRepository(
       if (row.reset_session) entry.resetSession = row.reset_session;
       return entry;
     },
+    save(target: ConversationRecord): void {
+      convs.persist(target);
+    },
     persist(target: ConversationRecord): void {
       const key = String(target.key ?? "");
       if (parseRoundKey(key)) {

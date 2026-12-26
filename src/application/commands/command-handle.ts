@@ -464,6 +464,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next as LoopState;
       if (next === "armed") loop.failStreak = 0;
+      loopsRepo.save(loop);
       return { op, id: loop.id, state: loop.state };
     }
     if (op === "loop-update") {
@@ -490,6 +491,7 @@ export function createCommands(deps: CommandHandlerDeps) {
           appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }
+      loopsRepo.save(loop);
       return { op, id: loop.id };
     }
     return { op, refused: "unknown-op" };

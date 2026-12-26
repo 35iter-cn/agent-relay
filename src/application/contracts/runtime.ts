@@ -191,6 +191,7 @@ export interface JobStore {
 export interface ConversationStore {
   get(key: string): ConversationRecord | null;
   ensure(key: string, opts?: Record<string, unknown>): ConversationRecord | null;
+  save(entry: ConversationRecord): void;
   channelMap(): Record<string, { channel: string | null }>;
   prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
 }
@@ -198,6 +199,7 @@ export interface LoopStore {
   get(id: string): LoopRecord | null;
   list(): LoopRecord[];
   add(loop: LoopRecord): LoopRecord | null;
+  save(loop: LoopRecord): string;
   purge(loopId: string, jobIds?: string[]): void;
 }
 export interface BootNoticeRecord {

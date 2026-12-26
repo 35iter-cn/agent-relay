@@ -1,5 +1,5 @@
 import type { NoticeService } from "../services/notice.ts";
-import type { JobCallback, JobRecord } from "../contracts/runtime.ts";
+import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Log } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -14,6 +14,7 @@ export interface LoopHealthDeps {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   isoNow: () => string;
+  jobs: JobStore;
   log: Log;
   notices: NoticeService;
   now: () => number;
@@ -39,6 +40,7 @@ export class LoopHealth {
       return null;
     job.loopNoticeCount = count + 1;
     job.loopNoticeAt = isoNow();
+    this.deps.jobs.save(job);
     appendLog({
       event: "loop-running-notice",
       job: job.id,
@@ -71,6 +73,7 @@ export class LoopHealth {
     job.loopParkedAt = isoNow();
     job.parkedRoundMinutes = billedMinutes;
     job.cutoffAt = isoAt(lastAt);
+    this.deps.jobs.save(job);
     appendLog({
       event: "loop-parked",
       job: job.id,

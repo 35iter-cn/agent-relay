@@ -83,6 +83,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
       delete job.waitFor;
       job.updatedAt = isoNow();
+      jobs.save(job);
       touched = true;
     }
     return touched;
@@ -136,6 +137,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
+      jobs.save(job);
       seen.delete(keyed.dedupeId);
       return "backlog";
     }
@@ -175,6 +177,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
   async function dropReceipts(job: JobRecord) {
     const receipts = job.receipts ?? [];
     job.receipts = [];
+    jobs.save(job);
     if (!receipts.length) return;
     for (const receipt of receipts) {
       try {
@@ -223,6 +226,7 @@ export function createTurnSteer(input: TurnSteerDeps) {
       },
     ];
     target.job.updatedAt = isoNow();
+    jobs.save(target.job);
     appendLog({
       event: "steer",
       job: target.job.id,
@@ -293,9 +297,11 @@ export function createTurnSteer(input: TurnSteerDeps) {
     ];
     if (receipt) {
       target.job.receipts = [...(target.job.receipts ?? []), receipt];
+      jobs.save(target.job);
       if (isFinished(target.job)) await dropReceipts(target.job);
     }
     target.job.updatedAt = isoNow();
+    jobs.save(target.job);
     // The row is the record: a restart must still know the words that were interjected.
     appendLog({
       event: "steer",
