@@ -230,6 +230,34 @@ test("TC-CP5 a resumed claude session id reuses the live slot on the same pool",
   await pool.close();
 });
 
+test("TC-CP7 an unmapped wire frame is not attributed to another session", async () => {
+  const child = fakeClaudePoolChild();
+  const pool = new ClaudePool({
+    bin: "claude-agent-acp-unmapped",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const a = await pool.open({ key: "k-a" });
+  const b = await pool.open({ key: "k-b" });
+  const eventsA = [];
+  const eventsB = [];
+  const wa = pool.sessionWorker(a.sessionId);
+  const wb = pool.sessionWorker(b.sessionId);
+  wa.onEvent((record) => eventsA.push(record));
+  wb.onEvent((record) => eventsB.push(record));
+  child.emitLine({
+    jsonrpc: "2.0",
+    method: "session/prompt_complete",
+    params: {},
+  });
+  assert.deepEqual(
+    [...eventsA, ...eventsB].filter((record) => record.type === "acp_wire"),
+    [],
+    "a frame without a sessionId must not land on the first session",
+  );
+  await pool.close();
+});
+
 test("TC-CP6 close during claude opening closes the slot after open completes", async () => {
   const child = fakeClaudePoolChild();
   const manager = new ClaudePoolManager({
