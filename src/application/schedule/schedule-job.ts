@@ -55,7 +55,7 @@ export interface SchedulerDeps {
   steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
 
-export function createScheduler(deps: SchedulerDeps) {
+function createSchedulerImpl(deps: SchedulerDeps) {
   const { drainInbox, keyIsBusy, steerIntoRunning } = deps;
   const {
     conversations,
@@ -480,4 +480,54 @@ export function createScheduler(deps: SchedulerDeps) {
     startDueJobs,
     NAME_PATTERN,
   };
+}
+
+export class ScheduleRuntime {
+  private readonly impl: ReturnType<typeof createSchedulerImpl>;
+  constructor(deps: SchedulerDeps) {
+    this.impl = createSchedulerImpl(deps);
+  }
+  migrateScheduledPrompts = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["migrateScheduledPrompts"]>
+  ) => this.impl.migrateScheduledPrompts(...args);
+  pruneSeen = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["pruneSeen"]>) =>
+    this.impl.pruneSeen(...args);
+  isScheduled = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["isScheduled"]>) =>
+    this.impl.isScheduled(...args);
+  scheduledBrief = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledBrief"]>
+  ) => this.impl.scheduledBrief(...args);
+  scheduledFields = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledFields"]>
+  ) => this.impl.scheduledFields(...args);
+  isScheduledLike = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["isScheduledLike"]>
+  ) => this.impl.isScheduledLike(...args);
+  promptPathFor = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["promptPathFor"]>) =>
+    this.impl.promptPathFor(...args);
+  writePromptFile = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["writePromptFile"]>
+  ) => this.impl.writePromptFile(...args);
+  recentlyScheduled = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["recentlyScheduled"]>
+  ) => this.impl.recentlyScheduled(...args);
+  callerChain = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["callerChain"]>) =>
+    this.impl.callerChain(...args);
+  scheduledTarget = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledTarget"]>
+  ) => this.impl.scheduledTarget(...args);
+  failScheduledRound = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["failScheduledRound"]>
+  ) => this.impl.failScheduledRound(...args);
+  fireDueJob = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["fireDueJob"]>) =>
+    this.impl.fireDueJob(...args);
+  scheduleJob = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduleJob"]>) =>
+    this.impl.scheduleJob(...args);
+  findJobByName = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["findJobByName"]>) =>
+    this.impl.findJobByName(...args);
+  cancelScheduled = (
+    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["cancelScheduled"]>
+  ) => this.impl.cancelScheduled(...args);
+  startDueJobs = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["startDueJobs"]>) =>
+    this.impl.startDueJobs(...args);
 }

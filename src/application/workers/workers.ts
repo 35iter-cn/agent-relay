@@ -18,7 +18,7 @@ import { createWorkerIdle } from "./worker-idle.ts";
 import { createWorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-export function createWorkers(input: WorkersDeps) {
+function createWorkersImpl(input: WorkersDeps) {
   const { drainInbox, isAnswerSegment, keyIsBusy, sendAnswerSegment } = input;
   const {
     adapter,
@@ -403,4 +403,61 @@ export function createWorkers(input: WorkersDeps) {
       workerRuntime.workerEnv(...args),
     acquireWorker,
   };
+}
+
+export class WorkersRuntime {
+  private readonly impl: ReturnType<typeof createWorkersImpl>;
+  constructor(deps: WorkersDeps) {
+    this.impl = createWorkersImpl(deps);
+  }
+  clearIdleTimer = (...args: Parameters<ReturnType<typeof createWorkersImpl>["clearIdleTimer"]>) =>
+    this.impl.clearIdleTimer(...args);
+  clearSyntheticBuffer = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["clearSyntheticBuffer"]>
+  ) => this.impl.clearSyntheticBuffer(...args);
+  attachSessionDelivery = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["attachSessionDelivery"]>
+  ) => this.impl.attachSessionDelivery(...args);
+  rememberDeliveryCtx = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["rememberDeliveryCtx"]>
+  ) => this.impl.rememberDeliveryCtx(...args);
+  deliveryInboundFor = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["deliveryInboundFor"]>
+  ) => this.impl.deliveryInboundFor(...args);
+  assistantTextOf = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["assistantTextOf"]>
+  ) => this.impl.assistantTextOf(...args);
+  syntheticJobFor = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["syntheticJobFor"]>
+  ) => this.impl.syntheticJobFor(...args);
+  openSyntheticJob = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["openSyntheticJob"]>
+  ) => this.impl.openSyntheticJob(...args);
+  finishSyntheticJob = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["finishSyntheticJob"]>
+  ) => this.impl.finishSyntheticJob(...args);
+  armSyntheticSettle = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["armSyntheticSettle"]>
+  ) => this.impl.armSyntheticSettle(...args);
+  markSyntheticTool = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["markSyntheticTool"]>
+  ) => this.impl.markSyntheticTool(...args);
+  handleSessionOrphanEvent = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["handleSessionOrphanEvent"]>
+  ) => this.impl.handleSessionOrphanEvent(...args);
+  scheduleIdleClose = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["scheduleIdleClose"]>
+  ) => this.impl.scheduleIdleClose(...args);
+  workerFactoryFor = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["workerFactoryFor"]>
+  ) => this.impl.workerFactoryFor(...args);
+  rowIdentityFor = (...args: Parameters<ReturnType<typeof createWorkersImpl>["rowIdentityFor"]>) =>
+    this.impl.rowIdentityFor(...args);
+  recordHarnessSession = (
+    ...args: Parameters<ReturnType<typeof createWorkersImpl>["recordHarnessSession"]>
+  ) => this.impl.recordHarnessSession(...args);
+  workerEnv = (...args: Parameters<ReturnType<typeof createWorkersImpl>["workerEnv"]>) =>
+    this.impl.workerEnv(...args);
+  acquireWorker = (...args: Parameters<ReturnType<typeof createWorkersImpl>["acquireWorker"]>) =>
+    this.impl.acquireWorker(...args);
 }
