@@ -16,91 +16,78 @@ export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" 
   unitOfWork: UnitOfWork;
 }
 
-export function createTurn(input: TurnDeps) {
-  const {
-    addresses,
-    attachments,
-    unitOfWork,
-    adapter,
-    now,
-    isoNow,
-    instanceId,
-    log,
-    appendLog,
-    notices,
-    running,
-    runtimeInbounds,
-    workers,
-    mapGet,
-    backlogLimit,
-    jobs,
-    convs,
-    seen,
-    startProgress,
-    pruneSeen,
-  } = input;
+export class TurnRuntime {
+  private readonly input: TurnDeps;
+  private readonly steer: ReturnType<typeof createTurnSteer>;
+  private readonly worker: ReturnType<typeof createTurnWorker>;
+  private backlogNotified = false;
 
-  let backlogNotified = false;
+  constructor(input: TurnDeps) {
+    this.input = input;
+    this.steer = createTurnSteer({
+      adapter: input.adapter,
+      addresses: input.addresses,
+      attachments: input.attachments,
+      log: input.log,
+      appendLog: input.appendLog,
+      isoNow: input.isoNow,
+      prompts: input.prompts,
+      jobs: input.jobs,
+      convs: input.convs,
+      seen: input.seen,
+      workers: input.workers,
+      mapGet: input.mapGet,
+      interrupt: input.interrupt,
+      acceptJob: (...args) => this.acceptJob(...args),
+      guardBacklog: (job) => this.guardBacklog(job),
+      startProgress: input.startProgress,
+      drainInbox: () => this.drainInbox(),
+    });
+    this.worker = createTurnWorker({
+      ...input,
+      probe: this.steer.probe,
+      dropReceipts: this.steer.dropReceipts,
+      drainInbox: () => this.drainInbox(),
+    });
+  }
 
-  /**
-   * A backlog is a circuit breaker, not a tuning knob: normal bursts never reach it.
-   * The incident drops exactly one message and tells the system group once.
-   */
-  function guardBacklog(job: JobRecord): boolean {
+  guardBacklog = (job: JobRecord): boolean => {
+    const { jobs, backlogLimit, appendLog, now, notices, log } = this.input;
     const pending = jobs.queuedCount();
     if (pending < backlogLimit) {
-      backlogNotified = false;
+      this.backlogNotified = false;
       return false;
     }
     appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: pending });
-    if (!backlogNotified) {
-      backlogNotified = true;
+    if (!this.backlogNotified) {
+      this.backlogNotified = true;
       const at = now();
       void notices
         .emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at })
         .catch((error) => log("warn", "queue-backlog-notice", errorMessage(error)));
     }
     return true;
-  }
+  };
 
-  const steer = createTurnSteer({
-    adapter,
-    addresses,
-    attachments,
-    log,
-    appendLog: input.appendLog,
-    isoNow,
-    prompts: input.prompts,
-    jobs,
-    convs,
-    seen,
-    workers,
-    mapGet,
-    interrupt: input.interrupt,
-    acceptJob,
-    guardBacklog,
-    startProgress,
-    drainInbox: () => drainInbox(),
-  });
-
-  const worker = createTurnWorker({
-    ...input,
-    probe: steer.probe,
-    dropReceipts: steer.dropReceipts,
-    drainInbox: () => drainInbox(),
-  });
-
-  function startJob(job: JobRecord) {
+  startJob = (job: JobRecord): void => {
+    const { convs, instanceId, now, isoNow, jobs, running, worker, runtimeInbounds } = {
+      convs: this.input.convs,
+      instanceId: this.input.instanceId,
+      now: this.input.now,
+      isoNow: this.input.isoNow,
+      jobs: this.input.jobs,
+      running: this.input.running,
+      worker: this.worker,
+      runtimeInbounds: this.input.runtimeInbounds,
+    };
     const entry = convs.get(job.key) ??
       convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? {
         key: job.key,
         session: job.session ?? job.key,
       };
-    {
-      entry.channel = job.inbound.channel ?? entry.channel ?? null;
-      entry.activeJob = job.id;
-      convs.save(entry);
-    }
+    entry.channel = job.inbound.channel ?? entry.channel ?? null;
+    entry.activeJob = job.id;
+    convs.save(entry);
     job.status = "running";
     job.instanceId = instanceId;
     delete job.retryAt;
@@ -111,44 +98,44 @@ export function createTurn(input: TurnDeps) {
     worker
       .execute(job, entry)
       .catch((error) => {
-        log("error", "execute", errorMessage(error));
+        this.input.log("error", "execute", errorMessage(error));
         job.status = "failed";
         job.error = errorMessage(error);
-        job.updatedAt = isoNow();
-        jobs.save(job);
+        job.updatedAt = this.input.isoNow();
+        this.input.jobs.save(job);
       })
       .finally(async () => {
-        running.delete(job.id);
-        job.elapsedMs = now() - roundStartedAt(job);
+        this.input.running.delete(job.id);
+        job.elapsedMs = this.input.now() - roundStartedAt(job);
         if (entry?.activeJob === job.id) {
           entry.activeJob = null;
-          convs.save(entry);
+          this.input.convs.save(entry);
         }
-        await steer.dropReceipts(job);
-        job.updatedAt = isoNow();
-        jobs.save(job);
+        await this.steer.dropReceipts(job);
+        job.updatedAt = this.input.isoNow();
+        this.input.jobs.save(job);
         runtimeInbounds.delete(job.id);
-        drainInbox();
+        this.drainInbox();
       });
-  }
+  };
 
-  function drainInbox() {
+  drainInbox = (): void => {
+    const { running, adapter, jobs, now } = this.input;
     while (running.size < adapter.maxWorkers) {
       const pick = jobs.queued(now()).find((job) => {
         if (job.waitFor === "settled") return false;
         const retryAt = Date.parse(job.retryAt ?? "");
         if (Number.isFinite(retryAt) && retryAt > now()) return false;
-        return !steer.keyIsBusy(job.key, job);
+        return !this.steer.keyIsBusy(job.key, job);
       });
       if (!pick) return;
-      startJob(pick);
+      this.startJob(pick);
     }
-  }
+  };
 
-  async function handle(inbound: TurnInbound) {
+  handle = async (inbound: TurnInbound) => {
+    const { seen, notices, jobs, log, workers, mapGet, isoNow, startProgress } = this.input;
     const known = seen.get(inbound.dedupeId);
-    // A root notice's owner is already in threadSpeak (the adapter writes it when
-    // posting). An explicit @ or a bot handoff must not inherit an older round key.
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
     const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
     const existing = known ? jobs.get(known) : null;
@@ -160,15 +147,12 @@ export function createTurn(input: TurnDeps) {
       log("ignore", "duplicate", inbound.dedupeId);
       return "duplicate";
     }
-    if (notice) return steer.handleNoticeReply(inbound, notice);
-    if (await steer.replaceRunningTurn(inbound)) {
-      // Fall through: the new message becomes its own round, and the worker is idle now.
-    } else if (await steer.deliveredAsSteer(inbound)) return "steered";
+    if (notice) return this.steer.handleNoticeReply(inbound, notice);
+    if (await this.steer.replaceRunningTurn(inbound)) {
+    } else if (await this.steer.deliveredAsSteer(inbound)) return "steered";
 
-    const job = acceptJob(inbound);
-    // Guard before the probe: acceptJob and guardBacklog are synchronous, so no other
-    // handler can run drainInbox and start this job before the backlog decision.
-    if (guardBacklog(job)) {
+    const job = this.acceptJob(inbound);
+    if (this.guardBacklog(job)) {
       job.status = "failed";
       job.error = "queue-backlog";
       job.updatedAt = isoNow();
@@ -177,21 +161,23 @@ export function createTurn(input: TurnDeps) {
       return "backlog";
     }
     const live = mapGet(workers, inbound.key);
-    const probed = live && !live.exited() ? await steer.probe(inbound.key) : { kind: "absent" };
+    const probed =
+      live && !live.exited() ? await this.steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       job.waitFor = "settled";
       jobs.save(job);
     }
     startProgress(job);
-    drainInbox();
+    this.drainInbox();
     return "accepted";
-  }
+  };
 
-  function acceptJob(
+  acceptJob = (
     inbound: TurnInbound,
     { notice = null }: { notice?: Notice | null } = {},
     overrides: Record<string, unknown> = {},
-  ) {
+  ) => {
+    const { unitOfWork, jobs, convs, isoNow, pruneSeen, appendLog } = this.input;
     const job = unitOfWork.run(() => {
       const created = jobs.build(inbound, isoNow, overrides);
       const added = jobs.add(created);
@@ -215,15 +201,18 @@ export function createTurn(input: TurnDeps) {
       notice: notice?.id ?? null,
     });
     return job;
-  }
-
-  return {
-    ...worker,
-    ...steer,
-    guardBacklog,
-    startJob,
-    drainInbox,
-    handle,
-    acceptJob,
   };
+
+  dropReceipts = (job: JobRecord) => this.steer.dropReceipts(job);
+  keyIsBusy = (key: string, job?: JobRecord | null) => this.steer.keyIsBusy(key, job);
+  probe = (key: string) => this.steer.probe(key);
+  releaseWaiter = (key: string) => this.steer.releaseWaiter(key);
+  steerIntoRunning = (
+    inbound: TurnInbound,
+    kind: Parameters<ReturnType<typeof createTurnSteer>["steerIntoRunning"]>[1],
+  ) => this.steer.steerIntoRunning(inbound, kind);
+}
+
+export function createTurn(input: TurnDeps): TurnRuntime {
+  return new TurnRuntime(input);
 }
