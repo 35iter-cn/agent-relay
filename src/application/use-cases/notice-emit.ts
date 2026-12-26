@@ -50,19 +50,20 @@ export interface NoticeServiceDeps {
   log?: Log;
 }
 
-export interface NoticeService {
-  emit(input?: NoticeEmitInput): Promise<Notice & { channel: string | null }>;
-  get(id: string): Notice | null;
-  match(replyIds: unknown): Notice | null;
-}
+export class NoticeService {
+  private readonly store: NoticeStore;
+  private readonly adapter: PlatformAdapter;
+  private readonly now: () => number;
+  private readonly log: Log;
 
-export function createNoticeService({
-  store,
-  adapter,
-  now = () => Date.now(),
-  log = () => {},
-}: NoticeServiceDeps): NoticeService {
-  async function emit({
+  constructor({ store, adapter, now = () => Date.now(), log = () => {} }: NoticeServiceDeps) {
+    this.store = store;
+    this.adapter = adapter;
+    this.now = now;
+    this.log = log;
+  }
+
+  async emit({
     head = "",
     text = "",
     prompt = "",
@@ -71,25 +72,25 @@ export function createNoticeService({
     botId = null,
     thread = null,
     at = null,
-  }: NoticeEmitInput = {}) {
+  }: NoticeEmitInput = {}): Promise<Notice & { channel: string | null }> {
     const body = String(text ?? "").trim();
     if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
-    const sentAtMs = at ?? now();
+    const sentAtMs = at ?? this.now();
     const shown = withHead(head, body);
     const kept = truncatePrompt(prompt);
-    if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
+    if (kept.truncated) this.log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
-    const sent = await adapter.postNotice(shown, {
+    const sent = await this.adapter.postNotice(shown, {
       ...(channel ? { channel } : {}),
       group,
       thread,
       ...(owner ? { botId: owner } : {}),
     });
-    const seq = store.nextSeq();
+    const seq = this.store.nextSeq();
     const code = headCode(head);
     const notice: Notice = {
       id: `ntc-${seq}`,
-      platform: adapter.name,
+      platform: this.adapter.name,
       messageId: sent?.messageId ? String(sent.messageId) : null,
       sentAt: isoAt(sentAtMs),
       ...(code ? { code } : {}),
@@ -97,8 +98,8 @@ export function createNoticeService({
       text: shown,
       prompt: kept.prompt,
     };
-    store.insert(notice, sentAtMs);
-    log(
+    this.store.insert(notice, sentAtMs);
+    this.log(
       "info",
       "notice",
       notice.id,
@@ -109,13 +110,15 @@ export function createNoticeService({
     return { ...notice, channel: sent?.channel ? String(sent.channel) : null };
   }
 
-  function get(id: string): Notice | null {
-    return store.get(id);
+  get(id: string): Notice | null {
+    return this.store.get(id);
   }
 
-  function match(replyIds: unknown): Notice | null {
-    return store.match(replyIds);
+  match(replyIds: unknown): Notice | null {
+    return this.store.match(replyIds);
   }
+}
 
-  return { emit, get, match };
+export function createNoticeService(deps: NoticeServiceDeps): NoticeService {
+  return new NoticeService(deps);
 }
