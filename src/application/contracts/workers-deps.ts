@@ -1,4 +1,3 @@
-import type { ApplicationServices } from "../contracts/services.ts";
 import type {
   ConversationStore,
   JobStore,
@@ -21,6 +20,7 @@ import type {
 } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { WorkerRuntimePort } from "../contracts/worker-runtime.ts";
 
 export interface WorkersDeps {
   adapter: PlatformAdapter;
@@ -52,7 +52,7 @@ export interface WorkersDeps {
     segment: DeliverySegment,
     run: TurnRunRecord,
   ) => Promise<void>;
-  services: ApplicationServices;
+  workerRuntime: WorkerRuntimePort;
   sessionDelivery: SessionDeliveryMap;
   sessionJobHandlers: SessionJobHandlers;
   spawn: SpawnFn;
