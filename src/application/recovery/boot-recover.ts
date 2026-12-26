@@ -10,7 +10,7 @@ import type {
   StopOps,
   TurnOps,
 } from "../contracts/runtime.ts";
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -32,7 +32,7 @@ export interface BootRecoveryDeps {
   log: Log;
   loops: LoopStore;
   meta: MetaStore;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   probeAlive: (pid: unknown) => boolean;
   readBootIdImpl: () => string | null;

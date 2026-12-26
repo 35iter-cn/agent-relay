@@ -105,6 +105,70 @@ test("layer boundaries: no cross-layer imports beyond the dependency rule", () =
   );
 });
 
+test("persistence boundaries: no repository proxies or raw SQL in application", () => {
+  const hits: string[] = [];
+  for (const file of walk(srcRoot)) {
+    const rel = relative(repoRoot, file);
+    const text = readFileSync(file, "utf8");
+    if (/\bnew\s+Proxy\b|\bProxy</.test(text)) hits.push(`${rel}: uses Proxy`);
+    if (rel.startsWith("src/application/") || rel.startsWith("src/domain/")) {
+      if (/\bSqliteDb\b|\.query\(|\.prepare\(|\.transaction\(/.test(text))
+        hits.push(`${rel}: reaches SQLite directly`);
+      if (text.includes("storage.ts")) hits.push(`${rel}: imports storage types`);
+      if (/\bApplicationServices\b/.test(text)) hits.push(`${rel}: references ApplicationServices`);
+    }
+    if (rel.startsWith("src/application/contracts/")) {
+      const abs = dirname(file);
+      for (const { spec } of specifiers(text)) {
+        if (!spec.startsWith(".")) continue;
+        const target = resolve(abs, spec);
+        const inContracts = target.startsWith(join(srcRoot, "application", "contracts"));
+        const inDomain = target.startsWith(join(srcRoot, "domain"));
+        if (!inContracts && !inDomain)
+          hits.push(`${rel}: contract imports outside contracts/domain (${spec})`);
+      }
+    }
+  }
+  assert.deepEqual(hits, [], `persistence boundary violations:\n${hits.join("\n")}`);
+});
+
+test("application modules form an acyclic dependency graph", () => {
+  const appRoot = join(srcRoot, "application");
+  const files = walk(appRoot).map((file) => resolve(file));
+  const graph = new Map<string, string[]>();
+  for (const file of files) {
+    const deps: string[] = [];
+    for (const { spec } of specifiers(readFileSync(file, "utf8"))) {
+      if (!spec.startsWith(".")) continue;
+      const target = resolve(dirname(file), spec);
+      if (target.startsWith(appRoot) && existsSync(target) && statSync(target).isFile())
+        deps.push(target);
+    }
+    graph.set(file, deps);
+  }
+  const cycles: string[] = [];
+  const state = new Map<string, number>();
+  const stack: string[] = [];
+  const visit = (node: string) => {
+    state.set(node, 1);
+    stack.push(node);
+    for (const next of graph.get(node) ?? []) {
+      if (state.get(next) === 1) {
+        const start = stack.indexOf(next);
+        cycles.push(
+          [...stack.slice(start), next].map((item) => relative(srcRoot, item)).join(" -> "),
+        );
+      } else if (!state.has(next)) {
+        visit(next);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  };
+  for (const file of files) if (!state.has(file)) visit(file);
+  assert.deepEqual(cycles, [], `application import cycles:\n${cycles.join("\n")}`);
+});
+
 test("legacy layer directories are gone", () => {
   for (const name of ["kernel", "ports", "cli", "bootstrap"]) {
     assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);

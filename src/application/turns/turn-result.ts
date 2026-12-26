@@ -1,7 +1,7 @@
 import { isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
-import type { TurnWorkerDeps } from "./turn-run.ts";
+import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { identifierLine } from "../shared/job-labels.ts";

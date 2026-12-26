@@ -1,21 +1,11 @@
-import type { NoticeService } from "../services/notice.ts";
-import type { LoopRepositoryPort, MediaPort } from "../contracts/persistence.ts";
+import type { NoticePort } from "../contracts/notice.ts";
+import type { DeliveryDeps } from "../contracts/delivery.ts";
 import type {
-  ConversationStore,
   DeliverySegment,
-  JobCallback,
   JobRecord,
-  JobStore,
-  JobVoidCallback,
-  KeyBusy,
-  LatestJobLookup,
-  NoticeRepositoryPort,
   RoundState,
-  StringMap,
   TurnRunRecord,
 } from "../contracts/runtime.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
 import { deliveryError, hashOf, isRetryable, planParts } from "../../domain/jobs/delivery.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
@@ -28,25 +18,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;
 
-export interface DeliveryDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: JobCallback;
-  clearProgress: JobVoidCallback;
-  convs: ConversationStore;
-  deliveryBackoff: number[];
-  isoNow: () => string;
-  jobs: JobStore;
-  keyIsBusy: KeyBusy;
-  lastDeliveredText: StringMap;
-  latestJobFor: LatestJobLookup;
-  log: Log;
-  noticeRepo: NoticeRepositoryPort;
-  notices: NoticeService;
-  now: () => number;
-  loops: LoopRepositoryPort;
-  mediaPort: MediaPort;
-}
+export type { DeliveryDeps } from "../contracts/delivery.ts";
 
 export function createDelivery(deps: DeliveryDeps) {
   const {
@@ -391,7 +363,7 @@ export function createDelivery(deps: DeliveryDeps) {
       return;
     }
     const loop = roundState.loop;
-    let notice: Awaited<ReturnType<NoticeService["emit"]>> | null = null;
+    let notice: Awaited<ReturnType<NoticePort["emit"]>> | null = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
         notice = await notices.emit({
@@ -574,7 +546,7 @@ export function createDelivery(deps: DeliveryDeps) {
       appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
       return job.status;
     }
-    let notice: Awaited<ReturnType<NoticeService["emit"]>> | null = null;
+    let notice: Awaited<ReturnType<NoticePort["emit"]>> | null = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
         notice = await notices.emit({

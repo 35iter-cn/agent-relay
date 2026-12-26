@@ -1,4 +1,4 @@
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { Log } from "../contracts/config.ts";
@@ -17,7 +17,7 @@ export interface StallWatchDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   timings: Record<string, number>;
 }

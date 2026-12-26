@@ -2,7 +2,7 @@ import { ctxOf } from "../../domain/jobs/model.ts";
 import { replyText } from "../../domain/replies.ts";
 import type { JobRecord } from "../contracts/runtime.ts";
 import { errorCode, errorMessage } from "../../domain/shared/errors.ts";
-import type { DeliveryDeps } from "./delivery-deliver.ts";
+import type { DeliveryDeps } from "../contracts/delivery.ts";
 
 export function createDeliveryControls(
   deps: DeliveryDeps,

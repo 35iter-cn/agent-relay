@@ -8,7 +8,8 @@ import { roundStartedAt } from "../shared/job-labels.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
-import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
+import { createTurnWorker } from "./turn-run.ts";
+import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 
 export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
   addresses: AddressRepository;

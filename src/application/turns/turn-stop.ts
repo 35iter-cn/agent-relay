@@ -1,6 +1,6 @@
 import type { ReplyTarget } from "../contracts/messaging.ts";
-import type { PromptLibrary } from "../services/prompt-library.ts";
-import type { NoticeService } from "../services/notice.ts";
+import type { PromptLibrary } from "../contracts/prompts.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
@@ -51,7 +51,7 @@ export interface StopDeps {
   mapHas: MapOps["mapHas"];
   notRunningText: () => string;
   notes: NoticeMap;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   probeAlive: (pid: unknown) => boolean;
   prompts: PromptLibrary;

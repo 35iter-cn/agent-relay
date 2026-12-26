@@ -1,4 +1,4 @@
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type {
   LoopHistoryPort,
   LoopRepositoryPort,
@@ -48,7 +48,7 @@ export interface LoopRunnerDeps {
   loopThrottleMs?: number;
   loops: LoopStore;
   meta: MetaStore;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   running: RunningSet;
   history: LoopHistoryPort;

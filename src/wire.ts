@@ -77,7 +77,7 @@ import type {
   RuntimeDeps,
   SpawnFn,
 } from "./application/contracts/runtime.ts";
-import type { PromptLibrary } from "./application/services/prompt-library.ts";
+import type { PromptLibrary } from "./application/contracts/prompts.ts";
 import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
 

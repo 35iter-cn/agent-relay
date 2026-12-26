@@ -5,7 +5,7 @@ import type {
   RestartRepoOps,
   JobRecord,
 } from "../contracts/runtime.ts";
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type {
   CommandFilePort,
   ConversationRepositoryPort,
@@ -57,7 +57,7 @@ export interface CommandHandlerDeps {
   log: Log;
   loopBusy: (id: string) => boolean;
   loops: LoopStore;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   openRoundJob: (loop: LoopRecord) => JobRecord | null;
   purgeLoopEverywhere: (id: string) => void;

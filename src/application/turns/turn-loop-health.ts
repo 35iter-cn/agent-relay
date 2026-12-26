@@ -1,4 +1,4 @@
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Log } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
@@ -16,7 +16,7 @@ export interface LoopHealthDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   terminate: (key: string, code: string, job: JobRecord) => Promise<unknown>;
   timings: Record<string, number>;

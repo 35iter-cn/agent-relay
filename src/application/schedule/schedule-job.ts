@@ -1,4 +1,4 @@
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type {
   ConversationRepositoryPort,
   LoopRepositoryPort,
@@ -44,7 +44,7 @@ export interface SchedulerDeps {
   keyIsBusy: KeyBusy;
   log: Log;
   noticeRepo: NoticeRepositoryPort;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   seen: SeenStore;
   conversations: ConversationRepositoryPort;

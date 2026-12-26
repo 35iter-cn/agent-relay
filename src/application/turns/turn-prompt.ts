@@ -1,4 +1,4 @@
-import type { TurnWorkerDeps } from "./turn-run.ts";
+import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";

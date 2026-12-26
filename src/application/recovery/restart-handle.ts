@@ -1,5 +1,5 @@
 import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
-import type { NoticeService } from "../services/notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type { Log } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -14,7 +14,7 @@ export interface RestartDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  notices: NoticeService;
+  notices: NoticePort;
   now: () => number;
   restartOpts: Record<string, number>;
   restartRepo: RestartRepoOps;
@@ -23,7 +23,7 @@ export interface RestartDeps {
 export class RestartService {
   private readonly jobs: JobStore;
   private readonly restartRepo: RestartRepoOps;
-  private readonly notices: NoticeService;
+  private readonly notices: NoticePort;
   private readonly log: Log;
   private readonly appendLog: (record: Record<string, unknown>) => void;
   private readonly now: () => number;
