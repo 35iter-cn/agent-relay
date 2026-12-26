@@ -201,7 +201,6 @@ export interface ApplicationServices {
   selfChain: () => string | undefined;
   setAgentSession(db: unknown, conversationId: unknown, sessionId: unknown): boolean;
   setConversationSoul(db: unknown, conversationId: unknown, soulId: unknown): boolean;
-  shouldAnnounceBoot(previousId: string | null, currentId: string | null): boolean;
   soulByName(db: unknown, name: unknown): SoulRow | null;
   soulForConversation(db: unknown, conversationId: unknown): SoulRow | null;
   threadTsForConversation(db: unknown, threadId: unknown): string | null;

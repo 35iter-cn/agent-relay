@@ -11,7 +11,6 @@ import type {
   TurnOps,
 } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -39,35 +38,16 @@ export interface BootRecoveryDeps {
   readStartTicks: (pid: unknown) => string | null;
   restart: RestartOps;
   schedule: ScheduleOps;
-  services: ApplicationServices;
+  shouldAnnounceBoot: (previousId: string | null, currentId: string | null) => boolean;
   stop: StopOps;
   turn: TurnOps;
 }
 
-export function createBootRecovery(deps: BootRecoveryDeps) {
-  const {
-    services,
-    schedule,
-    turn,
-    stop,
-    delivery,
-    restart,
-    jobs,
-    loops,
-    meta,
-    notices,
-    adapter,
-    log,
-    appendLog,
-    now,
-    instanceId,
-    readStartTicks,
-    probeAlive,
-    kill,
-    readBootIdImpl,
-  } = deps;
+export class BootRecovery {
+  constructor(private readonly deps: BootRecoveryDeps) {}
 
-  function pauseLegacySchedules() {
+  pauseLegacySchedules(): number {
+    const { loops, notices, log, now } = this.deps;
     const legacy: LoopRecord[] = loops
       .list()
       .filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
@@ -83,7 +63,22 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
     return legacy.length;
   }
 
-  async function recover() {
+  async recover(): Promise<number> {
+    const {
+      schedule,
+      turn,
+      stop,
+      delivery,
+      jobs,
+      loops,
+      adapter,
+      log,
+      appendLog,
+      instanceId,
+      readStartTicks,
+      probeAlive,
+      kill,
+    } = this.deps;
     schedule.migrateScheduledPrompts();
     let touched = 0;
     for (const loop of loops.list()) {
@@ -185,12 +180,14 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
         log("error", "boot-resume", job.id, errorMessage(error));
       }
     }
-    pauseLegacySchedules();
+    this.pauseLegacySchedules();
     turn.drainInbox();
     return touched;
   }
 
-  async function onReady() {
+  async onReady(): Promise<boolean> {
+    const { restart, adapter, readBootIdImpl, meta, notices, now, log, shouldAnnounceBoot } =
+      this.deps;
     await restart.closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();
@@ -198,7 +195,7 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
       log("warn", "boot-notice", "no-boot-id");
       return false;
     }
-    if (!services.shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
+    if (!shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
     const at = now();
     try {
       const notice = await notices.emit({
@@ -214,6 +211,4 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
       return false;
     }
   }
-
-  return { recover, onReady, pauseLegacySchedules };
 }

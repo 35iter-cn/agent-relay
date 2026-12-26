@@ -37,7 +37,7 @@ import {
 } from "./application/shared/limits.ts";
 import { isoAt } from "./domain/shared/time.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
-import { readBootId } from "./infra/process/boot.ts";
+import { readBootId, shouldAnnounceBoot } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
@@ -59,7 +59,7 @@ import { createStop } from "./application/use-cases/turn-stop.ts";
 import { createTurn } from "./application/use-cases/inbound-accept.ts";
 import { createWatch } from "./application/use-cases/turn-watch.ts";
 import { createWorkers } from "./application/use-cases/workers.ts";
-import { createBootRecovery } from "./application/use-cases/boot-recover.ts";
+import { BootRecovery } from "./application/use-cases/boot-recover.ts";
 import { createStatePrune } from "./application/use-cases/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
@@ -529,8 +529,7 @@ export function createCore({
     restartRepo,
   });
 
-  const bootRecovery = createBootRecovery({
-    services,
+  const bootRecovery = new BootRecovery({
     schedule,
     turn,
     stop,
@@ -550,6 +549,7 @@ export function createCore({
     probeAlive,
     kill,
     readBootIdImpl,
+    shouldAnnounceBoot,
   });
   const statePrune = createStatePrune({
     services,
@@ -563,13 +563,11 @@ export function createCore({
     log,
     threadRetentionMs,
   });
-  const { recover, onReady } = bootRecovery;
-
   return {
     repos,
     handle: turn.handle,
-    recover,
-    onReady,
+    recover: () => bootRecovery.recover(),
+    onReady: () => bootRecovery.onReady(),
     cancel: stop.cancel,
     cancelJob: stop.cancelJob,
     restartJob: stop.restartJob,
