@@ -2,7 +2,7 @@ import type { ConversationStore } from "../contracts/runtime.ts";
 import type { StatePrunePort } from "../contracts/state-prune.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
-import { THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
+import { THREAD_RETENTION_MS } from "../shared/limits.ts";
 
 import { errorMessage } from "../../domain/shared/errors.ts";
 

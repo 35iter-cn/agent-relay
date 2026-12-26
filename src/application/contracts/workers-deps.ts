@@ -17,10 +17,10 @@ import type {
   ProbeResult,
   RuntimeDeps,
   SpawnFn,
-} from "../contracts/runtime.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
-import type { WorkerRuntimePort } from "../contracts/worker-runtime.ts";
+} from "./runtime.ts";
+import type { PlatformAdapter } from "./messaging.ts";
+import type { Log, RelayConfig } from "./config.ts";
+import type { WorkerRuntimePort } from "./worker-runtime.ts";
 
 export interface WorkersDeps {
   adapter: PlatformAdapter;

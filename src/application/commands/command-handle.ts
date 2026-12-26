@@ -5,7 +5,7 @@ import type {
   RestartRepoOps,
   JobRecord,
 } from "../contracts/runtime.ts";
-import type { NoticeService } from "./notice-emit.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type {
   CommandFilePort,
   ConversationRepositoryPort,
@@ -27,9 +27,14 @@ import {
 } from "../../domain/loops/model.ts";
 import type { LoopState } from "../../domain/loops/types.ts";
 import type { LoopRecord } from "../contracts/runtime.ts";
-import { createLoop } from "./loop-create.ts";
+import { createLoop } from "../schedule/loop-create.ts";
 import { isoAt } from "../../domain/shared/time.ts";
-import type { Command, CommandResult, CommandExactOp, CommandPrefix } from "../models/command.ts";
+import type {
+  Command,
+  CommandResult,
+  CommandExactOp,
+  CommandPrefix,
+} from "../contracts/command.ts";
 import type { CommandFile } from "../contracts/services.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 

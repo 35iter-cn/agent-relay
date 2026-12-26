@@ -1,4 +1,4 @@
-import { matchNotice } from "../../application/use-cases/notice-emit.ts";
+import { matchNotice } from "../../application/services/notice.ts";
 import type { BootNoticeRecord, RestartRecord } from "../../application/contracts/runtime.ts";
 import type { SqliteDb } from "../../storage.ts";
 import type { Notice } from "../../domain/notices/types.ts";

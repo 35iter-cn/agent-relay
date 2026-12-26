@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MESSAGES, messageText, replyText } from "../src/domain/replies.ts";
@@ -9,6 +9,12 @@ import { configureTimeZone, localIso } from "../src/domain/shared/time.ts";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const HEAD = /^[EN]\d{4}:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} /;
+
+const walkTs = (dir: string): string[] =>
+  readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    return statSync(full).isDirectory() ? walkTs(full) : name.endsWith(".ts") ? [full] : [];
+  });
 
 configureTimeZone("Asia/Shanghai");
 const AT = Date.parse("2026-12-04T01:12:33Z");
@@ -75,9 +81,7 @@ test("TC-REPLY3 a body is one short sentence without variables, paths, commands 
 test("TC-REPLY4 every code in the table is used by a caller", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/application/use-cases"))
-      .filter((name) => name.endsWith(".ts"))
-      .map((name) => read(`src/application/use-cases/${name}`)),
+    ...walkTs(join(ROOT, "src/application")).map((file) => readFileSync(file, "utf8")),
     read("src/adapters/slack/platform.ts"),
     read("src/adapters/slack/platform-hops.ts"),
     read("src/adapters/cli/commands/notices.ts"),
@@ -90,11 +94,9 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
 test("TC-REPLY5 no code leaks the old marker or a second time", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/application/use-cases"))
-      .filter((name) => name.endsWith(".ts"))
-      .map((name) => read(`src/application/use-cases/${name}`)),
+    ...walkTs(join(ROOT, "src/application")).map((file) => readFileSync(file, "utf8")),
     read("src/adapters/cli/commands/notices.ts"),
-    read("src/application/use-cases/notice-emit.ts"),
+    read("src/application/services/notice.ts"),
     read("src/domain/notices/title.ts"),
   ].join("\n");
   assert.equal(sources.includes("[no output]"), false);

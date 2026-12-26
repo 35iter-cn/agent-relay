@@ -1,5 +1,5 @@
-import type { PromptLibrary } from "../prompts/assemble.ts";
-import type { NoticeService } from "../use-cases/notice-emit.ts";
+import type { PromptLibrary } from "../services/prompt-library.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type {
   AttachmentPort,
   ConversationRepositoryPort,
@@ -33,9 +33,9 @@ import type {
   RoundLoop,
   ProbeResult,
   RuntimeDeps,
-} from "../contracts/runtime.ts";
-import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+} from "./runtime.ts";
+import type { PlatformAdapter } from "./messaging.ts";
+import type { Log, RelayConfig } from "./config.ts";
 
 export interface TurnWorkerDeps {
   acquireWorker: (

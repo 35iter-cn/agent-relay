@@ -1,6 +1,6 @@
 import type { ReplyTarget } from "../contracts/messaging.ts";
-import type { PromptLibrary } from "../prompts/assemble.ts";
-import type { NoticeService } from "./notice-emit.ts";
+import type { PromptLibrary } from "../services/prompt-library.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {

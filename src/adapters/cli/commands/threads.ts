@@ -12,7 +12,7 @@ import {
   readThreadStore,
   threadStoreFile,
   writeThreadStore,
-} from "../../../adapters/persistence/thread-store.ts";
+} from "../../persistence/thread-store.ts";
 import { fetchConversationMembers, fetchThreadReplies } from "../../slack/thread-reader.ts";
 import { createIdentityResolver } from "../../slack/identity.ts";
 import { errorMessage } from "../../../domain/shared/errors.ts";

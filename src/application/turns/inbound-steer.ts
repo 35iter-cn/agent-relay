@@ -1,4 +1,4 @@
-import type { PromptLibrary } from "../prompts/assemble.ts";
+import type { PromptLibrary } from "../services/prompt-library.ts";
 import type { AddressRepository, AttachmentPort } from "../contracts/persistence.ts";
 import type {
   AcceptJobFn,

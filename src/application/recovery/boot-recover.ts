@@ -10,7 +10,7 @@ import type {
   StopOps,
   TurnOps,
 } from "../contracts/runtime.ts";
-import type { NoticeService } from "./notice-emit.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";

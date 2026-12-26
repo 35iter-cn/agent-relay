@@ -29,6 +29,7 @@ import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
+import { createUnitOfWork } from "./adapters/persistence/unit-of-work.ts";
 import { createAddressRepository } from "./adapters/persistence/addresses.ts";
 import {
   createConversationPort,
@@ -43,30 +44,30 @@ import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
 import { pruneHistory } from "./adapters/persistence/loop-history.ts";
 import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { pruneStateDb } from "./infra/sqlite/prune.ts";
-import { WorkerRuntime } from "./application/use-cases/worker-runtime.ts";
-import { NoticeService } from "./application/use-cases/notice-emit.ts";
+import { WorkerRuntime } from "./application/workers/worker-runtime.ts";
+import { NoticeService } from "./application/services/notice.ts";
 import { loopBotId } from "./domain/loops/model.ts";
-import { createPrompts } from "./application/prompts/assemble.ts";
+import { createPrompts } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/shared/session-registry.ts";
 import { createRunHandles } from "./application/shared/runtime.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
-import { createCommands } from "./application/use-cases/command-handle.ts";
-import { createDelivery } from "./application/use-cases/delivery-deliver.ts";
-import { RestartService } from "./application/use-cases/restart-handle.ts";
-import { createScheduler } from "./application/use-cases/schedule-job.ts";
-import { createLoopRunner } from "./application/use-cases/loop-run.ts";
-import { createStop } from "./application/use-cases/turn-stop.ts";
-import { createTurn } from "./application/use-cases/inbound-accept.ts";
-import { TurnWatch } from "./application/use-cases/turn-watch.ts";
-import { TurnActivity } from "./application/use-cases/turn-activity.ts";
-import { TurnProgress } from "./application/use-cases/turn-progress.ts";
-import { TurnState } from "./application/use-cases/turn-state.ts";
-import { StallWatch } from "./application/use-cases/turn-stall-watch.ts";
-import { LoopHealth } from "./application/use-cases/turn-loop-health.ts";
-import { createWorkers } from "./application/use-cases/workers.ts";
-import { BootRecovery } from "./application/use-cases/boot-recover.ts";
-import { StatePrune } from "./application/use-cases/state-prune.ts";
+import { createCommands } from "./application/commands/command-handle.ts";
+import { createDelivery } from "./application/delivery/delivery-deliver.ts";
+import { RestartService } from "./application/recovery/restart-handle.ts";
+import { createScheduler } from "./application/schedule/schedule-job.ts";
+import { createLoopRunner } from "./application/schedule/loop-run.ts";
+import { createStop } from "./application/turns/turn-stop.ts";
+import { createTurn } from "./application/turns/inbound-accept.ts";
+import { TurnWatch } from "./application/turns/turn-watch.ts";
+import { TurnActivity } from "./application/turns/turn-activity.ts";
+import { TurnProgress } from "./application/turns/turn-progress.ts";
+import { TurnState } from "./application/turns/turn-state.ts";
+import { StallWatch } from "./application/turns/turn-stall-watch.ts";
+import { LoopHealth } from "./application/turns/turn-loop-health.ts";
+import { createWorkers } from "./application/workers/workers.ts";
+import { BootRecovery } from "./application/recovery/boot-recover.ts";
+import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
 import type {
@@ -76,7 +77,7 @@ import type {
   RuntimeDeps,
   SpawnFn,
 } from "./application/contracts/runtime.ts";
-import type { PromptLibrary } from "./application/prompts/assemble.ts";
+import type { PromptLibrary } from "./application/services/prompt-library.ts";
 import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
 
@@ -225,6 +226,7 @@ export function createCore({
     return match?.[1] ?? "pi";
   }
 
+  const unitOfWork = createUnitOfWork(db);
   const addressesPort = createAddressRepository(db);
   const conversationsPort = createConversationPort(db);
   const soulsPort = createSoulPort(db);
@@ -434,6 +436,7 @@ export function createCore({
 
   const turn = createTurn({
     addresses: addressesPort,
+    unitOfWork,
     attachments: attachmentsPort,
     conversations: conversationsPort,
     souls: soulsPort,

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { appendDailyJsonl } from "../src/infra/logging/log.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { ensurePrivateDir } from "../src/infra/fs/fs.ts";
-import { createPrompts } from "../src/application/prompts/assemble.ts";
+import { createPrompts } from "../src/application/services/prompt-library.ts";
 import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 
 const ROOT = join(import.meta.dirname, "..");

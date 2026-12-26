@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
-import { selfCommand } from "../../adapters/shared/self.ts";
+import { selfCommand } from "../shared/self.ts";
 import { runCommand } from "./exec.ts";
 import type {
   RunCommand,

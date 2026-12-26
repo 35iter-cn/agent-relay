@@ -8,7 +8,7 @@ import {
   matchNotice,
   MAX_PROMPT_BYTES,
   truncatePrompt,
-} from "../src/application/use-cases/notice-emit.ts";
+} from "../src/application/services/notice.ts";
 import { channelForThread, resolveNoticeTarget } from "../src/adapters/slack/notice-target.ts";
 import { withHead } from "../src/domain/notices/title.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";

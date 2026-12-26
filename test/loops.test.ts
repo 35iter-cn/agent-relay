@@ -15,7 +15,7 @@ import {
   validateSlug,
 } from "../src/domain/loops/model.ts";
 import { canonicalPromptPath, loopDir } from "../src/adapters/persistence/prompt-files.ts";
-import { createLoop } from "../src/application/use-cases/loop-create.ts";
+import { createLoop } from "../src/application/schedule/loop-create.ts";
 import {
   MAX_PROMPT_FILE_BYTES,
   resolveLoopPrompt,

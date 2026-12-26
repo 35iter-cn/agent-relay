@@ -14,8 +14,8 @@ import {
   canonicalPromptPath,
   validateLoopPrompt,
   validatePromptFile,
-} from "../../../adapters/persistence/prompt-files.ts";
-import { findRound, listRounds } from "../../../adapters/persistence/loop-history.ts";
+} from "../../persistence/prompt-files.ts";
+import { findRound, listRounds } from "../../persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
