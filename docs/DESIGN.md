@@ -37,8 +37,10 @@ collaborators across that gap.
 | `src/domain/notices/` · `souls/` · `threads/` | Notice titles; soul validation; thread domain bits |
 | `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
 | `src/domain/shared/` | Chunking, time, mime, errors, hashing |
-| `src/application/contracts/` | Ports: messaging (`PlatformAdapter`), config, repos, workers, storage |
-| `src/application/services/` · `turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | Aggregate services, turn lifecycle, delivery, loops, schedule, restart, workers, commands, boot recovery |
+| `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
+| `src/application/services/` | Notice service and prompt library |
+| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | Turn lifecycle, delivery, loops, schedule, restart, workers, commands, boot recovery |
+| `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
 | `src/adapters/slack/` | Sole platform: Socket Mode, routing, hops, API, uploads, threads |
@@ -117,6 +119,18 @@ implementations depend on SQLite and query helpers; no use case imports
 - **Repositories own persistence.** A repository port is implemented in
   `src/adapters/persistence/` and is constructed with `db` there. Its methods
   speak domain records and row addresses, not SQL statements or table rows.
+- **Explicit saves; no auto-saving proxies.** Application code calls
+  `jobs.save(job)`, `convs.save(entry)`, `loops.save(loop)`, or
+  `restartRepo.save(request)` after mutating an aggregate. A repository returns
+  plain records, not proxies that write on every property assignment.
+- **Transactions belong to a `UnitOfWork`.** Multi-write synchronous operations
+  take `UnitOfWork` (`src/application/contracts/unit-of-work.ts`) and wrap only
+  SQLite work in `unitOfWork.run(...)`. Slack, worker, and file I/O stay outside
+  the transaction.
+- **Ports stay neutral.** `src/application/contracts/` imports only contracts and
+  `domain/`; concrete services, adapters, and infra live behind interfaces
+  declared there. Application modules form an acyclic graph; shared contracts
+  live in `application/contracts/` rather than sibling-to-sibling imports.
 - **Use classes for stateful collaborators.** Turn orchestration, worker
   runtime, watches, schedulers, delivery, and adapters use classes or factories
   with constructor injection so methods read `this.deps.<port>`. Pure domain

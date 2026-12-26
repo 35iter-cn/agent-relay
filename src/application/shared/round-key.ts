@@ -1,4 +1,4 @@
-import type { ParsedRoundKey } from "../contracts/services.ts";
+import type { ParsedRoundKey } from "../contracts/types.ts";
 
 export function parseRoundKey(key: unknown): ParsedRoundKey | null {
   const match = /^(.+)-r(\d+)$/.exec(String(key ?? ""));

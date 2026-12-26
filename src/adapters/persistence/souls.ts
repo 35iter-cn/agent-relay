@@ -10,7 +10,7 @@
  */
 
 import type { SqliteDb } from "../../storage.ts";
-import type { SoulRow } from "../../application/contracts/services.ts";
+import type { SoulRow } from "../../application/contracts/types.ts";
 
 function toSoul(row: Record<string, unknown>): SoulRow {
   return {

@@ -4,11 +4,7 @@
  */
 
 import type { PendingSteer } from "../../application/contracts/runtime.ts";
-import type {
-  ConversationRow,
-  RowAddress,
-  RoundRow,
-} from "../../application/contracts/services.ts";
+import type { ConversationRow, RowAddress, RoundRow } from "../../application/contracts/types.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../storage.ts";
 import { parseRoundKey } from "../../application/shared/round-key.ts";
 export { parseRoundKey };

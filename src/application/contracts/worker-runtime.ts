@@ -1,5 +1,5 @@
 import type { JobInboundRecord, JobRecord, TurnInbound } from "./runtime.ts";
-import type { RowAddress } from "./services.ts";
+import type { RowAddress } from "./types.ts";
 
 export interface WorkerSessionRepository {
   addressFor(job: JobRecord | null | undefined, key: string): RowAddress;

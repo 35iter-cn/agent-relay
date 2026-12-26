@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseDurationMs } from "../../domain/shared/duration.ts";
 import { ioOf, type CliIo } from "./io.ts";
 import type { RelayConfig } from "../../application/contracts/config.ts";
-import type { CommandFile } from "../../application/contracts/services.ts";
+import type { CommandFile } from "../../application/contracts/types.ts";
 import type { CliFlags, CommandPayload, DispatchResult } from "./types.ts";
 
 const COMMAND_WAIT_MS = 20_000;
