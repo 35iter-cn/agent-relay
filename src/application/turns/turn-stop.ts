@@ -63,53 +63,16 @@ export interface StopDeps {
   workers: WorkerRegistry;
 }
 
-export function createStop(deps: StopDeps) {
-  const {
-    clearProgress,
-    clearSyntheticBuffer,
-    clearTurnWaiting,
-    drainInbox,
-    dropQueued,
-    dropReceipts,
-    isScheduled,
-    latestJobFor,
-    loopOfRound,
-    notRunningText,
-    replyToJob,
-    sendContext,
-  } = deps;
-  const {
-    addresses,
-    mapGet,
-    mapHas,
-    children,
-    notes,
-    kill,
-    probeAlive,
-    appendLog,
-    log,
-    isoNow,
-    now,
-    notices,
-    prompts,
-    stallGraceMs,
-    botIdOfJob,
-    running,
-    workers,
-    adapter,
-    jobs,
-    convs,
-  } = deps;
+export class TurnStop {
+  constructor(private readonly deps: StopDeps) {}
 
-  function terminationCode(job: Pick<JobRecord, "kind"> | null | undefined): string {
-    return kindOf(job) === "loop" ? "E5002" : "E5001";
-  }
+  terminationCode = (job: Pick<JobRecord, "kind"> | null | undefined): string =>
+    kindOf(job) === "loop" ? "E5002" : "E5001";
 
-  function jobById(id: string | null | undefined): JobRecord | null {
-    return id ? jobs.get(id) : null;
-  }
+  jobById = (id: string | null | undefined): JobRecord | null =>
+    id ? this.deps.jobs.get(id) : null;
 
-  async function finishStalled({
+  finishStalled = async ({
     key,
     action,
     text = "",
@@ -117,7 +80,20 @@ export function createStop(deps: StopDeps) {
     key: string;
     action: string;
     text?: string;
-  }): Promise<boolean> {
+  }): Promise<boolean> => {
+    const {
+      convs,
+      jobs,
+      mapHas,
+      children,
+      dropQueued,
+      appendLog,
+      latestJobFor,
+      replyToJob,
+      notRunningText,
+      now,
+      isoNow,
+    } = this.deps;
     const activeId = convs.get(key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     const runningNow = Boolean(active) && mapHas(children, key);
@@ -145,7 +121,7 @@ export function createStop(deps: StopDeps) {
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";
-      outcome = (await terminate(key, terminationCode(job), job)) as string;
+      outcome = (await this.terminate(key, this.terminationCode(job), job)) as string;
       job.updatedAt = isoNow();
       jobs.save(job);
       appendLog({ event: "action", action, key, job: job.id, outcome });
@@ -155,11 +131,12 @@ export function createStop(deps: StopDeps) {
     }
     const base = latestJobFor(key) ?? job;
     if (!base) return false;
-    spawnSuccessor(base, key, text);
+    this.spawnSuccessor(base, key, text);
     return true;
-  }
+  };
 
-  function spawnSuccessor(base: JobRecord, key: string, text: string): JobRecord {
+  spawnSuccessor = (base: JobRecord, key: string, text: string): JobRecord => {
+    const { prompts, now, jobs, isoNow, loopOfRound, addresses, appendLog, drainInbox } = this.deps;
     const prompt = [String(text ?? "").trim(), prompts.restartPrompt()]
       .filter(Boolean)
       .join("\n\n");
@@ -186,12 +163,13 @@ export function createStop(deps: StopDeps) {
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
     drainInbox();
     return next;
-  }
+  };
 
-  async function cancelJob({ job: jobId }: { job?: string | null } = {}) {
-    const job = jobById(jobId);
+  cancelJob = async ({ job: jobId }: { job?: string | null } = {}) => {
+    const job = this.jobById(jobId);
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
+    const { isoNow, jobs, clearProgress, replyToJob, now } = this.deps;
     if (job.status === "queued") {
       job.status = "cancelled";
       job.error = "cancelled";
@@ -202,34 +180,32 @@ export function createStop(deps: StopDeps) {
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
-    const ok = await finishStalled({ key: job.key, action: "cancel" });
+    const ok = await this.finishStalled({ key: job.key, action: "cancel" });
     return ok
       ? { job: job.id, outcome: "cancelled" }
       : { rejected: "nothing-to-cancel", job: job.id };
-  }
+  };
 
-  async function restartJob({
-    job: jobId,
-    text = "",
-  }: { job?: string | null; text?: string } = {}) {
-    const job = jobById(jobId);
+  restartJob = async ({ job: jobId, text = "" }: { job?: string | null; text?: string } = {}) => {
+    const job = this.jobById(jobId);
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
     if (isFinished(job)) {
       if (!job.loopParkedAt) return { rejected: "not-running", job: job.id };
-      const next = spawnSuccessor(job, job.key, text);
+      const next = this.spawnSuccessor(job, job.key, text);
       return { job: job.id, outcome: "restarted", next: next.id };
     }
-    const ok = await finishStalled({ key: job.key, action: "restart", text });
+    const ok = await this.finishStalled({ key: job.key, action: "restart", text });
     return ok ? { job: job.id, outcome: "restarted" } : { rejected: "not-running", job: job.id };
-  }
+  };
 
-  function terminate(
+  terminate = (
     key: string,
     code: string,
     job: JobRecord | null,
-    { graceMs = stallGraceMs }: { graceMs?: number } = {},
-  ): Promise<string> {
+    { graceMs = this.deps.stallGraceMs }: { graceMs?: number } = {},
+  ): Promise<string> => {
+    const { mapGet, children, notes, kill, log, appendLog, mapHas } = this.deps;
     const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
     if (job?.id) notes.set(job.id, code);
@@ -249,8 +225,6 @@ export function createStop(deps: StopDeps) {
         child.kill?.(signal);
       } catch {}
     };
-    // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
-    // kill the shared process only when no sibling turn is running.
     if (child.poolId) {
       return (async () => {
         try {
@@ -291,19 +265,21 @@ export function createStop(deps: StopDeps) {
       timer.unref?.();
       killChild("SIGTERM");
     });
-  }
+  };
 
-  function cancel(key: string): boolean {
+  cancel = (key: string): boolean => {
+    const { mapHas, children, convs, jobs, latestJobFor, log } = this.deps;
     if (!mapHas(children, key)) return false;
     const activeId = convs.get(key)?.activeJob;
     const job = activeId ? jobs.get(activeId) : latestJobFor(key);
-    terminate(key, terminationCode(job), job).catch((error) =>
+    this.terminate(key, this.terminationCode(job), job).catch((error) =>
       log("warn", "cancel-stop", errorMessage(error)),
     );
     return true;
-  }
+  };
 
-  async function reapWorker(pid: unknown): Promise<string> {
+  reapWorker = async (pid: unknown): Promise<string> => {
+    const { probeAlive, kill, stallGraceMs } = this.deps;
     const target = Number(pid);
     if (!target || !probeAlive(target)) return "absent";
     try {
@@ -319,18 +295,38 @@ export function createStop(deps: StopDeps) {
       kill(-target, "SIGKILL");
     } catch {}
     return "hard";
-  }
+  };
 
-  async function interrupt(
+  interrupt = async (
     job: JobRecord,
     { notice = true }: { notice?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<void> => {
+    const {
+      isScheduled,
+      now,
+      notices,
+      adapter,
+      sendContext,
+      log,
+      clearProgress,
+      clearTurnWaiting,
+      clearSyntheticBuffer,
+      running,
+      mapGet,
+      workers,
+      convs,
+      dropReceipts,
+      isoNow,
+      jobs,
+      appendLog,
+      botIdOfJob,
+    } = this.deps;
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
     if (notice && !job.noticeSent && !job.ephemeral) {
       const at = now();
-      const code = terminationCode(job);
+      const code = this.terminationCode(job);
       try {
         if (kindOf(job) === "loop") {
           await notices.emit({
@@ -374,18 +370,9 @@ export function createStop(deps: StopDeps) {
     job.updatedAt = isoNow();
     jobs.save(job);
     appendLog({ event: "interrupted", job: job.id, key: job.key });
-  }
-
-  return {
-    terminationCode,
-    jobById,
-    finishStalled,
-    spawnSuccessor,
-    cancelJob,
-    restartJob,
-    terminate,
-    cancel,
-    reapWorker,
-    interrupt,
   };
+}
+
+export function createStop(deps: StopDeps): TurnStop {
+  return new TurnStop(deps);
 }
