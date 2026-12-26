@@ -1,7 +1,7 @@
 import { PiWorker } from "./pi.ts";
 import { createGrokPooledWorker } from "./grok.ts";
 import { OmpWorker } from "./omp.ts";
-import { ClaudeWorker } from "./claude.ts";
+import { createClaudePooledWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode.ts";
 import type { WorkerFactory, WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
 
@@ -23,7 +23,7 @@ export function createWorkerFactory({ kind = "pi" }: { kind?: string } = {}): Wo
   }
   if (kind === "claude") {
     return (opts: WorkerFactoryOptions) =>
-      new ClaudeWorker({ ...opts, bin: opts.bin ?? "claude-agent-acp" });
+      createClaudePooledWorker({ ...opts, bin: opts.bin ?? "claude-agent-acp" });
   }
   throw new Error(`worker kind not registered: ${kind}`);
 }

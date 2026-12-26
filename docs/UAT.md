@@ -75,6 +75,7 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 | U-C4 Conversation reload | F | Trigger a conversation reload, or with `reloadIdleMs` shortened wait past the idle threshold, then send the next message in that thread. | Next turn starts a fresh session (`session-reset` recorded, `reason` matches reset/idle) and still answers correctly. |
 | U-C5 Session continuation | S | Send two consecutive messages in one bot thread. | Second turn reuses the session (`dispatch full:false`), not a cold start. |
 | U-C6 Idle worker recycling | F | With `workerIdleMs` shortened, open one session, let it sit past the threshold with no active job, then send a new message. | The idle worker is closed and its process exits; the next message starts a fresh worker and answers; no orphan process remains. |
+| U-C7 Interject during a running turn | S | Send a long prompt to a pooled harness (for example grok), then send a follow-up in the same thread while it runs; let the cancelled turn and the new turn settle. | The old turn ends cancelled/interrupted; the follow-up gets a normal answer (not E3001); no reply is lost or doubled; the late RPC response of the cancelled prompt does not settle the new turn. |
 
 ## D. Loop and round notices
 
@@ -137,8 +138,8 @@ Run the smoke (S) rows plus the groups below for the touched area.
 | Changed area | Required cases |
 | --- | --- |
 | Slack routing, threads, mentions, membership (`src/adapters/slack/route.ts`, `threads.ts`, `mentions.ts`, `membership.ts`) | B1–B5, F1 |
-| Inbound, steering, turn lifecycle (`src/application/use-cases/inbound-*`, `turn-*`) | C1–C5, B4, F1 |
-| Worker adapters and pools (`src/adapters/workers/*`, `worker-*` use cases) | A1–A3, C1–C2, C5, H2 |
+| Inbound, steering, turn lifecycle (`src/application/use-cases/inbound-*`, `turn-*`) | C1–C7, B4, F1 |
+| Worker adapters and pools (`src/adapters/workers/*`, `worker-*` use cases) | A1–A3, C1–C2, C5–C7, H2 |
 | Loop (`src/application/use-cases/loop-*`, loop delivery path) | D1–D4, F3 |
 | Schedule (`src/application/use-cases/schedule-*`) | E1–E2 |
 | Notices (`notice-emit.ts`, notice target/notify, `turn-watch.ts`, `boot-recover.ts`, `restart-handle.ts`) | F1–F4, D2 |
