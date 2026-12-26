@@ -138,7 +138,6 @@ export interface ApplicationServices {
     includeText?: boolean;
   }): ExpandedAttachments;
   extractMedia(answer: unknown, options?: { maxBytes?: number }): MediaPayload;
-  headOfArgs(args: unknown): string;
   jobPromptPath(userPromptsDir: unknown, name: unknown): string;
   lastTurnEndedAt(
     db: unknown,

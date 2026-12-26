@@ -10,7 +10,6 @@ import * as attachmentSvc from "./infra/fs/attachments.ts";
 import * as retentionSvc from "./infra/fs/retention.ts";
 import * as pruneSvc from "./infra/sqlite/prune.ts";
 import * as noticeTargetSvc from "./adapters/slack/notice-target.ts";
-import * as bootSvc from "./infra/process/boot.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -35,13 +34,8 @@ import {
 } from "./application/shared/limits.ts";
 import { isoAt } from "./domain/shared/time.ts";
 import { ensurePrivateDir, fileMtimeMs } from "./infra/fs/fs.ts";
-import {
-  TOOL_GRACE_MS,
-  declaredTimeoutMs,
-  headOfArgs,
-  readSessionSignal,
-} from "./adapters/workers/signals.ts";
-import { readBootId, shouldAnnounceBoot } from "./infra/process/boot.ts";
+import { readSessionSignal } from "./adapters/workers/signals.ts";
+import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
@@ -65,6 +59,12 @@ import { createLoopRunner } from "./application/use-cases/loop-run.ts";
 import { createStop } from "./application/use-cases/turn-stop.ts";
 import { createTurn } from "./application/use-cases/inbound-accept.ts";
 import { TurnWatch } from "./application/use-cases/turn-watch.ts";
+import { TurnActivity } from "./application/use-cases/turn-activity.ts";
+import { TurnProgress } from "./application/use-cases/turn-progress.ts";
+import { TurnState } from "./application/use-cases/turn-state.ts";
+import { StallWatch } from "./application/use-cases/turn-stall-watch.ts";
+import { LoopHealth } from "./application/use-cases/turn-loop-health.ts";
+import { identifierLine, roundStartedAt } from "./application/shared/job-labels.ts";
 import { createWorkers } from "./application/use-cases/workers.ts";
 import { BootRecovery } from "./application/use-cases/boot-recover.ts";
 import { StatePrune } from "./application/use-cases/state-prune.ts";
@@ -205,13 +205,6 @@ export function createCore({
   const isoNow = () => isoAt(now());
   const backlogLimit = Number(deps.backlogLimit ?? 200);
 
-  /** The bare identifier line under a notice: job id, plus the loop round when there is one. */
-  function identifierLine(job: JobLike | null | undefined): string {
-    const loop = job?.loop;
-    if (!loop?.id) return String(job?.id ?? "");
-    return `${job?.id ?? ""} · ${loop.id} round ${loop.round ?? 0}`;
-  }
-
   function appendLog(record: Record<string, unknown>): void {
     appendDailyJsonl(logDir, record, { now });
   }
@@ -247,8 +240,6 @@ export function createCore({
     ...retentionSvc,
     ...pruneSvc,
     ...noticeTargetSvc,
-    headOfArgs,
-    shouldAnnounceBoot: bootSvc.shouldAnnounceBoot,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
   };
   const registry = createSessionRegistry(db, services);
@@ -287,23 +278,34 @@ export function createCore({
     restartOpts,
   });
 
-  const watch = new TurnWatch({
-    terminate: (...args: Parameters<typeof stop.terminate>) => stop.terminate(...args),
-    convs,
-    timings,
-    now,
-    isoNow,
-    appendLog,
-    notices,
-    log,
-    botIdOfJob,
-    identifierLine,
-    stallTimers,
-    progressPromises,
-    adapter,
-    signals: { toolGraceMs: TOOL_GRACE_MS, declaredTimeoutMs, headOfArgs, readSessionSignal },
-    files: { mtimeMs: fileMtimeMs },
+  const turnActivity = new TurnActivity({
+    conversations: convs,
+    files: { readSignal: readSessionSignal, mtimeMs: fileMtimeMs },
   });
+  const turnProgress = new TurnProgress({ adapter, isoNow, log, progressPromises });
+  const turnState = new TurnState({ appendLog, isoNow, now });
+  const stallWatch = new StallWatch({
+    activity: turnActivity,
+    appendLog,
+    botIdOfJob,
+    isoNow,
+    log,
+    notices,
+    now,
+    timings,
+  });
+  const loopHealth = new LoopHealth({
+    activity: turnActivity,
+    appendLog,
+    botIdOfJob,
+    isoNow,
+    log,
+    notices,
+    now,
+    terminate: (...args: Parameters<typeof stop.terminate>) => stop.terminate(...args),
+    timings,
+  });
+  const watch = new TurnWatch({ loop: loopHealth, stall: stallWatch, stallTimers, timings, log });
 
   const workerRuntime = new WorkerRuntime({
     sessions: repos.workerSessions,
@@ -351,9 +353,9 @@ export function createCore({
 
   const stop = createStop({
     services,
-    clearProgress: watch.clearProgress.bind(watch),
+    clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: watch.clearTurnWaiting.bind(watch),
+    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     dropQueued: (...args: Parameters<typeof delivery.dropQueued>) => delivery.dropQueued(...args),
     dropReceipts: (...args: Parameters<typeof turn.dropReceipts>) => turn.dropReceipts(...args),
@@ -431,7 +433,7 @@ export function createCore({
     lastDeliveredText,
     deliveryBackoff,
     botIdOfJob,
-    clearProgress: watch.clearProgress.bind(watch),
+    clearProgress: turnProgress.clearProgress.bind(turnProgress),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
     db,
     jobs,
@@ -444,9 +446,9 @@ export function createCore({
     acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
       workersModule.acquireWorker(...args),
     armStallTimer: watch.armStallTimer.bind(watch),
-    clearProgress: watch.clearProgress.bind(watch),
+    clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: watch.clearTurnWaiting.bind(watch),
+    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
     deliver: delivery.deliver,
     deliverRound: delivery.deliverRound,
     deliverRoundMessage: delivery.deliverRoundMessage,
@@ -457,18 +459,18 @@ export function createCore({
     isAnswerSegment: delivery.isAnswerSegment,
     isScheduledLike: schedule.isScheduledLike,
     loopOfRound: schedule.loopOfRound,
-    markTurnStarted: watch.markTurnStarted.bind(watch),
-    markTurnWaiting: watch.markTurnWaiting.bind(watch),
+    markTurnStarted: turnState.markTurnStarted.bind(turnState),
+    markTurnWaiting: turnState.markTurnWaiting.bind(turnState),
     pruneSeen: schedule.pruneSeen,
     rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
-    roundStartedAt: watch.roundStartedAt.bind(watch),
+    roundStartedAt,
     roundTargetOf: schedule.roundTargetOf,
     scheduleIdleClose: workersModule.scheduleIdleClose,
     scheduledBrief: schedule.scheduledBrief,
     scheduledFields: schedule.scheduledFields,
     sendAnswerSegment: delivery.sendAnswerSegment,
     settleRoundDelivery: delivery.settleRoundDelivery,
-    startProgress: watch.startProgress.bind(watch),
+    startProgress: turnProgress.startProgress.bind(turnProgress),
     adapter,
     config,
     deps,
@@ -557,7 +559,6 @@ export function createCore({
     probeAlive,
     kill,
     readBootIdImpl,
-    shouldAnnounceBoot,
   });
   const statePrune = new StatePrune({
     now,

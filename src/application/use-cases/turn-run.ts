@@ -21,6 +21,7 @@ import type {
   TurnRunRecord,
 } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { headOfArgs } from "../shared/worker-signals.ts";
 
 function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
   return Boolean(value && typeof (value as Promise<T>).then === "function");
@@ -279,7 +280,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
               startedAt: now(),
               declaredMs: null,
               callIds: [record.toolCallId].filter(Boolean),
-              head: services.headOfArgs(record.args),
+              head: headOfArgs(record.args),
               tools: [],
             },
           };
