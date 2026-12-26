@@ -373,7 +373,6 @@ export function createStop(deps: StopDeps) {
     job.progress = null;
     job.updatedAt = isoNow();
     jobs.save(job);
-    jobs.save(job);
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   }
 

@@ -59,24 +59,20 @@ export interface AttachRoundInput {
 }
 
 export function createRepositories(db: SqliteDb) {
-  const rawOf = new WeakMap<object, object>();
-  const proxies = new WeakMap<object, object>();
-  const jobCache = new Map<number, { proxy: JobRecord; target: JobRecord }>();
-  const convCache = new Map<string, { proxy: ConversationRecord; target: ConversationRecord }>();
+  const jobCache = new Map<number, JobRecord>();
+  const convCache = new Map<string, ConversationRecord>();
 
   function hydrateConv(key: string, fresh: ConversationRecord | null): ConversationRecord | null {
     if (!fresh) return null;
     const held = convCache.get(key);
     if (held) {
-      for (const field of Object.keys(held.target))
-        delete (held.target as unknown as Record<string, unknown>)[field];
-      Object.assign(held.target, fresh);
-      return held.proxy;
+      for (const field of Object.keys(held))
+        delete (held as unknown as Record<string, unknown>)[field];
+      Object.assign(held, fresh);
+      return held;
     }
-    const target = fresh;
-    const proxy = proxyFor(target, (t) => convs.persist(t));
-    convCache.set(key, { proxy, target });
-    return proxy;
+    convCache.set(key, fresh);
+    return fresh;
   }
 
   function hydrateJob(row: DbRow): JobRecord {
@@ -84,17 +80,14 @@ export function createRepositories(db: SqliteDb) {
     const fresh = jobFromRow(db, row);
     const held = jobCache.get(id);
     if (held) {
-      const loop = held.target.loop;
-      for (const key of Object.keys(held.target))
-        delete (held.target as unknown as Record<string, unknown>)[key];
-      Object.assign(held.target, fresh);
-      if (loop) held.target.loop = loop;
-      return held.proxy;
+      const loop = held.loop;
+      for (const key of Object.keys(held)) delete (held as unknown as Record<string, unknown>)[key];
+      Object.assign(held, fresh);
+      if (loop) held.loop = loop;
+      return held;
     }
-    const target = fresh;
-    const proxy = proxyFor(target, (t) => persistJobObject(t));
-    jobCache.set(id, { proxy, target });
-    return proxy;
+    jobCache.set(id, fresh);
+    return fresh;
   }
 
   function forgetJob(id: unknown): void {
@@ -103,46 +96,7 @@ export function createRepositories(db: SqliteDb) {
   }
 
   function raw<T extends object>(value: T): T {
-    return (rawOf.get(value) ?? value) as T;
-  }
-
-  function proxyFor<T extends object>(target: T, persist: (target: T) => void): T {
-    const held = proxies.get(target);
-    if (held) return held as T;
-    let saving = false;
-    const handler: ProxyHandler<T> = {
-      get(t, prop, receiver) {
-        return Reflect.get(t, prop, receiver);
-      },
-      set(t, prop, value) {
-        const ok = Reflect.set(t, prop, value);
-        if (!saving) {
-          saving = true;
-          try {
-            persist(t);
-          } finally {
-            saving = false;
-          }
-        }
-        return ok;
-      },
-      deleteProperty(t, prop) {
-        const ok = Reflect.deleteProperty(t, prop);
-        if (!saving) {
-          saving = true;
-          try {
-            persist(t);
-          } finally {
-            saving = false;
-          }
-        }
-        return ok;
-      },
-    };
-    const proxy = new Proxy(target, handler);
-    rawOf.set(proxy, target);
-    proxies.set(target, proxy);
-    return proxy;
+    return value;
   }
 
   function metaGet(key: unknown): string | null {
@@ -245,9 +199,9 @@ export function createRepositories(db: SqliteDb) {
       persistJobObject(rawPlain);
       const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(rawPlain.id));
       if (!row) return plain;
-      const proxy = hydrateJob(row);
-      if (loop) proxy.loop = loop;
-      return proxy;
+      const saved = hydrateJob(row);
+      if (loop) saved.loop = loop;
+      return saved;
     },
     save(job: JobRecord): number {
       return persistJobObject(raw(job));
@@ -340,16 +294,13 @@ export function createRepositories(db: SqliteDb) {
   const loops = {
     get(id: unknown): LoopRecord | null {
       const row = db.query("SELECT * FROM loops WHERE id = ?").get(String(id ?? ""));
-      if (!row) return null;
-      return proxyFor(loopFromRow(row), (target) => {
-        saveLoop(db, target);
-      });
+      return row ? loopFromRow(row) : null;
     },
     list(): LoopRecord[] {
       return db
         .query("SELECT * FROM loops ORDER BY rowid")
         .all()
-        .map((row) => proxyFor(loopFromRow(row), (target) => saveLoop(db, target)));
+        .map((row) => loopFromRow(row));
     },
     add(plain: LoopRecord): LoopRecord | null {
       saveLoop(db, raw(plain));
@@ -396,7 +347,7 @@ export function createRepositories(db: SqliteDb) {
   const notices = createNoticeRepository(db, metaGet, metaSet);
   const seen = createSeenRepository(db);
   const meta = createMetaRepository(db, metaGet, metaSet);
-  const restart = createRestartRepository(db, proxyFor, raw);
+  const restart = createRestartRepository(db, raw);
 
   const repos = {
     db,
