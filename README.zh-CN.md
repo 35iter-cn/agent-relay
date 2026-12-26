@@ -203,14 +203,15 @@ agent-relay restart
 
 **agent-relay 会安装或配置我的编码 Agent 吗？** 不会。relay 只负责启动并与之通信；安装、模型提供商与登录由你自行完成。
 
-**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。平台边界隔离在 `src/platforms/`。
+**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。平台边界隔离在 `src/adapters/slack/`。
 
 **在 npm 上吗？** 目前没有——请按上文从 GitHub 安装。
 
 ## 文档
 
 - [`docs/slack-bot/`](docs/slack-bot/) — 创建与更新 Slack bot。
-- [`AGENTS.md`](AGENTS.md) — 给改仓库的 Agent：代码在哪、如何改、测、发。
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/SECURITY.md`](docs/SECURITY.md) — 产品、设计与安全原则。
+- [`AGENTS.md`](AGENTS.md) — 给改仓库的 Agent：如何改、测、发。
 
 ## 许可证
 

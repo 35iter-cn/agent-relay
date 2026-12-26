@@ -4,20 +4,32 @@
   "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "type": "module",
   "bin": {
-    "agent-relay": "./src/cli.mjs"
+    "agent-relay": "./src/main.ts"
   },
   "engines": {
     "bun": ">=1.1"
   },
   "scripts": {
-    "test": "bun test",
-    "start": "bun src/cli.mjs serve",
-    "e2e": "for f in test/e2e/*.e2e.mjs; do bun \"$f\" || exit 1; done",
-    "bench:state": "bun scripts/bench-state-save.mjs"
+    "test": "bun test --parallel",
+    "lint": "oxlint --max-warnings 0",
+    "lint:fix": "oxlint --fix --fix-suggestions",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit",
+    "start": "bun src/main.ts serve",
+    "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
   },
   "license": "MIT",
   "dependencies": {
     "commander": "15.1.0",
     "croner": "11.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "bun-types": "^1.5.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-config-presets": "0.1.44",
+    "typescript": "^7.1.2"
   }
 }

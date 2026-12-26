@@ -46,7 +46,7 @@ agent-relay does not create Slack workspaces or channels for you; prepare them f
 | `team:read` / `users:read` | workspace / user labels for thread identity |
 | Socket Mode (`connections:write` is granted with the app token) | inbound events without a public HTTP URL |
 
-Event subscriptions in the template match what `src/platforms/slack.mjs` listens for. Keep `socket_mode_enabled: true`.
+Event subscriptions in the template match what `src/adapters/slack/` listens for. Keep `socket_mode_enabled: true`.
 
 ## Direct messages
 

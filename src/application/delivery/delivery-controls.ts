@@ -1,0 +1,97 @@
+import { ctxOf } from "../../domain/jobs/model.ts";
+import { replyText } from "../../domain/replies.ts";
+import type { JobRecord } from "../contracts/runtime.ts";
+import { errorCode, errorMessage } from "../../domain/shared/errors.ts";
+import type { DeliveryDeps } from "../contracts/delivery.ts";
+
+export class DeliveryControls {
+  constructor(
+    private readonly deps: DeliveryDeps,
+    private readonly hooks: { deliver: (job: JobRecord) => Promise<string | undefined> },
+  ) {}
+
+  redeliver = async ({
+    job: jobId = null,
+    key = "",
+  }: { job?: string | null; key?: string | null } = {}) => {
+    const { jobs, latestJobFor, isoNow } = this.deps;
+    key = String(key ?? "");
+    const target = (jobId ? jobs.get(jobId) : null) ?? latestJobFor(String(key || jobId || ""));
+    if (!target || !target.answer)
+      return {
+        rejected: "nothing-to-redeliver",
+        job: target?.id ?? null,
+        key: String(key || jobId || ""),
+      };
+    target.status = "answered";
+    target.error = null;
+    target.deliveryAttempts = 0;
+    target.updatedAt = isoNow();
+    const status = await this.hooks.deliver(target);
+    if (status === "failed")
+      return { rejected: "delivery-failed", job: target.id, key: target.key };
+    return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
+  };
+
+  dropQueued = (key: string | null | undefined): string[] => {
+    const { jobs, isoNow } = this.deps;
+    const dropped: string[] = [];
+    for (const job of jobs.list()) {
+      if (!job || job.key !== key || job.status !== "queued") continue;
+      job.status = "cancelled";
+      job.error = "stopped";
+      job.updatedAt = isoNow();
+      jobs.save(job);
+      dropped.push(job.id);
+    }
+    return dropped;
+  };
+
+  notRunningText = () => replyText("E1002", this.deps.now());
+
+  describeDeliveryFailure = (error: unknown): string => {
+    const message = error == null ? "reply-failed" : errorMessage(error);
+    const code = errorCode(error);
+    return code && !message.includes(String(code)) ? `${code}: ${message}` : message;
+  };
+
+  mediaFor = (job: { answer?: string | null }) => {
+    const media = this.deps.mediaPort.extractMedia(job.answer ?? "");
+    return media.files.length || media.invalid.length ? media : null;
+  };
+
+  conversationTarget = (
+    key: string | null | undefined,
+  ): { messageId: string; channel: string | null } | null => {
+    const { convs, noticeRepo } = this.deps;
+    if (!key) return null;
+    const entry = convs.get(key);
+    if (entry?.messageId)
+      return { messageId: String(entry.messageId), channel: entry.channel ?? null };
+    const noticePrefix = "notice-";
+    if (String(key).startsWith(noticePrefix)) {
+      const messageId = noticeRepo.get(String(key).slice(noticePrefix.length))?.messageId;
+      if (messageId) return { messageId: String(messageId), channel: entry?.channel ?? null };
+    }
+    return null;
+  };
+
+  deliveryTarget = (job: JobRecord): string | null => {
+    const bound = job.inbound?.boundKey;
+    if (!bound) return job.inbound?.replyTo ?? null;
+    const recorded = this.conversationTarget(bound);
+    if (recorded) return recorded.messageId;
+    return this.deps.adapter.resolveThread(bound);
+  };
+
+  sendContext = (job: JobRecord) => {
+    const { convs } = this.deps;
+    const ctx = ctxOf(job);
+    const bound = job.inbound?.boundKey ? this.conversationTarget(job.inbound.boundKey) : null;
+    return {
+      ...ctx,
+      channel: ctx.channel ?? bound?.channel ?? convs.get(job.key)?.channel ?? null,
+      replyTo: ctx.replyTo ?? this.deliveryTarget(job),
+    };
+  };
+}

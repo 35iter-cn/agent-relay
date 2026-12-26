@@ -1,0 +1,64 @@
+// Runtime limits: how the relay behaves, not how a deployment differs.
+//
+// These were `relay.*` keys in config.json. They are no longer tuning knobs:
+// changing one is a code change with a test, not a config edit. Deployment
+// identity (tokens, bots, groups) stays in config.json.
+
+/** A worker with no active job is closed after this long. */
+export const WORKER_IDLE_MS = 3 * 3_600_000;
+/**
+ * A conversation idle this long is reloaded instead of resumed: the next turn drops the
+ * harness session and starts cold. Resuming a stale context costs more than rebuilding it
+ * from the thread, and the reload note tells the new session to do exactly that.
+ */
+export const CONVERSATION_RELOAD_IDLE_MS = 30 * 60_000;
+/** No ACP terminal: flush the buffered closing message after this much silence. */
+export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
+export const SYNTHETIC_TOOL_MAX_MS = 90 * 60_000;
+/**
+ * Narration posted as its own message. Text an assistant writes before a tool call
+ * (stopReason toolUse) is dropped by default; in a conversation-category turn, narration
+ * at least this long posts the moment it ends. A loop round never posts narration.
+ * Short narration stays inside the session. Changing this is a code change, not a knob.
+ */
+export const NARRATION_MIN_CHARS = 120;
+/** Default harness binary; a bot may name its own under bots[].agent. */
+export const DEFAULT_WORKER_BIN = "pi";
+
+/** Parallel workers. Messages always queue; the backlog breaker is separate. */
+export const MAX_WORKERS = 10;
+
+/** Stall watchdog: silence, open tool, and how often the watchdog looks. */
+export const STALL_SILENCE_MS = 10 * 60_000;
+export const STALL_TOOL_MS = 10 * 60_000;
+export const STALL_CHECK_MS = 60_000;
+
+/** Bot→bot handoffs in one thread before a person has to speak again. */
+export const MAX_RELAY_HOPS = 60;
+
+/** A loop round's running notice, reminder interval, count and park ceiling. */
+export const LOOP_NOTICE_MS = 45 * 60_000;
+export const LOOP_RENOTICE_MS = 2 * 3_600_000;
+export const LOOP_NOTICE_MAX = 3;
+export const LOOP_PARK_MS = 6 * 3_600_000;
+export const LOOP_THROTTLE_MS = 3_600_000;
+
+/** Restart: no deadline by default; the quiet window after the last finished round. */
+export const RESTART_WAIT_MS = 0;
+export const RESTART_SETTLE_MS = 15_000;
+/**
+ * The one cross-platform restart contract: a daemon that was asked to restart exits
+ * with this code once it has flushed. systemd's Restart=always, launchd's KeepAlive
+ * and the Windows task's wrapper loop all pull it back up; the wrapper ends on every
+ * other code, which is why `down` without a supervisor exits 0.
+ */
+export const RESTART_EXIT_CODE = 75;
+/** The stopping daemon waits this long before exiting, so the request's receipt lands. */
+export const RESTART_EXIT_DELAY_MS = 500;
+
+export const POOL_FIRST_FRAME_MS = 30 * 60_000;
+
+export const THREAD_RETENTION_MS = 30 * 86_400_000;
+
+/** Test-only timing override, read by `serve.ts` on UAT daemons; never a product knob. */
+export const UAT_LIMITS_ENV = "AGENT_RELAY_UAT_LIMITS";

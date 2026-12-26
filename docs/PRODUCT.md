@@ -1,0 +1,80 @@
+# Product
+
+What agent-relay is for, what it deliberately is not, and the behaviours the
+product must keep. How to run it belongs in [`README.md`](../README.md); how the
+code is layered belongs in [`DESIGN.md`](DESIGN.md).
+
+## Positioning
+
+agent-relay is a **single-user, self-hosted local daemon**. It bridges coding
+agents already installed on the machine — pi, Claude Code (via
+`claude-agent-acp`), OpenCode, Grok, omp — to Slack through Socket Mode. It is
+not a hosted service, not an agent framework, and not a model provider: the
+operator keeps the harnesses, logins, and model setup they already use; the
+relay only starts them and posts their answers back.
+
+One daemon per machine. Several bots in one Slack workspace can share channels
+and threads. State lives under `~/.config/agent-relay/` (override with
+`AGENT_RELAY_CONFIG_DIR`).
+
+## Core flows
+
+- **Conversation.** A human messages a bot in a channel or DM; the relay starts
+  or resumes that bot's session for the thread and posts the answer back in the
+  thread (chunked when long, with optional local-path media).
+- **Multi-bot handoff.** `@`-mentions and bare replies route work between bots in
+  the same thread; each `(thread, bot)` pair keeps its own session.
+- **Schedule.** A one-shot wake runs an agent later and posts under the right
+  thread or channel.
+- **Loop.** A cron loop opens a fresh round on a clock, runs a prompt from
+  `<configDir>/prompts/loops/<id>/`, and posts (or stays quiet) under the loop
+  group.
+- **Notices.** Stall, long-running, restart, and hop-cap events post as replyable
+  status messages through the notice entry.
+
+## Non-goals
+
+- **Not an agent.** The relay does not plan, tool-call, or hold model config. It
+  does not install harnesses, choose providers, or authenticate them.
+- **No permission sandbox.** Tool approval is the harness's job (and the
+  operator's settings). The relay does not gate commands or wrap the agent in a
+  filesystem jail.
+- **No `allowedUser` / channel whitelist.** Config accepts only `bots` and
+  `groups` at the top level; unknown keys are refused. Any human in a channel
+  where the bot is present can message it — by design. See
+  [`SECURITY.md`](SECURITY.md).
+- **Slack only for now.** The platform surface is `PlatformAdapter`; the only
+  implementation is `src/adapters/slack/`.
+- **No `update` / `rollback` commands.** Version is the install commit sha;
+  upgrade is reinstall + `restart`.
+
+## Product invariants
+
+- **Per-(thread, bot) sessions.** The session key is `slack-<ts>-<botId>`. After
+  `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of idle, the next conversation turn
+  drops the harness session and starts cold.
+- **Thread replies and chunked delivery.** Answers post in-thread; long text is
+  chunked at the adapter's `chunkLimit` (Slack: 8 000). Conversation-category
+  turns post answer segments and substantial narration as they end; loop rounds
+  drop narration and post settle messages under the round title.
+- **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
+  source of truth. Unfinished work is recovered on boot. `restart` asks the
+  daemon to exit `RESTART_EXIT_CODE` (75) once quiet; the startup trigger brings
+  the new code up.
+- **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
+  emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
+- **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
+  lives there. Runtime behaviour numbers live in code —
+  `src/application/shared/limits.ts` — and change with a test, not a knob. The
+  one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
+  (comma-separated `key=ms`) to shorten named limits so time-based cases can
+  run; only `serve.ts` reads it, unknown keys or bad values refuse to start,
+  active overrides are logged, it is stripped from worker environments, and an
+  unset variable changes nothing.
+- **Process-identity environment only.** Allowed env vars are `HOME` /
+  `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_WORKDIR`,
+  `AGENT_RELAY_PLATFORM`, the per-turn `AGENT_RELAY_SELF_CHAIN`,
+  `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`, plus exactly one of
+  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`, and the
+  test-only `AGENT_RELAY_UAT_LIMITS` described above. A new product knob is a
+  `config.json` key, never an environment variable.
