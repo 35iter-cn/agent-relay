@@ -187,6 +187,16 @@ test("runtime orchestrators are classes and not factory wrappers", () => {
   }
 });
 
+test("application services expose classes rather than create* factory functions", () => {
+  const hits: string[] = [];
+  for (const file of walk(join(srcRoot, "application"))) {
+    const text = readFileSync(file, "utf8");
+    if (/(?:^|\n)\s*(?:export\s+)?function\s+create[A-Z]/.test(text))
+      hits.push(relative(repoRoot, file));
+  }
+  assert.deepEqual(hits, [], `factory functions left in application:\n${hits.join("\n")}`);
+});
+
 test("application modules form an acyclic dependency graph", () => {
   const appRoot = join(srcRoot, "application");
   const files = walk(appRoot).map((file) => resolve(file));
