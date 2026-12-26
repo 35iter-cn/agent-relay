@@ -27,7 +27,7 @@ function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
   return Boolean(value && typeof (value as Promise<T>).then === "function");
 }
 
-export function createTurnWorker(input: TurnWorkerDeps) {
+function createTurnWorkerImpl(input: TurnWorkerDeps) {
   const {
     acquireWorker,
     armStallTimer,
@@ -648,4 +648,52 @@ export function createTurnWorker(input: TurnWorkerDeps) {
     deferJob,
     drainUnconsumedSteers,
   };
+}
+
+export class TurnRunner {
+  private readonly impl: ReturnType<typeof createTurnWorkerImpl>;
+  constructor(deps: TurnWorkerDeps) {
+    this.impl = createTurnWorkerImpl(deps);
+  }
+  takeNote = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["takeNote"]>) =>
+    this.impl.takeNote(...args);
+  runtimeInbound = (
+    ...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["runtimeInbound"]>
+  ) => this.impl.runtimeInbound(...args);
+  idleReloadDue = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["idleReloadDue"]>) =>
+    this.impl.idleReloadDue(...args);
+  prepareTurn = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["prepareTurn"]>) =>
+    this.impl.prepareTurn(...args);
+  resetConversationSession = (
+    ...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["resetConversationSession"]>
+  ) => this.impl.resetConversationSession(...args);
+  takeReload = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["takeReload"]>) =>
+    this.impl.takeReload(...args);
+  buildPrompt = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["buildPrompt"]>) =>
+    this.impl.buildPrompt(...args);
+  execute = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["execute"]>) =>
+    this.impl.execute(...args);
+  runTurn = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["runTurn"]>) =>
+    this.impl.runTurn(...args);
+  spawnWorker = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["spawnWorker"]>) =>
+    this.impl.spawnWorker(...args);
+  noteInteractionRequest = (
+    ...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["noteInteractionRequest"]>
+  ) => this.impl.noteInteractionRequest(...args);
+  applyWorkerResult = (
+    ...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["applyWorkerResult"]>
+  ) => this.impl.applyWorkerResult(...args);
+  runRpcJob = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["runRpcJob"]>) =>
+    this.impl.runRpcJob(...args);
+  isBusyError = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["isBusyError"]>) =>
+    this.impl.isBusyError(...args);
+  isEmptyTurn = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["isEmptyTurn"]>) =>
+    this.impl.isEmptyTurn(...args);
+  mayRetryEmpty = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["mayRetryEmpty"]>) =>
+    this.impl.mayRetryEmpty(...args);
+  deferJob = (...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["deferJob"]>) =>
+    this.impl.deferJob(...args);
+  drainUnconsumedSteers = (
+    ...args: Parameters<ReturnType<typeof createTurnWorkerImpl>["drainUnconsumedSteers"]>
+  ) => this.impl.drainUnconsumedSteers(...args);
 }

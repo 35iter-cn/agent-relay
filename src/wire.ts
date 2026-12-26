@@ -56,11 +56,10 @@ import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/shared/session-registry.ts";
 import { createRunHandles } from "./application/shared/runtime.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
-import { createCommands } from "./application/commands/command-handle.ts";
-import { createDelivery } from "./application/delivery/delivery-deliver.ts";
+import { CommandService } from "./application/commands/command-handle.ts";
+import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
-import { createScheduler } from "./application/schedule/schedule-job.ts";
-import { createLoopRunner } from "./application/schedule/loop-run.ts";
+import { LoopScheduler } from "./application/schedule/loop-run.ts";
 import { TurnStop } from "./application/turns/turn-stop.ts";
 import { TurnRuntime } from "./application/turns/inbound-accept.ts";
 import { TurnWatch } from "./application/turns/turn-watch.ts";
@@ -69,7 +68,7 @@ import { TurnProgress } from "./application/turns/turn-progress.ts";
 import { TurnState } from "./application/turns/turn-state.ts";
 import { StallWatch } from "./application/turns/turn-stall-watch.ts";
 import { LoopHealth } from "./application/turns/turn-loop-health.ts";
-import { createWorkers } from "./application/workers/workers.ts";
+import { WorkersRuntime } from "./application/workers/workers.ts";
 import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
@@ -312,7 +311,7 @@ export function createCore({
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
 
-  const workersModule: ReturnType<typeof createWorkers> = createWorkers({
+  const workersModule: WorkersRuntime = new WorkersRuntime({
     workerRuntime,
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     isAnswerSegment: (...args: Parameters<typeof delivery.isAnswerSegment>) =>
@@ -422,9 +421,9 @@ export function createCore({
     meta,
     noticeRepo,
   };
-  const schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
+  const schedule = new LoopScheduler(scheduleDeps);
 
-  const delivery = createDelivery({
+  const delivery = new DeliveryRuntime({
     loops,
     mediaPort,
     adapter,
@@ -517,7 +516,7 @@ export function createCore({
     convs,
     seen,
   });
-  const commands: ReturnType<typeof createCommands> = createCommands({
+  const commands: CommandService = new CommandService({
     commandFiles: commandFilePort,
     conversations: conversationsPort,
     noticeTargets: noticeTargetPort,

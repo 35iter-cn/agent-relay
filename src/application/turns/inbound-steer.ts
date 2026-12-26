@@ -42,7 +42,7 @@ export interface TurnSteerDeps {
   workers: WorkerRegistry;
 }
 
-export function createTurnSteer(input: TurnSteerDeps) {
+function createTurnSteerImpl(input: TurnSteerDeps) {
   const {
     addresses,
     attachments,
@@ -326,4 +326,37 @@ export function createTurnSteer(input: TurnSteerDeps) {
     replaceRunningTurn,
     deliveredAsSteer,
   };
+}
+
+export class TurnSteer {
+  private readonly impl: ReturnType<typeof createTurnSteerImpl>;
+  constructor(deps: TurnSteerDeps) {
+    this.impl = createTurnSteerImpl(deps);
+  }
+  probe = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["probe"]>) =>
+    this.impl.probe(...args);
+  releaseWaiter = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["releaseWaiter"]>) =>
+    this.impl.releaseWaiter(...args);
+  allowsJoin = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["allowsJoin"]>) =>
+    this.impl.allowsJoin(...args);
+  keyIsBusy = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["keyIsBusy"]>) =>
+    this.impl.keyIsBusy(...args);
+  handleNoticeReply = (
+    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["handleNoticeReply"]>
+  ) => this.impl.handleNoticeReply(...args);
+  steerTarget = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["steerTarget"]>) =>
+    this.impl.steerTarget(...args);
+  addReceipt = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["addReceipt"]>) =>
+    this.impl.addReceipt(...args);
+  dropReceipts = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["dropReceipts"]>) =>
+    this.impl.dropReceipts(...args);
+  steerIntoRunning = (
+    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["steerIntoRunning"]>
+  ) => this.impl.steerIntoRunning(...args);
+  replaceRunningTurn = (
+    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["replaceRunningTurn"]>
+  ) => this.impl.replaceRunningTurn(...args);
+  deliveredAsSteer = (
+    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["deliveredAsSteer"]>
+  ) => this.impl.deliveredAsSteer(...args);
 }

@@ -20,7 +20,7 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 
 export type { DeliveryDeps } from "../contracts/delivery.ts";
 
-export function createDelivery(deps: DeliveryDeps) {
+function createDeliveryImpl(deps: DeliveryDeps) {
   const {
     loops,
     mediaPort,
@@ -686,4 +686,76 @@ export function createDelivery(deps: DeliveryDeps) {
     deliverRound,
     startDueDeliveries,
   };
+}
+
+export class DeliveryRuntime {
+  private readonly impl: ReturnType<typeof createDeliveryImpl>;
+  constructor(deps: DeliveryDeps) {
+    this.impl = createDeliveryImpl(deps);
+  }
+  replyToJob = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["replyToJob"]>) =>
+    this.impl.replyToJob(...args);
+  redeliver = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["redeliver"]>) =>
+    this.impl.redeliver(...args);
+  dropQueued = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["dropQueued"]>) =>
+    this.impl.dropQueued(...args);
+  notRunningText = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["notRunningText"]>) =>
+    this.impl.notRunningText(...args);
+  describeDeliveryFailure = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["describeDeliveryFailure"]>
+  ) => this.impl.describeDeliveryFailure(...args);
+  mediaFor = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["mediaFor"]>) =>
+    this.impl.mediaFor(...args);
+  conversationTarget = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["conversationTarget"]>
+  ) => this.impl.conversationTarget(...args);
+  deliveryTarget = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryTarget"]>) =>
+    this.impl.deliveryTarget(...args);
+  sendContext = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["sendContext"]>) =>
+    this.impl.sendContext(...args);
+  deliverParts = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverParts"]>) =>
+    this.impl.deliverParts(...args);
+  deliver = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliver"]>) =>
+    this.impl.deliver(...args);
+  uncertainPartOf = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["uncertainPartOf"]>
+  ) => this.impl.uncertainPartOf(...args);
+  missingParts = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["missingParts"]>) =>
+    this.impl.missingParts(...args);
+  retryPolicy = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["retryPolicy"]>) =>
+    this.impl.retryPolicy(...args);
+  deliveryRetryWindowLeft = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryRetryWindowLeft"]>
+  ) => this.impl.deliveryRetryWindowLeft(...args);
+  postUndelivered = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["postUndelivered"]>
+  ) => this.impl.postUndelivered(...args);
+  deliveryScope = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryScope"]>) =>
+    this.impl.deliveryScope(...args);
+  announceUndelivered = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["announceUndelivered"]>
+  ) => this.impl.announceUndelivered(...args);
+  replyNow = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["replyNow"]>) =>
+    this.impl.replyNow(...args);
+  sendAnswerSegment = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["sendAnswerSegment"]>
+  ) => this.impl.sendAnswerSegment(...args);
+  deliverRoundMessage = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverRoundMessage"]>
+  ) => this.impl.deliverRoundMessage(...args);
+  isAnswerSegment = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["isAnswerSegment"]>
+  ) => this.impl.isAnswerSegment(...args);
+  isQuietBody = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["isQuietBody"]>) =>
+    this.impl.isQuietBody(...args);
+  isQuietAnswer = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["isQuietAnswer"]>) =>
+    this.impl.isQuietAnswer(...args);
+  settleRoundDelivery = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["settleRoundDelivery"]>
+  ) => this.impl.settleRoundDelivery(...args);
+  deliverRound = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverRound"]>) =>
+    this.impl.deliverRound(...args);
+  startDueDeliveries = (
+    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["startDueDeliveries"]>
+  ) => this.impl.startDueDeliveries(...args);
 }

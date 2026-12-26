@@ -1,6 +1,7 @@
 import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
+import { ScheduleRuntime, type SchedulerDeps } from "./schedule-job.ts";
 import { parseRoundKey } from "../shared/round-key.ts";
 import type {
   AcceptJobFn,
@@ -53,7 +54,7 @@ export interface LoopRunnerDeps {
   prompts: PromptRepositoryPort;
 }
 
-export function createLoopRunner(deps: LoopRunnerDeps) {
+function createLoopRunnerImpl(deps: LoopRunnerDeps) {
   const { acceptJob, drainInbox } = deps;
   const {
     history,
@@ -332,4 +333,81 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     startDueLoops,
     finishRound,
   };
+}
+
+export class LoopRunner {
+  private readonly impl: ReturnType<typeof createLoopRunnerImpl>;
+  constructor(deps: LoopRunnerDeps) {
+    this.impl = createLoopRunnerImpl(deps);
+  }
+  loopLastLine = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopLastLine"]>) =>
+    this.impl.loopLastLine(...args);
+  loopOfRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopOfRound"]>) =>
+    this.impl.loopOfRound(...args);
+  roundTargetOf = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["roundTargetOf"]>) =>
+    this.impl.roundTargetOf(...args);
+  openRoundJob = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["openRoundJob"]>) =>
+    this.impl.openRoundJob(...args);
+  roundJobIdsOf = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["roundJobIdsOf"]>) =>
+    this.impl.roundJobIdsOf(...args);
+  loopBusy = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopBusy"]>) =>
+    this.impl.loopBusy(...args);
+  purgeLoopEverywhere = (
+    ...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["purgeLoopEverywhere"]>
+  ) => this.impl.purgeLoopEverywhere(...args);
+  runLoopRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["runLoopRound"]>) =>
+    this.impl.runLoopRound(...args);
+  throttleNotice = (
+    ...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["throttleNotice"]>
+  ) => this.impl.throttleNotice(...args);
+  startDueLoops = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["startDueLoops"]>) =>
+    this.impl.startDueLoops(...args);
+  finishRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["finishRound"]>) =>
+    this.impl.finishRound(...args);
+}
+
+export type LoopSchedulerDeps = SchedulerDeps & LoopRunnerDeps;
+
+export class LoopScheduler extends LoopRunner {
+  private readonly schedule: ScheduleRuntime;
+
+  constructor(deps: LoopSchedulerDeps) {
+    super(deps);
+    this.schedule = new ScheduleRuntime(deps);
+  }
+
+  migrateScheduledPrompts = (...args: Parameters<ScheduleRuntime["migrateScheduledPrompts"]>) =>
+    this.schedule.migrateScheduledPrompts(...args);
+  pruneSeen = (...args: Parameters<ScheduleRuntime["pruneSeen"]>) =>
+    this.schedule.pruneSeen(...args);
+  isScheduled = (...args: Parameters<ScheduleRuntime["isScheduled"]>) =>
+    this.schedule.isScheduled(...args);
+  scheduledBrief = (...args: Parameters<ScheduleRuntime["scheduledBrief"]>) =>
+    this.schedule.scheduledBrief(...args);
+  scheduledFields = (...args: Parameters<ScheduleRuntime["scheduledFields"]>) =>
+    this.schedule.scheduledFields(...args);
+  isScheduledLike = (...args: Parameters<ScheduleRuntime["isScheduledLike"]>) =>
+    this.schedule.isScheduledLike(...args);
+  promptPathFor = (...args: Parameters<ScheduleRuntime["promptPathFor"]>) =>
+    this.schedule.promptPathFor(...args);
+  writePromptFile = (...args: Parameters<ScheduleRuntime["writePromptFile"]>) =>
+    this.schedule.writePromptFile(...args);
+  recentlyScheduled = (...args: Parameters<ScheduleRuntime["recentlyScheduled"]>) =>
+    this.schedule.recentlyScheduled(...args);
+  callerChain = (...args: Parameters<ScheduleRuntime["callerChain"]>) =>
+    this.schedule.callerChain(...args);
+  scheduledTarget = (...args: Parameters<ScheduleRuntime["scheduledTarget"]>) =>
+    this.schedule.scheduledTarget(...args);
+  failScheduledRound = (...args: Parameters<ScheduleRuntime["failScheduledRound"]>) =>
+    this.schedule.failScheduledRound(...args);
+  fireDueJob = (...args: Parameters<ScheduleRuntime["fireDueJob"]>) =>
+    this.schedule.fireDueJob(...args);
+  scheduleJob = (...args: Parameters<ScheduleRuntime["scheduleJob"]>) =>
+    this.schedule.scheduleJob(...args);
+  findJobByName = (...args: Parameters<ScheduleRuntime["findJobByName"]>) =>
+    this.schedule.findJobByName(...args);
+  cancelScheduled = (...args: Parameters<ScheduleRuntime["cancelScheduled"]>) =>
+    this.schedule.cancelScheduled(...args);
+  startDueJobs = (...args: Parameters<ScheduleRuntime["startDueJobs"]>) =>
+    this.schedule.startDueJobs(...args);
 }

@@ -74,7 +74,7 @@ export interface CommandHandlerDeps {
   souls: SoulRepositoryPort;
 }
 
-export function createCommands(deps: CommandHandlerDeps) {
+function createCommandsImpl(deps: CommandHandlerDeps) {
   const {
     adapter,
     cancelJob,
@@ -504,4 +504,24 @@ export function createCommands(deps: CommandHandlerDeps) {
     applyConversationCommand,
     applyLoopCommand,
   };
+}
+
+export class CommandService {
+  private readonly impl: ReturnType<typeof createCommandsImpl>;
+  constructor(deps: CommandHandlerDeps) {
+    this.impl = createCommandsImpl(deps);
+  }
+  drainCommands = (...args: Parameters<ReturnType<typeof createCommandsImpl>["drainCommands"]>) =>
+    this.impl.drainCommands(...args);
+  soulCaller = (...args: Parameters<ReturnType<typeof createCommandsImpl>["soulCaller"]>) =>
+    this.impl.soulCaller(...args);
+  applySoulCommand = (
+    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applySoulCommand"]>
+  ) => this.impl.applySoulCommand(...args);
+  applyConversationCommand = (
+    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applyConversationCommand"]>
+  ) => this.impl.applyConversationCommand(...args);
+  applyLoopCommand = (
+    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applyLoopCommand"]>
+  ) => this.impl.applyLoopCommand(...args);
 }

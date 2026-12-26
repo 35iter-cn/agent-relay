@@ -7,8 +7,8 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { roundStartedAt } from "../shared/job-labels.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
-import { createTurnSteer } from "./inbound-steer.ts";
-import { createTurnWorker } from "./turn-run.ts";
+import { TurnSteer } from "./inbound-steer.ts";
+import { TurnRunner } from "./turn-run.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { JobService } from "../services/jobs.ts";
 import type { ThreadService } from "../services/threads.ts";
@@ -23,13 +23,13 @@ export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" 
 
 export class TurnRuntime {
   private readonly input: TurnDeps;
-  private readonly steer: ReturnType<typeof createTurnSteer>;
-  private readonly worker: ReturnType<typeof createTurnWorker>;
+  private readonly steer: TurnSteer;
+  private readonly worker: TurnRunner;
   private backlogNotified = false;
 
   constructor(input: TurnDeps) {
     this.input = input;
-    this.steer = createTurnSteer({
+    this.steer = new TurnSteer({
       adapter: input.adapter,
       addresses: input.addresses,
       attachments: input.attachments,
@@ -48,7 +48,7 @@ export class TurnRuntime {
       startProgress: input.startProgress,
       drainInbox: () => this.drainInbox(),
     });
-    this.worker = createTurnWorker({
+    this.worker = new TurnRunner({
       ...input,
       probe: this.steer.probe,
       dropReceipts: this.steer.dropReceipts,
@@ -182,10 +182,8 @@ export class TurnRuntime {
   keyIsBusy = (key: string, job?: JobRecord | null) => this.steer.keyIsBusy(key, job);
   probe = (key: string) => this.steer.probe(key);
   releaseWaiter = (key: string) => this.steer.releaseWaiter(key);
-  steerIntoRunning = (
-    inbound: TurnInbound,
-    kind: Parameters<ReturnType<typeof createTurnSteer>["steerIntoRunning"]>[1],
-  ) => this.steer.steerIntoRunning(inbound, kind);
+  steerIntoRunning = (inbound: TurnInbound, kind: Parameters<TurnSteer["steerIntoRunning"]>[1]) =>
+    this.steer.steerIntoRunning(inbound, kind);
 }
 
 export function createTurn(input: TurnDeps): TurnRuntime {
