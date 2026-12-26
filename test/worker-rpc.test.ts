@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { test, expect } from "bun:test";
-import { createRpcWorker } from "../src/adapters/workers/worker-rpc.ts";
+import { RpcWorker } from "../src/adapters/workers/worker-rpc.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
 function fakeRpc({ pid = 4242 } = {}) {
@@ -26,7 +26,7 @@ function fakeRpc({ pid = 4242 } = {}) {
 
 function harness(options = {}) {
   const child = fakeRpc(options);
-  const worker = createRpcWorker({
+  const worker = new RpcWorker({
     bin: "pi",
     args: ["--mode", "rpc"],
     session: "slack-key-1",

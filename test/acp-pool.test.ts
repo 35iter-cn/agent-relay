@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import {
-  GrokPoolManager,
-  createGrokPool,
-  resetGrokPoolManagers,
-} from "../src/adapters/workers/grok.ts";
+import { GrokPoolManager, GrokPool, resetGrokPoolManagers } from "../src/adapters/workers/grok.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
 function fakePoolChild({
@@ -122,7 +118,7 @@ function fakePoolChild({
 test("TC-AP1 open two sessions on one pid; frames route by sessionId", async () => {
   const child = fakePoolChild();
   const byKey = new Map();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey,
@@ -151,7 +147,7 @@ test("TC-AP1 open two sessions on one pid; frames route by sessionId", async () 
 
 test("TC-AP2 maxSessions full refuses another open on same pool", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 1, maxAgeMs: 60_000 },
@@ -163,7 +159,7 @@ test("TC-AP2 maxSessions full refuses another open on same pool", async () => {
 test("TC-AP4 closeSession clears slot and byKey", async () => {
   const child = fakePoolChild();
   const byKey = new Map();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey,
@@ -185,7 +181,7 @@ test("TC-AP4 closeSession clears slot and byKey", async () => {
 test("TC-AP4b an agent without close capability drops the slot without a session/close", async () => {
   const child = fakePoolChild({ close: false });
   const byKey = new Map();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey,
@@ -204,7 +200,7 @@ test("TC-AP4b an agent without close capability drops the slot without a session
 
 test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -225,7 +221,7 @@ test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", a
 
 test("TC-AP7 sessionWorker facade exposes poolId and routes prompt", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -242,7 +238,7 @@ test("TC-AP7 sessionWorker facade exposes poolId and routes prompt", async () =>
 
 test("TC-AP7b child session updates do not deliver on unknown child id", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     kind: "grok",
     bin: "grok",
     cwd: "/tmp",
@@ -272,7 +268,7 @@ test("TC-AP7b child session updates do not deliver on unknown child id", async (
 
 test("TC-AP14 nested child updates are activity only, not merged into the parent answer", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -314,7 +310,7 @@ test("TC-AP14 nested child updates are activity only, not merged into the parent
 
 test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer", async () => {
   const child = fakePoolChild({ hold: true });
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -338,7 +334,7 @@ test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", 
   // prompt result says `rate_limit`. The pool is the only thing between that frame and
   // the relay, so it has to pass the reason on instead of settling a silent turn.
   const child = fakePoolChild({ chunks: false, stopReason: "rate_limit" });
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -360,7 +356,7 @@ test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", 
 
 test("TC-AP20 the pool answers a grok ask, because grok runs pooled in production", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey: new Map(),
@@ -406,7 +402,7 @@ test("TC-AP20 the pool answers a grok ask, because grok runs pooled in productio
 
 test("TC-AP21 the pool refuses an unknown server request instead of dropping it", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey: new Map(),
@@ -445,7 +441,7 @@ test("TC-AP22 a server request id that collides with a pending one is not read a
     }
     return result;
   };
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey: new Map(),
@@ -464,7 +460,7 @@ test("TC-AP22 a server request id that collides with a pending one is not read a
 
 test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -484,7 +480,7 @@ test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => 
 
 test("TC-AP24 a pooled steer carries image blocks into _session/steering", async () => {
   const child = fakePoolChild({ steering: true, hold: true });
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -528,7 +524,7 @@ const GROK_PERMISSION_OPTIONS = [
 
 test("TC-AP25 a pooled permission request selects an offered option and journals the frame while busy", async () => {
   const child = fakePoolChild({ hold: true });
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey: new Map(),
@@ -572,7 +568,7 @@ test("TC-AP25 a pooled permission request selects an offered option and journals
 
 test("TC-AP26 a permission request with no allow option answers cancelled instead of an unknown id", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     byKey: new Map(),
@@ -606,7 +602,7 @@ test("TC-AP26 a permission request with no allow option answers cancelled instea
 
 test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3 },
@@ -630,7 +626,7 @@ test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async ()
 
 test("TC-AP28 a pooled round that ends after a tool call still settles on the cost frame", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3 },
@@ -663,7 +659,7 @@ test("TC-AP28 a pooled round that ends after a tool call still settles on the co
 
 test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async () => {
   const child = fakePoolChild({ hold: true, chunks: false });
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
@@ -737,7 +733,7 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
 
 test("TC-AP30 concurrent opens count pending sessions toward maxSessions", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({
+  const pool = new GrokPool({
     bin: "grok",
     cwd: "/tmp",
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },

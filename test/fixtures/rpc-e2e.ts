@@ -1,5 +1,5 @@
 // A real child process that speaks the RPC handshake, for the e2e suites.
-import { createRpcWorker } from "../../src/adapters/workers/worker-rpc.ts";
+import { RpcWorker } from "../../src/adapters/workers/worker-rpc.ts";
 import { fileURLToPath } from "node:url";
 
 const FIXTURE = fileURLToPath(new URL("./rpc-hold.ts", import.meta.url));
@@ -12,7 +12,7 @@ export function e2eWorker({
   dispatched = null,
 } = {}) {
   return (options) => {
-    const worker = createRpcWorker({
+    const worker = new RpcWorker({
       ...options,
       bin: process.execPath,
       args: [FIXTURE],

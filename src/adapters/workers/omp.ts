@@ -1,4 +1,4 @@
-import { createRpcWorker, HANDSHAKE_MS, type RpcWorker } from "./worker-rpc.ts";
+import { HANDSHAKE_MS, RpcWorker } from "./worker-rpc.ts";
 import type {
   WorkerExit,
   WorkerFactoryOptions,
@@ -40,7 +40,7 @@ export class OmpWorker implements WorkerHandle {
       "--auto-approve",
       ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
     ];
-    this.worker = createRpcWorker({
+    this.worker = new RpcWorker({
       bin,
       session,
       cwd,
@@ -124,8 +124,4 @@ export class OmpWorker implements WorkerHandle {
   close(): Promise<void> {
     return this.worker.close();
   }
-}
-
-export function createOmpWorker(options: WorkerFactoryOptions = {}): OmpWorker {
-  return new OmpWorker(options);
 }
