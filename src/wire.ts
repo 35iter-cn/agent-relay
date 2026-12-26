@@ -42,6 +42,9 @@ import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
 import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
+import { pruneHistory } from "./adapters/persistence/loop-history.ts";
+import { pruneOldFiles } from "./infra/fs/retention.ts";
+import { pruneStateDb } from "./infra/sqlite/prune.ts";
 import { WorkerRuntime } from "./application/use-cases/worker-runtime.ts";
 import { createNoticeService } from "./application/use-cases/notice-emit.ts";
 import { loopBotId } from "./domain/loops/model.ts";
@@ -60,7 +63,7 @@ import { createTurn } from "./application/use-cases/inbound-accept.ts";
 import { createWatch } from "./application/use-cases/turn-watch.ts";
 import { createWorkers } from "./application/use-cases/workers.ts";
 import { BootRecovery } from "./application/use-cases/boot-recover.ts";
-import { createStatePrune } from "./application/use-cases/state-prune.ts";
+import { StatePrune } from "./application/use-cases/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
 import type {
@@ -551,17 +554,20 @@ export function createCore({
     readBootIdImpl,
     shouldAnnounceBoot,
   });
-  const statePrune = createStatePrune({
-    services,
+  const statePrune = new StatePrune({
     now,
     logDir,
     commandDir,
     loopHistoryDir,
-    db,
     convs,
     adapter,
     log,
     threadRetentionMs,
+    prune: {
+      pruneOldFiles,
+      pruneHistory,
+      pruneStateDb: (nowMs, options) => pruneStateDb(db, nowMs, options),
+    },
   });
   return {
     repos,
@@ -584,7 +590,7 @@ export function createCore({
     prompts,
     redeliver: delivery.redeliver,
     stats: () => ({ running: running.size, pending: jobs.queuedCount() }),
-    pruneLogs: statePrune.pruneLogs,
+    pruneLogs: () => statePrune.pruneLogs(),
     log,
   };
 }

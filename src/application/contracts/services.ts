@@ -161,17 +161,6 @@ export interface ApplicationServices {
   parseRoundKey(key: unknown): ParsedRoundKey | null;
   pendingSteers(db: unknown, jobId: unknown): PendingSteer[];
   promptFileExists(file: string): boolean;
-  pruneHistory(
-    dir: string,
-    nowMs?: number,
-    options?: { retentionMs?: number; maxRounds?: number },
-  ): number;
-  pruneOldFiles(dir: string, retentionMs: number, nowMs?: number): string[];
-  pruneStateDb(
-    db: unknown,
-    nowMs?: number,
-    options?: { jobRetentionMs?: number; maxJobs?: number },
-  ): number;
   readCommandJson(file: string): CommandFile | null;
   readPromptText(file: string): string;
   readSessionSignal(
