@@ -4,19 +4,19 @@ import type { JobRecord } from "../contracts/runtime.ts";
 import { errorCode, errorMessage } from "../../domain/shared/errors.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
 
-export function createDeliveryControls(
-  deps: DeliveryDeps,
-  hooks: { deliver: (job: JobRecord) => Promise<string | undefined> },
-) {
-  const { mediaPort, adapter, convs, noticeRepo, jobs, latestJobFor, isoNow, now } = deps;
+export class DeliveryControls {
+  constructor(
+    private readonly deps: DeliveryDeps,
+    private readonly hooks: { deliver: (job: JobRecord) => Promise<string | undefined> },
+  ) {}
 
-  async function redeliver({
+  redeliver = async ({
     job: jobId = null,
     key = "",
-  }: { job?: string | null; key?: string | null } = {}) {
+  }: { job?: string | null; key?: string | null } = {}) => {
+    const { jobs, latestJobFor, isoNow } = this.deps;
     key = String(key ?? "");
     const target = (jobId ? jobs.get(jobId) : null) ?? latestJobFor(String(key || jobId || ""));
-    // nothing to do is a rejection, not a success: for the CLI, refused is the only honest channel.
     if (!target || !target.answer)
       return {
         rejected: "nothing-to-redeliver",
@@ -27,16 +27,14 @@ export function createDeliveryControls(
     target.error = null;
     target.deliveryAttempts = 0;
     target.updatedAt = isoNow();
-    jobs.save(target);
-    const status = await hooks.deliver(target);
-    // deliver's terminal states are done / retrying / failed. Only done counts as delivered; failed is already a rejection,
-    // and retrying must be told to the caller as-is, not read as "already redelivered".
+    const status = await this.hooks.deliver(target);
     if (status === "failed")
       return { rejected: "delivery-failed", job: target.id, key: target.key };
     return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
-  }
+  };
 
-  function dropQueued(key: string | null | undefined): string[] {
+  dropQueued = (key: string | null | undefined): string[] => {
+    const { jobs, isoNow } = this.deps;
     const dropped: string[] = [];
     for (const job of jobs.list()) {
       if (!job || job.key !== key || job.status !== "queued") continue;
@@ -47,26 +45,25 @@ export function createDeliveryControls(
       dropped.push(job.id);
     }
     return dropped;
-  }
+  };
 
-  function notRunningText() {
-    return replyText("E1002", now());
-  }
+  notRunningText = () => replyText("E1002", this.deps.now());
 
-  function describeDeliveryFailure(error: unknown): string {
+  describeDeliveryFailure = (error: unknown): string => {
     const message = error == null ? "reply-failed" : errorMessage(error);
     const code = errorCode(error);
     return code && !message.includes(String(code)) ? `${code}: ${message}` : message;
-  }
+  };
 
-  function mediaFor(job: { answer?: string | null }) {
-    const media = mediaPort.extractMedia(job.answer ?? "");
+  mediaFor = (job: { answer?: string | null }) => {
+    const media = this.deps.mediaPort.extractMedia(job.answer ?? "");
     return media.files.length || media.invalid.length ? media : null;
-  }
+  };
 
-  function conversationTarget(
+  conversationTarget = (
     key: string | null | undefined,
-  ): { messageId: string; channel: string | null } | null {
+  ): { messageId: string; channel: string | null } | null => {
+    const { convs, noticeRepo } = this.deps;
     if (!key) return null;
     const entry = convs.get(key);
     if (entry?.messageId)
@@ -77,34 +74,24 @@ export function createDeliveryControls(
       if (messageId) return { messageId: String(messageId), channel: entry?.channel ?? null };
     }
     return null;
-  }
+  };
 
-  function deliveryTarget(job: JobRecord): string | null {
+  deliveryTarget = (job: JobRecord): string | null => {
     const bound = job.inbound?.boundKey;
     if (!bound) return job.inbound?.replyTo ?? null;
-    const recorded = conversationTarget(bound);
+    const recorded = this.conversationTarget(bound);
     if (recorded) return recorded.messageId;
-    return adapter.resolveThread(bound);
-  }
+    return this.deps.adapter.resolveThread(bound);
+  };
 
-  function sendContext(job: JobRecord) {
+  sendContext = (job: JobRecord) => {
+    const { convs } = this.deps;
     const ctx = ctxOf(job);
-    const bound = job.inbound?.boundKey ? conversationTarget(job.inbound.boundKey) : null;
+    const bound = job.inbound?.boundKey ? this.conversationTarget(job.inbound.boundKey) : null;
     return {
       ...ctx,
       channel: ctx.channel ?? bound?.channel ?? convs.get(job.key)?.channel ?? null,
-      replyTo: ctx.replyTo ?? deliveryTarget(job),
+      replyTo: ctx.replyTo ?? this.deliveryTarget(job),
     };
-  }
-
-  return {
-    redeliver,
-    dropQueued,
-    notRunningText,
-    describeDeliveryFailure,
-    mediaFor,
-    conversationTarget,
-    deliveryTarget,
-    sendContext,
   };
 }
