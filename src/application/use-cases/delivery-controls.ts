@@ -13,7 +13,8 @@ export function createDeliveryControls(
   async function redeliver({
     job: jobId = null,
     key = "",
-  }: { job?: string | null; key?: string } = {}) {
+  }: { job?: string | null; key?: string | null } = {}) {
+    key = String(key ?? "");
     const target = (jobId ? jobs.get(jobId) : null) ?? latestJobFor(String(key || jobId || ""));
     // nothing to do is a rejection, not a success: for the CLI, refused is the only honest channel.
     if (!target || !target.answer)

@@ -6,7 +6,7 @@ import type {
   WorkerPromptInput,
   WorkerStateSnapshot,
 } from "../../application/contracts/runtime.ts";
-import type { WorkerListener, WorkerRecord } from "./types.ts";
+import type { WorkerListener } from "./types.ts";
 
 /**
  * OMP RPC worker: Pi-shaped RPC.
@@ -14,7 +14,6 @@ import type { WorkerListener, WorkerRecord } from "./types.ts";
  * a session and reports `sessionId` via get_state for the kernel to persist.
  */
 export class OmpWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "rpc";
   readonly steerMode = "native";
   readonly kind = "omp";
@@ -59,11 +58,11 @@ export class OmpWorker implements WorkerHandle {
     });
   }
 
-  exited(): unknown {
+  exited(): boolean | WorkerExit | null {
     return this.worker.exited();
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.worker.kill(signal);
   }
 
@@ -84,7 +83,7 @@ export class OmpWorker implements WorkerHandle {
   }
 
   onEvent(listener: WorkerListener): () => boolean {
-    return this.worker.onEvent((record: WorkerRecord) => {
+    return this.worker.onEvent((record) => {
       if (record.type === "session_settled") {
         listener({
           type: "agent_settled",
@@ -122,7 +121,7 @@ export class OmpWorker implements WorkerHandle {
     return this.worker.abort();
   }
 
-  close(): Promise<unknown> {
+  close(): Promise<void> {
     return this.worker.close();
   }
 }

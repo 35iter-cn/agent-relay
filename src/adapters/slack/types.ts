@@ -5,9 +5,10 @@ export interface SlackFile {
   name?: string;
   mimetype?: string;
   size?: number;
+  mode?: string;
   url_private?: string;
   url_private_download?: string;
-  [key: string]: unknown;
+  permalink?: string;
 }
 
 export interface SlackMessage {
@@ -15,13 +16,13 @@ export interface SlackMessage {
   text?: string;
   user?: string;
   bot_id?: string;
+  subtype?: string;
   thread_ts?: string;
   files?: unknown[];
-  [key: string]: unknown;
+  blocks?: unknown[];
 }
 
 export interface SlackEvent {
-  [key: string]: unknown;
   type?: string;
   subtype?: string;
   user?: string;
@@ -32,15 +33,21 @@ export interface SlackEvent {
   ts?: string;
   thread_ts?: string;
   event_id?: string;
+  event_ts?: string;
+  client_msg_id?: string;
   files?: unknown[];
+  blocks?: unknown[];
 }
 
 export interface SlackApiResult {
-  [key: string]: unknown;
   ok?: boolean;
   error?: string;
   ts?: string;
   channel?: string;
+  bot_id?: string;
+  team?: string;
+  team_id?: string;
+  url?: string;
   messages?: SlackMessage[];
   members?: unknown[];
   file?: SlackFile;
@@ -68,11 +75,9 @@ export interface SlackUploaderCtx {
   channel?: string | null;
   replyTo?: string | null;
   messageId?: string | null;
-  [key: string]: unknown;
 }
 
 export interface SlackContext {
-  [key: string]: unknown;
   channel?: string | null;
   messageId?: string | null;
   replyTo?: string | null;

@@ -1,21 +1,26 @@
+import type { RestartRecord } from "../contracts/runtime.ts";
+
 export interface CommandEmit {
   op: "emit";
   head?: string;
   text?: string;
   prompt?: string;
-  channel?: string;
+  channel?: string | null;
   group?: string;
-  thread?: string;
+  thread?: string | null;
   at?: string;
 }
 
 export interface CommandSchedule {
   op: "schedule";
   key?: string;
-  cron?: string;
   name?: string;
-  text?: string;
-  botId?: string;
+  prompt?: string;
+  dueAt?: string;
+  join?: boolean;
+  graceMs?: number;
+  conversationId?: number | null;
+  targetRoundId?: number | null;
 }
 
 export interface CommandLoopList {
@@ -25,7 +30,7 @@ export interface CommandLoopList {
 export interface CommandListJobs {
   op: "list-jobs";
   scheduledOnly?: boolean;
-  key?: string;
+  key?: string | null;
 }
 
 export interface CommandCancelSchedule {
@@ -36,22 +41,26 @@ export interface CommandCancelSchedule {
 
 export interface CommandCancelJob {
   op: "cancel-job";
-  id?: string;
-  key?: string;
+  job?: string;
 }
 
 export interface CommandRestartJob {
   op: "restart-job";
-  id?: string;
+  job?: string;
+  text?: string;
 }
 
 export interface CommandRestart {
   op: "restart";
   wait?: string;
+  waitMs?: number;
+  reason?: string;
+  by?: string;
 }
 
 export interface CommandRestartCancel {
   op: "restart-cancel";
+  by?: string;
 }
 
 export interface CommandRestartStatus {
@@ -64,7 +73,8 @@ export interface CommandStop {
 
 export interface CommandRedeliver {
   op: "redeliver";
-  id?: string;
+  job?: string;
+  key?: string;
 }
 
 export type SoulCommandOp =
@@ -79,13 +89,15 @@ export interface CommandSoul {
   op: SoulCommandOp;
   name?: string;
   content?: string;
+  conversationId?: number | null;
+  terminal?: boolean;
 }
 
 export type ConversationCommandOp = "conversation-status" | "conversation-reload";
 
 export interface CommandConversation {
   op: ConversationCommandOp;
-  id?: string;
+  conversationId?: number;
 }
 
 export type LoopCommandOp =
@@ -129,5 +141,34 @@ export type Command = CommandExact | CommandSoul | CommandConversation | Command
 export interface CommandResult {
   ok: boolean;
   refused?: string;
-  [key: string]: unknown;
+  op?: string;
+  outcome?: string | null;
+  job?: string | null;
+  next?: string;
+  key?: string;
+  id?: string | null;
+  name?: string;
+  content?: string;
+  created?: boolean;
+  changed?: boolean;
+  reload?: number[];
+  rows?: unknown[];
+  loops?: Record<string, unknown>;
+  conversations?: number[];
+  reset?: boolean;
+  reset_pending?: boolean;
+  agent_session_id?: string | null;
+  soul?: string | null;
+  session?: string | null;
+  takesEffect?: string;
+  conversation?: number | null;
+  deleted?: boolean;
+  state?: string;
+  request?: number;
+  restart?: RestartRecord | null;
+  superseded?: number | null;
+  status?: string;
+  active?: number;
+  queued?: number;
+  deadlineAt?: string | null;
 }

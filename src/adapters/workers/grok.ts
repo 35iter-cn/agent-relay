@@ -93,14 +93,13 @@ const POOL_MAX_AGE_MS = 4 * 3_600_000;
  * Cancel = notification `session/cancel`. Steer mid-turn is degraded (queued).
  */
 export class GrokWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "acp";
   readonly kind = "grok";
   readonly pid: number | null;
   readonly session: unknown;
   private readonly worker: AcpWorker;
 
-  get steerMode(): string {
+  get steerMode(): "native" | "none" {
     return this.worker.steerMode;
   }
 
@@ -183,7 +182,7 @@ export class GrokWorker implements WorkerHandle {
     return this.worker.exited();
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.worker.kill(signal);
   }
 
@@ -223,7 +222,7 @@ export class GrokWorker implements WorkerHandle {
     return this.worker.abort();
   }
 
-  close(): Promise<unknown> {
+  close(): Promise<void> {
     return this.worker.close();
   }
 }
@@ -233,7 +232,6 @@ export function createGrokWorker(options: WorkerFactoryOptions = {}): GrokWorker
 }
 
 export class GrokPool {
-  [key: string]: unknown;
   readonly id: string;
   readonly kind = "grok";
   readonly bin: string;
@@ -903,7 +901,7 @@ export class GrokPool {
     return this.stderr.slice(-limit);
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.child?.kill(signal as NodeJS.Signals);
   }
 
@@ -1137,7 +1135,6 @@ export class GrokPool {
 }
 
 export class GrokSessionWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "acp";
   readonly kind: string;
   get pid(): number | null {
@@ -1151,7 +1148,7 @@ export class GrokSessionWorker implements WorkerHandle {
   private readonly pool: GrokPool;
 
   /** `native` when the harness advertises `_meta.steering`; `none` means ACP refuses a second prompt. */
-  get steerMode(): string {
+  get steerMode(): "native" | "none" {
     return this.pool.supportsSteering ? "native" : "none";
   }
 
@@ -1166,7 +1163,7 @@ export class GrokSessionWorker implements WorkerHandle {
     return this.pool.exited();
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.pool.kill(signal);
   }
 
@@ -1310,7 +1307,6 @@ export class GrokPoolManager {
 }
 
 export class GrokLazySessionWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "acp";
   readonly kind = "grok";
   readonly session: unknown;
@@ -1351,7 +1347,7 @@ export class GrokLazySessionWorker implements WorkerHandle {
     return this.worker?.acpSessionId ?? null;
   }
 
-  get steerMode(): string {
+  get steerMode(): "native" | "none" {
     return this.pool?.supportsSteering ? "native" : "none";
   }
 
@@ -1364,7 +1360,7 @@ export class GrokLazySessionWorker implements WorkerHandle {
     );
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     if (this.closeRequested || !this.worker) {
       this.requestClose();
       return undefined;

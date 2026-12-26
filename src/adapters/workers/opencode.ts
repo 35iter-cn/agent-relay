@@ -841,7 +841,6 @@ export class OpencodeServerManager {
 }
 
 export class OpenCodeSessionWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "http";
   readonly kind = "opencode";
   readonly steerMode = "native";

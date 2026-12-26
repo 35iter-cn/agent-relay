@@ -33,7 +33,6 @@ export type RpcWorkerOptions = Omit<WorkerFactoryOptions, "args" | "resumeSessio
 };
 
 export class RpcWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "rpc";
   readonly steerMode = "native";
   readonly pid: number | null;
@@ -195,7 +194,7 @@ export class RpcWorker implements WorkerHandle {
     return this.exitRecord;
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.child.kill(signal as NodeJS.Signals);
   }
 

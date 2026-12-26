@@ -17,7 +17,16 @@ export const HISTORY_RETENTION_MS = 90 * 86_400_000;
 export interface RoundEntry {
   runId?: string;
   at?: string;
-  [key: string]: unknown;
+  loopId?: string;
+  round?: number;
+  trigger?: string;
+  jobId?: string;
+  key?: string;
+  bot?: string | null;
+  messageId?: string | null;
+  outcome?: string;
+  error?: string | null;
+  output?: string;
 }
 
 export function loopHistoryFile(dir: string, loopId: string): string {

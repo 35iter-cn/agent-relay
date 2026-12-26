@@ -29,7 +29,6 @@ export interface ConversationRow {
   agent_session_id?: string | null;
   reset_pending?: number | null;
   soul_id?: number | null;
-  [key: string]: unknown;
 }
 
 export interface RoundRow {
@@ -40,15 +39,16 @@ export interface RoundRow {
   harness_session_file?: string | null;
   thread_id?: number | null;
   started_at?: number | null;
-  [key: string]: unknown;
+  job_id?: string | null;
 }
 
 export interface SoulRow {
   id: number;
   name: string;
   content: string;
+  created_by?: string | null;
+  created_at?: string | null;
   updated_at: number;
-  [key: string]: unknown;
 }
 
 export interface SavedSoul {
@@ -60,7 +60,33 @@ export interface SavedSoul {
 export interface CommandFile {
   at?: string;
   op?: string;
-  [key: string]: unknown;
+  conversationId?: number | null;
+  targetRoundId?: number | null;
+  terminal?: boolean;
+  id?: string;
+  job?: string;
+  key?: string | null;
+  name?: string;
+  text?: string;
+  prompt?: string;
+  head?: string;
+  channel?: string | null;
+  group?: string;
+  thread?: string | null;
+  cron?: string | null;
+  title?: string | null;
+  content?: string;
+  state?: string;
+  botId?: string | null;
+  createdBy?: string | null;
+  wait?: string;
+  waitMs?: number;
+  reason?: string;
+  by?: string;
+  scheduledOnly?: boolean;
+  dueAt?: string | null;
+  join?: boolean;
+  graceMs?: number;
 }
 
 export interface LoopPrompt {

@@ -260,19 +260,22 @@ export interface WorkerFactoryOptions {
   maxAgeMs?: number;
   kind?: string;
 }
+
 export type WorkerFactory = (options: WorkerFactoryOptions) => WorkerHandle;
 export interface RuntimeDeps {
   workerFactory?: WorkerFactory;
   workerFactoryForKind?: (options: { kind: string }) => WorkerFactory;
   fetch?: (...args: unknown[]) => Promise<unknown>;
-  [key: string]: unknown;
 }
 export interface WorkerStateSnapshot {
   isStreaming?: boolean;
   pendingMessageCount?: number;
   sessionId?: string | null;
   sessionFile?: string | null;
-  [key: string]: unknown;
+  messageCount?: number;
+  poolId?: string | null;
+  pid?: number | null;
+  slots?: number;
 }
 export interface WorkerExit {
   code: number | null;
@@ -284,29 +287,26 @@ export interface WorkerPromptInput {
 }
 
 export interface WorkerHandle {
-  mode?: string;
-  kind?: string;
-  pid?: number | null;
-  poolId?: string | null;
-  acpSessionId?: string | null;
-  steerMode?: string;
-  exited: () => unknown;
-  state: (opts?: unknown) => Promise<WorkerStateSnapshot | null>;
+  readonly mode?: string;
+  readonly kind?: string;
+  readonly pid?: number | null;
+  readonly poolId?: string | null;
+  readonly acpSessionId?: string | null;
+  readonly steerMode?: "native" | "none";
+  exited: () => boolean | WorkerExit | null;
+  state: (opts?: { timeoutMs?: number }) => Promise<WorkerStateSnapshot | null>;
   prompt: (input: WorkerPromptInput) => Promise<string>;
   steer: (input: WorkerPromptInput) => Promise<string | null>;
-  abort: (opts?: unknown) => Promise<unknown>;
-  kill: (signal: string) => unknown;
+  abort: (opts?: { timeoutMs?: number }) => Promise<unknown>;
+  kill: (signal: string) => boolean | void;
   stderrTail: (limit?: number) => string;
-  onEvent: (listener: (record: Record<string, unknown>) => void) => () => void;
+  onEvent: (listener: (record: InteractionRecord) => void) => () => void;
   onExit: (listener: (exited: WorkerExit) => void) => () => void;
   waitSettled?: (timeoutMs?: number) => Promise<boolean>;
   hasOtherRunning?: () => boolean;
-  on?: (event: string, fn: (...args: unknown[]) => void) => void;
-  off?: () => void;
-  close: () => Promise<unknown>;
-  setWakeBusy?: (busy: unknown) => void;
+  close: () => Promise<void>;
+  setWakeBusy?: (busy: boolean) => void;
   command?: (type: string) => Promise<unknown>;
-  [key: string]: unknown;
 }
 export interface ProbeResult {
   kind: string;
@@ -321,7 +321,8 @@ export interface TurnOutcome {
   stopReason?: string | null;
 }
 
-export interface InteractionRecord extends Record<string, unknown> {
+export interface InteractionRecord {
+  sessionId?: string | null;
   method?: string | null;
   toolCallId?: string | null;
   declinedWith?: string | null;
@@ -393,9 +394,9 @@ export type SyntheticBuffer = {
   run?: TurnRunRecord;
 };
 export type SyntheticBufferMap = Map<unknown, SyntheticBuffer>;
-export type SessionDelivery = { worker: WorkerHandle; off?: () => void };
+export type SessionDelivery = { worker: WorkerHandle; off: () => void };
 export type SessionDeliveryMap = Map<unknown, SessionDelivery>;
-export type SessionJobHandlers = Map<unknown, (record: Record<string, unknown>) => void>;
+export type SessionJobHandlers = Map<unknown, (record: InteractionRecord) => void>;
 export type ProgressPromises = Map<unknown, Promise<unknown>>;
 export type RuntimeInboundMap = Map<unknown, JobInboundRecord>;
 export type NoticeMap = Map<unknown, string>;

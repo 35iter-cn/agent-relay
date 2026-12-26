@@ -22,6 +22,7 @@ import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
+import type { CommandFile } from "../../../application/contracts/services.ts";
 import type {
   CommandDeps,
   CommandDescriptor,
@@ -187,7 +188,7 @@ export async function loopCommand(
   if (!verb) return reject("action-required");
   if (!LOOP_ACTIONS.has(verb)) return reject("unknown-verb");
   const dispatch = deps.sendCommand ?? sendCommand;
-  const send = async (command: Record<string, unknown>) => {
+  const send = async (command: CommandFile) => {
     const sent = await dispatch(config, command);
     reportSent(sent, "delivered", io);
   };
@@ -329,7 +330,7 @@ export async function loopCommand(
     return;
   }
   if (verb === "update") {
-    const command: Record<string, unknown> = { op: "loop-update", id };
+    const command: CommandFile = { op: "loop-update", id };
     if (flags.every !== undefined || flags.at !== undefined) {
       reject("cron-required");
       return;
