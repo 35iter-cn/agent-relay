@@ -1,0 +1,142 @@
+# UAT cases
+
+Real Slack + real daemon acceptance cases. These cover behaviour that local
+gates (`bun run test`, `bun run e2e`) cannot: real Slack event shapes, threaded
+delivery, reactions, notice threads, and real harness processes.
+
+Execution environment, bot identities, channels, credentials, install commands
+and run records live outside this repository. The rule for where UAT runs is in
+[`AGENTS.md`](../AGENTS.md) § Live verification: a separate relay install with
+its own bots and workspace, never the local daemon serving the current session.
+
+## Running UAT
+
+- Each case has a stable id `U-<group><n>`; never renumber or reuse an id.
+- Run the cases on the commit under test and record its sha with the result.
+- Tiers:
+  - **S** (smoke, about 15 minutes): run when a change touches core modules and
+    before merge.
+  - **F** (full): run for risky modules, schema changes, upgrades and releases.
+  - Always run the S rows plus the F groups mapped in
+    [Change → required cases](#change--required-cases).
+- Verdict per case: `PASS` / `FAIL` / `NOT COVERED` (with reason). A case that
+  was not exercised is never reported as passed.
+- Evidence per case: Slack message `ts`, job id, database row (`jobs`,
+  `notices`, `job_parts`, `loop_rounds`), log event names, process pids, and a
+  screenshot for UI-visible surfaces.
+- UAT never edits code. A failure is reported, then fixed separately with a
+  `TC-` regression test and an added or updated U case here.
+- Clean up artifacts created by the run: loops and their prompt directories,
+  schedules, temporary threads and files.
+
+Below, "bot" means any configured bot with the matching harness; harness names
+are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
+
+## A. Harness basics
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-A1 Echo per harness | S | In a channel, @ each configured harness bot with a request to echo a unique token. | Reply appears in that message's thread, authored by the correct bot, with the exact token; no duplicate or cross-thread replies; job `done`. |
+| U-A2 Identity and progress reaction | S | While a slow turn runs, watch the triggering message; return after the answer. | Bot avatar is the configured one; the bot's own emoji reaction appears on the triggering message during the turn and is removed after the answer; no reaction warning events in the log. |
+| U-A3 Real tool call | S | Ask one harness to run a shell command (for example `echo <token>`) and report the output. | Tool output token appears in the answer; adapter tool path works. |
+
+## B. Routing and multi-bot handoff
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-B1 Explicit mention | S | In a channel with several bots present, @ one bot. | Only that bot replies in the thread; other bots stay idle. |
+| U-B2 Bot-to-bot handoff | S | In a channel, @ bot A and ask it to hand a task (with a real body, @-mentioning bot B) to bot B. | Only A starts first; B answers after the handoff in the same thread; both jobs `done`; each keeps its own session; no duplicate reply. |
+| U-B3 Handoff budget | F | Let bots hand work back and forth without a human message until the cap is exceeded. | Bots cannot keep the thread alive indefinitely; past the cap further handoffs are refused and the thread is told once. |
+| U-B4 Bare reply routing | S | In a thread a bot has answered in, send a human reply without @. | Reply routes to the thread's speaker bot; the human message resets the bot-to-bot hop budget. |
+| U-B5 Channel isolation | F | @ a configured bot that is not in the channel; also test a channel where exactly one configured bot is present with a bare message. | Unjoined bot wakes nobody; single-bot fallback wakes the only present bot. |
+
+## C. Turn lifecycle: cancel, stop, restart recovery
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-C1 Cancel while running | S | Start a long turn, then cancel the job while it is running. | Relay stays running with the same pid; job ends cancelled; cancel feedback appears in the thread; sibling sessions and later messages still work. |
+| U-C2 Cancel during initialize / first frame | S | Catch a turn before its first frame (accepted/dispatch/waiting with no turn start), then cancel. | No zero or negative pid kill is issued; no later prompt is sent for the cancelled session; turn ends cancelled; relay pid unchanged; later messages work. |
+| U-C3 Graceful restart | S | With no active job, request restart; then repeat while a turn is active. | Idle: `restart-done` recorded, pid changes, status running, every bot online and answering. Active: running turn is allowed to finish or settle; its reply is not lost; restart then completes. |
+| U-C4 Conversation reload | F | Trigger a conversation reload, then send the next message in that thread. | Next turn starts a fresh session (`session-reset` recorded) and still answers correctly. |
+| U-C5 Session continuation | S | Send two consecutive messages in one bot thread. | Second turn reuses the session (`dispatch full:false`), not a cold start. |
+
+## D. Loop and round notices
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-D1 Loop round | S | Create a loop with a short cron and a bot owner, then start a round. | Round result is posted in the loop group as a bot-owned notice with loop id, title and round number; loop log outcome `ok`. |
+| U-D2 Human reply in a round thread | S | In that round's thread, send a bare human reply with a unique token, then a follow-up message. | Bare reply routes to the loop's bot, reply lands in the same thread, job is linked to the notice (`noticeId` / notice-root key), no other bot wakes; follow-up continues the same session; the next loop round posts as its own new thread. |
+| U-D3 Reply while a round runs | F | With a round in flight, send a bare human reply in that round's thread. | The reply steers/interjects the running turn (`notice-steer` in log) instead of queueing a stalled second job. |
+| U-D4 Loop health notices | F | Exhaust the loop failure streak; exceed the hourly round limit; let a round run past the running-notice threshold. | Pause notice, throttle notice and running notice are posted to the system group with the expected codes; thresholds are hours, so mark NOT COVERED with the reason when not practical. |
+
+## E. Schedule
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-E1 One-shot schedule | S | Schedule a delayed wake from/for a thread or channel. | Fires at the due time, posts in the originating thread/channel from the right bot, job-due event recorded; prompt carries scheduled tags and brief. |
+| U-E2 Cross-restart schedule | F | Schedule a wake, restart the relay before it is due, then reply in the triggered thread. | Still fires once after restart with `lateMs` recorded; human bare reply in the trigger thread reaches the bot and continues the session. |
+
+## F. Notices
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-F1 Stall notice and reply | S | Make a bot turn go silent past the stall threshold, then bare-reply in the notice thread while it is still running. | `N3001` notice appears in the system group with the owning bot; the notice row has that `bot_id`; the bare reply routes to that bot, replies in the notice thread, and the job is linked to the notice; the running turn is steered, not deadlocked. |
+| U-F2 Restart / boot notices | F | Restart the relay (and reboot where available). | `N1002` / `N1001` notices appear in the system group as expected; bare reply in a notice without an owning bot wakes nobody. |
+| U-F3 Long-running loop notice | F | Let a loop round outlive the running-notice threshold. | `N3002` appears; reminder interval and park ceiling behave as configured. |
+| U-F4 Backlog notice | F | Push queued jobs past the backlog circuit breaker. | `N4001` posted once to the system group; the excess message is dropped. Hard to trigger naturally; may be NOT COVERED with reason. |
+
+## G. Delivery
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-G1 Long / chunked reply | S | Ask a bot for an answer longer than the chunk limit. | Chunks appear in the thread in order with no truncation; job `done`. |
+| U-G2 Outbound media | S | Ask a bot to produce a local image and reference it in the reply's media line. | The image appears in the thread; no `delivery-degraded` / `E4001`. |
+| U-G3 Delivery retry | F | Simulate a transient platform failure during delivery. | Retry backoff runs and delivery succeeds once; logs show retry and eventual answer-sent. |
+| U-G4 Permanent delivery failure | F | Make delivery fail permanently (for example missing media file). | Degraded error is surfaced; no duplicate delivery of earlier segments. |
+
+## H. Persistence and migrations
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-H1 Upgrade install | S | Install the new commit over an existing state DB and start the relay. | Service starts; `user_version` reaches the expected number; `foreign_key_check` returns no rows; key table counts match the pre-upgrade baseline; no legacy JSON state file; CLI works. |
+| U-H2 Restart recovery | F | Restart with queued, running and scheduled jobs present, including pooled harness sessions. | Unfinished work recovers per boot rules; no duplicate deliveries; orphan worker processes are handled as designed. |
+
+## I. CLI surface
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-I1 Command parity | F | Run the read-only / diagnostic command set against the upgraded install. | Exit codes and output shape match the baseline; diffs contain only dynamic fields (next-run time, pid, request id). |
+| U-I2 Config rejection | F | Start the daemon with an invalid config (for example a token-less bot) in a throwaway config directory. | Nonzero exit with clear bad-config error; the live daemon and its pid are untouched. |
+
+## J. Service and install
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-J1 Service lifecycle | F | Install the service trigger, start the daemon, then request a restart (exit 75). | Trigger is installed and active; status reports running; the supervisor brings the daemon back after the restart exit code. |
+
+## Change → required cases
+
+Run the smoke (S) rows plus the groups below for the touched area.
+
+| Changed area | Required cases |
+| --- | --- |
+| Slack routing, threads, mentions, membership (`src/adapters/slack/route.ts`, `threads.ts`, `mentions.ts`, `membership.ts`) | B1–B5, F1 |
+| Inbound, steering, turn lifecycle (`src/application/use-cases/inbound-*`, `turn-*`) | C1–C5, B4, F1 |
+| Worker adapters and pools (`src/adapters/workers/*`, `worker-*` use cases) | A1–A3, C1–C2, C5, H2 |
+| Loop (`src/application/use-cases/loop-*`, loop delivery path) | D1–D4, F3 |
+| Schedule (`src/application/use-cases/schedule-*`) | E1–E2 |
+| Notices (`notice-emit.ts`, notice target/notify, `turn-watch.ts`, `boot-recover.ts`, `restart-handle.ts`) | F1–F4, D2 |
+| Delivery, uploads, presenter, chunking | G1–G4 |
+| SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/adapters/persistence/*`) | H1–H2 and a real upgrade install |
+| CLI (`src/adapters/cli/*`, `src/main.ts`, `src/serve.ts` command path) | I1–I2 |
+| Service wrappers and boot (`src/adapters/service/*`, `src/serve.ts`) | C3, H2, J1 |
+
+## Run record template
+
+```text
+Commit: <sha>
+Install: fresh | upgrade from <sha>
+Tier: smoke | full
+Result: <U-id> PASS/FAIL/NOT COVERED — evidence (ts, job id, db row, log event, pid)
+Cleanup: loops deleted, schedules cancelled, temp threads/files removed
+```

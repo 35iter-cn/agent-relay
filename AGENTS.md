@@ -70,4 +70,5 @@ workspace, never the local daemon that serves your own session: install the
 pushed commit there, exercise its bots, and leave the local install alone.
 Restarting or reinstalling the local relay tears down the worker running you.
 Unit tests and `bun run e2e` stay local. Which machine and workspace that is
-lives outside this repository.
+lives outside this repository. The UAT cases themselves are in
+[`docs/UAT.md`](docs/UAT.md).
