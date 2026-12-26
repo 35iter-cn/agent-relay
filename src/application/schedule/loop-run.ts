@@ -2,7 +2,7 @@ import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
 import { ScheduleRuntime, type SchedulerDeps } from "./schedule-job.ts";
-import { parseRoundKey } from "../shared/round-key.ts";
+import type { LoopRoundTracker } from "./loop-tracker.ts";
 import type {
   AcceptJobFn,
   ConversationStore,
@@ -11,14 +11,12 @@ import type {
   LoopRecord,
   LoopStore,
   MetaStore,
-  RoundLoop,
   RunningSet,
 } from "../contracts/runtime.ts";
-import type { Loop } from "../../domain/loops/types.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
-import { isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { isFinished } from "../../domain/jobs/model.ts";
 import { LOOP_THROTTLE_MS } from "../shared/limits.ts";
 import { messageText } from "../../domain/replies.ts";
 import { loopBotId } from "../../domain/loops/model.ts";
@@ -28,8 +26,8 @@ import {
   roundSkipReason,
   roundsInLastHour,
 } from "../../domain/loops/schedule.ts";
-import { roundKeyFor, roundTitle, truncateOutput } from "../../domain/loops/round.ts";
-import { isoAt, localStamp } from "../../domain/shared/time.ts";
+import { roundKeyFor, roundTitle } from "../../domain/loops/round.ts";
+import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface LoopRunnerDeps {
@@ -51,6 +49,7 @@ export interface LoopRunnerDeps {
   running: RunningSet;
   history: LoopHistoryPort;
   loopService: LoopService;
+  tracker: LoopRoundTracker;
   prompts: PromptRepositoryPort;
 }
 
@@ -59,6 +58,7 @@ function createLoopRunnerImpl(deps: LoopRunnerDeps) {
   const {
     history,
     loopService,
+    tracker,
     prompts,
     adapter,
     notices,
@@ -70,43 +70,11 @@ function createLoopRunnerImpl(deps: LoopRunnerDeps) {
     running,
     loopHistoryDir,
     jobs,
-    convs,
     loops,
     meta,
   } = deps;
 
-  function loopLastLine(loop: Loop): string {
-    const at = Date.parse(loop.lastRunAt ?? "");
-    if (!Number.isFinite(at)) return "This is the first round.";
-    return `${localStamp(at)} ${loop.lastOutcome ?? "-"} (${loop.lastRunId ?? "-"})`;
-  }
-
-  function loopOfRound(job: JobRecord): RoundLoop | null {
-    if (job?.loop?.id) return job.loop;
-    const parsed = parseRoundKey(job?.key);
-    const loop = parsed ? loops.get(parsed.loopId) : null;
-    if (!parsed || !loop) return null;
-    return {
-      id: loop.id,
-      title: loop.title ?? null,
-      round: parsed.round,
-      prompt:
-        prompts.resolveLoopPrompt(prompts.canonicalPromptPath(config.configDir, loop.id)).text ??
-        "",
-      promptFile: prompts.canonicalPromptPath(config.configDir, loop.id),
-      dir: prompts.loopDir(config.configDir, loop.id),
-      last: loopLastLine(loop),
-      trigger: "resume",
-      lateMs: 0,
-      botId: job.inbound?.botId ?? loopBotId(loop),
-    };
-  }
-
-  function roundTargetOf(job: JobRecord): RoundLoop | null {
-    if (kindOf(job) === "loop") return job.loop ?? loopOfRound(job);
-    if (job.targetRoundId != null) return loopOfRound(job);
-    return null;
-  }
+  const { loopLastLine, loopOfRound, roundTargetOf, finishRound } = tracker;
 
   function openRoundJob(loop: LoopRecord): JobRecord | null {
     if (!loop?.lastRunId) return null;
@@ -264,60 +232,6 @@ function createLoopRunnerImpl(deps: LoopRunnerDeps) {
       started += 1;
     }
     return started;
-  }
-
-  async function finishRound(job: JobRecord): Promise<void> {
-    const jobLoop = job.loop;
-    if (!jobLoop) return;
-    const loop = loops.get(jobLoop.id);
-    const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
-    const messageId = convs.get(job.key)?.messageId ?? job.parts?.[0]?.messageId ?? null;
-    const roundOk = job.loopRoundStatus !== "failed";
-    const noop = Boolean(job.noop);
-    const delivered = job.status === "done" && !noop;
-    const outcome = noop && roundOk ? "noop" : roundOk && delivered && messageId ? "ok" : "failed";
-    if (outcome === "failed" && !job.error) {
-      job.error = roundOk
-        ? delivered
-          ? "no-message-id"
-          : "reply-failed"
-        : (job.loopRoundStatus ?? "failed");
-      jobs.save(job);
-    }
-    if (loop) {
-      loop.lastMessageId = messageId;
-      loop.lastOutcome = outcome;
-      // A round accepted before a `loop update --bot` belongs to the bot that ran it: its
-      // failure must not land on the streak, or trip the pause, of the bot that replaced it.
-      const roundBot = jobLoop.botId ?? loopBotId(loop);
-      if (loopBotId(loop) === roundBot) {
-        loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
-        if (loop.failStreak >= 3 && loop.state === "armed") {
-          loop.state = "paused";
-          loopService.save(loop);
-          const at = now();
-          notices
-            .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
-            .catch((error) => log("warn", "loop-pause-notice", errorMessage(error)));
-        }
-      }
-      loopService.save(loop);
-    }
-    history.appendRound(loopHistoryDir, jobLoop.id, {
-      runId,
-      loopId: jobLoop.id,
-      round: jobLoop.round ?? 0,
-      at: isoNow(),
-      trigger: jobLoop.trigger,
-      jobId: job.id,
-      key: job.key,
-      bot: jobLoop.botId ?? null,
-      messageId,
-      outcome,
-      error: job.error ?? null,
-      lateMs: jobLoop.lateMs ?? 0,
-      output: truncateOutput(job.loopOutput ?? ""),
-    });
   }
 
   return {
