@@ -1,5 +1,5 @@
 import type { ConversationStore } from "../contracts/runtime.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type { StatePrunePort } from "../contracts/state-prune.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
@@ -13,26 +13,26 @@ export interface StatePruneDeps {
   adapter: PlatformAdapter;
   commandDir: string;
   convs: ConversationStore;
-  db: unknown;
   log: Log;
   logDir: string;
   loopHistoryDir: string;
   now: () => number;
-  services: ApplicationServices;
+  prune: StatePrunePort;
   threadRetentionMs?: number;
 }
 
-export function createStatePrune(deps: StatePruneDeps) {
-  const { services, now, logDir, commandDir, loopHistoryDir, db, convs, adapter, log } = deps;
-  const retentionMs = Number.isFinite(deps.threadRetentionMs)
-    ? Number(deps.threadRetentionMs)
-    : THREAD_RETENTION_MS;
+export class StatePrune {
+  constructor(private readonly deps: StatePruneDeps) {}
 
-  function pruneLogs() {
-    const logs = services.pruneOldFiles(logDir, RETENTION_MS, now());
-    services.pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
-    const roundsHistory = services.pruneHistory(loopHistoryDir, now());
-    const prunedJobs = services.pruneStateDb(db, now());
+  pruneLogs(): { logs: string[]; jobs: number; roundsHistory: number } {
+    const { prune, now, logDir, commandDir, loopHistoryDir, convs, adapter, log } = this.deps;
+    const retentionMs = Number.isFinite(this.deps.threadRetentionMs)
+      ? Number(this.deps.threadRetentionMs)
+      : THREAD_RETENTION_MS;
+    const logs = prune.pruneOldFiles(logDir, RETENTION_MS, now());
+    prune.pruneOldFiles(commandDir, COMMAND_TTL_MS, now());
+    const roundsHistory = prune.pruneHistory(loopHistoryDir, now());
+    const prunedJobs = prune.pruneStateDb(now());
     const prunedConvs = convs.prune(now(), retentionMs);
     if (prunedConvs.dropped > 0 || prunedConvs.threads > 0) {
       log(
@@ -51,6 +51,4 @@ export function createStatePrune(deps: StatePruneDeps) {
     }
     return { logs, jobs: prunedJobs, roundsHistory };
   }
-
-  return { pruneLogs };
 }
