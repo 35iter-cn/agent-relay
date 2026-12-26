@@ -36,6 +36,11 @@ Before every commit, run these steps in order:
 Name cases
 `TC-<group><n>` and never renumber or reuse an id. Assert the behaviour, not the
 existence — when a fix involves a number the user sees, assert that number.
+Every bug fix that is observable in a real Slack/daemon flow also lands in
+[`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps
+and assertions, next to its `TC-` regression test; never renumber or reuse a
+`U-` id. Purely internal defects that cannot be observed outside unit-level
+behaviour stay `TC-`-only.
 `test/fixtures/rpc-stub.ts` is the in-process worker double;
 `test/fixtures/rpc-hold.ts` is the real child the e2e suites spawn.
 The e2e suites use real processes and state; only IM delivery is faked.
