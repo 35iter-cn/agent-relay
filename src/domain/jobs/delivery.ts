@@ -66,7 +66,7 @@ export function planParts({
     (text) => !files.length || text.trim(),
   );
   const steps: DeliveryStep[] = chunks.map((text, i) => {
-    const sent = parts.find((part) => part.i === i);
+    const sent = parts.find((part) => part.i === i && part.kind !== "stream");
     if (!sent) return { i, text, action: "send" };
     if (sent.hash === hashOf(text))
       return sent.uncertainSince

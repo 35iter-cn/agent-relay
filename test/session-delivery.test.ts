@@ -187,6 +187,102 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   assert.equal(wake.channel, "C1");
 });
 
+test("TC-F1 a notice-thread follow-up steers the running reply job", async () => {
+  const worker = controllableWorker();
+  worker.state = async () => ({ isStreaming: true, pendingMessageCount: 0 });
+  const { core, db } = harness({ worker });
+  core.repos.notices.insert(
+    {
+      id: "ntc-1",
+      platform: "fake",
+      messageId: "m-notice",
+      sentAt: new Date().toISOString(),
+      botId: "pi",
+      code: "N3001",
+      text: "The job is stuck",
+      prompt: "",
+    },
+    Date.now(),
+  );
+  await core.handle({
+    key: "th-notice",
+    session: "fs-th-notice",
+    dedupeId: "m-reply",
+    authorId: "u-ok",
+    text: "first notice reply",
+    channel: "C1",
+    replyTo: "m-notice",
+    messageId: "M-reply",
+    replyIds: ["m-notice"],
+  });
+  await tick(30);
+  const replyJob = Object.values(core.state.jobs).find((job) => job.noticeId === "ntc-1");
+  assert.ok(replyJob);
+  assert.equal(replyJob.status, "running");
+  await core.handle({
+    key: "th-notice",
+    session: "fs-th-notice",
+    dedupeId: "m-follow",
+    authorId: "u-ok",
+    text: "follow-up while reply runs",
+    channel: "C1",
+    replyTo: "m-notice",
+    messageId: "M-follow",
+    replyIds: ["m-notice"],
+  });
+  await tick(10);
+  const row = db.query("SELECT job_id, text, disposition, consumed FROM job_steers").get();
+  assert.equal(row.job_id, Number(String(replyJob.id).replace("job-", "")));
+  assert.equal(row.disposition, "queued");
+  assert.equal(row.consumed, 0);
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "reply done" }],
+      stopReason: "stop",
+    },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  assert.equal(db.query("SELECT consumed FROM job_steers").get().consumed, 1);
+  assert.equal(
+    Object.values(core.state.jobs).filter((job) => job.noticeId === "ntc-1").length,
+    1,
+    "the follow-up did not create a second notice job",
+  );
+});
+
+test("TC-AP12p streamed answer segments record delivered parts", async () => {
+  const { core, worker } = harness();
+  await core.handle({
+    key: "th-abc",
+    session: "fs-th-abc",
+    dedupeId: "m1",
+    authorId: "u-ok",
+    text: "hello",
+    channel: "C1",
+    replyTo: "T1",
+    messageId: "M1",
+  });
+  await tick(30);
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "streamed-part-answer" }],
+      stopReason: "stop",
+    },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(50);
+  const job = Object.values(core.state.jobs)[0];
+  assert.equal(job.status, "done");
+  assert.equal(job.parts?.length, 1);
+  assert.ok(job.parts?.[0]?.messageId);
+  assert.ok(job.parts?.[0]?.hash);
+});
+
 test("TC-AP12b orphan quiet-word answer after settle is posted", async () => {
   const { core, replies, worker } = harness();
   await core.handle({
