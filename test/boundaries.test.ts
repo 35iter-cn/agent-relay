@@ -158,6 +158,12 @@ test("application slices depend only on contracts, shared, or their own slice", 
   assert.deepEqual(hits, [], `application slice violations:\n${hits.join("\n")}`);
 });
 
+test("composition root uses explicit constructors, not a spread service bag", () => {
+  const text = readFileSync(join(srcRoot, "wire.ts"), "utf8");
+  assert.equal(/\bApplicationServices\b/.test(text), false);
+  assert.equal(/\.\.\.\s*create[A-Z]/.test(text), false);
+});
+
 test("application modules form an acyclic dependency graph", () => {
   const appRoot = join(srcRoot, "application");
   const files = walk(appRoot).map((file) => resolve(file));
