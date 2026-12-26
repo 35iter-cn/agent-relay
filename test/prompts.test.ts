@@ -11,13 +11,16 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPrompts, noticeIdForPrompt } from "../src/application/services/prompt-library.ts";
+import {
+  PromptLibraryService,
+  noticeIdForPrompt,
+} from "../src/application/services/prompt-library.ts";
 import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROMPTS = join(HERE, "..", "src", "infra", "prompts");
 const builtin = (configDir) =>
-  createPrompts({
+  new PromptLibraryService({
     store: createPromptStore({ dir: PROMPTS, userDir: "/nonexistent-user-prompts" }),
     dir: PROMPTS,
     userDir: "/nonexistent-user-prompts",
@@ -388,7 +391,7 @@ test("TC-P12 a user prompt directory overrides the built-in file", () => {
     writeFileSync(join(dir, name), `BUILTIN-${name}`);
   }
   writeFileSync(join(userDir, "developer-identity.md"), "USER-IDENTITY");
-  const text = createPrompts({
+  const text = new PromptLibraryService({
     store: createPromptStore({ dir, userDir }),
     dir,
     userDir,
@@ -402,7 +405,7 @@ test("TC-P14 an empty override still falls back to the built-in restart file", (
   const userDir = join(root, "user", "messages");
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "restart.md"), "   \n");
-  const prompts = createPrompts({
+  const prompts = new PromptLibraryService({
     store: createPromptStore({ dir: PROMPTS, userDir: join(root, "user") }),
     dir: PROMPTS,
     userDir: join(root, "user"),

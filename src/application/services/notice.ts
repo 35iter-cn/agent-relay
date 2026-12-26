@@ -118,7 +118,3 @@ export class NoticeService {
     return this.store.match(replyIds);
   }
 }
-
-export function createNoticeService(deps: NoticeServiceDeps): NoticeService {
-  return new NoticeService(deps);
-}
