@@ -4,16 +4,20 @@ import { messageText } from "../../domain/replies.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { roundStartedAt } from "../shared/job-labels.ts";
+import type { AddressRepository } from "../contracts/persistence.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
 import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
 
 export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
+  addresses: AddressRepository;
   interrupt: InterruptFn;
 }
 
 export function createTurn(input: TurnDeps) {
   const {
-    services,
+    addresses,
+    attachments,
     adapter,
     now,
     isoNow,
@@ -31,7 +35,6 @@ export function createTurn(input: TurnDeps) {
     seen,
     startProgress,
     pruneSeen,
-    roundStartedAt,
   } = input;
 
   let backlogNotified = false;
@@ -58,8 +61,9 @@ export function createTurn(input: TurnDeps) {
   }
 
   const steer = createTurnSteer({
-    services,
     adapter,
+    addresses,
+    attachments,
     log,
     appendLog: input.appendLog,
     isoNow,
@@ -69,7 +73,6 @@ export function createTurn(input: TurnDeps) {
     seen,
     workers,
     mapGet,
-    db: input.db,
     interrupt: input.interrupt,
     acceptJob,
     guardBacklog,

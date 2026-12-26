@@ -6,7 +6,13 @@ import type {
   JobRecord,
 } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type {
+  CommandFilePort,
+  ConversationRepositoryPort,
+  NoticeTargetRepositoryPort,
+  PromptRepositoryPort,
+  SoulRepositoryPort,
+} from "../contracts/persistence.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
@@ -40,7 +46,6 @@ export interface CommandHandlerDeps {
   commandDir: string;
   config: RelayConfig;
   convs: ConversationStore;
-  db: unknown;
   exitProcess: (code: number) => void;
   isoNow: () => string;
   jobs: JobStore;
@@ -57,7 +62,11 @@ export interface CommandHandlerDeps {
   restartRepo: RestartRepoOps;
   runLoopRound: (loop: LoopRecord, opts?: { trigger?: string }) => Promise<JobRecord>;
   scheduleJob: (command: CommandInput) => Promise<CommandOutcome>;
-  services: ApplicationServices;
+  commandFiles: CommandFilePort;
+  conversations: ConversationRepositoryPort;
+  noticeTargets: NoticeTargetRepositoryPort;
+  prompts: PromptRepositoryPort;
+  souls: SoulRepositoryPort;
 }
 
 export function createCommands(deps: CommandHandlerDeps) {
@@ -76,7 +85,11 @@ export function createCommands(deps: CommandHandlerDeps) {
     scheduleJob,
   } = deps;
   const {
-    services,
+    commandFiles,
+    conversations,
+    noticeTargets,
+    prompts: promptRepo,
+    souls,
     config,
     notices,
     log,
@@ -84,7 +97,6 @@ export function createCommands(deps: CommandHandlerDeps) {
     now,
     exitProcess,
     commandDir,
-    db,
     isoNow,
     jobs,
     loops: loopsRepo,
@@ -105,7 +117,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       const thread = String(command.thread ?? "").trim() || null;
       // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
       // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
-      const target = services.resolveNoticeTarget(config, {
+      const target = noticeTargets.resolveNoticeTarget(config, {
         channel: command.channel || command.group || "",
         thread,
         state: { convs: convs.channelMap() },
@@ -204,19 +216,19 @@ export function createCommands(deps: CommandHandlerDeps) {
   async function drainCommands() {
     let names = [];
     try {
-      names = services.listCommandFiles(commandDir);
+      names = commandFiles.listCommandFiles(commandDir);
     } catch {
       return 0;
     }
     let handled = 0;
     for (const name of names) {
-      const file = services.commandFilePath(commandDir, name);
+      const file = commandFiles.commandFilePath(commandDir, name);
       let command = null;
       try {
-        command = services.readCommandJson(file);
+        command = commandFiles.readCommandJson(file);
       } catch {}
       try {
-        services.removeCommandFile(file);
+        commandFiles.removeCommandFile(file);
       } catch {}
       if (!command) continue;
       const writtenAt = Date.parse(command.at ?? "");
@@ -242,7 +254,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
-        services.writeCommandResult(file, result);
+        commandFiles.writeCommandResult(file, result);
       } catch (error) {
         log("warn", "command-result", errorMessage(error));
       }
@@ -264,9 +276,9 @@ export function createCommands(deps: CommandHandlerDeps) {
   function soulCaller(command: CommandInput) {
     const conversationId = Number(command.conversationId);
     if (Number.isFinite(conversationId) && conversationId > 0) {
-      const row = services.conversationById(db, conversationId);
+      const row = conversations.conversationById(conversationId);
       if (!row) return { refused: "not-in-turn" };
-      const job = services.latestJobSender(db, conversationId);
+      const job = conversations.latestJobSender(conversationId);
       if (!job) return { refused: "not-in-turn" };
       return {
         conversationId,
@@ -291,22 +303,20 @@ export function createCommands(deps: CommandHandlerDeps) {
       const name = String(command.name ?? "");
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
-      const soul = services.upsertSoul(db, {
+      const soul = souls.upsertSoul({
         name,
         content: String(command.content ?? ""),
         createdBy: caller.botId,
         at: now(),
       });
-      const reload = soul.created || !soul.changed ? [] : services.markSoulChanged(db, soul.id);
+      const reload = soul.created || !soul.changed ? [] : souls.markSoulChanged(soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }
     if (op === "soul-list") {
       const activeId =
-        caller.conversationId == null
-          ? null
-          : services.conversationSoulId(db, caller.conversationId);
-      const rows = services.listSouls(db).map((row) => ({
+        caller.conversationId == null ? null : souls.conversationSoulId(caller.conversationId);
+      const rows = souls.listSouls().map((row) => ({
         name: row.name,
         bytes: Buffer.byteLength(row.content),
         edited: isoAt(row.updated_at),
@@ -315,28 +325,28 @@ export function createCommands(deps: CommandHandlerDeps) {
       return { op, rows };
     }
     if (op === "soul-show") {
-      const row = services.soulByName(db, command.name);
+      const row = souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
       return { op, name: row.name, content: row.content };
     }
     if (op === "soul-delete") {
       if (!caller.human) return { op, refused: "human-only" };
-      const row = services.soulByName(db, command.name);
+      const row = souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
-      const inUse = services.conversationsUsingSoul(db, row.id);
+      const inUse = souls.conversationsUsingSoul(row.id);
       if (inUse.length)
         return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
-      services.deleteSoul(db, row.id);
+      souls.deleteSoul(row.id);
       appendLog({ event: "soul-delete", name: row.name });
       return { op, name: row.name };
     }
     if (op === "soul-load") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      const row = services.soulByName(db, command.name);
+      const row = souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
-      const current = services.conversationSoulId(db, caller.conversationId);
+      const current = souls.conversationSoulId(caller.conversationId);
       if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
-      services.setConversationSoul(db, caller.conversationId, row.id);
+      souls.setConversationSoul(caller.conversationId, row.id);
       appendLog({
         event: "soul-load",
         name: row.name,
@@ -347,9 +357,9 @@ export function createCommands(deps: CommandHandlerDeps) {
     }
     if (op === "soul-unload") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      if (services.conversationSoulId(db, caller.conversationId) == null)
+      if (souls.conversationSoulId(caller.conversationId) == null)
         return { op, refused: "no-soul" };
-      services.setConversationSoul(db, caller.conversationId, null);
+      souls.setConversationSoul(caller.conversationId, null);
       appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
       return { op, reset: true };
     }
@@ -368,11 +378,11 @@ export function createCommands(deps: CommandHandlerDeps) {
     const op = String(command.op ?? "");
     const caller = soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
-    const row = services.conversationById(db, caller.conversationId);
+    const row = conversations.conversationById(caller.conversationId);
     if (!row) return { op, refused: "not-in-turn" };
     const conversationId = row.id;
     if (op === "conversation-status") {
-      const soul = services.soulForConversation(db, conversationId);
+      const soul = souls.soulForConversation(conversationId);
       return {
         op,
         conversation: conversationId,
@@ -385,7 +395,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (!caller.human) return { op, refused: "human-only" };
       // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
       const session = row.agent_session_id ?? null;
-      services.requestConversationReset(db, conversationId);
+      souls.requestConversationReset(conversationId);
       appendLog({ event: "conversation-reload", conversation: conversationId, session });
       return { op, conversation: conversationId, session, takesEffect: "next-message" };
     }
@@ -409,7 +419,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       const refused =
         validateSchedule({ cron: command.cron }) ??
         validateLoopTitle(command.title) ??
-        services.validateLoopPrompt({ id, configDir: config.configDir });
+        promptRepo.validateLoopPrompt({ id, configDir: config.configDir });
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
@@ -417,7 +427,7 @@ export function createCommands(deps: CommandHandlerDeps) {
       const botRefused = botProblem(botId);
       if (botRefused) return { op, refused: botRefused };
       const created = createLoop({
-        promptFile: services.canonicalPromptPath(config.configDir, id),
+        promptFile: promptRepo.canonicalPromptPath(config.configDir, id),
         id,
         configDir: config.configDir,
         cron: command.cron ?? null,

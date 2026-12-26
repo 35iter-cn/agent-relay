@@ -1,3 +1,4 @@
+import type { NoticeTargetRepositoryPort } from "../../application/contracts/persistence.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RelayConfig } from "../../application/contracts/config.ts";
@@ -84,4 +85,8 @@ export function resolveNoticeTarget(
     return found ? { channel: found } : { refused: "thread-unresolved" };
   }
   return {};
+}
+
+export function createNoticeTargetPort(): NoticeTargetRepositoryPort {
+  return { resolveNoticeTarget };
 }
