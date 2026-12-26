@@ -22,7 +22,7 @@ import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
-import type { CommandFile } from "../../../application/contracts/services.ts";
+import type { CommandFile } from "../../../application/contracts/types.ts";
 import type {
   CommandDeps,
   CommandDescriptor,

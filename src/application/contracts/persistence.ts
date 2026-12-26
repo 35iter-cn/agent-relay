@@ -10,7 +10,7 @@ import type {
   SoulRow,
   RoundRow,
   ExpandedAttachments,
-} from "./services.ts";
+} from "./types.ts";
 
 export interface AddressRepository {
   slotFor(key: unknown, job?: unknown): unknown;

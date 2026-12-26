@@ -1,5 +1,5 @@
 import type { JobInboundRecord, JobRecord, TurnInbound } from "../contracts/runtime.ts";
-import type { RowAddress } from "../contracts/services.ts";
+import type { RowAddress } from "../contracts/types.ts";
 import type { WorkerRuntimePort, WorkerSessionRepository } from "../contracts/worker-runtime.ts";
 
 export interface WorkerRuntimeDeps {

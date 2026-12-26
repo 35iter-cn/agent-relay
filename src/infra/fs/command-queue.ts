@@ -1,7 +1,7 @@
 import type { CommandFilePort } from "../../application/contracts/persistence.ts";
 import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CommandFile } from "../../application/contracts/services.ts";
+import type { CommandFile } from "../../application/contracts/types.ts";
 
 export function listCommandFiles(dir: string): string[] {
   return readdirSync(dir)

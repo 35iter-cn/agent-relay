@@ -5,7 +5,7 @@
 
 /** @typedef {{ conversationId: number } | { loopRoundId: number }} RowAddress */
 
-import type { RowAddress } from "../../application/contracts/services.ts";
+import type { RowAddress } from "../../application/contracts/types.ts";
 
 interface AddressSource {
   conversationId?: unknown;

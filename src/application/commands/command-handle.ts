@@ -35,7 +35,7 @@ import type {
   CommandExactOp,
   CommandPrefix,
 } from "../contracts/command.ts";
-import type { CommandFile } from "../contracts/services.ts";
+import type { CommandFile } from "../contracts/types.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
