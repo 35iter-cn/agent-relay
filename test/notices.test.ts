@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
-  createNoticeService,
+  NoticeService,
   matchNotice,
   MAX_PROMPT_BYTES,
   truncatePrompt,
@@ -31,7 +31,7 @@ test("matchNotice resolves a reply id to the newest matching notice only", () =>
 
 test("TC-NT3 a notice keeps its body and its prompt", async () => {
   const posted = [];
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter: {
       name: "fake",
@@ -60,7 +60,7 @@ test("TC-NT3 a notice keeps its body and its prompt", async () => {
 
 test("TC-NT4 a conversation binding is gone: the key is ignored and the body is kept", async () => {
   const posted = [];
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter: {
       name: "fake",
@@ -83,7 +83,7 @@ test("TC-NT4 a conversation binding is gone: the key is ignored and the body is 
 
 test("TC-NT5 notices are never pruned on their own", () => {
   assert.equal(
-    typeof createNoticeService({
+    typeof new NoticeService({
       store: store(),
       adapter: { name: "fake", postNotice: async () => ({}) },
     }).prune,
@@ -93,7 +93,7 @@ test("TC-NT5 notices are never pruned on their own", () => {
 
 test("TC-MB12 emit forwards botId to postNotice and stores it on the notice", async () => {
   const options = [];
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter: {
       name: "fake",
@@ -121,7 +121,7 @@ test("TC-NT6 the head is the first line and the payload stays below it", async (
   );
   assert.equal(withHead("N1001:… Relay started", "  "), "N1001:… Relay started");
   const posted = [];
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter: {
       name: "fake",
@@ -160,7 +160,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
       return { messageId: "m-42" };
     },
   };
-  const service = createNoticeService({ store: repos.notices, adapter, now });
+  const service = new NoticeService({ store: repos.notices, adapter, now });
   const notice = await service.emit({
     head: "N2001:2026-10-26T20:00:00+08:00 Loop paused",
     text: "stuck",
@@ -174,7 +174,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
   assert.equal(notice.channel, null);
   assert.equal(service.match(["m-42"]).id, "ntc-1");
 
-  const restarted = createNoticeService({
+  const restarted = new NoticeService({
     store: createRepositories(openStateDb(file)).notices,
     adapter,
     now,
@@ -190,7 +190,7 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
 test("emit without text is rejected and an over-long prompt is truncated and logged", async () => {
   const logs = [];
   const adapter = { name: "fake", postNotice: async () => ({ messageId: "m-1" }) };
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter,
     now,
@@ -214,7 +214,7 @@ test("TC-NT9 a root notice keeps its own ts as the reply target; threading is op
       return { messageId: `m-${calls.length}` };
     },
   };
-  const service = createNoticeService({ store: store(), adapter, now });
+  const service = new NoticeService({ store: store(), adapter, now });
   const notice = await service.emit({ text: "stuck" });
   assert.deepEqual(calls[0][1], { group: "", thread: null });
   assert.equal(notice.thread, undefined);
@@ -293,7 +293,7 @@ test("TC-NT14 a notice target is a configured group, a channel id, or the thread
 
 test("TC-NT15 emit forwards channel to postNotice and stores the posted channel", async () => {
   const options = [];
-  const service = createNoticeService({
+  const service = new NoticeService({
     store: store(),
     adapter: {
       name: "slack",

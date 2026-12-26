@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { appendDailyJsonl } from "../src/infra/logging/log.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { ensurePrivateDir } from "../src/infra/fs/fs.ts";
-import { createPrompts } from "../src/application/services/prompt-library.ts";
+import { PromptLibraryService } from "../src/application/services/prompt-library.ts";
 import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -71,7 +71,7 @@ test("user prompt sections override the built-in ones without touching the repo"
   const userDir = join(dir, "prompts");
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "developer-identity.md"), "USER-OVERRIDE {{key}}");
-  const prompts = createPrompts({
+  const prompts = new PromptLibraryService({
     store: createPromptStore({ dir: join(ROOT, "src", "infra", "prompts"), userDir }),
     dir: join(ROOT, "src", "infra", "prompts"),
     userDir,

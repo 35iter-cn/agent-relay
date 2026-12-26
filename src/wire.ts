@@ -54,7 +54,7 @@ import { ThreadService } from "./application/services/threads.ts";
 import { LoopService } from "./application/services/loops.ts";
 import { SoulService } from "./application/services/souls.ts";
 import { loopBotId } from "./domain/loops/model.ts";
-import { createPrompts } from "./application/services/prompt-library.ts";
+import { PromptLibraryService } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/shared/session-registry.ts";
 import { RunHandles } from "./application/shared/runtime.ts";
@@ -180,7 +180,7 @@ export function createCore({
   const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now, log });
   const prompts =
     deps.prompts ??
-    createPrompts({
+    new PromptLibraryService({
       store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir, log }),
       dir: config.promptsDir,
       userDir: config.userPromptsDir,

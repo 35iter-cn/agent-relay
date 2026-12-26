@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCore } from "../src/wire.ts";
-import { createPrompts } from "../src/application/services/prompt-library.ts";
+import { PromptLibraryService } from "../src/application/services/prompt-library.ts";
 import { createPromptStore } from "../src/adapters/persistence/prompt-files.ts";
 import { pruneStateDb } from "../src/infra/sqlite/prune.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
@@ -350,7 +350,7 @@ test("TC-SJ10 a scheduled turn sends the origin tags and the brief, no template"
 });
 
 test("TC-SJ11 scheduled prompts stay message-only; full no longer splices developer rules", () => {
-  const promptsLib = createPrompts({
+  const promptsLib = new PromptLibraryService({
     store: createPromptStore({
       dir: join(process.cwd(), "src/infra/prompts"),
       userDir: "/nonexistent",
