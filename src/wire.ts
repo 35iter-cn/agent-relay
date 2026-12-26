@@ -10,8 +10,6 @@ import * as attachmentSvc from "./infra/fs/attachments.ts";
 import * as retentionSvc from "./infra/fs/retention.ts";
 import * as pruneSvc from "./infra/sqlite/prune.ts";
 import * as noticeTargetSvc from "./adapters/slack/notice-target.ts";
-import * as workerSignalSvc from "./adapters/workers/signals.ts";
-import * as fsSvc from "./infra/fs/fs.ts";
 import * as bootSvc from "./infra/process/boot.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -36,7 +34,13 @@ import {
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
 import { isoAt } from "./domain/shared/time.ts";
-import { ensurePrivateDir } from "./infra/fs/fs.ts";
+import { ensurePrivateDir, fileMtimeMs } from "./infra/fs/fs.ts";
+import {
+  TOOL_GRACE_MS,
+  declaredTimeoutMs,
+  headOfArgs,
+  readSessionSignal,
+} from "./adapters/workers/signals.ts";
 import { readBootId, shouldAnnounceBoot } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
@@ -60,7 +64,7 @@ import { createScheduler } from "./application/use-cases/schedule-job.ts";
 import { createLoopRunner } from "./application/use-cases/loop-run.ts";
 import { createStop } from "./application/use-cases/turn-stop.ts";
 import { createTurn } from "./application/use-cases/inbound-accept.ts";
-import { createWatch } from "./application/use-cases/turn-watch.ts";
+import { TurnWatch } from "./application/use-cases/turn-watch.ts";
 import { createWorkers } from "./application/use-cases/workers.ts";
 import { BootRecovery } from "./application/use-cases/boot-recover.ts";
 import { StatePrune } from "./application/use-cases/state-prune.ts";
@@ -69,6 +73,7 @@ import type { Log, RelayConfig } from "./application/contracts/config.ts";
 import type {
   ConversationRecord,
   JobLike,
+  JobRecord,
   RuntimeDeps,
   SpawnFn,
 } from "./application/contracts/runtime.ts";
@@ -242,8 +247,7 @@ export function createCore({
     ...retentionSvc,
     ...pruneSvc,
     ...noticeTargetSvc,
-    ...workerSignalSvc,
-    ...fsSvc,
+    headOfArgs,
     shouldAnnounceBoot: bootSvc.shouldAnnounceBoot,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
   };
@@ -283,8 +287,7 @@ export function createCore({
     restartOpts,
   });
 
-  const watch: ReturnType<typeof createWatch> = createWatch({
-    services,
+  const watch = new TurnWatch({
     terminate: (...args: Parameters<typeof stop.terminate>) => stop.terminate(...args),
     convs,
     timings,
@@ -298,6 +301,8 @@ export function createCore({
     stallTimers,
     progressPromises,
     adapter,
+    signals: { toolGraceMs: TOOL_GRACE_MS, declaredTimeoutMs, headOfArgs, readSessionSignal },
+    files: { mtimeMs: fileMtimeMs },
   });
 
   const workerRuntime = new WorkerRuntime({
@@ -346,9 +351,9 @@ export function createCore({
 
   const stop = createStop({
     services,
-    clearProgress: watch.clearProgress,
+    clearProgress: watch.clearProgress.bind(watch),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: watch.clearTurnWaiting,
+    clearTurnWaiting: watch.clearTurnWaiting.bind(watch),
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     dropQueued: (...args: Parameters<typeof delivery.dropQueued>) => delivery.dropQueued(...args),
     dropReceipts: (...args: Parameters<typeof turn.dropReceipts>) => turn.dropReceipts(...args),
@@ -426,7 +431,7 @@ export function createCore({
     lastDeliveredText,
     deliveryBackoff,
     botIdOfJob,
-    clearProgress: watch.clearProgress,
+    clearProgress: watch.clearProgress.bind(watch),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
     db,
     jobs,
@@ -438,32 +443,32 @@ export function createCore({
     services,
     acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
       workersModule.acquireWorker(...args),
-    armStallTimer: watch.armStallTimer,
-    clearProgress: watch.clearProgress,
+    armStallTimer: watch.armStallTimer.bind(watch),
+    clearProgress: watch.clearProgress.bind(watch),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: watch.clearTurnWaiting,
+    clearTurnWaiting: watch.clearTurnWaiting.bind(watch),
     deliver: delivery.deliver,
     deliverRound: delivery.deliverRound,
     deliverRoundMessage: delivery.deliverRoundMessage,
-    disarmStallTimer: watch.disarmStallTimer,
+    disarmStallTimer: watch.disarmStallTimer.bind(watch),
     finishRound: schedule.finishRound,
     identifierLine,
     interrupt: stop.interrupt,
     isAnswerSegment: delivery.isAnswerSegment,
     isScheduledLike: schedule.isScheduledLike,
     loopOfRound: schedule.loopOfRound,
-    markTurnStarted: watch.markTurnStarted,
-    markTurnWaiting: watch.markTurnWaiting,
+    markTurnStarted: watch.markTurnStarted.bind(watch),
+    markTurnWaiting: watch.markTurnWaiting.bind(watch),
     pruneSeen: schedule.pruneSeen,
     rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
-    roundStartedAt: watch.roundStartedAt,
+    roundStartedAt: watch.roundStartedAt.bind(watch),
     roundTargetOf: schedule.roundTargetOf,
     scheduleIdleClose: workersModule.scheduleIdleClose,
     scheduledBrief: schedule.scheduledBrief,
     scheduledFields: schedule.scheduledFields,
     sendAnswerSegment: delivery.sendAnswerSegment,
     settleRoundDelivery: delivery.settleRoundDelivery,
-    startProgress: watch.startProgress,
+    startProgress: watch.startProgress.bind(watch),
     adapter,
     config,
     deps,
@@ -579,8 +584,8 @@ export function createCore({
     restartJob: stop.restartJob,
     checkRestart: restart.checkRestart,
     drainCommands: commands.drainCommands,
-    checkStall: watch.checkStall,
-    checkLoopHealth: watch.checkLoopHealth,
+    checkStall: (job: JobRecord) => watch.checkStall(job),
+    checkLoopHealth: (job: JobRecord) => watch.checkLoopHealth(job),
     scheduleJob: schedule.scheduleJob,
     cancelScheduled: schedule.cancelScheduled,
     startDueJobs: schedule.startDueJobs,
