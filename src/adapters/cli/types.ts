@@ -27,9 +27,17 @@ export interface DispatchResult {
   file: string;
 }
 
-export type SendCommandFn = (config: RelayConfig, command: Record<string, unknown>, options?: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> }) => Promise<DispatchResult>;
+export type SendCommandFn = (
+  config: RelayConfig,
+  command: Record<string, unknown>,
+  options?: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> },
+) => Promise<DispatchResult>;
 
-export type DaemonStarter = (config: RelayConfig, log: Log, deps: Record<string, unknown>) => unknown;
+export type DaemonStarter = (
+  config: RelayConfig,
+  log: Log,
+  deps: Record<string, unknown>,
+) => unknown;
 
 export interface CommandDeps extends ServiceDeps {
   [key: string]: unknown;

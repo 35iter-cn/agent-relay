@@ -25,7 +25,15 @@ const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  userPromptsDir,
+  join(configDir, "uploads"),
+])
+  mkdirSync(path, { recursive: true });
 
 seedPromptTree(promptsDir, {
   message: "<message>{{text}}</message>",
@@ -39,7 +47,8 @@ for (const [name, body] of [
   ["restart.md", "RESTART"],
   ["interrupt.md", "INTERRUPTED"],
   ["empty-prompt.md", "EMPTY {{prompts_dir}}"],
-]) writeFileSync(join(messagesDir, name), `${body}\n`);
+])
+  writeFileSync(join(messagesDir, name), `${body}\n`);
 
 const config = {
   home: dir,
@@ -61,10 +70,15 @@ mkdirSync(config.commandDir(), { recursive: true });
 const db = openStateDb(config.stateDb());
 const now = Date.now();
 const seedConversation = (threadTs, rootText) => {
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
-    .run(threadTs, "c1", "user", rootText, now, now);
+  db.query(
+    "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)",
+  ).run(threadTs, "c1", "user", rootText, now, now);
   const threadId = db.query("SELECT id FROM threads WHERE thread_ts = ?").get(threadTs).id;
-  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(threadId, "pi", now);
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(
+    threadId,
+    "pi",
+    now,
+  );
   return db.query("SELECT id FROM conversations WHERE thread_id = ?").get(threadId).id;
 };
 const mineId = seedConversation("1796633842.660939", "this one will be reloaded");
@@ -97,7 +111,8 @@ const rawCore = createCore({
   },
   config,
   deps: {
-    workerFactory: (options) => e2eWorkerFactory({ ...options, session: `${options.session ?? ""}#${(workerLaunch += 1)}` }),
+    workerFactory: (options) =>
+      e2eWorkerFactory({ ...options, session: `${options.session ?? ""}#${(workerLaunch += 1)}` }),
     db,
     log: (level, ...parts) => {
       if (level === "error") process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
@@ -108,7 +123,9 @@ const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 // The command queue polling is in serve (src/cli/serve.ts), not in core: e2e shakes it itself.
 const drain = setInterval(() => {
-  core.drainCommands().catch((error) => process.stderr.write(`[drain] ${String(error?.message ?? error)}\n`));
+  core
+    .drainCommands()
+    .catch((error) => process.stderr.write(`[drain] ${String(error?.message ?? error)}\n`));
 }, 100);
 
 const failures = [];
@@ -118,15 +135,28 @@ const check = (name, ok, detail = "") => {
 };
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const conversationRow = () =>
-  db.query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?)").get("1796633842.660939");
-const otherRow = () => db.query("SELECT agent_session_id, reset_pending FROM conversations WHERE id = ?").get(otherId);
+  db
+    .query(
+      "SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?)",
+    )
+    .get("1796633842.660939");
+const otherRow = () =>
+  db.query("SELECT agent_session_id, reset_pending FROM conversations WHERE id = ?").get(otherId);
 
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../../src/main.ts"), ...args], {
-      env: { ...process.env, AGENT_RELAY_CONFIG_DIR: configDir, AGENT_RELAY_CONVERSATION_ID: String(conversationId) },
-    });
+    const child = spawn(
+      process.execPath,
+      [join(import.meta.dirname, "../../src/main.ts"), ...args],
+      {
+        env: {
+          ...process.env,
+          AGENT_RELAY_CONFIG_DIR: configDir,
+          AGENT_RELAY_CONVERSATION_ID: String(conversationId),
+        },
+      },
+    );
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk) => (out += chunk));
@@ -134,7 +164,15 @@ const cli = (args, conversationId) =>
     child.on("close", (code) => resolve({ code, out: out.trim(), err: err.trim() }));
   });
 
-const message = (dedupeId, text) => ({ key: KEY, session: SESSION, dedupeId, authorId: "u-1", authorType: "human", text, channel: "c1" });
+const message = (dedupeId, text) => ({
+  key: KEY,
+  session: SESSION,
+  dedupeId,
+  authorId: "u-1",
+  authorType: "human",
+  text,
+  channel: "c1",
+});
 
 // Bind the identity first: the binding itself also sets a cold start once; let it be spent by the first message first,
 // only then can the later cold start come from the reload.
@@ -145,21 +183,31 @@ await core.handle(message("m1", "first question"));
 await tick(500);
 if (process.env.SMOKE_DEBUG) {
   process.stderr.write(`DEBUG convs=${JSON.stringify(core.state.convs)}\n`);
-  process.stderr.write(`DEBUG threads=${JSON.stringify(db.query("SELECT id,thread_ts FROM threads").all())}\n`);
-  process.stderr.write(`DEBUG convs_rows=${JSON.stringify(db.query("SELECT id,thread_id,bot_id,agent_session_id FROM conversations").all())}\n`);
+  process.stderr.write(
+    `DEBUG threads=${JSON.stringify(db.query("SELECT id,thread_ts FROM threads").all())}\n`,
+  );
+  process.stderr.write(
+    `DEBUG convs_rows=${JSON.stringify(db.query("SELECT id,thread_id,bot_id,agent_session_id FROM conversations").all())}\n`,
+  );
   process.stderr.write(`DEBUG prompts=${JSON.stringify(prompts)}\n`);
 }
 const first = conversationRow();
 check(
   "E-10 the conversation is warm: a live harness session and no reload waiting",
   Boolean(first?.agent_session_id) && first?.reset_pending === 0,
-  JSON.stringify({ conversation: first?.id ?? null, agent_session_id: first?.agent_session_id ?? null, reset_pending: first?.reset_pending ?? null }),
+  JSON.stringify({
+    conversation: first?.id ?? null,
+    agent_session_id: first?.agent_session_id ?? null,
+    reset_pending: first?.reset_pending ?? null,
+  }),
 );
 
 const status = await cli(["conversation", "status"], first.id);
 check(
   "E-10 conversation status prints this row's session id, the pending flag and the soul",
-  status.code === 0 && status.out.includes(`"agent_session_id":"${first.agent_session_id}"`) && status.out.includes('"reset_pending":false'),
+  status.code === 0 &&
+    status.out.includes(`"agent_session_id":"${first.agent_session_id}"`) &&
+    status.out.includes('"reset_pending":false'),
   JSON.stringify({ code: status.code, out: status.out, err: status.err }),
 );
 
@@ -175,7 +223,10 @@ check(
 check(
   "E-11 the reload sets the flag without disturbing the row of the turn still running",
   afterReload.reset_pending === 1 && afterReload.agent_session_id === first.agent_session_id,
-  JSON.stringify({ reset_pending: afterReload.reset_pending, agent_session_id: afterReload.agent_session_id }),
+  JSON.stringify({
+    reset_pending: afterReload.reset_pending,
+    agent_session_id: afterReload.agent_session_id,
+  }),
 );
 check(
   "E-11 only the conversation asking is reloaded",
@@ -185,11 +236,15 @@ check(
 check(
   "E-11 the reload did not move the identity",
   db.query("SELECT soul_id FROM conversations WHERE id = ?").get(mineId).soul_id === soul.id,
-  JSON.stringify({ soul_id: db.query("SELECT soul_id FROM conversations WHERE id = ?").get(mineId).soul_id }),
+  JSON.stringify({
+    soul_id: db.query("SELECT soul_id FROM conversations WHERE id = ?").get(mineId).soul_id,
+  }),
 );
 
 await tick(1_600);
-const survived = db.query("SELECT reset_pending, agent_session_id, soul_id FROM conversations WHERE id = ?").get(mineId);
+const survived = db
+  .query("SELECT reset_pending, agent_session_id, soul_id FROM conversations WHERE id = ?")
+  .get(mineId);
 check(
   "E-11 the flag survives the round that asked for it: nothing spent it yet",
   survived.reset_pending === 1 && survived.agent_session_id === first.agent_session_id,
@@ -200,21 +255,37 @@ await core.handle(message("m2", "second question"));
 await tick(1_600);
 const afterNext = conversationRow();
 const secondPrompt = prompts.at(-1) ?? "";
-if (process.env.SMOKE_DEBUG) process.stderr.write(`DEBUG p0=${JSON.stringify(prompts[0])}\nDEBUG p1=${JSON.stringify(secondPrompt)}\n`);
+if (process.env.SMOKE_DEBUG)
+  process.stderr.write(
+    `DEBUG p0=${JSON.stringify(prompts[0])}\nDEBUG p1=${JSON.stringify(secondPrompt)}\n`,
+  );
 check(
   "E-12 the next ordinary message starts cold: a new harness session and the flag spent",
-  afterNext.reset_pending === 0 && afterNext.agent_session_id && afterNext.agent_session_id !== first.agent_session_id,
-  JSON.stringify({ reset_pending: afterNext.reset_pending, agent_session_id: afterNext.agent_session_id }),
+  afterNext.reset_pending === 0 &&
+    afterNext.agent_session_id &&
+    afterNext.agent_session_id !== first.agent_session_id,
+  JSON.stringify({
+    reset_pending: afterNext.reset_pending,
+    agent_session_id: afterNext.agent_session_id,
+  }),
 );
 check(
   "E-12 the cold round carries the full first-turn prompt, and the soul outlived the reload",
-  secondPrompt.includes("COMMON") && secondPrompt.includes("<soul") && secondPrompt.includes("second question"),
-  JSON.stringify({ common: secondPrompt.includes("COMMON"), soul: secondPrompt.includes("<soul"), length: secondPrompt.length }),
+  secondPrompt.includes("COMMON") &&
+    secondPrompt.includes("<soul") &&
+    secondPrompt.includes("second question"),
+  JSON.stringify({
+    common: secondPrompt.includes("COMMON"),
+    soul: secondPrompt.includes("<soul"),
+    length: secondPrompt.length,
+  }),
 );
 
 clearInterval(drain);
 if (failures.length) {
-  process.stderr.write(`\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`);
+  process.stderr.write(
+    `\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`,
+  );
   process.exit(1);
 }
 process.stdout.write(`\nall e2e conversation-reload checks passed in ${dir}\n`);

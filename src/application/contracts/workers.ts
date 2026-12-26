@@ -17,7 +17,10 @@ export function isPoolableKind(kind: unknown): boolean {
 }
 
 export function workerKindFromBin(bin: unknown): string {
-  const name = String(bin ?? "").split(/[/\\]/).pop() ?? "";
+  const name =
+    String(bin ?? "")
+      .split(/[/\\]/)
+      .pop() ?? "";
   if (name === "opencode" || name.startsWith("opencode")) return "opencode";
   if (name === "omp" || name.startsWith("omp")) return "omp";
   if (name === "grok" || name.startsWith("grok")) return "grok";

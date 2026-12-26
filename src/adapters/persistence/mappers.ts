@@ -1,24 +1,38 @@
-import type { JobInboundRecord, JobRecord, LoopRecord, ToolActivity } from "../../application/contracts/runtime.ts";
+import type {
+  JobInboundRecord,
+  JobRecord,
+  LoopRecord,
+  ToolActivity,
+} from "../../application/contracts/runtime.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
 import type { JobKind, JobPart, JobStatus } from "../../domain/jobs/types.ts";
 import type { LoopState } from "../../domain/loops/types.ts";
 
 const text = (value: SqlValue | undefined): string => (value == null ? "" : String(value));
-const textOrNull = (value: SqlValue | undefined): string | null => (value == null ? null : String(value));
+const textOrNull = (value: SqlValue | undefined): string | null =>
+  value == null ? null : String(value);
 const num = (value: SqlValue | undefined): number => Number(value ?? 0);
-const numOrNull = (value: SqlValue | undefined): number | null => (value == null ? null : Number(value));
+const numOrNull = (value: SqlValue | undefined): number | null =>
+  value == null ? null : Number(value);
 
-export const iso = (ms: unknown): string | null => (Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null);
+export const iso = (ms: unknown): string | null =>
+  Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null;
 export const rowId = (value: unknown): number => Number(String(value ?? "").replace(/^job-/, ""));
 
 export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
   let key: string | null = textOrNull(row.key);
   if (!key && row.conversation_id) {
-    key = textOrNull(db.query(`SELECT 'slack-' || replace(t.thread_ts, '.', '') || '-' || c.bot_id AS k
-                      FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE c.id = ?`).get(num(row.conversation_id))?.k);
+    key = textOrNull(
+      db
+        .query(`SELECT 'slack-' || replace(t.thread_ts, '.', '') || '-' || c.bot_id AS k
+                      FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE c.id = ?`)
+        .get(num(row.conversation_id))?.k,
+    );
   }
   if (!key && row.target_loop_round_id) {
-    const round = db.query("SELECT loop_id || '-r' || round AS k FROM loop_rounds WHERE id = ?").get(num(row.target_loop_round_id));
+    const round = db
+      .query("SELECT loop_id || '-r' || round AS k FROM loop_rounds WHERE id = ?")
+      .get(num(row.target_loop_round_id));
     key = textOrNull(round?.k);
   }
   const jobKey = key ?? "";
@@ -141,7 +155,13 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
   };
   const runtime = db.query("SELECT * FROM job_runtime WHERE job_id = ?").get(num(row.id));
   if (runtime) {
-    if (runtime.pid != null || runtime.pid_start_ticks != null || runtime.pool_id != null || runtime.pool_session_id != null || runtime.started_at != null) {
+    if (
+      runtime.pid != null ||
+      runtime.pid_start_ticks != null ||
+      runtime.pool_id != null ||
+      runtime.pool_session_id != null ||
+      runtime.started_at != null
+    ) {
       job.lease = {
         pid: numOrNull(runtime.pid),
         startTicks: textOrNull(runtime.pid_start_ticks),
@@ -151,9 +171,17 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
         instanceId: textOrNull(runtime.instance_id),
       };
     }
-    const open = runtime.activity_open ? (JSON.parse(String(runtime.activity_open)) as ToolActivity | null) : null;
+    const open = runtime.activity_open
+      ? (JSON.parse(String(runtime.activity_open)) as ToolActivity | null)
+      : null;
     if (runtime.activity_at != null || open) {
-      job.activity = { at: runtime.activity_at == null ? numOrNull(runtime.started_at) ?? Date.now() : num(runtime.activity_at), open };
+      job.activity = {
+        at:
+          runtime.activity_at == null
+            ? (numOrNull(runtime.started_at) ?? Date.now())
+            : num(runtime.activity_at),
+        open,
+      };
     }
     if (runtime.instance_id) job.instanceId = String(runtime.instance_id);
     job.waitingFirstFrame = Boolean(runtime.waiting_first_frame);
@@ -164,16 +192,23 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     if (runtime.stall_tool != null) job.stallTool = String(runtime.stall_tool);
     if (runtime.stall_running_ms != null) job.stallRunningMs = num(runtime.stall_running_ms);
     job.progress = runtime.progress_message_id
-      ? { mode: runtime.progress_mode, messageId: runtime.progress_message_id, name: runtime.progress_name }
+      ? {
+          mode: runtime.progress_mode,
+          messageId: runtime.progress_message_id,
+          name: runtime.progress_name,
+        }
       : null;
     if (runtime.loop_notice_at != null) job.loopNoticeAt = iso(runtime.loop_notice_at);
     if (runtime.loop_notice_count) job.loopNoticeCount = num(runtime.loop_notice_count);
     if (runtime.ask_restart) job.askRestart = true;
     if (runtime.loop_parked_at != null) job.loopParkedAt = iso(runtime.loop_parked_at);
-    if (runtime.parked_round_minutes != null) job.parkedRoundMinutes = num(runtime.parked_round_minutes);
+    if (runtime.parked_round_minutes != null)
+      job.parkedRoundMinutes = num(runtime.parked_round_minutes);
     if (runtime.cutoff_at != null && job.cutoffAt == null) job.cutoffAt = iso(runtime.cutoff_at);
-    if (runtime.cutoff_basis != null && job.cutoffBasis == null) job.cutoffBasis = String(runtime.cutoff_basis);
-    if (runtime.last_activity_at != null && job.lastActivityAt == null) job.lastActivityAt = iso(runtime.last_activity_at);
+    if (runtime.cutoff_basis != null && job.cutoffBasis == null)
+      job.cutoffBasis = String(runtime.cutoff_basis);
+    if (runtime.last_activity_at != null && job.lastActivityAt == null)
+      job.lastActivityAt = iso(runtime.last_activity_at);
   }
   return job;
 }

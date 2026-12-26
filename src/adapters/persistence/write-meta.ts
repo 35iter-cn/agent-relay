@@ -4,16 +4,17 @@ import type { SqliteDb } from "../../application/contracts/storage.ts";
 
 export function saveNotice(db: SqliteDb, notice: Notice, sentAt: number): void {
   const rowNum = Number(String(notice.id).replace(/^ntc-/, ""));
-  db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
-    .run(
-      rowNum,
-      String(notice.messageId ?? ""),
-      Date.parse(String(notice.sentAt ?? "")) || sentAt,
-      notice.botId ?? null,
-      notice.code ?? null,
-      notice.text,
-      notice.prompt,
-    );
+  db.query(
+    "INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)",
+  ).run(
+    rowNum,
+    String(notice.messageId ?? ""),
+    Date.parse(String(notice.sentAt ?? "")) || sentAt,
+    notice.botId ?? null,
+    notice.code ?? null,
+    notice.text,
+    notice.prompt,
+  );
 }
 
 /** The session handle reported by the harness; changes only this row, never other conversations. */
@@ -35,15 +36,16 @@ export function setMeta(db: SqliteDb, key: unknown, value: unknown): void {
 export function saveRestartRow(db: SqliteDb, restart: RestartRecord | null | undefined): void {
   db.query("DELETE FROM restart").run();
   if (!restart) return;
-  db.query("INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)")
-    .run(
-      Number(restart.seq ?? 0),
-      String(restart.status ?? "pending"),
-      Date.parse(String(restart.requestedAt ?? "")) || null,
-      restart.reason ?? "",
-      Date.parse(String(restart.deadlineAt ?? "")) || null,
-      Number(restart.waitedMs ?? 0),
-      Number(restart.finishedJobs ?? 0),
-      restart.error ?? null,
-    );
+  db.query(
+    "INSERT INTO restart (id,seq,status,requested_at,reason,deadline_at,waited_ms,finished_jobs,error) VALUES (1,?,?,?,?,?,?,?,?)",
+  ).run(
+    Number(restart.seq ?? 0),
+    String(restart.status ?? "pending"),
+    Date.parse(String(restart.requestedAt ?? "")) || null,
+    restart.reason ?? "",
+    Date.parse(String(restart.deadlineAt ?? "")) || null,
+    Number(restart.waitedMs ?? 0),
+    Number(restart.finishedJobs ?? 0),
+    restart.error ?? null,
+  );
 }

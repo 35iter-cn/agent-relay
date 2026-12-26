@@ -19,7 +19,11 @@ export function isFinished(job: Pick<Job, "status"> | null | undefined): boolean
 
 type JobSeqCarrier = { jobs?: Record<string, unknown>; meta?: { jobSeq?: number } };
 
-export function createJob(idOrSeq: string | JobSeqCarrier, inbound: JobInboundInput & { key: string }, nowIso: () => string = () => new Date().toISOString()): Job {
+export function createJob(
+  idOrSeq: string | JobSeqCarrier,
+  inbound: JobInboundInput & { key: string },
+  nowIso: () => string = () => new Date().toISOString(),
+): Job {
   let id: string;
   if (typeof idOrSeq === "string") {
     id = idOrSeq;

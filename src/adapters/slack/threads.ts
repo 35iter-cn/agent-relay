@@ -35,7 +35,11 @@ export function parseSessionKey(key: unknown): { tsDigits: string; botId: string
 
 export type ThreadCacheEntry = { lastMsgTs?: unknown } & Record<string, unknown>;
 
-export function pruneThreads(threads: Record<string, ThreadCacheEntry> | undefined | null, now: number = Date.now(), retentionMs: number = THREAD_RETENTION_MS): Record<string, ThreadCacheEntry> {
+export function pruneThreads(
+  threads: Record<string, ThreadCacheEntry> | undefined | null,
+  now: number = Date.now(),
+  retentionMs: number = THREAD_RETENTION_MS,
+): Record<string, ThreadCacheEntry> {
   const kept: Record<string, ThreadCacheEntry> = {};
   for (const [key, value] of Object.entries(threads ?? {})) {
     const seen = Date.parse(String(value?.lastMsgTs ?? ""));
@@ -68,7 +72,8 @@ export function createThreadState({ repos, bots, botIds, log }: ThreadStateDeps)
       return new Set(listed.map(normalizeSpeakerId).filter(Boolean));
     }
     const notice = repos?.notices.byMessageId(thread);
-    if (notice?.botId) return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
+    if (notice?.botId)
+      return bots[notice.botId] ? new Set([speakerIdForBot(notice.botId)]) : new Set();
     const owners = botIds.filter((id) => repos?.convs.get(sessionFor(thread, id)));
     return owners.length === 1 ? new Set([speakerIdForBot(owners[0])]) : new Set();
   }
@@ -118,5 +123,14 @@ export function createThreadState({ repos, bots, botIds, log }: ThreadStateDeps)
     repos.meta.setCrossHost(notices);
   }
 
-  return { speakerIdForBot, normalizeSpeakerId, threadSpeakers, setThreadSpeakers, relayHopAllowed, resetRelayHops, crossHostNotices, clearCrossHostNotices };
+  return {
+    speakerIdForBot,
+    normalizeSpeakerId,
+    threadSpeakers,
+    setThreadSpeakers,
+    relayHopAllowed,
+    resetRelayHops,
+    crossHostNotices,
+    clearCrossHostNotices,
+  };
 }

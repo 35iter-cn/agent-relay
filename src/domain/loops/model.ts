@@ -29,7 +29,10 @@ export function loopIdForSlug(slug: unknown, platform: string = DEFAULT_PLATFORM
   return `${value}-${platform}`;
 }
 
-export function nextLoopId(loops: LoopMap | null | undefined, platform: string = DEFAULT_PLATFORM): string {
+export function nextLoopId(
+  loops: LoopMap | null | undefined,
+  platform: string = DEFAULT_PLATFORM,
+): string {
   const prefix = `loop-${platform}-`;
   let max = 0;
   for (const id of Object.keys(loops ?? {})) {
@@ -73,5 +76,3 @@ export function validateBotId(botId: unknown): string | null {
   if (!value) return "bot-required";
   return BOT_ID_PATTERN.test(value) ? null : "bad-bot";
 }
-
-

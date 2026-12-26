@@ -2,9 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { serviceFor } from "../src/adapters/service/index.ts";
-import { systemdUnit, systemdAdapter, loginShellCommand, UNIT_NAME } from "../src/adapters/service/systemd.ts";
+import {
+  systemdUnit,
+  systemdAdapter,
+  loginShellCommand,
+  UNIT_NAME,
+} from "../src/adapters/service/systemd.ts";
 import { launchdPlist, launchdAdapter, LABEL } from "../src/adapters/service/launchd.ts";
-import { taskXml, taskXmlBytes, taskSchedulerAdapter, wrapperScript, TASK_NAME, WRAPPER_NAME } from "../src/adapters/service/task-scheduler.ts";
+import {
+  taskXml,
+  taskXmlBytes,
+  taskSchedulerAdapter,
+  wrapperScript,
+  TASK_NAME,
+  WRAPPER_NAME,
+} from "../src/adapters/service/task-scheduler.ts";
 import { handleServiceCommand } from "../src/adapters/cli/commands/service.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
@@ -51,20 +63,38 @@ test("TC-SVC1 the systemd unit carries [bun, index.mjs, serve] and no Environmen
 
 test("TC-SVC1b a usable login shell wraps ExecStart, so workers get the PATH the shell configures", () => {
   const unit = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/fish" });
-  assert.match(unit, /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\/index.mjs serve'$/m);
-  assert.doesNotMatch(unit, /Environment=/, "the shell is the only thing carrying the user's environment");
+  assert.match(
+    unit,
+    /^ExecStart=\/usr\/bin\/fish -lc 'exec \/opt\/bun\/bin\/bun \/pkg\/agent-relay\/src\/cli\/index.mjs serve'$/m,
+  );
+  assert.doesNotMatch(
+    unit,
+    /Environment=/,
+    "the shell is the only thing carrying the user's environment",
+  );
 
   const bash = systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/bin/bash" });
   assert.match(bash, /^ExecStart=\/bin\/bash -lc 'exec /m);
 
-  assert.equal(loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }), null, "an unknown shell is not a login shell");
-  assert.equal(loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "fish" }), null, "a relative shell is not trusted");
+  assert.equal(
+    loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }),
+    null,
+    "an unknown shell is not a login shell",
+  );
+  assert.equal(
+    loginShellCommand({ execPath: EXEC, cliPath: CLI, shell: "fish" }),
+    null,
+    "a relative shell is not trusted",
+  );
   assert.equal(
     loginShellCommand({ execPath: "/opt/my bun/bin/bun", cliPath: CLI, shell: "/bin/bash" }),
     null,
     "the command is one quoted argument: whitespace falls back to the direct form",
   );
-  assert.match(systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }), new RegExp(`^ExecStart=${EXEC} ${CLI} serve$`, "m"));
+  assert.match(
+    systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/usr/bin/nu" }),
+    new RegExp(`^ExecStart=${EXEC} ${CLI} serve$`, "m"),
+  );
 });
 
 test("TC-SVC2 the LaunchAgent plist keeps the job alive and throttles restarts", () => {
@@ -98,7 +128,11 @@ test("TC-SVC2 the LaunchAgent plist keeps the job alive and throttles restarts",
 });
 
 test("TC-SVC3 the task XML binds a logon trigger to the current user at least privilege", () => {
-  const xml = taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", comspec: "C:\\Windows\\System32\\cmd.exe", user: "DOMAIN\\hao" });
+  const xml = taskXml({
+    wrapperPath: "C:\\cfg\\agent-relay-task.cmd",
+    comspec: "C:\\Windows\\System32\\cmd.exe",
+    user: "DOMAIN\\hao",
+  });
   assert.equal(
     xml,
     [
@@ -138,19 +172,31 @@ test("TC-SVC3 the task XML binds a logon trigger to the current user at least pr
 });
 
 test("TC-SVC3b the boot task XML uses an AtStartup S4U principal bound to the resolved user", () => {
-  const xml = taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "MACBOOK\\alice", boot: true });
+  const xml = taskXml({
+    wrapperPath: "C:\\cfg\\agent-relay-task.cmd",
+    user: "MACBOOK\\alice",
+    boot: true,
+  });
   assert.match(xml, /<BootTrigger>\s*<Enabled>true<\/Enabled>\s*<\/BootTrigger>/);
-  assert.match(xml, /<Principal id="Author">\s*<UserId>MACBOOK\\alice<\/UserId>\s*<LogonType>S4U<\/LogonType>\s*<RunLevel>LeastPrivilege<\/RunLevel>\s*<\/Principal>/);
+  assert.match(
+    xml,
+    /<Principal id="Author">\s*<UserId>MACBOOK\\alice<\/UserId>\s*<LogonType>S4U<\/LogonType>\s*<RunLevel>LeastPrivilege<\/RunLevel>\s*<\/Principal>/,
+  );
   assert.doesNotMatch(xml, /<LogonTrigger>/);
   assert.doesNotMatch(xml, /InteractiveToken/);
   assert.doesNotMatch(xml, /WORKSTATION-01|\\bob\b/);
 });
 
 test("TC-SVC4 the task XML is written UTF-16LE behind a BOM, as its declaration promises", () => {
-  const bytes = taskXmlBytes(taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }));
+  const bytes = taskXmlBytes(
+    taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }),
+  );
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xfe);
-  assert.equal(bytes.subarray(2).toString("utf16le"), taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }));
+  assert.equal(
+    bytes.subarray(2).toString("utf16le"),
+    taskXml({ wrapperPath: "C:\\cfg\\agent-relay-task.cmd", user: "hao" }),
+  );
 });
 
 // ── serviceFor picks the adapter by platform ──
@@ -199,15 +245,25 @@ test("TC-SVC6 install writes the unit, reloads and enables it", async () => {
 });
 
 test("TC-SVC6b install and status report a legacy template instance still enabled", async () => {
-  const legacyReaddir = (dir) => (dir.endsWith("default.target.wants") ? ["agent-relay@slack.service"] : ["agent-relay@slack.service", "other.service"]);
+  const legacyReaddir = (dir) =>
+    dir.endsWith("default.target.wants")
+      ? ["agent-relay@slack.service"]
+      : ["agent-relay@slack.service", "other.service"];
   const install = await systemdHarness({ readdir: legacyReaddir }).adapter.install();
   assert.equal(install.ok, true);
   assert.deepEqual(install.legacy, ["agent-relay@slack.service"]);
 
-  const { deps, adapter } = systemdHarness({ exists: (p) => p.endsWith(UNIT_NAME), readdir: legacyReaddir });
+  const { deps, adapter } = systemdHarness({
+    exists: (p) => p.endsWith(UNIT_NAME),
+    readdir: legacyReaddir,
+  });
   const status = await adapter.status();
   assert.equal(status.installed, true);
-  assert.deepEqual(status.legacy, ["agent-relay@slack.service"], "the legacy unit is named by status, never silently ignored");
+  assert.deepEqual(
+    status.legacy,
+    ["agent-relay@slack.service"],
+    "the legacy unit is named by status, never silently ignored",
+  );
   assert.equal(deps.unitDir, join("/home/x", ".config", "systemd", "user"));
 });
 
@@ -219,9 +275,15 @@ test("TC-SVC6c install uses $SHELL when it names a shell that exists, and report
   const result = await adapter.install();
   assert.equal(result.ok, true);
   assert.equal(result.shell, "/usr/bin/fish");
-  assert.match(written.get(join(deps.unitDir, UNIT_NAME)), /^ExecStart=\/usr\/bin\/fish -lc 'exec /m);
+  assert.match(
+    written.get(join(deps.unitDir, UNIT_NAME)),
+    /^ExecStart=\/usr\/bin\/fish -lc 'exec /m,
+  );
 
-  const missing = await systemdHarness({ env: { SHELL: "/usr/bin/fish" }, exists: () => false }).adapter.install();
+  const missing = await systemdHarness({
+    env: { SHELL: "/usr/bin/fish" },
+    exists: () => false,
+  }).adapter.install();
   assert.equal(missing.shell, null, "a $SHELL that is not on disk is not written into the unit");
 });
 
@@ -276,18 +338,36 @@ test("TC-SVC10 service install, uninstall and status report the adapter's result
 test("TC-SVC10b service install names a legacy template instance the adapter found", async () => {
   const config = configFor("/tmp");
   const legacy = await invoke(handleServiceCommand, ["install"], config, {
-    service: { kind: "systemd", install: async () => ({ ok: true, legacy: ["agent-relay@slack.service"] }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+    service: {
+      kind: "systemd",
+      install: async () => ({ ok: true, legacy: ["agent-relay@slack.service"] }),
+      status: async () => ({ kind: "systemd", installed: false, active: false }),
+      uninstall: async () => ({ ok: true }),
+    },
   });
   assert.equal(legacy.code, 0);
-  assert.match(legacy.out, /installed \(systemd\)\nlegacy unit still enabled: agent-relay@slack\.service — retire it with `systemctl --user disable --now agent-relay@slack\.service`/);
+  assert.match(
+    legacy.out,
+    /installed \(systemd\)\nlegacy unit still enabled: agent-relay@slack\.service — retire it with `systemctl --user disable --now agent-relay@slack\.service`/,
+  );
 
   const clean = await invoke(handleServiceCommand, ["install"], config, {
-    service: { kind: "systemd", install: async () => ({ ok: true, legacy: [] }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+    service: {
+      kind: "systemd",
+      install: async () => ({ ok: true, legacy: [] }),
+      status: async () => ({ kind: "systemd", installed: false, active: false }),
+      uninstall: async () => ({ ok: true }),
+    },
   });
   assert.equal(clean.out, "installed (systemd)\n");
 
   const wrapped = await invoke(handleServiceCommand, ["install"], config, {
-    service: { kind: "systemd", install: async () => ({ ok: true, legacy: [], shell: "/usr/bin/fish" }), status: async () => ({ kind: "systemd", installed: false, active: false }), uninstall: async () => ({ ok: true }) },
+    service: {
+      kind: "systemd",
+      install: async () => ({ ok: true, legacy: [], shell: "/usr/bin/fish" }),
+      status: async () => ({ kind: "systemd", installed: false, active: false }),
+      uninstall: async () => ({ ok: true }),
+    },
   });
   assert.equal(wrapped.out, "installed (systemd) — through /usr/bin/fish -lc\n");
 });
@@ -295,10 +375,20 @@ test("TC-SVC10b service install names a legacy template instance the adapter fou
 test("TC-SVC11 a drop-in refusal exits 3 and prints the drop-in path; no-supervisor exits 3", async () => {
   const config = configFor("/tmp");
   const dropIn = await invoke(handleServiceCommand, ["install"], config, {
-    service: { kind: "systemd", install: async () => ({ ok: false, error: "drop-in", path: "/x/agent-relay.service.d/override.conf" }) },
+    service: {
+      kind: "systemd",
+      install: async () => ({
+        ok: false,
+        error: "drop-in",
+        path: "/x/agent-relay.service.d/override.conf",
+      }),
+    },
   });
   assert.equal(dropIn.code, 3);
-  assert.match(dropIn.err, /refused: drop-in-overrides-execstart \/x\/agent-relay\.service\.d\/override\.conf/);
+  assert.match(
+    dropIn.err,
+    /refused: drop-in-overrides-execstart \/x\/agent-relay\.service\.d\/override\.conf/,
+  );
   const noSupervisor = await invoke(handleServiceCommand, ["install"], config, {
     service: { kind: "systemd", install: async () => ({ ok: false, error: "no-supervisor" }) },
   });
@@ -308,7 +398,12 @@ test("TC-SVC11 a drop-in refusal exits 3 and prints the drop-in path; no-supervi
 
 test("TC-SVC12 an unknown service verb is refused, and a bare service answers with its page", async () => {
   const config = configFor("/tmp");
-  const fake = { kind: "fake", install: async () => ({ ok: true }), uninstall: async () => ({ ok: true }), status: async () => ({ kind: "fake", installed: false, active: false }) };
+  const fake = {
+    kind: "fake",
+    install: async () => ({ ok: true }),
+    uninstall: async () => ({ ok: true }),
+    status: async () => ({ kind: "fake", installed: false, active: false }),
+  };
   const unknown = await invoke(handleServiceCommand, ["frobnicate"], config, { service: fake });
   assert.equal(unknown.code, 3);
   assert.match(unknown.err, /refused: unknown-verb/);
@@ -365,14 +460,19 @@ test("TC-SVC14 the task adapter registers a logon task and writes the XML UTF-16
   });
   const install = await adapter.install();
   assert.equal(install.ok, true);
-  assert.ok(calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML /home/x/agent-relay-task.xml /F`));
+  assert.ok(
+    calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML /home/x/agent-relay-task.xml /F`),
+  );
   const bytes = written.get("/home/x/agent-relay-task.xml");
   assert.equal(bytes[0], 0xff);
   assert.equal(bytes[1], 0xfe);
   assert.match(bytes.subarray(2).toString("utf16le"), /<LogonTrigger>/);
   const wrapper = written.get(`/home/x/${WRAPPER_NAME}`);
   assert.equal(wrapper, wrapperScript({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\cli.mjs" }));
-  assert.match(bytes.subarray(2).toString("utf16le"), new RegExp(`<Arguments>/d /c "/home/x/${WRAPPER_NAME}"</Arguments>`));
+  assert.match(
+    bytes.subarray(2).toString("utf16le"),
+    new RegExp(`<Arguments>/d /c "/home/x/${WRAPPER_NAME}"</Arguments>`),
+  );
 });
 test("TC-SVC15 a WORKGROUP ssh session names the local machine, not WORKGROUP\\user", async () => {
   const written = new Map();
@@ -433,7 +533,9 @@ test("TC-SVC17 Windows elevated install registers a boot S4U task for the dynami
   assert.match(xml, /<LogonType>S4U<\/LogonType>/);
   assert.match(xml, /<UserId>LAPTOP-ALICE\\alice<\/UserId>/);
   assert.doesNotMatch(xml, /WORKSTATION-01|\\bob\b/);
-  assert.ok(calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML C:/Users/alice/agent-relay-task.xml /F`));
+  assert.ok(
+    calls.includes(`schtasks /Create /TN ${TASK_NAME} /XML C:/Users/alice/agent-relay-task.xml /F`),
+  );
 });
 
 test("TC-SVC17b Windows non-elevated install falls back to the logon task", async () => {
@@ -446,7 +548,10 @@ test("TC-SVC17b Windows non-elevated install falls back to the logon task", asyn
     write: (p, content) => written.set(p, content),
     mkdir: () => {},
     remove: (p) => written.delete(p),
-    run: async (args) => (args[0] === "powershell" ? { code: 0, stdout: "False\r\n", stderr: "" } : { code: 0, stdout: "", stderr: "" }),
+    run: async (args) =>
+      args[0] === "powershell"
+        ? { code: 0, stdout: "False\r\n", stderr: "" }
+        : { code: 0, stdout: "", stderr: "" },
   });
   const install = await adapter.install();
   assert.equal(install.ok, true);
@@ -529,11 +634,19 @@ test("TC-SVC19 service install reports the resolved startup trigger and user", a
   const install = await invoke(handleServiceCommand, ["install"], config, {
     service: {
       kind: "task-scheduler",
-      install: async () => ({ ok: true, boot: true, user: "LAPTOP-ALICE\\alice", startup: "boot (S4U) as LAPTOP-ALICE\\alice" }),
+      install: async () => ({
+        ok: true,
+        boot: true,
+        user: "LAPTOP-ALICE\\alice",
+        startup: "boot (S4U) as LAPTOP-ALICE\\alice",
+      }),
     },
   });
   assert.equal(install.code, 0);
-  assert.equal(install.out, "installed (task-scheduler)\nstartup: boot (S4U) as LAPTOP-ALICE\\alice\n");
+  assert.equal(
+    install.out,
+    "installed (task-scheduler)\nstartup: boot (S4U) as LAPTOP-ALICE\\alice\n",
+  );
 });
 
 test("TC-SVC20 the task wrapper starts serve again only when the daemon exits 75", () => {
@@ -564,7 +677,10 @@ test("TC-SVC21 Windows stop kills the wrapper's process tree before ending the t
   assert.equal(stopped.ok, true);
   assert.equal(calls.length, 2);
   assert.equal(calls[0][0], "powershell");
-  assert.match(calls[0].at(-1), new RegExp(`CommandLine -like '\\*${WRAPPER_NAME.replace(".", "\\.")}\\*'`));
+  assert.match(
+    calls[0].at(-1),
+    new RegExp(`CommandLine -like '\\*${WRAPPER_NAME.replace(".", "\\.")}\\*'`),
+  );
   assert.match(calls[0].at(-1), /taskkill \/F \/T \/PID/);
   assert.deepEqual(calls[1], ["schtasks", "/End", "/TN", TASK_NAME]);
 });

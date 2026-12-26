@@ -11,13 +11,15 @@ const COMMAND_POLL_MS = 500;
 export const PROMPT_MAX_BYTES = 8 * 1024;
 export const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
-
 export function jobCancelName(flags: CliFlags, positional: string[]): string {
   if (typeof flags.name === "string") return flags.name;
   return positional[0] ?? "";
 }
 
-export async function readStdinText(limit: number = PROMPT_MAX_BYTES, stream: AsyncIterable<unknown> = process.stdin): Promise<{ text: string; overflow: boolean }> {
+export async function readStdinText(
+  limit: number = PROMPT_MAX_BYTES,
+  stream: AsyncIterable<unknown> = process.stdin,
+): Promise<{ text: string; overflow: boolean }> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of stream) {
@@ -36,12 +38,22 @@ export function promptPath(config: RelayConfig, name: unknown): string {
   return join(config.userPromptsDir, "jobs", String(name), "prompt.md");
 }
 
-export async function sendCommand(config: RelayConfig, command: Record<string, unknown>, { waitMs = COMMAND_WAIT_MS, sleep = (ms: number) => new Promise<unknown>((resolve) => setTimeout(resolve, ms)) }: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> } = {}): Promise<DispatchResult> {
+export async function sendCommand(
+  config: RelayConfig,
+  command: Record<string, unknown>,
+  {
+    waitMs = COMMAND_WAIT_MS,
+    sleep = (ms: number) => new Promise<unknown>((resolve) => setTimeout(resolve, ms)),
+  }: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> } = {},
+): Promise<DispatchResult> {
   const dir = config.commandDir();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, `${Date.now()}-${process.pid}.json`);
   const resultFile = `${file}.result`;
-  writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, { encoding: "utf8", mode: 0o600 });
+  writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...command })}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline && !existsSync(resultFile)) await sleep(COMMAND_POLL_MS);
   let result: CommandPayload | null = null;
@@ -71,7 +83,11 @@ export function payloadOf(sent: DispatchResult | null | undefined): CommandPaylo
  * word for "I did not do it"; an `ok: false` without one is the same fact under a
  * different shape, and neither may be printed as success.
  */
-export function reportSent(sent: DispatchResult | null | undefined, word: string | ((payload: CommandPayload | null) => string), io: CliIo = ioOf()): boolean {
+export function reportSent(
+  sent: DispatchResult | null | undefined,
+  word: string | ((payload: CommandPayload | null) => string),
+  io: CliIo = ioOf(),
+): boolean {
   const payload = payloadOf(sent);
   const refused = payload?.refused ?? (payload && payload.ok === false ? "failed" : null);
   if (refused) {
@@ -130,7 +146,10 @@ export function dueFrom(flags: CliFlags, nowMs: number = Date.now()): string | n
  * `--text <text>` / `--text @file` / `--text -`. The last form reads stdin, which is
  * how a reporter pipes a long body without writing a temp file first.
  */
-export async function readNoticeText(value: unknown, { stdin = process.stdin }: { stdin?: AsyncIterable<unknown> } = {}): Promise<{ text: string; error?: undefined } | { error: string; text?: undefined }> {
+export async function readNoticeText(
+  value: unknown,
+  { stdin = process.stdin }: { stdin?: AsyncIterable<unknown> } = {},
+): Promise<{ text: string; error?: undefined } | { error: string; text?: undefined }> {
   const spec = typeof value === "string" ? value : "";
   if (spec === "-") {
     const { text } = await readStdinText(Number.MAX_SAFE_INTEGER, stdin);

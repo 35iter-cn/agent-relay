@@ -31,7 +31,23 @@ export function roundsInLastHour(stamps: string[] | null | undefined, nowMs: num
   }).length;
 }
 
-export function roundSkipReason({ loop, nowMs, openJob, running = 0, maxWorkers = Number.POSITIVE_INFINITY, roundsLastHour = 0, hourLimit = LOOP_ROUNDS_PER_HOUR }: { loop?: ScheduleLoop | null; nowMs: number; openJob?: unknown; running?: number; maxWorkers?: number; roundsLastHour?: number; hourLimit?: number }) {
+export function roundSkipReason({
+  loop,
+  nowMs,
+  openJob,
+  running = 0,
+  maxWorkers = Number.POSITIVE_INFINITY,
+  roundsLastHour = 0,
+  hourLimit = LOOP_ROUNDS_PER_HOUR,
+}: {
+  loop?: ScheduleLoop | null;
+  nowMs: number;
+  openJob?: unknown;
+  running?: number;
+  maxWorkers?: number;
+  roundsLastHour?: number;
+  hourLimit?: number;
+}) {
   if (!loop || loop.state !== "armed") return "state";
   if (nowMs < loopDueAt(loop)) return "not-due";
   if (openJob) return "busy";

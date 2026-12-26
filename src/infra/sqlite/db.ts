@@ -18,7 +18,10 @@ export const MIGRATIONS_DIR = fileURLToPath(new URL("./migrations/", import.meta
  * inside a transaction, and a migration is one transaction. `foreign_keys` is on so a
  * bad import fails loudly instead of writing the 389 orphans the JSON document had.
  */
-export function openStateDb(file: string = DB_FILE, { migrationsDir = MIGRATIONS_DIR }: { migrationsDir?: string } = {}): Database {
+export function openStateDb(
+  file: string = DB_FILE,
+  { migrationsDir = MIGRATIONS_DIR }: { migrationsDir?: string } = {},
+): Database {
   const db = new Database(file);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA synchronous = NORMAL");
@@ -44,10 +47,14 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
     .map((name) => ({ name, number: migrationNumber(name) }))
     .filter((entry): entry is { name: string; number: number } => entry.number !== null)
     .sort((a, b) => a.number - b.number);
-  let version = Number((db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0);
+  let version = Number(
+    (db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0,
+  );
   const pending = files.filter((file) => file.number > version);
   if (pending.length === 0) return version;
-  const foreignKeys = Number((db.query("PRAGMA foreign_keys").get() as { foreign_keys?: number } | null)?.foreign_keys ?? 0);
+  const foreignKeys = Number(
+    (db.query("PRAGMA foreign_keys").get() as { foreign_keys?: number } | null)?.foreign_keys ?? 0,
+  );
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     for (const file of pending) {
@@ -61,7 +68,9 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
-        throw new Error(`migration ${file.name} failed: ${error instanceof Error ? errorMessage(error) : String(error)}`);
+        throw new Error(
+          `migration ${file.name} failed: ${error instanceof Error ? errorMessage(error) : String(error)}`,
+        );
       }
       version = file.number;
     }

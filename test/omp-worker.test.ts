@@ -105,8 +105,18 @@ test("TC-OO3 omp resumes with --session-id when the DB already has one", async (
     },
   });
   await worker.state();
-  assert.deepEqual(captured.args, ["--mode", "rpc", "--auto-approve", "--session-id", "01a248a3-1c2f-739c-a1f8-ae025e62c078"]);
-  assert.equal(child.written.some((m) => m.type === "switch_session"), false, "id resume does not switch by file path");
+  assert.deepEqual(captured.args, [
+    "--mode",
+    "rpc",
+    "--auto-approve",
+    "--session-id",
+    "01a248a3-1c2f-739c-a1f8-ae025e62c078",
+  ]);
+  assert.equal(
+    child.written.some((m) => m.type === "switch_session"),
+    false,
+    "id resume does not switch by file path",
+  );
   await worker.close();
 });
 

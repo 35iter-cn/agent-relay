@@ -18,7 +18,10 @@ export function timeZone() {
 }
 
 // One cached formatter per (locale, options); the zone is whatever is configured now.
-export function zoneFormatter(locale: string, intl: Intl.DateTimeFormatOptions = {}): Intl.DateTimeFormat {
+export function zoneFormatter(
+  locale: string,
+  intl: Intl.DateTimeFormatOptions = {},
+): Intl.DateTimeFormat {
   const key = `${locale}|${JSON.stringify(intl)}`;
   const hit = formatters.get(key);
   if (hit) return hit;
@@ -28,7 +31,15 @@ export function zoneFormatter(locale: string, intl: Intl.DateTimeFormatOptions =
 }
 
 const DAY_INTS: Intl.DateTimeFormatOptions = { year: "numeric", month: "2-digit", day: "2-digit" };
-const STAMP_INTS: Intl.DateTimeFormatOptions = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
+const STAMP_INTS: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+};
 
 export function localDay(ms: number): string {
   return zoneFormatter("en-CA", DAY_INTS).format(new Date(ms));
@@ -43,9 +54,10 @@ export function isoAt(ms: number): string {
 }
 
 function zoneOffset(ms: number): string {
-  const name = zoneFormatter("en-US", { timeZoneName: "longOffset" })
-    .formatToParts(new Date(ms))
-    .find((part) => part.type === "timeZoneName")?.value ?? "GMT";
+  const name =
+    zoneFormatter("en-US", { timeZoneName: "longOffset" })
+      .formatToParts(new Date(ms))
+      .find((part) => part.type === "timeZoneName")?.value ?? "GMT";
   return name.replace("GMT", "") || "+00:00";
 }
 

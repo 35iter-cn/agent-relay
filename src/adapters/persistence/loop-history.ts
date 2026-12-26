@@ -1,6 +1,15 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-
 
 export const MAX_ROUNDS_KEPT = 50;
 export const HISTORY_RETENTION_MS = 90 * 86_400_000;
@@ -35,7 +44,11 @@ export function readRoundLines(file: string): RoundEntry[] {
     .filter((entry): entry is RoundEntry => Boolean(entry));
 }
 
-export function listRounds(dir: string, loopId: string, { limit = 20 }: { limit?: number } = {}): RoundEntry[] {
+export function listRounds(
+  dir: string,
+  loopId: string,
+  { limit = 20 }: { limit?: number } = {},
+): RoundEntry[] {
   return readRoundLines(loopHistoryFile(dir, loopId)).slice(-limit).reverse();
 }
 
@@ -46,7 +59,14 @@ export function findRound(dir: string, runId: unknown): RoundEntry | null {
   return readRoundLines(loopHistoryFile(dir, loopId)).find((entry) => entry.runId === id) ?? null;
 }
 
-export function pruneHistory(dir: string, nowMs: number = Date.now(), { retentionMs = HISTORY_RETENTION_MS, maxRounds = MAX_ROUNDS_KEPT }: { retentionMs?: number; maxRounds?: number } = {}): number {
+export function pruneHistory(
+  dir: string,
+  nowMs: number = Date.now(),
+  {
+    retentionMs = HISTORY_RETENTION_MS,
+    maxRounds = MAX_ROUNDS_KEPT,
+  }: { retentionMs?: number; maxRounds?: number } = {},
+): number {
   if (!existsSync(dir)) return 0;
   let touched = 0;
   for (const name of readdirSync(dir)) {
@@ -67,7 +87,8 @@ export function pruneHistory(dir: string, nowMs: number = Date.now(), { retentio
     }
     const body = `${kept.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
     try {
-      if (Buffer.byteLength(body) === statSync(file).size && readFileSync(file, "utf8") === body) continue;
+      if (Buffer.byteLength(body) === statSync(file).size && readFileSync(file, "utf8") === body)
+        continue;
       const tmp = `${file}.tmp-${process.pid}`;
       writeFileSync(tmp, body, { mode: 0o600 });
       renameSync(tmp, file);

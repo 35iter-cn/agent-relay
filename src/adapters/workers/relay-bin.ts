@@ -12,13 +12,29 @@ export function relayBinDir(configDir: string): string {
   return join(configDir, "bin");
 }
 
-export function shimBody({ execPath = process.execPath, cliPath, platform = process.platform }: { execPath?: string; cliPath?: string; platform?: string } = {}) {
+export function shimBody({
+  execPath = process.execPath,
+  cliPath,
+  platform = process.platform,
+}: { execPath?: string; cliPath?: string; platform?: string } = {}) {
   const [exec, script] = selfCommand({ execPath, cliPath });
   if (platform === "win32") return `@echo off\r\n"${exec}" "${script}" %*\r\n`;
   return `#!/bin/sh\nexec ${exec} ${script} "$@"\n`;
 }
 
-export function ensureRelayShim({ configDir, cliPath, execPath = process.execPath, binName = "agent-relay", platform = process.platform }: { configDir: string; cliPath?: string; execPath?: string; binName?: string; platform?: string }) {
+export function ensureRelayShim({
+  configDir,
+  cliPath,
+  execPath = process.execPath,
+  binName = "agent-relay",
+  platform = process.platform,
+}: {
+  configDir: string;
+  cliPath?: string;
+  execPath?: string;
+  binName?: string;
+  platform?: string;
+}) {
   const dir = relayBinDir(configDir);
   if (!configDir) return null;
   const file = join(dir, binName);
@@ -40,12 +56,19 @@ export function ensureRelayShim({ configDir, cliPath, execPath = process.execPat
   return dir;
 }
 
-export function pathWith(dir: string | null | undefined, path: string = process.env.PATH ?? "", sep: string = delimiter): string {
+export function pathWith(
+  dir: string | null | undefined,
+  path: string = process.env.PATH ?? "",
+  sep: string = delimiter,
+): string {
   if (!dir) return path;
   return path ? `${dir}${sep}${path}` : dir;
 }
 
-export function workerEnvWithShim(configDir: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function workerEnvWithShim(
+  configDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
   const inherited: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined || name.toLowerCase() === "path") continue;

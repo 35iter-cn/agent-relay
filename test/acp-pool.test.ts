@@ -4,7 +4,14 @@ import { EventEmitter } from "node:events";
 import { createAcpPool } from "../src/adapters/workers/acp-pool.ts";
 import { createGrokPool } from "../src/adapters/workers/grok-pool.ts";
 
-function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason = "end_turn", chunks = true, steering = false } = {}) {
+function fakePoolChild({
+  sessions = {},
+  close = true,
+  hold = false,
+  stopReason = "end_turn",
+  chunks = true,
+  steering = false,
+} = {}) {
   const child = new EventEmitter();
   child.pid = 515151;
   child.stdout = new EventEmitter();
@@ -35,16 +42,25 @@ function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason =
             })}\n`,
           );
         } else if (msg.method === "authenticate") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`,
+          );
         } else if (msg.method === "session/new") {
           sessionSeq += 1;
           const sessionId = `sess-${sessionSeq}`;
           sessions[sessionId] = true;
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`,
+          );
         } else if (msg.method === "session/load") {
           const sessionId = msg.params?.sessionId ?? "sess-loaded";
           sessions[sessionId] = true;
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId } })}\n`,
+          );
         } else if (msg.method === "session/prompt") {
           const sid = msg.params?.sessionId;
           if (chunks) {
@@ -53,7 +69,10 @@ function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason =
               `${JSON.stringify({
                 jsonrpc: "2.0",
                 method: "session/update",
-                params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } } },
+                params: {
+                  sessionId: sid,
+                  update: { sessionUpdate: "agent_message_chunk", content: { text: `hi-${sid}` } },
+                },
               })}\n`,
             );
           }
@@ -62,16 +81,28 @@ function fakePoolChild({ sessions = {}, close = true, hold = false, stopReason =
             child.heldPromptId = msg.id;
             return;
           }
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason } })}\n`,
+          );
         } else if (msg.method === "_session/steering") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { outcome: "injected" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { outcome: "injected" } })}\n`,
+          );
         } else if (msg.method === "session/close") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`,
+          );
         } else if (msg.method === "session/cancel") {
           // A real agent answers the cancelled prompt with `cancelled`; the pool turns
           // that into `aborted` on the settled event.
           if (child.heldPromptId != null) {
-            child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`);
+            child.stdout.emit(
+              "data",
+              `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`,
+            );
             child.heldPromptId = null;
           }
         }
@@ -141,7 +172,10 @@ test("TC-AP4 closeSession clears slot and byKey", async () => {
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-close"), false);
   // Real initialize nests close under agentCapabilities; the pool must send the request.
-  assert.ok(child.written.some((msg) => msg.method === "session/close"), "session/close is written");
+  assert.ok(
+    child.written.some((msg) => msg.method === "session/close"),
+    "session/close is written",
+  );
 });
 
 test("TC-AP4b an agent without close capability drops the slot without a session/close", async () => {
@@ -158,7 +192,10 @@ test("TC-AP4b an agent without close capability drops the slot without a session
   assert.deepEqual(closed, { sessionId, closed: false, supported: false });
   assert.equal(pool.slots.has(sessionId), false);
   assert.equal(byKey.has("k-noclose"), false);
-  assert.equal(child.written.some((msg) => msg.method === "session/close"), false);
+  assert.equal(
+    child.written.some((msg) => msg.method === "session/close"),
+    false,
+  );
 });
 
 test("TC-AP5 recycle closes without respawn; openedAt stays until next spawn", async () => {
@@ -218,7 +255,10 @@ test("TC-AP7b child session updates do not deliver on unknown child id", async (
     `${JSON.stringify({
       jsonrpc: "2.0",
       method: "session/update",
-      params: { sessionId: "child-unknown", update: { sessionUpdate: "agent_message_chunk", content: { text: "secret" } } },
+      params: {
+        sessionId: "child-unknown",
+        update: { sessionUpdate: "agent_message_chunk", content: { text: "secret" } },
+      },
     })}\n`,
   );
   await new Promise((r) => setTimeout(r, 20));
@@ -241,14 +281,31 @@ test("TC-AP14 nested child updates are activity only, not merged into the parent
     `${JSON.stringify({
       jsonrpc: "2.0",
       method: "session/update",
-      params: { sessionId, update: { sessionId: "child-1", sessionUpdate: "agent_message_chunk", content: { text: "subagent narration" } } },
+      params: {
+        sessionId,
+        update: {
+          sessionId: "child-1",
+          sessionUpdate: "agent_message_chunk",
+          content: { text: "subagent narration" },
+        },
+      },
     })}\n`,
   );
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(pool.childToParent.get("child-1"), sessionId);
-  assert.ok(events.some((r) => r.type === "session_activity"), "child frame is activity");
-  assert.equal(events.some((r) => r.type === "message_update" && r.message?.content?.[0]?.text), false, "child text is not the parent answer");
-  assert.equal(events.some((r) => r.type === "turn_start"), false);
+  assert.ok(
+    events.some((r) => r.type === "session_activity"),
+    "child frame is activity",
+  );
+  assert.equal(
+    events.some((r) => r.type === "message_update" && r.message?.content?.[0]?.text),
+    false,
+    "child text is not the parent answer",
+  );
+  assert.equal(
+    events.some((r) => r.type === "turn_start"),
+    false,
+  );
 });
 
 test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer", async () => {
@@ -291,7 +348,10 @@ test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", 
   assert.equal(settled?.stopReason, "rate_limit");
   assert.equal(settled?.chars, 0, "nothing was put on the wire");
   assert.equal(settled?.aborted, false, "not a cancel: the user did not stop this");
-  assert.equal(events.some((record) => record.type === "message_end"), false);
+  assert.equal(
+    events.some((record) => record.type === "message_end"),
+    false,
+  );
 });
 
 test("TC-AP20 the pool answers a grok ask, because grok runs pooled in production", async () => {
@@ -314,14 +374,27 @@ test("TC-AP20 the pool answers a grok ask, because grok runs pooled in productio
       params: {
         sessionId,
         toolCallId: "toolu_pool_ask",
-        questions: [{ id: "q1", question: "add the parameter or not?", options: [{ id: "add", label: "add" }, { id: "skip", label: "don't add" }] }],
+        questions: [
+          {
+            id: "q1",
+            question: "add the parameter or not?",
+            options: [
+              { id: "add", label: "add" },
+              { id: "skip", label: "don't add" },
+            ],
+          },
+        ],
       },
     })}\n`,
   );
   await new Promise((r) => setTimeout(r, 20));
 
   const answer = child.written.find((m) => m.id === 1 && !m.method);
-  assert.deepEqual(answer?.result, { outcome: "chat_about_this" }, "an unanswered ask leaves the round waiting forever");
+  assert.deepEqual(
+    answer?.result,
+    { outcome: "chat_about_this" },
+    "an unanswered ask leaves the round waiting forever",
+  );
   const reported = events.find((r) => r.type === "interaction_request");
   assert.equal(reported?.declinedWith, "chat_about_this");
   assert.equal(reported?.toolCallId, "toolu_pool_ask");
@@ -336,7 +409,10 @@ test("TC-AP21 the pool refuses an unknown server request instead of dropping it"
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
   });
   await pool.open({ key: "k-unknown" });
-  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: 9, method: "x.ai/unheard_of", params: {} })}\n`);
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: 9, method: "x.ai/unheard_of", params: {} })}\n`,
+  );
   await new Promise((r) => setTimeout(r, 20));
   const refusal = child.written.find((m) => m.id === 9 && !m.method);
   assert.equal(refusal?.error?.code, -32601);
@@ -355,7 +431,11 @@ test("TC-AP22 a server request id that collides with a pending one is not read a
           jsonrpc: "2.0",
           id: msg.id,
           method: "_x.ai/ask_user_question",
-          params: { sessionId: "sess-1", toolCallId: "t-collide", questions: [{ id: "q", question: "?", options: [{ id: "a", label: "a" }] }] },
+          params: {
+            sessionId: "sess-1",
+            toolCallId: "t-collide",
+            questions: [{ id: "q", question: "?", options: [{ id: "a", label: "a" }] }],
+          },
         })}\n`,
       );
     }
@@ -368,8 +448,14 @@ test("TC-AP22 a server request id that collides with a pending one is not read a
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
   });
   const opened = await pool.open({ key: "k-collide" });
-  assert.equal(opened.sessionId, "sess-1", "session/new resolves with its own result, not with the ask payload");
-  assert.ok(child.written.some((m) => m.id != null && !m.method && m.result?.outcome === "chat_about_this"));
+  assert.equal(
+    opened.sessionId,
+    "sess-1",
+    "session/new resolves with its own result, not with the ask payload",
+  );
+  assert.ok(
+    child.written.some((m) => m.id != null && !m.method && m.result?.outcome === "chat_about_this"),
+  );
 });
 
 test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => {
@@ -381,7 +467,10 @@ test("TC-AP23 a pooled prompt carries image blocks, not only text", async () => 
   });
   const { sessionId } = await pool.open({ key: "k-img" });
   const worker = pool.sessionWorker(sessionId, "k-img");
-  await worker.prompt({ text: "look at the image", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  await worker.prompt({
+    text: "look at the image",
+    images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+  });
   const sent = child.written.find((msg) => msg.method === "session/prompt");
   assert.deepEqual(sent.params.prompt, [
     { type: "text", text: "look at the image" },
@@ -400,7 +489,10 @@ test("TC-AP24 a pooled steer carries image blocks into _session/steering", async
   const worker = pool.sessionWorker(sessionId, "k-steer-img");
   const running = worker.prompt({ text: "answering already" });
   await new Promise((r) => setTimeout(r, 20));
-  const disposition = await worker.steer({ text: "add a note", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
+  const disposition = await worker.steer({
+    text: "add a note",
+    images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+  });
   assert.equal(disposition, "steered");
   const sent = child.written.find((msg) => msg.method === "_session/steering");
   assert.deepEqual(sent.params.prompt, [
@@ -412,10 +504,22 @@ test("TC-AP24 a pooled steer carries image blocks into _session/steering", async
 });
 
 const GROK_PERMISSION_OPTIONS = [
-  { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+  {
+    optionId: "always-allow",
+    name: "Yes, and don't ask again for bash commands",
+    kind: "allow_always",
+  },
   { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
-  { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
-  { optionId: "reject-always", name: "No, and don't ask again for this command", kind: "reject_always" },
+  {
+    optionId: "reject-once",
+    name: "No, and tell Grok what to do differently",
+    kind: "reject_once",
+  },
+  {
+    optionId: "reject-always",
+    name: "No, and don't ask again for this command",
+    kind: "reject_always",
+  },
 ];
 
 test("TC-AP25 a pooled permission request selects an offered option and journals the frame while busy", async () => {
@@ -449,7 +553,9 @@ test("TC-AP25 a pooled permission request selects an offered option and journals
 
   const answer = child.written.find((m) => m.id === 9 && !m.method);
   assert.deepEqual(answer?.result, { outcome: { outcome: "selected", optionId: "always-allow" } });
-  const wire = events.find((r) => r.type === "acp_wire" && r.method === "session/request_permission");
+  const wire = events.find(
+    (r) => r.type === "acp_wire" && r.method === "session/request_permission",
+  );
   assert.ok(wire, "the permission frame lands in the ACP wire journal");
   assert.equal(wire.promptBusy, true);
   assert.equal(wire.toolCallId, "call-1");
@@ -487,14 +593,20 @@ test("TC-AP26 a permission request with no allow option answers cancelled instea
   await new Promise((r) => setTimeout(r, 20));
   const answer = child.written.find((m) => m.id === 10 && !m.method);
   assert.deepEqual(answer?.result, { outcome: { outcome: "cancelled" } });
-  const wire = events.find((r) => r.type === "acp_wire" && r.method === "session/request_permission");
+  const wire = events.find(
+    (r) => r.type === "acp_wire" && r.method === "session/request_permission",
+  );
   assert.equal(wire?.outcome, "cancelled");
   assert.equal(wire?.selectedOptionId, null);
 });
 
 test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({ bin: "grok", cwd: "/tmp", deps: { spawn: () => child, maxSessions: 3 } });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3 },
+  });
   const a = await pool.open({ key: "k-a" });
   const events = [];
   pool.onEvent(a.sessionId, (record) => events.push(record));
@@ -514,15 +626,32 @@ test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async ()
 
 test("TC-AP28 a pooled round that ends after a tool call still settles on the cost frame", async () => {
   const child = fakePoolChild();
-  const pool = createGrokPool({ bin: "grok", cwd: "/tmp", deps: { spawn: () => child, maxSessions: 3 } });
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3 },
+  });
   const a = await pool.open({ key: "k-a" });
   const events = [];
   pool.onEvent(a.sessionId, (record) => events.push(record));
-  const f = (update) => `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update } })}\n`;
-  child.stdout.emit("data", f({ sessionUpdate: "agent_message_chunk", content: { text: "running it" } }));
-  child.stdout.emit("data", f({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }));
-  child.stdout.emit("data", f({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }));
-  child.stdout.emit("data", f({ sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } }));
+  const f = (update) =>
+    `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update } })}\n`;
+  child.stdout.emit(
+    "data",
+    f({ sessionUpdate: "agent_message_chunk", content: { text: "running it" } }),
+  );
+  child.stdout.emit(
+    "data",
+    f({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }),
+  );
+  child.stdout.emit(
+    "data",
+    f({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }),
+  );
+  child.stdout.emit(
+    "data",
+    f({ sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } }),
+  );
   const settled = events.filter((record) => record.type === "agent_settled");
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
@@ -578,7 +707,10 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
     `${JSON.stringify({
       jsonrpc: "2.0",
       method: "session/update",
-      params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } } },
+      params: {
+        sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } },
+      },
     })}\n`,
   );
   child.stdout.emit(
@@ -587,6 +719,14 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
   );
   await second;
   const settled = events.filter((record) => record.type === "agent_settled");
-  assert.deepEqual(settled.map((record) => record.stopReason), ["aborted", "stop"]);
-  assert.ok(events.some((record) => record.type === "message_end" && record.message?.content?.[0]?.text === "new answer"));
+  assert.deepEqual(
+    settled.map((record) => record.stopReason),
+    ["aborted", "stop"],
+  );
+  assert.ok(
+    events.some(
+      (record) =>
+        record.type === "message_end" && record.message?.content?.[0]?.text === "new answer",
+    ),
+  );
 });

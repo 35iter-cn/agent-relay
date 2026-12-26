@@ -1,4 +1,8 @@
-import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "../../../domain/souls/model.ts";
+import {
+  SOUL_MAX_BYTES,
+  validateSoulContent,
+  validateSoulName,
+} from "../../../domain/souls/model.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
@@ -20,7 +24,10 @@ const SOUL_VERBS = [
   {
     verb: "show",
     usage: "soul show <name>",
-    detail: ["print one soul as JSON: name and the whole content", "read-only; works outside a turn"],
+    detail: [
+      "print one soul as JSON: name and the whole content",
+      "read-only; works outside a turn",
+    ],
   },
   {
     verb: "set",
@@ -35,7 +42,10 @@ const SOUL_VERBS = [
   {
     verb: "delete",
     usage: "soul delete <name>",
-    detail: ["remove one soul", "a soul another conversation is using is refused soul-in-use: unload it first"],
+    detail: [
+      "remove one soul",
+      "a soul another conversation is using is refused soul-in-use: unload it first",
+    ],
   },
   {
     verb: "load",
@@ -69,14 +79,25 @@ const SOUL_SECTIONS = [
   { heading: "exit", lines: ["0 done | 1 daemon not running | 3 refused:<reason>"] },
 ];
 
-const SOUL_SUMMARY = ["identities by name: list, show, set, delete, load, unload", "`load` speaks for the current conversation; the switch lands on its next turn"];
+const SOUL_SUMMARY = [
+  "identities by name: list, show, set, delete, load, unload",
+  "`load` speaks for the current conversation; the switch lands on its next turn",
+];
 
 function soulHelp() {
-  return renderHelp({ title: "agent-relay soul — identities the agent can put on", summary: SOUL_SUMMARY, verbs: SOUL_VERBS, sections: SOUL_SECTIONS });
+  return renderHelp({
+    title: "agent-relay soul — identities the agent can put on",
+    summary: SOUL_SUMMARY,
+    verbs: SOUL_VERBS,
+    sections: SOUL_SECTIONS,
+  });
 }
 
 /** The three forms of `--content` match notice's `--text`; stdin is read only up to the limit and stops. */
-async function readSoulContent(value: unknown, stdin: AsyncIterable<unknown>): Promise<{ text: string; error?: undefined } | { error: string; text?: undefined }> {
+async function readSoulContent(
+  value: unknown,
+  stdin: AsyncIterable<unknown>,
+): Promise<{ text: string; error?: undefined } | { error: string; text?: undefined }> {
   if (typeof value === "string" && value === "-") {
     const { text, overflow } = await readStdinText(SOUL_MAX_BYTES + 1, stdin);
     return overflow ? { error: "content-too-long" } : { text: text.trim() };
@@ -84,13 +105,23 @@ async function readSoulContent(value: unknown, stdin: AsyncIterable<unknown>): P
   return readNoticeText(value, { stdin });
 }
 
-export async function handleSoulCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleSoulCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(soulDescriptor, rest, deps);
   if (!parsed) return;
   return soulCommand(parsed, config, log, deps);
 }
 
-async function soulCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+async function soulCommand(
+  { verb, positional, flags }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
@@ -118,14 +149,19 @@ async function soulCommand({ verb, positional, flags }: ParsedCommand, config: R
     const invalid = validateSoulContent(text);
     if (invalid) return reject(invalid);
     const sent = await dispatch(config, {
-      op: "soul-set", name, content: text,
+      op: "soul-set",
+      name,
+      content: text,
       conversationId: hasConversation ? conversationId : null,
       terminal: !hasConversation,
     });
     return reportSent(sent, "saved", io);
   }
   if (verb === "list") {
-    const sent = await dispatch(config, { op: "soul-list", conversationId: hasConversation ? conversationId : null });
+    const sent = await dispatch(config, {
+      op: "soul-list",
+      conversationId: hasConversation ? conversationId : null,
+    });
     const payload = sent?.result ?? null;
     if (payload?.refused) return reject(payload.refused);
     if (!sent?.delivered) {
@@ -150,11 +186,18 @@ async function soulCommand({ verb, positional, flags }: ParsedCommand, config: R
       io.setExitCode(1);
       return;
     }
-    io.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "" })}\n`);
+    io.stdout.write(
+      `${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "" })}\n`,
+    );
     return;
   }
   if (verb === "delete") {
-    const sent = await dispatch(config, { op: "soul-delete", name, conversationId: hasConversation ? conversationId : null, terminal: !hasConversation });
+    const sent = await dispatch(config, {
+      op: "soul-delete",
+      name,
+      conversationId: hasConversation ? conversationId : null,
+      terminal: !hasConversation,
+    });
     return reportSent(sent, "deleted", io);
   }
   // load / unload only make sense for the current session: without a session there is no address to bind.
@@ -169,7 +212,9 @@ async function soulCommand({ verb, positional, flags }: ParsedCommand, config: R
       io.setExitCode(1);
       return;
     }
-    io.stdout.write(`${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "", active: true, reset: Boolean(payload?.reset) })}\n`);
+    io.stdout.write(
+      `${JSON.stringify({ ok: true, name: payload?.name ?? name, content: payload?.content ?? "", active: true, reset: Boolean(payload?.reset) })}\n`,
+    );
     return;
   }
   const sent = await dispatch(config, { op: "soul-unload", conversationId });

@@ -12,14 +12,19 @@ export function ioOf(deps: { io?: Partial<CliIo> } = {}): CliIo {
   return {
     stdout: io.stdout ?? process.stdout,
     stderr: io.stderr ?? process.stderr,
-    setExitCode: io.setExitCode ?? ((code: number) => {
-      process.exitCode = code;
-    }),
+    setExitCode:
+      io.setExitCode ??
+      ((code: number) => {
+        process.exitCode = code;
+      }),
     exit: io.exit ?? ((code: number) => process.exit(code)),
   };
 }
 
-export function refuse(reason: string, { hint = true, io = ioOf() }: { hint?: boolean; io?: CliIo } = {}) {
+export function refuse(
+  reason: string,
+  { hint = true, io = ioOf() }: { hint?: boolean; io?: CliIo } = {},
+) {
   io.stderr.write(`refused: ${reason}\n`);
   if (hint) io.stderr.write(`${HELP_HINT}\n`);
   io.setExitCode(3);

@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { appendDailyJsonl } from "../src/infra/logging/log.ts";
@@ -20,12 +28,7 @@ function walk(dir) {
 }
 
 test("no platform id, tenant name or private host leaks into the sources", () => {
-  const patterns = [
-    /ou_[0-9a-f]{16,}/,
-    /\b[UC]0[A-Z0-9]{8,}\b/,
-    /MagicDoor/,
-    /\.magicdoor\.io/,
-  ];
+  const patterns = [/ou_[0-9a-f]{16,}/, /\b[UC]0[A-Z0-9]{8,}\b/, /MagicDoor/, /\.magicdoor\.io/];
   const offenders = [];
   const self = join(ROOT, "test", "privacy.test.ts");
   for (const file of SCAN.filter(existsSync).flatMap(walk)) {
@@ -68,7 +71,11 @@ test("user prompt sections override the built-in ones without touching the repo"
   const userDir = join(dir, "prompts");
   mkdirSync(userDir, { recursive: true });
   writeFileSync(join(userDir, "developer-identity.md"), "USER-OVERRIDE {{key}}");
-  const prompts = createPrompts({ store: createPromptStore({ dir: join(ROOT, "src", "infra", "prompts"), userDir }), dir: join(ROOT, "src", "infra", "prompts"), userDir });
+  const prompts = createPrompts({
+    store: createPromptStore({ dir: join(ROOT, "src", "infra", "prompts"), userDir }),
+    dir: join(ROOT, "src", "infra", "prompts"),
+    userDir,
+  });
   assert.equal(prompts.read("developer-identity.md"), "USER-OVERRIDE {{key}}");
   assert.match(prompts.read("developer-notice.md"), /\{\{notice_id\}\}/);
 });

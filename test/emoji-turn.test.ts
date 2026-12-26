@@ -76,7 +76,8 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
     ["terminated-stalled.md", "stalled"],
     ["terminated-restart.md", "re"],
     ["terminated-loop.md", "tl"],
-  ]) writeFileSync(join(promptsDir, "messages", name), body);
+  ])
+    writeFileSync(join(promptsDir, "messages", name), body);
   const configDir = join(dir, ".config/agent-relay");
   mkdirSync(configDir, { recursive: true });
   const config = {
@@ -114,7 +115,11 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
       return { messageId, name: PROGRESS_EMOJI, channel };
     },
     removeReceipt: async ({ receipt }) => {
-      reactions.push({ op: "remove", name: receipt?.name ?? PROGRESS_EMOJI, messageId: receipt?.messageId });
+      reactions.push({
+        op: "remove",
+        name: receipt?.name ?? PROGRESS_EMOJI,
+        messageId: receipt?.messageId,
+      });
     },
     onProgress: async ({ messageId, channel }) => {
       if (progressDelay) await new Promise((r) => setTimeout(r, progressDelay));
@@ -122,20 +127,28 @@ function harness({ progressDelay = 0, steerable = true, maxWorkers = 2, backlogL
       return { mode: "reaction", messageId, name: PROGRESS_EMOJI };
     },
     onProgressDone: async ({ progress }) => {
-      if (progress) reactions.push({ op: "remove", name: progress.name ?? PROGRESS_EMOJI, messageId: progress.messageId });
+      if (progress)
+        reactions.push({
+          op: "remove",
+          name: progress.name ?? PROGRESS_EMOJI,
+          messageId: progress.messageId,
+        });
     },
   };
-  const core = wrapCoreWithState(createCore({
-    adapter,
-    config,
-    deps: {
-      workerFactory: () => w,
-      log: () => {},
-      workerIdleMs: 60_000,
-      db,
-      ...(backlogLimit !== undefined ? { backlogLimit } : {}),
-    },
-  }), db);
+  const core = wrapCoreWithState(
+    createCore({
+      adapter,
+      config,
+      deps: {
+        workerFactory: () => w,
+        log: () => {},
+        workerIdleMs: 60_000,
+        db,
+        ...(backlogLimit !== undefined ? { backlogLimit } : {}),
+      },
+    }),
+    db,
+  );
   return { core, reactions, worker: w, db };
 }
 
@@ -160,13 +173,24 @@ test("TC-AP5a single emoji: accepted → running → cleared", async () => {
     reactions.filter((r) => r.op === "add").map((r) => [r.name, r.messageId]),
     [[PROGRESS_EMOJI, "M-e1"]],
   );
-  assert.equal(reactions.some((r) => r.name === "inbox_tray"), false);
+  assert.equal(
+    reactions.some((r) => r.name === "inbox_tray"),
+    false,
+  );
 
   worker.emit({ type: "turn_start" });
   await tick(40);
   assert.equal(job.waitingFirstFrame, false);
-  assert.equal(reactions.filter((r) => r.op === "add").length, 1, "turn_start does not add another emoji");
-  assert.equal(reactions.filter((r) => r.op === "remove").length, 0, "turn_start does not remove it");
+  assert.equal(
+    reactions.filter((r) => r.op === "add").length,
+    1,
+    "turn_start does not add another emoji",
+  );
+  assert.equal(
+    reactions.filter((r) => r.op === "remove").length,
+    0,
+    "turn_start does not remove it",
+  );
 
   worker.emit({
     type: "message_end",
@@ -186,12 +210,16 @@ test("TC-AP5b interrupt clears the emoji", async () => {
   const { core, reactions, worker } = harness();
   await core.handle(conversation("th-e2", { dedupeId: "m-e2", messageId: "M-e2", text: "hello" }));
   await tick(40);
-  const job = Object.values(core.state.jobs).find((j) => j.key === "th-e2" && j.status === "running");
+  const job = Object.values(core.state.jobs).find(
+    (j) => j.key === "th-e2" && j.status === "running",
+  );
   assert.ok(job);
   core.cancel(job.key, "stop");
   worker.emit({ type: "agent_settled", aborted: true });
   await tick(80);
-  assert.ok(reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI && r.messageId === "M-e2"));
+  assert.ok(
+    reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI && r.messageId === "M-e2"),
+  );
 });
 
 test("TC-AP11 a queued message gets its emoji before it starts, and cancel clears it", async () => {
@@ -201,14 +229,22 @@ test("TC-AP11 a queued message gets its emoji before it starts, and cancel clear
   await tick(40);
   await core.handle({ ...base, dedupeId: "m-q2", messageId: "M-q2", text: "second" });
   await tick(40);
-  const second = Object.values(core.state.jobs).find((j) => j.key === "th-q" && j.inbound?.messageId === "M-q2");
+  const second = Object.values(core.state.jobs).find(
+    (j) => j.key === "th-q" && j.inbound?.messageId === "M-q2",
+  );
   assert.ok(second);
   assert.equal(second.status, "queued");
-  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-q2"), "queued message already has its emoji");
+  assert.ok(
+    reactions.some((r) => r.op === "add" && r.messageId === "M-q2"),
+    "queued message already has its emoji",
+  );
 
   await core.cancelJob({ job: second.id });
   await tick(40);
-  assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-q2"), "queued cancel removes it");
+  assert.ok(
+    reactions.some((r) => r.op === "remove" && r.messageId === "M-q2"),
+    "queued cancel removes it",
+  );
 });
 
 test("TC-AP11b a backlog rejection never adds an emoji", async () => {
@@ -218,10 +254,18 @@ test("TC-AP11b a backlog rejection never adds an emoji", async () => {
   await tick(40);
   assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-b1"));
 
-  const result = await core.handle({ ...base, dedupeId: "m-b2", messageId: "M-b2", text: "second" });
+  const result = await core.handle({
+    ...base,
+    dedupeId: "m-b2",
+    messageId: "M-b2",
+    text: "second",
+  });
   await tick(40);
   assert.equal(result, "backlog");
-  assert.equal(reactions.some((r) => r.op === "add" && r.messageId === "M-b2"), false);
+  assert.equal(
+    reactions.some((r) => r.op === "add" && r.messageId === "M-b2"),
+    false,
+  );
   const failed = Object.values(core.state.jobs).find((j) => j.inbound?.messageId === "M-b2");
   assert.equal(failed.status, "failed");
   assert.equal(failed.error, "queue-backlog");
@@ -229,7 +273,9 @@ test("TC-AP11b a backlog rejection never adds an emoji", async () => {
 
 test("TC-AP11c a delayed progress reaction is still removed when the turn finishes first", async () => {
   const { core, reactions, worker } = harness({ progressDelay: 80 });
-  await core.handle(conversation("th-fast", { dedupeId: "m-f1", messageId: "M-f1", text: "quick" }));
+  await core.handle(
+    conversation("th-fast", { dedupeId: "m-f1", messageId: "M-f1", text: "quick" }),
+  );
   await tick(10);
   worker.emit({ type: "turn_start" });
   await tick(5);
@@ -239,8 +285,14 @@ test("TC-AP11c a delayed progress reaction is still removed when the turn finish
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(200);
-  assert.ok(reactions.some((r) => r.op === "add" && r.name === PROGRESS_EMOJI), "progress added");
-  assert.ok(reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI), "progress removed after the delayed add");
+  assert.ok(
+    reactions.some((r) => r.op === "add" && r.name === PROGRESS_EMOJI),
+    "progress added",
+  );
+  assert.ok(
+    reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI),
+    "progress removed after the delayed add",
+  );
   const job = Object.values(core.state.jobs).find((j) => j.key === "th-fast");
   assert.equal(job.progress, null);
 });
@@ -265,8 +317,12 @@ test("TC-AP11d a steer message gets the same emoji and is cleared with the turn"
   await tick(40);
   await core.handle({ ...base, dedupeId: "m-s2", messageId: "M-s2", text: "steer" });
   await tick(40);
-  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-s1" && r.name === PROGRESS_EMOJI));
-  assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-s2" && r.name === PROGRESS_EMOJI));
+  assert.ok(
+    reactions.some((r) => r.op === "add" && r.messageId === "M-s1" && r.name === PROGRESS_EMOJI),
+  );
+  assert.ok(
+    reactions.some((r) => r.op === "add" && r.messageId === "M-s2" && r.name === PROGRESS_EMOJI),
+  );
   const job = Object.values(core.state.jobs).find((j) => j.key === "th-s");
   assert.equal(job.steers?.[0]?.messageId, "M-s2");
 

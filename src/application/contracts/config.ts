@@ -51,7 +51,10 @@ export class ConfigError extends Error {
 
 export const GROUP_PATTERN = /^[a-z][a-z0-9-]{0,15}$/;
 
-export function groupChannel(config: { groups?: GroupConfig[] } | null | undefined, group: unknown) {
+export function groupChannel(
+  config: { groups?: GroupConfig[] } | null | undefined,
+  group: unknown,
+) {
   const groups: GroupConfig[] = Array.isArray(config?.groups) ? config.groups : [];
   const fallback = groups[0] ?? null;
   const name = String(group ?? "").trim();

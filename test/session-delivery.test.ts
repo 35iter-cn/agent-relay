@@ -5,7 +5,11 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createCore } from "../src/wire.ts";
-import { MAX_WORKERS, SYNTHETIC_SETTLE_MS, WORKER_IDLE_MS } from "../src/application/shared/limits.ts";
+import {
+  MAX_WORKERS,
+  SYNTHETIC_SETTLE_MS,
+  WORKER_IDLE_MS,
+} from "../src/application/shared/limits.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
@@ -82,7 +86,8 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     ["terminated-stalled.md", "stalled"],
     ["terminated-restart.md", "re"],
     ["terminated-loop.md", "tl"],
-  ]) writeFileSync(join(promptsDir, "messages", name), body);
+  ])
+    writeFileSync(join(promptsDir, "messages", name), body);
   const configDir = join(dir, ".config/agent-relay");
   mkdirSync(configDir, { recursive: true });
   const config = {
@@ -119,17 +124,20 @@ function harness({ worker, syntheticSettleMs = 30, workerIdleMs = 60_000 } = {})
     postNotice: async () => ({ messageId: "n1" }),
   };
   const w = worker ?? controllableWorker();
-  const core = wrapCoreWithState(createCore({
-    adapter,
-    config,
-    deps: {
-      workerFactory: () => w,
-      log: () => {},
-      syntheticSettleMs,
-      workerIdleMs,
-      db,
-    },
-  }), db);
+  const core = wrapCoreWithState(
+    createCore({
+      adapter,
+      config,
+      deps: {
+        workerFactory: () => w,
+        log: () => {},
+        syntheticSettleMs,
+        workerIdleMs,
+        db,
+      },
+    }),
+    db,
+  );
   return { core, replies, worker: w, dir, db };
 }
 
@@ -152,7 +160,11 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   // Finish the user turn the way ACP does: message_end + agent_settled.
   worker.emit({
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" },
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "first-answer" }],
+      stopReason: "stop",
+    },
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(50);
@@ -161,7 +173,11 @@ test("TC-AP12 settle then auto-wake assistant text reaches the original thread",
   // Job settled: session listener must still deliver a later wake.
   worker.emit({
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "auto-wake-body" }], stopReason: "stop" },
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "auto-wake-body" }],
+      stopReason: "stop",
+    },
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
@@ -196,7 +212,11 @@ test("TC-AP12b orphan quiet-word answer after settle is posted", async () => {
   });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
-  assert.equal(replies.length, before + 1, "conversation-category replies are never filtered on the quiet word");
+  assert.equal(
+    replies.length,
+    before + 1,
+    "conversation-category replies are never filtered on the quiet word",
+  );
   assert.match(replies.at(-1).text, /NOOP/);
 });
 
@@ -220,7 +240,11 @@ test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", asyn
   await tick(50);
   worker.emit({
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "late-wake" }], stopReason: "stop" },
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "late-wake" }],
+      stopReason: "stop",
+    },
   });
   // no agent_settled
   await tick(120);
@@ -229,27 +253,58 @@ test("TC-AP12c SYNTHETIC_SETTLE_MS delivers when no agent_settled arrives", asyn
 
 test("TC-AP12d orphan streaming frames open a synthetic job and hold the next user turn", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 60 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "s1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "first-answer" }],
+      stopReason: "stop",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
 
   // A host auto-wake turn streams content but sends no terminal frame.
   worker.emit({ type: "turn_start" });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake-body" }] } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "wake-body" }] },
+  });
   // The next user message must queue behind the wake, not start a turn.
-  const accepted = await core.handle({ ...base, dedupeId: "s2", messageId: "M2", text: "second question" });
+  const accepted = await core.handle({
+    ...base,
+    dedupeId: "s2",
+    messageId: "M2",
+    text: "second question",
+  });
   assert.equal(accepted, "accepted");
   await tick(30);
-  assert.equal(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), false, "user turn waits for the wake");
+  assert.equal(
+    worker.prompts.some((p) => String(p?.text ?? p).includes("second question")),
+    false,
+    "user turn waits for the wake",
+  );
 
   await tick(120);
-  assert.ok(replies.slice(before).some((r) => r.text === "wake-body"), "wake text is delivered from streaming frames");
+  assert.ok(
+    replies.slice(before).some((r) => r.text === "wake-body"),
+    "wake text is delivered from streaming frames",
+  );
   await tick(60);
-  assert.ok(worker.prompts.some((p) => String(p?.text ?? p).includes("second question")), "user turn starts after the wake settles");
+  assert.ok(
+    worker.prompts.some((p) => String(p?.text ?? p).includes("second question")),
+    "user turn starts after the wake settles",
+  );
 });
 
 test("TC-AP12j interrupting a synthetic wake releases its worker slot", async () => {
@@ -257,22 +312,41 @@ test("TC-AP12j interrupting a synthetic wake releases its worker slot", async ()
   worker.steerMode = "none";
   worker.abort = async () => {};
   const { core } = harness({ worker, syntheticSettleMs: 500 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "j1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(50);
   assert.equal(core.stats().running, 0);
 
   worker.emit({ type: "turn_start" });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake" }] } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "wake" }] },
+  });
   assert.equal(core.stats().running, 1, "the wake opens a synthetic job");
   await core.handle({ ...base, dedupeId: "j2", messageId: "M2", text: "second" });
   assert.equal(core.stats().running, 1, "the interrupted wake releases its slot");
   await tick(20);
   assert.equal(worker.prompts.length, 2, "the follow-up turn starts after the interruption");
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "second-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "second-answer" }],
+      stopReason: "stop",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(50);
   assert.equal(core.stats().running, 0);
@@ -280,21 +354,37 @@ test("TC-AP12j interrupting a synthetic wake releases its worker slot", async ()
 
 test("TC-AP12g a wake whose body repeats the last delivery is still posted, and logged as a duplicate", async () => {
   const { core, replies, worker, dir } = harness({ syntheticSettleMs: 40 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   const body = "the same answer";
   await core.handle({ ...base, dedupeId: "d1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: body }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: body }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
 
   // A host turn with no job repeats the body the previous turn already delivered.
   worker.emit({ type: "turn_start" });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: body }] } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: body }] },
+  });
   await tick(120);
 
-  assert.deepEqual(replies.slice(before).map((r) => r.text), [body], "a repeated body is still a delivery");
+  assert.deepEqual(
+    replies.slice(before).map((r) => r.text),
+    [body],
+    "a repeated body is still a delivery",
+  );
   const logDir = join(dir, "logs", "fake");
   const events = readdirSync(logDir)
     .flatMap((name) => readFileSync(join(logDir, name), "utf8").split("\n"))
@@ -307,31 +397,74 @@ test("TC-AP12g a wake whose body repeats the last delivery is still posted, and 
 
 test("TC-AP12e pre-tool narration is not posted after settle", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 40 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "t1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "first-answer" }],
+      stopReason: "stop",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }], stopReason: "toolUse" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "narration-before-tool" }],
+      stopReason: "toolUse",
+    },
+  });
   await tick(150);
-  assert.deepEqual(replies.slice(before).map((r) => r.text), []);
+  assert.deepEqual(
+    replies.slice(before).map((r) => r.text),
+    [],
+  );
 });
 
 test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle", async () => {
   const { core, worker } = harness({ workerIdleMs: 60 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "i1", messageId: "M1", text: "first" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "first-answer" }],
+      stopReason: "stop",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(40);
   // A new turn arrives before the idle clock expires: it must not be closed.
   await core.handle({ ...base, dedupeId: "i2", messageId: "M2", text: "second" });
   await tick(90);
   assert.equal(worker.closed, 0, "an active job keeps the worker alive");
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "second-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "second-answer" }],
+      stopReason: "stop",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(120);
   assert.ok(worker.closed >= 1, "idle worker closes after WORKER_IDLE_MS");
@@ -339,85 +472,203 @@ test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle",
 
 test("TC-AP15b worker idle and synthetic settle are runtime values, not config keys", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 20, workerIdleMs: 80 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "c1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(50);
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "wake-config" }] } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "wake-config" }] },
+  });
   await tick(60);
-  assert.ok(replies.some((r) => r.text === "wake-config"), "syntheticSettleMs from the runtime seam");
+  assert.ok(
+    replies.some((r) => r.text === "wake-config"),
+    "syntheticSettleMs from the runtime seam",
+  );
   await tick(120);
   assert.ok(worker.closed >= 1, "workerIdleMs from the runtime seam");
 });
 
 test("TC-AP12f a tool boundary drops the narration and a later closing message is the only post", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "f1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
 
   // Orphan turn: narration, tool boundary, then the closing message.
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }], stopReason: "toolUse" } });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "narration-before-tool" }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "narration-before-tool" }],
+      stopReason: "toolUse",
+    },
+  });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "closing-answer" }],
+      stopReason: "stop",
+    },
+  });
   await tick(80);
-  assert.deepEqual(replies.slice(before).map((r) => r.text), ["closing-answer"]);
+  assert.deepEqual(
+    replies.slice(before).map((r) => r.text),
+    ["closing-answer"],
+  );
 
   // Orphan turn that ends on the tool boundary with no closing text: nothing is flushed.
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "only-narration" }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "only-narration" }], stopReason: "toolUse" } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "only-narration" }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "only-narration" }],
+      stopReason: "toolUse",
+    },
+  });
   const after = replies.length;
   await tick(120);
-  assert.deepEqual(replies.slice(after).map((r) => r.text), []);
+  assert.deepEqual(
+    replies.slice(after).map((r) => r.text),
+    [],
+  );
 });
 
 test("TC-AP12h a substantial toolUse narration posts on its own ahead of the closing message", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "h1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
 
-  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
+  const narration =
+    "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
 
   // Orphan turn: substantial narration, tool boundary, then the closing message.
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: narration }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: narration }], stopReason: "toolUse" } });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: narration }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: narration }],
+      stopReason: "toolUse",
+    },
+  });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: "closing-answer" }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "closing-answer" }],
+      stopReason: "stop",
+    },
+  });
   await tick(80);
-  assert.deepEqual(replies.slice(before).map((r) => r.text), [narration, "closing-answer"], "auto-wake streams like a conversation: narration, then the closing message");
+  assert.deepEqual(
+    replies.slice(before).map((r) => r.text),
+    [narration, "closing-answer"],
+    "auto-wake streams like a conversation: narration, then the closing message",
+  );
 });
 
 test("TC-AP12i a synthetic turn that ends on a tool boundary delivers its narration", async () => {
   const { core, replies, worker } = harness({ syntheticSettleMs: 500 });
-  const base = { key: "th-abc", session: "fs-th-abc", authorId: "u-ok", channel: "C1", replyTo: "T1" };
+  const base = {
+    key: "th-abc",
+    session: "fs-th-abc",
+    authorId: "u-ok",
+    channel: "C1",
+    replyTo: "T1",
+  };
   await core.handle({ ...base, dedupeId: "i1", messageId: "M1", text: "hello" });
   await tick(30);
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" } });
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "first" }], stopReason: "stop" },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(60);
   const before = replies.length;
 
-  const narration = "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
+  const narration =
+    "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
 
   // Orphan turn: substantial narration on a tool boundary, then settle with no closing message.
   worker.emit({ type: "turn_start" });
-  worker.emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: narration }] } });
-  worker.emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: narration }], stopReason: "toolUse" } });
+  worker.emit({
+    type: "message_update",
+    message: { role: "assistant", content: [{ type: "text", text: narration }] },
+  });
+  worker.emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: narration }],
+      stopReason: "toolUse",
+    },
+  });
   worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
-  assert.deepEqual(replies.slice(before).map((r) => r.text), [narration], "the narration is delivered as the round's answer, not dropped");
+  assert.deepEqual(
+    replies.slice(before).map((r) => r.text),
+    [narration],
+    "the narration is delivered as the round's answer, not dropped",
+  );
 });

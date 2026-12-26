@@ -32,7 +32,8 @@ export function renderHelp({ title, summary = [], verbs, sections = [] }: HelpIn
   for (const item of verbs) {
     lines.push(...usageLines(item.usage, "  "));
     for (const line of item.detail ?? []) lines.push(`      ${line}`);
-    if (item.example) lines.push(`      example: ${String(item.example).replace(/\n/g, "\n      ")}`);
+    if (item.example)
+      lines.push(`      example: ${String(item.example).replace(/\n/g, "\n      ")}`);
   }
   for (const section of sections) {
     lines.push("", `${section.heading}:`);
@@ -41,4 +42,3 @@ export function renderHelp({ title, summary = [], verbs, sections = [] }: HelpIn
   }
   return `${lines.join("\n")}\n`;
 }
-

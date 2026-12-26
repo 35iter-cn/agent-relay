@@ -1,6 +1,13 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -22,7 +29,15 @@ const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  userPromptsDir,
+  join(configDir, "uploads"),
+])
+  mkdirSync(path, { recursive: true });
 
 seedPromptTree(promptsDir, {
   message: "CONV user={{text}}",
@@ -32,7 +47,8 @@ seedPromptTree(promptsDir, {
 for (const [name, body] of [
   ["20-platform-e2e.md", "REPLY"],
   ["20-platform-e2e-nt.md", "REPLY"],
-]) writeFileSync(join(promptsDir, name), `${body}\n`);
+])
+  writeFileSync(join(promptsDir, name), `${body}\n`);
 
 const repliesPath = join(dir, "replies.jsonl");
 
@@ -47,8 +63,14 @@ const adapter = {
   piBin: "bash",
   replyRules: "RULES",
   sessionFor: (key) => key ?? SESSION,
-  reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
-  postNotice: async (text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`), { messageId: `notice-${Date.now()}` }),
+  reply: async (inbound, text) => (
+    appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`),
+    { messageId: `reply-${Date.now()}` }
+  ),
+  postNotice: async (text) => (
+    appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`),
+    { messageId: `notice-${Date.now()}` }
+  ),
 };
 
 const config = {
@@ -74,7 +96,8 @@ const rawCore = createCore({
   deps: {
     workerFactory: e2eWorker({ answer: "worked-to-the-end", delayMs: 3000 }),
     log: (level, ...parts) => {
-      if (level === "error" || level === "warn") process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
+      if (level === "error" || level === "warn")
+        process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
     },
     stallGraceMs: 1_000,
     spawn,
@@ -85,7 +108,7 @@ const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 writeFileSync(
   sessionFile,
-  `${JSON.stringify({ type: "message", id: "seed", timestamp: isoAt(Date.now()), message: { role: "assistant", content: [{ type: "text", text: "seed" }] } })}\n`
+  `${JSON.stringify({ type: "message", id: "seed", timestamp: isoAt(Date.now()), message: { role: "assistant", content: [{ type: "text", text: "seed" }] } })}\n`,
 );
 
 const failures = [];
@@ -107,7 +130,14 @@ const readEvents = () =>
     .map((line) => JSON.parse(line));
 
 const startedAt = Date.now();
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "a turn that takes its time", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m1",
+  authorId: "u-1",
+  text: "a turn that takes its time",
+  channel: "c1",
+});
 
 while (Date.now() - startedAt < WAIT_MS) {
   let replies = [];
@@ -124,10 +154,26 @@ const job = Object.values(core.state.jobs ?? {})[0] ?? {};
 const events = readEvents();
 const answer = replies.map((reply) => reply.text).join("\n");
 
-check("the turn was allowed to run past any built-in cap", elapsed >= WORKER_MS, `elapsed ${elapsed}ms`);
-check("the worker's output came back intact", /worked-to-the-end/.test(answer), answer.slice(0, 200));
-check("nothing was terminated for taking too long", !/terminat|over \d+ minutes/i.test(answer), answer.slice(0, 200));
-check("the job ended delivered, not failed or cancelled", !/failed|cancelled|interrupted/.test(String(job.status)), String(job.status));
+check(
+  "the turn was allowed to run past any built-in cap",
+  elapsed >= WORKER_MS,
+  `elapsed ${elapsed}ms`,
+);
+check(
+  "the worker's output came back intact",
+  /worked-to-the-end/.test(answer),
+  answer.slice(0, 200),
+);
+check(
+  "nothing was terminated for taking too long",
+  !/terminat|over \d+ minutes/i.test(answer),
+  answer.slice(0, 200),
+);
+check(
+  "the job ended delivered, not failed or cancelled",
+  !/failed|cancelled|interrupted/.test(String(job.status)),
+  String(job.status),
+);
 check("no timeout-stop event was written", !events.some((event) => event.event === "timeout-stop"));
 
 if (failures.length) {

@@ -1,5 +1,10 @@
 import { serveDescriptor } from "./commands/serve.ts";
-import { downDescriptor, serviceDescriptor, statusDescriptor, upDescriptor } from "./commands/service.ts";
+import {
+  downDescriptor,
+  serviceDescriptor,
+  statusDescriptor,
+  upDescriptor,
+} from "./commands/service.ts";
 import { jobDescriptor, scheduleDescriptor, stallDescriptor } from "./commands/jobs.ts";
 import { loopDescriptor } from "./commands/loops.ts";
 import { restartDescriptor } from "./commands/restart.ts";

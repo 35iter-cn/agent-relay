@@ -4,11 +4,16 @@
  */
 
 import type { PendingSteer } from "../../application/contracts/runtime.ts";
-import type { ConversationRow, RowAddress, RoundRow } from "../../application/contracts/services.ts";
+import type {
+  ConversationRow,
+  RowAddress,
+  RoundRow,
+} from "../../application/contracts/services.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
 
 const FINISHED = `('done','failed','cancelled','interrupted')`;
-const textOrNull = (value: SqlValue | undefined): string | null => (value == null ? null : String(value));
+const textOrNull = (value: SqlValue | undefined): string | null =>
+  value == null ? null : String(value);
 const num = (value: SqlValue | undefined): number => Number(value ?? 0);
 
 /**
@@ -17,10 +22,16 @@ const num = (value: SqlValue | undefined): number => Number(value ?? 0);
  * `excludeJobId` is for callers where the row itself is asking (e.g. a delivery retry): if it is not
  * excluded, it counts itself as somebody else and the retry never gets its turn.
  */
-export function conversationBusy(db: SqliteDb, conversationId: unknown, { excludeJobId = null }: { excludeJobId?: unknown } = {}): boolean {
+export function conversationBusy(
+  db: SqliteDb,
+  conversationId: unknown,
+  { excludeJobId = null }: { excludeJobId?: unknown } = {},
+): boolean {
   return Boolean(
     db
-      .query("SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1")
+      .query(
+        "SELECT 1 FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1",
+      )
       .get(Number(conversationId), rowIdOf(excludeJobId)),
   );
 }
@@ -35,7 +46,11 @@ function rowIdOf(value: unknown): number {
  * A loop round can only have one non-terminal job at a time: the one round.job_id points at,
  * or another follow-up whose `target_loop_round_id` points at this round.
  */
-export function roundBusy(db: SqliteDb, loopRoundId: unknown, { excludeJobId = null }: { excludeJobId?: unknown } = {}): boolean {
+export function roundBusy(
+  db: SqliteDb,
+  loopRoundId: unknown,
+  { excludeJobId = null }: { excludeJobId?: unknown } = {},
+): boolean {
   const id = Number(loopRoundId);
   if (!Number.isFinite(id)) return false;
   const skip = rowIdOf(excludeJobId);
@@ -46,17 +61,24 @@ export function roundBusy(db: SqliteDb, loopRoundId: unknown, { excludeJobId = n
   if (viaRound) return true;
   return Boolean(
     db
-      .query("SELECT 1 FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1")
+      .query(
+        "SELECT 1 FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') AND id <> ? LIMIT 1",
+      )
       .get(id, skip),
   );
 }
 
 /** Busy is decided by row when there is a row address; otherwise false (the caller falls back to the display key). */
-export function addressBusy(db: unknown, address: RowAddress | null | undefined, options: { excludeJobId?: unknown } = {}): boolean {
+export function addressBusy(
+  db: unknown,
+  address: RowAddress | null | undefined,
+  options: { excludeJobId?: unknown } = {},
+): boolean {
   if (!db || !address) return false;
   const sqlite = db as SqliteDb;
   if (address.loopRoundId != null) return roundBusy(sqlite, address.loopRoundId, options);
-  if (address.conversationId != null) return conversationBusy(sqlite, address.conversationId, options);
+  if (address.conversationId != null)
+    return conversationBusy(sqlite, address.conversationId, options);
   return false;
 }
 
@@ -88,7 +110,11 @@ export function pendingSteers(db: SqliteDb, jobId: unknown): PendingSteer[] {
  * would keep the clock from ever coming due. Null when nothing is terminal: nothing to resume,
  * and the caller must not reload off a row missing from the db.
  */
-export function lastTurnEndedAt(db: SqliteDb, conversationId: unknown, { excludeJobId = null }: { excludeJobId?: unknown } = {}): number | null {
+export function lastTurnEndedAt(
+  db: SqliteDb,
+  conversationId: unknown,
+  { excludeJobId = null }: { excludeJobId?: unknown } = {},
+): number | null {
   const row = db
     .query(`SELECT max(updated_at) AS at FROM jobs
              WHERE conversation_id = ? AND status IN ${FINISHED} AND id <> ?`)
@@ -97,9 +123,15 @@ export function lastTurnEndedAt(db: SqliteDb, conversationId: unknown, { exclude
   return Number.isFinite(at) && at > 0 ? at : null;
 }
 
-export function conversationFor(db: SqliteDb, threadTs: unknown, botId: unknown): ConversationRow | null {
+export function conversationFor(
+  db: SqliteDb,
+  threadTs: unknown,
+  botId: unknown,
+): ConversationRow | null {
   const row = db
-    .query("SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?")
+    .query(
+      "SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?) AND bot_id = ?",
+    )
     .get(String(threadTs ?? ""), String(botId ?? ""));
   return (row as unknown as ConversationRow | null) ?? null;
 }
@@ -110,7 +142,9 @@ export function conversationById(db: SqliteDb, id: unknown): ConversationRow | n
 }
 
 export function roundFor(db: SqliteDb, loopId: unknown, round: unknown): RoundRow | null {
-  const row = db.query("SELECT * FROM loop_rounds WHERE loop_id = ? AND round = ?").get(String(loopId ?? ""), Number(round));
+  const row = db
+    .query("SELECT * FROM loop_rounds WHERE loop_id = ? AND round = ?")
+    .get(String(loopId ?? ""), Number(round));
   return (row as unknown as RoundRow | null) ?? null;
 }
 
@@ -121,7 +155,9 @@ export function roundById(db: SqliteDb, id: unknown): RoundRow | null {
 
 /** The notice row by its message id, or null when nothing matches. */
 export function noticeByMessageId(db: SqliteDb, messageId: unknown): DbRow | null {
-  return db.query("SELECT * FROM notices WHERE message_id = ?").get(String(messageId ?? "")) ?? null;
+  return (
+    db.query("SELECT * FROM notices WHERE message_id = ?").get(String(messageId ?? "")) ?? null
+  );
 }
 
 export function jobById(db: SqliteDb, id: unknown): DbRow | null {
@@ -141,10 +177,12 @@ export function parseRoundKey(key: unknown): { loopId: string; round: number } |
 export function openRoundJob(db: SqliteDb, lastRunId: unknown): DbRow | null {
   const parsed = parseRoundKey(lastRunId);
   if (!parsed) return null;
-  return db
-    .query(`SELECT j.* FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
+  return (
+    db
+      .query(`SELECT j.* FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
              WHERE r.loop_id = ? AND r.round = ? AND j.status NOT IN ${FINISHED}`)
-    .get(parsed.loopId, parsed.round) ?? null;
+      .get(parsed.loopId, parsed.round) ?? null
+  );
 }
 
 /** Schedule names are unique within the retention window; a name is only released once the job is cleaned up. */
@@ -159,7 +197,9 @@ export function nameTaken(db: SqliteDb, name: unknown): boolean {
  */
 export function queuedJobs(db: SqliteDb, nowMs: number = Date.now()): DbRow[] {
   return db
-    .query("SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id")
+    .query(
+      "SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id",
+    )
     .all(Number(nowMs));
 }
 
@@ -171,21 +211,30 @@ export function conversationIdForKey(db: SqliteDb, key: unknown): number | null 
   if (match) {
     const threadTs = `${match[1].slice(0, 10)}.${match[1].slice(10)}`;
     const row = db
-      .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?")
+      .query(
+        "SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? AND c.bot_id = ?",
+      )
       .get(threadTs, match[2]);
     return row?.id == null ? null : Number(row.id);
   }
   const row = db
-    .query("SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? ORDER BY c.id LIMIT 1")
+    .query(
+      "SELECT c.id FROM conversations c JOIN threads t ON t.id = c.thread_id WHERE t.thread_ts = ? ORDER BY c.id LIMIT 1",
+    )
     .get(text);
   return row?.id == null ? null : Number(row.id);
 }
 
 export function threadTsForConversation(db: SqliteDb, threadId: unknown): string | null {
-  return textOrNull(db.query("SELECT thread_ts FROM threads WHERE id = ?").get(Number(threadId))?.thread_ts);
+  return textOrNull(
+    db.query("SELECT thread_ts FROM threads WHERE id = ?").get(Number(threadId))?.thread_ts,
+  );
 }
 
-export function latestJobSender(db: SqliteDb, conversationId: unknown): { author_type?: string | null; bot_id?: string | null } | null {
+export function latestJobSender(
+  db: SqliteDb,
+  conversationId: unknown,
+): { author_type?: string | null; bot_id?: string | null } | null {
   const row = db
     .query(`SELECT author_type, bot_id FROM jobs
              WHERE conversation_id = ? AND status IN ('running','retrying','answered')
@@ -195,7 +244,12 @@ export function latestJobSender(db: SqliteDb, conversationId: unknown): { author
   return { author_type: textOrNull(row.author_type), bot_id: textOrNull(row.bot_id) };
 }
 
-export function agentSessionIdForConversation(db: SqliteDb, conversationId: unknown): string | null {
-  const value = db.query("SELECT agent_session_id FROM conversations WHERE id = ?").get(Number(conversationId))?.agent_session_id;
+export function agentSessionIdForConversation(
+  db: SqliteDb,
+  conversationId: unknown,
+): string | null {
+  const value = db
+    .query("SELECT agent_session_id FROM conversations WHERE id = ?")
+    .get(Number(conversationId))?.agent_session_id;
   return value == null ? null : String(value);
 }

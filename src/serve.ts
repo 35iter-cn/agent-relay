@@ -38,7 +38,9 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
   // The supervisor passes no environment: the daemon spells its platform where a
   // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
   if (!env.AGENT_RELAY_PLATFORM) env.AGENT_RELAY_PLATFORM = PLATFORM;
-  const on = deps.on ?? ((event: string, handler: (...args: unknown[]) => void) => process.on(event, handler));
+  const on =
+    deps.on ??
+    ((event: string, handler: (...args: unknown[]) => void) => process.on(event, handler));
   const io = ioOf(deps);
   const exit = deps.exit ?? ((code: number) => io.exit(code));
   const every = deps.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
@@ -69,19 +71,25 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
       exit(0);
     });
   }
-  const dbFile = typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null;
+  const dbFile = typeof config.stateDb === "function" ? config.stateDb() : (config.stateDb ?? null);
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
   const repos = deps.repos ?? (db ? createRepositories(db) : null);
   const adapter = (deps.createPlatform ?? createPlatform)({ config, log, deps: { repos } });
   const core = (deps.createCore ?? createCore)({
     adapter,
     config,
-    deps: { db, repos, workerFactoryForKind: createWorkerFactory, poolFactoryForKind: createPoolFactory },
+    deps: {
+      db,
+      repos,
+      workerFactoryForKind: createWorkerFactory,
+      poolFactoryForKind: createPoolFactory,
+    },
   });
   core.pruneLogs();
   every(() => core.pruneLogs(), 86_400_000).unref?.();
   const tick = () =>
-    core.drainCommands()
+    core
+      .drainCommands()
       .then(() => core.checkRestart())
       .then(() => core.startDueJobs())
       .then(() => core.startDueDeliveries())
@@ -121,7 +129,9 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
   };
   try {
     await adapter.start({
-      onMessage: async (inbound: InboundDelivery) => { await core.handle(inbound); },
+      onMessage: async (inbound: InboundDelivery) => {
+        await core.handle(inbound);
+      },
       onReady: () => {
         core.onReady().catch((error) => log("error", "boot-notice", errorStack(error)));
         boot().catch((error) => log("error", "boot", errorStack(error)));

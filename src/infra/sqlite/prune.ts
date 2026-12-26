@@ -4,10 +4,17 @@ export const JOB_RETENTION_MS = 30 * 86_400_000;
 export const MAX_JOBS = 2000;
 
 /**
-  * Three steps: delete terminal jobs past retention, trim down to 2000, then reap orphan
+ * Three steps: delete terminal jobs past retention, trim down to 2000, then reap orphan
  * rounds whose job is gone and no schedule points at them. Returns the deleted job count.
  */
-export function pruneStateDb(db: SqliteDb, nowMs: number = Date.now(), { jobRetentionMs = JOB_RETENTION_MS, maxJobs = MAX_JOBS }: { jobRetentionMs?: number; maxJobs?: number } = {}): number {
+export function pruneStateDb(
+  db: SqliteDb,
+  nowMs: number = Date.now(),
+  {
+    jobRetentionMs = JOB_RETENTION_MS,
+    maxJobs = MAX_JOBS,
+  }: { jobRetentionMs?: number; maxJobs?: number } = {},
+): number {
   const cutoff = nowMs - jobRetentionMs;
   const terminal = `('done','failed','cancelled','interrupted')`;
   const expired = db

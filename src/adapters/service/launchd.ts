@@ -3,12 +3,21 @@ import { userInfo as osUserInfo } from "node:os";
 import { join } from "node:path";
 import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
-import type { ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, ServiceStatus } from "./types.ts";
+import type {
+  ServiceAdapter,
+  ServiceAction,
+  ServiceConfig,
+  ServiceDeps,
+  ServiceStatus,
+} from "./types.ts";
 
 export const LABEL = "agent-relay";
 
 function xmlEscape(value: unknown): string {
-  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 /**
@@ -17,13 +26,16 @@ function xmlEscape(value: unknown): string {
  * hammering it if it dies fast. No environment is written into the plist. A system-level
  * LaunchDaemon names the dynamically resolved user it should run as with `UserName`.
  */
-export function launchdPlist({ execPath, cliPath, user = "" }: { execPath: string; cliPath: string; user?: string }): string {
-  const userLines = user
-    ? [
-        "\t<key>UserName</key>",
-        `\t<string>${xmlEscape(user)}</string>`,
-      ]
-    : [];
+export function launchdPlist({
+  execPath,
+  cliPath,
+  user = "",
+}: {
+  execPath: string;
+  cliPath: string;
+  user?: string;
+}): string {
+  const userLines = user ? ["\t<key>UserName</key>", `\t<string>${xmlEscape(user)}</string>`] : [];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
@@ -104,12 +116,19 @@ export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       const kick = await launchctl("kickstart", "-k", target);
       if (kick.code === 0) return { ok: true };
       const boot = await launchctl("bootstrap", domain, path);
-      return boot.code === 0 ? { ok: true } : { ok: false, error: `launchctl start: ${(kick.stderr || boot.stderr).trim() || kick.code}` };
+      return boot.code === 0
+        ? { ok: true }
+        : {
+            ok: false,
+            error: `launchctl start: ${(kick.stderr || boot.stderr).trim() || kick.code}`,
+          };
     },
     async stop(): Promise<ServiceAction> {
       const { target } = jobFor(installedPath());
       const res = await launchctl("bootout", target);
-      return res.code === 0 ? { ok: true } : { ok: false, error: `launchctl stop: ${res.stderr.trim() || res.code}` };
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: `launchctl stop: ${res.stderr.trim() || res.code}` };
     },
     async install(): Promise<ServiceAction> {
       const [execPath, cliPath] = self();
@@ -121,7 +140,11 @@ export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       write(path, launchdPlist({ execPath, cliPath, user: system ? user : undefined }));
       const { domain } = jobFor(path);
       const boot = await launchctl("bootstrap", domain, path);
-      if (boot.code !== 0) return { ok: false, error: `launchctl bootstrap: ${(boot.stderr || "").trim() || boot.code}` };
+      if (boot.code !== 0)
+        return {
+          ok: false,
+          error: `launchctl bootstrap: ${(boot.stderr || "").trim() || boot.code}`,
+        };
       return {
         ok: true,
         boot: system,

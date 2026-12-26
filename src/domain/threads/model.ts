@@ -12,17 +12,22 @@ export interface ThreadMessage {
 
 export type RawMessage = Record<string, unknown>;
 
-const byId = (a: ThreadMessage, b: ThreadMessage): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byId = (a: ThreadMessage, b: ThreadMessage): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 export function normalizeMessage(message: unknown): ThreadMessage {
   const source = (message ?? null) as RawMessage | null;
   const id = String(source?.id ?? source?.ts ?? "").trim();
   const content = String(source?.content ?? source?.text ?? "").trim();
-  const files = Array.isArray(source?.files) ? source.files.length : Number(source?.files ?? 0) || 0;
+  const files = Array.isArray(source?.files)
+    ? source.files.length
+    : Number(source?.files ?? 0) || 0;
   return {
     id,
     ts: id,
-    author: String(source?.author ?? source?.user ?? source?.bot_id ?? source?.username ?? "unknown"),
+    author: String(
+      source?.author ?? source?.user ?? source?.bot_id ?? source?.username ?? "unknown",
+    ),
     isBot: Boolean(source?.isBot ?? source?.bot_id),
     content,
     files,
@@ -56,7 +61,8 @@ export function mergeMessages(...groups: unknown[][]): ThreadMessage[] {
 /** Newest ts in the store; also the `oldest` marker for the next Slack fetch. */
 export function newestTs(messages: ThreadMessage[] | null | undefined): string | null {
   let newest: string | null = null;
-  for (const message of messages ?? []) if (message?.id && (!newest || message.id > newest)) newest = message.id;
+  for (const message of messages ?? [])
+    if (message?.id && (!newest || message.id > newest)) newest = message.id;
   return newest;
 }
 
@@ -70,7 +76,14 @@ export function newestTs(messages: ThreadMessage[] | null | undefined): string |
  * which message it is answering. The cursor is advanced by the caller after a
  * successful read.
  */
-export function selectWindow(messages: ThreadMessage[], { cursor = null, botUser = null, through = null }: { cursor?: string | null; botUser?: string | null; through?: string | null } = {}) {
+export function selectWindow(
+  messages: ThreadMessage[],
+  {
+    cursor = null,
+    botUser = null,
+    through = null,
+  }: { cursor?: string | null; botUser?: string | null; through?: string | null } = {},
+) {
   const after = String(cursor ?? "").trim();
   const bound = String(through ?? "").trim() || null;
   const fresh = (messages ?? []).filter(
@@ -81,12 +94,18 @@ export function selectWindow(messages: ThreadMessage[], { cursor = null, botUser
     const trigger = (messages ?? []).find((message) => message.id === bound);
     if (trigger) visible = [trigger];
   }
-  const tagged = visible.map((message) => ({ ...message, self: Boolean(botUser && message.author === botUser) }));
+  const tagged = visible.map((message) => ({
+    ...message,
+    self: Boolean(botUser && message.author === botUser),
+  }));
   return { messages: tagged, latest: bound ?? tagged.at(-1)?.id ?? null };
 }
 
 /** Advance per-bot cursors to the newest message seen in this read (own replies included). */
-export function advanceCursors(cursors: Record<string, string> | null | undefined, { botIds = [], through = null }: { botIds?: string[]; through?: string | null } = {}) {
+export function advanceCursors(
+  cursors: Record<string, string> | null | undefined,
+  { botIds = [], through = null }: { botIds?: string[]; through?: string | null } = {},
+) {
   const next: Record<string, string> = { ...(cursors ?? {}) };
   if (!through) return next;
   for (const botId of botIds) {
@@ -97,9 +116,20 @@ export function advanceCursors(cursors: Record<string, string> | null | undefine
   return next;
 }
 
-export const THREAD_READ_HINT = "thread read could not read this thread (it may not exist yet, the ts may not be the root message, or the bot may not be in the channel); handle the message at hand as usual, do not retry.";
+export const THREAD_READ_HINT =
+  "thread read could not read this thread (it may not exist yet, the ts may not be the root message, or the bot may not be in the channel); handle the message at hand as usual, do not retry.";
 
-export function unreadableThread({ channel, thread, bot, error }: { channel?: string | null; thread?: string | null; bot?: string | null; error?: unknown }) {
+export function unreadableThread({
+  channel,
+  thread,
+  bot,
+  error,
+}: {
+  channel?: string | null;
+  thread?: string | null;
+  bot?: string | null;
+  error?: unknown;
+}) {
   return {
     ok: false,
     channel: channel ?? null,

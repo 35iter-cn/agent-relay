@@ -112,7 +112,14 @@ export interface PromptsDeps {
   configDir?: string;
 }
 
-export function createPrompts({ store, dir, userDir = null, log = () => {}, cli = "agent-relay", configDir = "~/.config/agent-relay" }: PromptsDeps) {
+export function createPrompts({
+  store,
+  dir,
+  userDir = null,
+  log = () => {},
+  cli = "agent-relay",
+  configDir = "~/.config/agent-relay",
+}: PromptsDeps) {
   void userDir;
   const promptStore: PromptStore = store;
 
@@ -141,7 +148,15 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return parts.length ? ` ${parts.join(" ")}` : "";
   }
 
-  function values({ adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: PromptArgs): PromptValues {
+  function values({
+    adapter,
+    inbound,
+    notice = null,
+    loop = null,
+    soul = null,
+    extra = null,
+    reload = null,
+  }: PromptArgs): PromptValues {
     const authorBotId = inbound?.authorBotId ?? null;
     const username = inbound?.authorUsername ?? authorBotId ?? "unknown";
     const userId = String(inbound?.authorId ?? "");
@@ -190,7 +205,8 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
 
   function render(template: string, v: PromptValues, label: string): string {
     const text = renderPrompt(template, v);
-    if (text.includes("{{")) log("warn", "prompt", label, "rendered prompt still holds an unresolved placeholder");
+    if (text.includes("{{"))
+      log("warn", "prompt", label, "rendered prompt still holds an unresolved placeholder");
     return text;
   }
 
@@ -250,7 +266,16 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return render(read(RELAY_LOOP), v, "relay-loop").trim();
   }
 
-  function compose({ entry, adapter, inbound, notice = null, loop = null, soul = null, extra = null, reload = null }: PromptArgs & { entry?: string }): string {
+  function compose({
+    entry,
+    adapter,
+    inbound,
+    notice = null,
+    loop = null,
+    soul = null,
+    extra = null,
+    reload = null,
+  }: PromptArgs & { entry?: string }): string {
     const v = values({ adapter, inbound, notice, loop, soul, extra, reload });
     if (entry === "loop") {
       return joinBlocks([
@@ -259,9 +284,10 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
         block(DEVELOPER_DELIVERY, v, "developer-delivery"),
       ]);
     }
-    const head = entry === "notice"
-      ? [messageBlock(v), block(DEVELOPER_NOTICE, v, "developer-notice")]
-      : [messageBlock(v)];
+    const head =
+      entry === "notice"
+        ? [messageBlock(v), block(DEVELOPER_NOTICE, v, "developer-notice")]
+        : [messageBlock(v)];
     // The soul opens the prompt: the voice frames the message and everything after it,
     // while identity/delivery/conversation still close it and keep precedence.
     // A cold start sits between the message and those blocks: read the context first,
@@ -269,20 +295,44 @@ export function createPrompts({ store, dir, userDir = null, log = () => {}, cli 
     return joinBlocks([soulBlock(v), ...head, reloadBlock(v), conversationBlocks(v)]);
   }
 
-  function turnMessage({ adapter, inbound }: { adapter: PlatformAdapter; inbound: PromptInbound }): string {
+  function turnMessage({
+    adapter,
+    inbound,
+  }: {
+    adapter: PlatformAdapter;
+    inbound: PromptInbound;
+  }): string {
     return messageBlock(values({ adapter, inbound }));
   }
 
   // A message that arrives mid-turn is the turn's own message block, plus one note saying
   // it joined a round already running: the session must not read it as a new round.
-  function steerMessage({ adapter, inbound }: { adapter: PlatformAdapter; inbound: PromptInbound }): string {
+  function steerMessage({
+    adapter,
+    inbound,
+  }: {
+    adapter: PlatformAdapter;
+    inbound: PromptInbound;
+  }): string {
     const v = values({ adapter, inbound });
-    return joinBlocks([messageBlock(v), render(read(joinPath(MESSAGES_DIR, "steer.md")), v, "steer").trim()]);
+    return joinBlocks([
+      messageBlock(v),
+      render(read(joinPath(MESSAGES_DIR, "steer.md")), v, "steer").trim(),
+    ]);
   }
 
   // Warm schedule/wake only: missing session fails before compose (log + notice).
   // `full` is ignored — cold common splice is gone.
-  function scheduled({ adapter, inbound, task_kind = "", schedule_name = "", schedule_at = "", schedule_late_seconds = "", brief, full: _full = false }: ScheduledPromptArgs): string {
+  function scheduled({
+    adapter,
+    inbound,
+    task_kind = "",
+    schedule_name = "",
+    schedule_at = "",
+    schedule_late_seconds = "",
+    brief,
+    full: _full = false,
+  }: ScheduledPromptArgs): string {
     void _full;
     const v = values({ adapter, inbound });
     v.task_kind = String(task_kind ?? "").trim();

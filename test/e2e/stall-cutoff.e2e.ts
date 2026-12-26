@@ -1,9 +1,16 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-
 
 const { createCore } = await import("../../src/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
@@ -23,7 +30,15 @@ const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  userPromptsDir,
+  join(configDir, "uploads"),
+])
+  mkdirSync(path, { recursive: true });
 
 seedPromptTree(promptsDir, {
   message: "CONV user={{text}}",
@@ -33,7 +48,8 @@ seedPromptTree(promptsDir, {
 for (const [name, body] of [
   ["20-platform-e2e.md", "REPLY"],
   ["20-platform-e2e-nt.md", "REPLY"],
-]) writeFileSync(join(promptsDir, name), `${body}\n`);
+])
+  writeFileSync(join(promptsDir, name), `${body}\n`);
 const messagesDir = join(promptsDir, "messages");
 mkdirSync(messagesDir, { recursive: true });
 for (const [name, body] of [
@@ -41,11 +57,18 @@ for (const [name, body] of [
   ["restart.md", "RESTART"],
   ["interrupt.md", "INTERRUPTED"],
   ["empty-prompt.md", "EMPTY {{prompts_dir}}"],
-  ["terminated-cancel.md", "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} -> {{to}}"],
-  ["terminated-stalled.md", "TERMINATED-AFTER-STALL ({{job}}) last progress {{last_progress}}; {{elapsed_minutes}} min, {{from}} -> {{to}}"],
+  [
+    "terminated-cancel.md",
+    "TERMINATED-ON-REQUEST ({{job}}) {{elapsed_minutes}} min, {{from}} -> {{to}}",
+  ],
+  [
+    "terminated-stalled.md",
+    "TERMINATED-AFTER-STALL ({{job}}) last progress {{last_progress}}; {{elapsed_minutes}} min, {{from}} -> {{to}}",
+  ],
   ["terminated-restart.md", "RESTARTED ({{job}}) {{elapsed_minutes}} min, {{from}} -> {{to}}"],
   ["terminated-loop.md", "TERMINATED-LOOP ({{job}}) {{elapsed_minutes}} min, {{from}} -> {{to}}"],
-]) writeFileSync(join(messagesDir, name), `${body}\n`);
+])
+  writeFileSync(join(messagesDir, name), `${body}\n`);
 
 const repliesPath = join(dir, "replies.jsonl");
 const progressSeen = [];
@@ -63,12 +86,19 @@ const adapter = {
   piBin: "bash",
   replyRules: "RULES",
   sessionFor: (key) => key ?? SESSION,
-  reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
+  reply: async (inbound, text) => (
+    appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`),
+    { messageId: `reply-${Date.now()}` }
+  ),
   postNotice: async (text) => {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  addReceipt: async ({ messageId }) => ({ messageId: messageId ?? "m-1", name: "thinking_face", channel: "c1" }),
+  addReceipt: async ({ messageId }) => ({
+    messageId: messageId ?? "m-1",
+    name: "thinking_face",
+    channel: "c1",
+  }),
   removeReceipt: async ({ receipt }) => {
     receiptsCleared.push(receipt?.name ?? "thinking_face");
   },
@@ -106,7 +136,8 @@ const rawCore = createCore({
     workerFactory: e2eWorker(),
     now: () => Date.now() + skew,
     log: (level, ...parts) => {
-      if (level === "error" || level === "warn") process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
+      if (level === "error" || level === "warn")
+        process.stderr.write(`[${level}] ${parts.join(" ")}\n`);
     },
     stallGraceMs: 1_000,
     timings: { stallMs: 2_000, toolStallMs: 2_000, checkMs: 500 },
@@ -118,11 +149,21 @@ const rawCore = createCore({
   },
 });
 const core = wrapCoreWithState(rawCore, rawCore.repos.db);
-const jobId = () => Object.values(core.state.jobs).filter((job) => job.key === KEY).at(-1)?.id;
+const jobId = () =>
+  Object.values(core.state.jobs)
+    .filter((job) => job.key === KEY)
+    .at(-1)?.id;
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 const message = (payload) => `${JSON.stringify({ type: "message", ...payload })}\n`;
-writeFileSync(sessionFile, message({ id: "seed", timestamp: isoAt(Date.now()), message: { role: "assistant", content: [{ type: "text", text: "seed" }] } }));
+writeFileSync(
+  sessionFile,
+  message({
+    id: "seed",
+    timestamp: isoAt(Date.now()),
+    message: { role: "assistant", content: [{ type: "text", text: "seed" }] },
+  }),
+);
 
 const failures = [];
 const check = (name, ok, detail = "") => {
@@ -137,7 +178,11 @@ const readEvents = () =>
     .map((line) => JSON.parse(line));
 const readReplies = () =>
   existsSync(repliesPath)
-    ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    ? readFileSync(repliesPath, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
     : [];
 
 const alive = (pid) => {
@@ -151,11 +196,23 @@ const alive = (pid) => {
 };
 
 skew = -JOB_START_SKEW_MS;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e stall", channel: "c1", messageId: "m-1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m1",
+  authorId: "u-1",
+  text: "e2e stall",
+  channel: "c1",
+  messageId: "m-1",
+});
 skew = 0;
 // A warm conversation carries its harness handle in state; the stall watchdog reads the
 // jsonl through that path. The fake worker reports no sessionFile, so seed it as pi would.
-core.state.convs[KEY] = { ...core.state.convs[KEY], harnessSessionId: SESSION, harnessSessionFile: sessionFile };
+core.state.convs[KEY] = {
+  ...core.state.convs[KEY],
+  harnessSessionId: SESSION,
+  harnessSessionFile: sessionFile,
+};
 
 const toolAt = Date.now();
 writeFileSync(
@@ -163,7 +220,10 @@ writeFileSync(
   message({
     id: "a1",
     timestamp: isoAt(toolAt),
-    message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "sleep 600" } }] },
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "sleep 600" } }],
+    },
   }),
 );
 
@@ -184,41 +244,69 @@ if (!stalled) {
 }
 
 await new Promise((resolve) => setTimeout(resolve, 2_000));
-writeFileSync(join(commandDir, `1-cancel.json`), `${JSON.stringify({ op: "cancel-job", job: jobId(), at: isoAt(Date.now()) })}\n`);
+writeFileSync(
+  join(commandDir, `1-cancel.json`),
+  `${JSON.stringify({ op: "cancel-job", job: jobId(), at: isoAt(Date.now()) })}\n`,
+);
 await core.drainCommands();
 await new Promise((resolve) => setTimeout(resolve, 500));
 
 const job = Object.values(core.state.jobs ?? {}).find((item) => item.key === KEY);
 const replies = readReplies();
-const replyText = replies.filter((item) => item.key === KEY).map((item) => item.text).join("\n");
+const replyText = replies
+  .filter((item) => item.key === KEY)
+  .map((item) => item.text)
+  .join("\n");
 const events = readEvents();
 const usageRows = events.filter((event) => event.event === "usage");
 const doneEvent = events.find((event) => event.event === "done" && event.job === job?.id);
 
 check(
   "E-1 the reply is the E5001 code, not the old receipt text",
-  /E5001:.* Turn was aborted/.test(replyText) && job?.code === "E5001" && !/TERMINATED|last progress|billed|counted/.test(replyText),
+  /E5001:.* Turn was aborted/.test(replyText) &&
+    job?.code === "E5001" &&
+    !/TERMINATED|last progress|billed|counted/.test(replyText),
   replyText.trim(),
 );
-check("E-1b the receipt reports the stop basis as progress", job?.cutoffBasis === "progress", `cutoffBasis=${job?.cutoffBasis}`);
-check("E-2 the job carries the cutoff equal to the last progress", job?.cutoffAt === isoAt(toolAt), `cutoffAt=${job?.cutoffAt} expected=${isoAt(toolAt)}`);
-check("E-3 no usage row is written for a cancelled run", usageRows.length === 0, JSON.stringify(usageRows));
+check(
+  "E-1b the receipt reports the stop basis as progress",
+  job?.cutoffBasis === "progress",
+  `cutoffBasis=${job?.cutoffBasis}`,
+);
+check(
+  "E-2 the job carries the cutoff equal to the last progress",
+  job?.cutoffAt === isoAt(toolAt),
+  `cutoffAt=${job?.cutoffAt} expected=${isoAt(toolAt)}`,
+);
+check(
+  "E-3 no usage row is written for a cancelled run",
+  usageRows.length === 0,
+  JSON.stringify(usageRows),
+);
 check(
   "E-4 the done event keeps the real lifetime, longer than the billed cutoff",
   Number.isFinite(doneEvent?.elapsedMs) && doneEvent.elapsedMs > toolAt - job.startedAt,
   `elapsedMs=${doneEvent?.elapsedMs} billed=${toolAt - (job?.startedAt ?? 0)}`,
 );
-check("E-5 the worker process is gone", Boolean(workerPid) && !alive(workerPid), `pid=${workerPid}`);
+check(
+  "E-5 the worker process is gone",
+  Boolean(workerPid) && !alive(workerPid),
+  `pid=${workerPid}`,
+);
 check(
   "E-6 progress/receipts are cleared after the reaction is done",
-  job?.progress === null && (job?.receipts ?? []).length === 0 && (receiptsCleared.length > 0 || (progressSeen.length > 0 && Boolean(progressSeen[0]))),
+  job?.progress === null &&
+    (job?.receipts ?? []).length === 0 &&
+    (receiptsCleared.length > 0 || (progressSeen.length > 0 && Boolean(progressSeen[0]))),
   `progress=${JSON.stringify(job?.progress)} receipts=${JSON.stringify(job?.receipts)} cleared=${JSON.stringify(receiptsCleared)} seen=${JSON.stringify(progressSeen)}`,
 );
 
 check("E-7 relay wrote no agent-hours ledger", !existsSync(join(dir, ".config/agent-hours")));
 
 if (failures.length) {
-  process.stderr.write(`\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`);
+  process.stderr.write(
+    `\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`,
+  );
   process.exit(1);
 }
 process.stdout.write(`\nall e2e checks passed in ${dir}\n`);

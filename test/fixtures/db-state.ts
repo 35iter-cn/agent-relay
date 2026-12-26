@@ -1,5 +1,8 @@
 import { openStateDb } from "../../src/infra/sqlite/db.ts";
-import { createRepositories, type Repositories } from "../../src/adapters/persistence/repositories.ts";
+import {
+  createRepositories,
+  type Repositories,
+} from "../../src/adapters/persistence/repositories.ts";
 import type { SqliteDb } from "../../src/application/contracts/storage.ts";
 import type { createCore } from "../../src/wire.ts";
 import type {
@@ -56,7 +59,9 @@ const CONV_FIELDS = [
 /** A conversation as a test writes it: every field of the stored record is optional. */
 export type ConvSeed = Partial<ConversationRecord>;
 /** A job as a test writes it: the store fills what is missing. */
-export type JobSeed = Partial<Omit<JobRecord, "inbound">> & { inbound?: Partial<JobRecord["inbound"]> };
+export type JobSeed = Partial<Omit<JobRecord, "inbound">> & {
+  inbound?: Partial<JobRecord["inbound"]>;
+};
 /** A job after the seed defaults are applied: what `normalizeJob` hands to the store. */
 export type SeededJob = JobSeed & {
   id: string;
@@ -114,12 +119,31 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
     const loopId = round[1];
     const roundNo = Number(round[2]);
     const startedAt = Date.parse(String(entry?.lastMsgTs ?? "")) || Date.now();
-    const roundId = rememberRound(db, { loopId, round: roundNo, sessionId: entry?.harnessSessionId ?? null, startedAt });
-    if (entry?.harnessSessionFile) db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(entry.harnessSessionFile, roundId);
+    const roundId = rememberRound(db, {
+      loopId,
+      round: roundNo,
+      sessionId: entry?.harnessSessionId ?? null,
+      startedAt,
+    });
+    if (entry?.harnessSessionFile)
+      db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(
+        entry.harnessSessionFile,
+        roundId,
+      );
     if (entry?.messageId) {
-      const threadId = ensureThread(db, { threadTs: String(entry.messageId), channel: entry.channel ?? null, origin: "loop_result", rootText: entry.rootText ?? null, at: startedAt });
+      const threadId = ensureThread(db, {
+        threadTs: String(entry.messageId),
+        channel: entry.channel ?? null,
+        origin: "loop_result",
+        rootText: entry.rootText ?? null,
+        at: startedAt,
+      });
       db.query("UPDATE loop_rounds SET thread_id = ? WHERE id = ?").run(threadId, roundId);
-      if (entry.channel) db.query("UPDATE threads SET channel = ? WHERE id = ?").run(String(entry.channel), threadId);
+      if (entry.channel)
+        db.query("UPDATE threads SET channel = ? WHERE id = ?").run(
+          String(entry.channel),
+          threadId,
+        );
     }
     return;
   }
@@ -127,7 +151,13 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
   const threadTs = slack ? `${slack[1].slice(0, 10)}.${slack[1].slice(10)}` : key;
   const botId = slack ? slack[2] : (/^slack-\d+-([a-z][a-z0-9-]*)$/.exec(key)?.[1] ?? "pi");
   const at = Date.parse(String(entry?.lastMsgTs ?? "")) || Date.now();
-  const threadId = ensureThread(db, { threadTs, channel: entry?.channel ?? null, origin: "user", rootText: entry?.rootText ?? null, at });
+  const threadId = ensureThread(db, {
+    threadTs,
+    channel: entry?.channel ?? null,
+    origin: "user",
+    rootText: entry?.rootText ?? null,
+    at,
+  });
   if (entry?.lastMsgTs) touchThread(db, threadId, at);
   const conversationId = ensureConversation(db, { threadId, botId, at });
   saveConversationFields(db, conversationId, {
@@ -135,13 +165,15 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
     harness_session_file: entry?.harnessSessionFile ?? null,
     delivery_ctx: entry?.deliveryCtx ?? null,
     notice_id: entry?.noticeId ?? null,
-    reset_reason: "resetReason" in (entry ?? {}) ? entry.resetReason ?? null : undefined,
-    reset_session: "resetSession" in (entry ?? {}) ? entry.resetSession ?? null : undefined,
+    reset_reason: "resetReason" in (entry ?? {}) ? (entry.resetReason ?? null) : undefined,
+    reset_session: "resetSession" in (entry ?? {}) ? (entry.resetSession ?? null) : undefined,
     root_message_id: entry?.messageId ?? null,
     session: entry?.session ?? null,
   });
-  if (entry?.channel) db.query("UPDATE threads SET channel = ? WHERE id = ?").run(String(entry.channel), threadId);
-  if (entry?.rootText) db.query("UPDATE threads SET root_text = ? WHERE id = ?").run(String(entry.rootText), threadId);
+  if (entry?.channel)
+    db.query("UPDATE threads SET channel = ? WHERE id = ?").run(String(entry.channel), threadId);
+  if (entry?.rootText)
+    db.query("UPDATE threads SET root_text = ? WHERE id = ?").run(String(entry.rootText), threadId);
 }
 
 export function normalizeJob(id: string, job: JobSeed = {}): SeededJob {
@@ -199,17 +231,25 @@ export function seedState(db: SqliteDb, stateLike: StateSeed = {}): void {
   for (const [id, job] of Object.entries(state.jobs ?? {})) {
     const plain = normalizeJob(id, job);
     const jobNo = Number(String(plain.id).replace(/^job-/, ""));
-    const clash = db.query("SELECT id FROM jobs WHERE dedupe_id = ? AND id <> ?").get(plain.inbound.dedupeId, Number.isFinite(jobNo) ? jobNo : 0);
+    const clash = db
+      .query("SELECT id FROM jobs WHERE dedupe_id = ? AND id <> ?")
+      .get(plain.inbound.dedupeId, Number.isFinite(jobNo) ? jobNo : 0);
     if (clash) plain.inbound.dedupeId = `${plain.inbound.dedupeId}#${plain.id}`;
     if (plain.inbound.name) {
-      const nameClash = db.query("SELECT id FROM jobs WHERE name = ? AND id <> ?").get(plain.inbound.name, Number.isFinite(jobNo) ? jobNo : 0);
+      const nameClash = db
+        .query("SELECT id FROM jobs WHERE name = ? AND id <> ?")
+        .get(plain.inbound.name, Number.isFinite(jobNo) ? jobNo : 0);
       if (nameClash) plain.inbound.name = `${plain.inbound.name}#${plain.id}`;
     }
     repos.jobs.save(plain as JobRecord);
     const round = ROUND_KEY.exec(String(plain.key ?? ""));
     if (round) {
       const row = repos.loops.roundFor(round[1], Number(round[2]));
-      if (row && row.job_id == null && plain.kind === "loop") db.query("UPDATE loop_rounds SET job_id = ? WHERE id = ?").run(Number(String(plain.id).replace(/^job-/, "")), row.id);
+      if (row && row.job_id == null && plain.kind === "loop")
+        db.query("UPDATE loop_rounds SET job_id = ? WHERE id = ?").run(
+          Number(String(plain.id).replace(/^job-/, "")),
+          row.id,
+        );
     }
     if (plain.loop) {
       const proxy = repos.jobs.get(plain.id);
@@ -219,10 +259,20 @@ export function seedState(db: SqliteDb, stateLike: StateSeed = {}): void {
   for (const [id, notice] of Object.entries(state.notices ?? {})) {
     const seq = Number(String(id).replace(/^ntc-/, ""));
     if (!Number.isFinite(seq)) continue;
-    db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
-      .run(seq, String(notice.messageId ?? ""), Date.parse(String(notice.sentAt ?? "")) || Date.now(), notice.botId ?? null, notice.code ?? null, notice.text ?? null, notice.prompt ?? null);
+    db.query(
+      "INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)",
+    ).run(
+      seq,
+      String(notice.messageId ?? ""),
+      Date.parse(String(notice.sentAt ?? "")) || Date.now(),
+      notice.botId ?? null,
+      notice.code ?? null,
+      notice.text ?? null,
+      notice.prompt ?? null,
+    );
   }
-  for (const [thread, ids] of Object.entries(state.threadSpeak ?? {})) repos.meta.setThreadSpeak(thread, ids ?? []);
+  for (const [thread, ids] of Object.entries(state.threadSpeak ?? {}))
+    repos.meta.setThreadSpeak(thread, ids ?? []);
   for (const [kind, at] of Object.entries(state.alerts ?? {})) repos.meta.setAlert(kind, at);
   (state.meta?.loopRoundStamps ?? []).forEach((stamp) => {
     const at = Date.parse(String(stamp ?? ""));
@@ -233,7 +283,11 @@ export function seedState(db: SqliteDb, stateLike: StateSeed = {}): void {
   });
   if (state.meta?.bootNotice) {
     const boot = state.meta.bootNotice;
-    repos.meta.setBootNotice({ bootId: boot.bootId ?? null, at: boot.at ?? null, noticeId: boot.noticeId ?? null });
+    repos.meta.setBootNotice({
+      bootId: boot.bootId ?? null,
+      at: boot.at ?? null,
+      noticeId: boot.noticeId ?? null,
+    });
   }
   if (state.meta?.loopThrottleAt) repos.meta.set("loop_throttle_at", state.meta.loopThrottleAt);
   if (state.meta?.crossHostNotices) repos.meta.setCrossHost(state.meta.crossHostNotices);
@@ -245,15 +299,26 @@ export function seedState(db: SqliteDb, stateLike: StateSeed = {}): void {
   if (state.restart) {
     const restart = state.restart;
     saveRestartRow(db, restart as RestartRecord);
-    const at = (key: "startedAt" | "completedAt" | "cancelledAt") => Date.parse(String(restart[key] ?? "")) || null;
-    db.query("UPDATE restart SET by = ?, wait_ms = ?, started_at = ?, completed_at = ?, cancelled_at = ?, cancelled_by = ? WHERE id = 1").run(
-      restart.by ?? null, Number(restart.waitMs ?? 0), at("startedAt"), at("completedAt"), at("cancelledAt"), restart.cancelledBy ?? null,
+    const at = (key: "startedAt" | "completedAt" | "cancelledAt") =>
+      Date.parse(String(restart[key] ?? "")) || null;
+    db.query(
+      "UPDATE restart SET by = ?, wait_ms = ?, started_at = ?, completed_at = ?, cancelled_at = ?, cancelled_by = ? WHERE id = 1",
+    ).run(
+      restart.by ?? null,
+      Number(restart.waitMs ?? 0),
+      at("startedAt"),
+      at("completedAt"),
+      at("cancelledAt"),
+      restart.cancelledBy ?? null,
     );
   }
 }
 
 function keysOf(db: SqliteDb, table: string, column: string, where = ""): string[] {
-  return db.query(`SELECT ${column} AS k FROM ${table} ${where}`).all().map((row) => String(row.k));
+  return db
+    .query(`SELECT ${column} AS k FROM ${table} ${where}`)
+    .all()
+    .map((row) => String(row.k));
 }
 
 export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null) {
@@ -324,7 +389,12 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
       return typeof prop === "string" && repos.seen.has(prop);
     },
     ownKeys() {
-      return db.query("SELECT dedupe_id AS k FROM jobs UNION SELECT name AS k FROM jobs WHERE name IS NOT NULL").all().map((row) => String(row.k));
+      return db
+        .query(
+          "SELECT dedupe_id AS k FROM jobs UNION SELECT name AS k FROM jobs WHERE name IS NOT NULL",
+        )
+        .all()
+        .map((row) => String(row.k));
     },
     getOwnPropertyDescriptor(_t, prop) {
       if (typeof prop !== "string") return undefined;
@@ -362,8 +432,17 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
       if (typeof prop !== "string" || !value) return true;
       const seq = Number(String(prop).replace(/^ntc-/, ""));
       if (!Number.isFinite(seq)) return true;
-      db.query("INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)")
-        .run(seq, String(value.messageId ?? ""), Date.parse(String(value.sentAt ?? "")) || Date.now(), value.botId ?? null, value.code ?? null, value.text ?? null, value.prompt ?? null);
+      db.query(
+        "INSERT OR REPLACE INTO notices (id,message_id,sent_at,bot_id,code,text,prompt) VALUES (?,?,?,?,?,?,?)",
+      ).run(
+        seq,
+        String(value.messageId ?? ""),
+        Date.parse(String(value.sentAt ?? "")) || Date.now(),
+        value.botId ?? null,
+        value.code ?? null,
+        value.text ?? null,
+        value.prompt ?? null,
+      );
       return true;
     },
     ownKeys() {
@@ -380,21 +459,36 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
   const state = {
     set loops(value: Record<string, LoopSeed>) {
       db.query("DELETE FROM loops").run();
-      for (const loop of Object.values(value ?? {})) if (loop?.id) repos.loops.add(loop as LoopRecord);
+      for (const loop of Object.values(value ?? {}))
+        if (loop?.id) repos.loops.add(loop as LoopRecord);
     },
-    get jobs() { return jobs; },
-    get convs() { return convs; },
-    get seen() { return seen; },
-    get loops() { return loops; },
-    get notices() { return notices; },
+    get jobs() {
+      return jobs;
+    },
+    get convs() {
+      return convs;
+    },
+    get seen() {
+      return seen;
+    },
+    get loops() {
+      return loops;
+    },
+    get notices() {
+      return notices;
+    },
     get inbox(): string[] | null {
       if (inboxOverride) return inboxOverride;
-      return repos.jobs.queued(Date.now()).filter((job) => job.status === "queued").map((job) => job.id);
+      return repos.jobs
+        .queued(Date.now())
+        .filter((job) => job.status === "queued")
+        .map((job) => job.id);
     },
     set inbox(value: string[] | null) {
       if (Array.isArray(value) && value.length === 0) {
         for (const job of repos.jobs.list()) {
-          if (job.status === "queued") jobs[job.id] = { ...job, status: "cancelled", error: "stopped" };
+          if (job.status === "queued")
+            jobs[job.id] = { ...job, status: "cancelled", error: "stopped" };
         }
       }
       inboxOverride = value;
@@ -412,7 +506,8 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
     },
     get alerts() {
       const out: Record<string, string> = {};
-      for (const row of db.query("SELECT kind, at FROM alert_mutes").all()) out[String(row.kind)] = new Date(Number(row.at)).toISOString();
+      for (const row of db.query("SELECT kind, at FROM alert_mutes").all())
+        out[String(row.kind)] = new Date(Number(row.at)).toISOString();
       return out;
     },
     get threadSpeak() {

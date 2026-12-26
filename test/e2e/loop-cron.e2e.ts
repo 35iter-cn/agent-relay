@@ -1,5 +1,12 @@
 #!/usr/bin/env bun
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -17,7 +24,14 @@ const configDir = join(dir, ".config/agent-relay");
 const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, join(configDir, "loops"), join(configDir, "uploads")]) {
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  join(configDir, "loops"),
+  join(configDir, "uploads"),
+]) {
   mkdirSync(path, { recursive: true });
 }
 seedPromptTree(promptsDir, {
@@ -54,7 +68,10 @@ const adapter = {
   worker: "pi",
   piBin: "bash",
   sessionFor: (key) => `fs-${key}`,
-  reply: async (ctx, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: ctx.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
+  reply: async (ctx, text) => (
+    appendFileSync(repliesPath, `${JSON.stringify({ key: ctx.key, text })}\n`),
+    { messageId: `reply-${Date.now()}` }
+  ),
   postNotice: async (text) => {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
@@ -63,7 +80,11 @@ const adapter = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
-const rawCore = createCore({ adapter, config, deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) } });
+const rawCore = createCore({
+  adapter,
+  config,
+  deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) },
+});
 const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 const failures = [];
@@ -73,7 +94,11 @@ const check = (name, ok, detail = "") => {
 };
 const readReplies = () =>
   existsSync(repliesPath)
-    ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    ? readFileSync(repliesPath, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
     : [];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -83,24 +108,43 @@ writeFileSync(promptFile, "check CI\n");
 
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
-  await handleLoopCommand(["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"], config, () => {}, {
-    env: { AGENT_RELAY_PLATFORM: "slack" },
-  });
+  await handleLoopCommand(
+    ["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"],
+    config,
+    () => {},
+    {
+      env: { AGENT_RELAY_PLATFORM: "slack" },
+    },
+  );
 } finally {
   clearInterval(drainer);
 }
 await core.drainCommands();
 
 const created = core.state.loops["probe-slack"];
-check("the CLI command file creates a cron loop in the daemon", created?.cron === "* * * * *", JSON.stringify(created?.cron));
-check("the cron loop carries no interval and no one-shot moment", created?.every === undefined && created?.at === undefined);
+check(
+  "the CLI command file creates a cron loop in the daemon",
+  created?.cron === "* * * * *",
+  JSON.stringify(created?.cron),
+);
+check(
+  "the cron loop carries no interval and no one-shot moment",
+  created?.every === undefined && created?.at === undefined,
+);
 
 core.state.loops["probe-slack"].lastRunAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const firstTick = await core.startDueLoops();
 await wait(1500);
 check("a due cron loop starts exactly one round", firstTick === 1, `started=${firstTick}`);
-check("the round runs in a fresh session", Object.values(core.state.jobs).some((job) => job.kind === "loop" && job.key === "probe-slack-r1"));
-check("the round output is posted once", readReplies().length === 1, JSON.stringify(readReplies().map((item) => item.key)));
+check(
+  "the round runs in a fresh session",
+  Object.values(core.state.jobs).some((job) => job.kind === "loop" && job.key === "probe-slack-r1"),
+);
+check(
+  "the round output is posted once",
+  readReplies().length === 1,
+  JSON.stringify(readReplies().map((item) => item.key)),
+);
 const afterRound = core.state.loops["probe-slack"];
 check("the cron loop stays armed after its round", afterRound.state === "armed", afterRound.state);
 check("the round is recorded as ok", afterRound.lastOutcome === "ok", afterRound.lastOutcome);
@@ -111,7 +155,10 @@ const lastRunMs = Date.parse(afterRound.lastRunAt ?? "");
 // Assert the next minute relative to lastRunAt, don't compare to wall clock — when the whole e2e run hits a minute boundary, nextDue > Date.now() would false-kill
 check(
   "the next round is the next cron minute",
-  Number.isFinite(nextDue) && Number.isFinite(lastRunMs) && nextDue > lastRunMs && nextDue % 60_000 === 0,
+  Number.isFinite(nextDue) &&
+    Number.isFinite(lastRunMs) &&
+    nextDue > lastRunMs &&
+    nextDue % 60_000 === 0,
   `${nextDue} last=${afterRound.lastRunAt}`,
 );
 // A quiet tick pins lastRunAt separately, avoiding the cron minute-boundary race
@@ -130,10 +177,16 @@ try {
   clearInterval(showDrainer);
   process.stdout.write = stdout;
 }
-check("loop show prints the cron schedule", /schedule: cron \* \* \* \* \*/.test(listCli.join("")), listCli.join(""));
+check(
+  "loop show prints the cron schedule",
+  /schedule: cron \* \* \* \* \*/.test(listCli.join("")),
+  listCli.join(""),
+);
 
 if (failures.length) {
-  process.stdout.write(`\n${failures.length} failed:\n${failures.map((item) => `- ${item}`).join("\n")}\n`);
+  process.stdout.write(
+    `\n${failures.length} failed:\n${failures.map((item) => `- ${item}`).join("\n")}\n`,
+  );
   process.exit(1);
 }
 process.stdout.write("ok\n");

@@ -30,5 +30,7 @@ export const TYPE_BY_EXT = {
 };
 
 export function mimeForExt(ext: unknown): string | null {
-  return (TYPE_BY_EXT as Record<string, string | undefined>)[String(ext ?? "").toLowerCase()] ?? null;
+  return (
+    (TYPE_BY_EXT as Record<string, string | undefined>)[String(ext ?? "").toLowerCase()] ?? null
+  );
 }

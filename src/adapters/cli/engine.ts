@@ -71,10 +71,17 @@ type ProgramWithCapture = Command & { captured?: ParsedCommand };
 
 type ActionCommand = Command & { args?: string[]; opts(): Record<string, unknown> };
 
-function addCommand(program: ProgramWithCapture, descriptor: CommandDescriptor, { config, log, deps, capture, io }: AddCommandContext): Command {
+function addCommand(
+  program: ProgramWithCapture,
+  descriptor: CommandDescriptor,
+  { config, log, deps, capture, io }: AddCommandContext,
+): Command {
   const command = program.command(descriptor.name);
   const runDescriptor = (parsed: ParsedCommand): Promise<void> | undefined => {
-    const result = descriptor.run?.(parsed, config as RelayConfig, log as Log, { ...(deps ?? {}), io });
+    const result = descriptor.run?.(parsed, config as RelayConfig, log as Log, {
+      ...(deps ?? {}),
+      io,
+    });
     if (result == null) return undefined;
     return Promise.resolve(result).then(() => undefined);
   };
@@ -83,7 +90,8 @@ function addCommand(program: ProgramWithCapture, descriptor: CommandDescriptor, 
     // Anything after the action belongs to that action, including nothing at all; the
     // action itself is checked by the body against its own whitelist.
     command.allowExcessArguments(true);
-    for (const [flags, description] of descriptor.options ?? []) command.option(flags, description ?? "");
+    for (const [flags, description] of descriptor.options ?? [])
+      command.option(flags, description ?? "");
     command.configureHelp({ formatHelp: () => descriptorPage(descriptor) });
     command.action(function (this: ActionCommand, action: unknown) {
       const verb = typeof action === "string" ? action : "";
@@ -125,12 +133,27 @@ export interface CreateProgramOptions {
   version?: string;
 }
 
-export function createProgram({ descriptors, config, log, deps, capture = null, stdout, stderr, io, version = "" }: CreateProgramOptions): ProgramWithCapture {
-  const resolvedIo = ioOf({ io: { ...(io ?? deps?.io ?? {}), ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}) } });
+export function createProgram({
+  descriptors,
+  config,
+  log,
+  deps,
+  capture = null,
+  stdout,
+  stderr,
+  io,
+  version = "",
+}: CreateProgramOptions): ProgramWithCapture {
+  const resolvedIo = ioOf({
+    io: { ...(io ?? deps?.io ?? {}), ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}) },
+  });
   const program = new Command("agent-relay")
     .helpCommand(false)
     .showHelpAfterError(HELP_HINT)
-    .configureOutput({ writeOut: (text) => resolvedIo.stdout.write(text), writeErr: (text) => resolvedIo.stderr.write(text) })
+    .configureOutput({
+      writeOut: (text) => resolvedIo.stdout.write(text),
+      writeErr: (text) => resolvedIo.stderr.write(text),
+    })
     .configureHelp({ formatHelp: () => indexHelp(descriptors) }) as ProgramWithCapture;
   if (version) program.version(version);
   program.exitOverride();
@@ -140,19 +163,31 @@ export function createProgram({ descriptors, config, log, deps, capture = null, 
   program.action(function (this: ActionCommand) {
     // `this.args` holds the operands the root took; anything there is a command it
     // does not know.
-    const operands = Array.isArray(this.args) ? this.args.filter((word: unknown) => typeof word === "string" && word) : [];
+    const operands = Array.isArray(this.args)
+      ? this.args.filter((word: unknown) => typeof word === "string" && word)
+      : [];
     if (operands.length) return refuse("unknown-verb", { io: resolvedIo });
     return this.help({ error: false });
   });
   for (const descriptor of descriptors) {
-    addCommand(program, descriptor, { config, log, deps, capture: capture === descriptor.name ? true : null, io: resolvedIo });
+    addCommand(program, descriptor, {
+      config,
+      log,
+      deps,
+      capture: capture === descriptor.name ? true : null,
+      io: resolvedIo,
+    });
   }
   return program;
 }
 
 // The argv entry points (`handleJobCommand(["list", …])`) parse through the same tree the
 // dispatcher builds, so a flag the command declares is the only flag it accepts.
-export function parseCommand(descriptor: CommandDescriptor, rest: string[] = [], deps: CommandDeps = {}): ParsedCommand | null {
+export function parseCommand(
+  descriptor: CommandDescriptor,
+  rest: string[] = [],
+  deps: CommandDeps = {},
+): ParsedCommand | null {
   const io = ioOf(deps);
   const program = createProgram({ descriptors: [descriptor], capture: descriptor.name, io, deps });
   try {
@@ -173,7 +208,11 @@ export interface RunMainOptions {
   version?: string;
 }
 
-export async function runMain(argv: string[], descriptors: CommandDescriptor[], options: RunMainOptions): Promise<void> {
+export async function runMain(
+  argv: string[],
+  descriptors: CommandDescriptor[],
+  options: RunMainOptions,
+): Promise<void> {
   const io = ioOf(options);
   const program = createProgram({
     descriptors,

@@ -1,5 +1,26 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { ConversationStore, JobStore, KeyBusy, JobCallback, MapOps, PoolRegistry, IdleTimerMap, StringMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, PoolByKey, JobRecord, RunningSet, WorkerRegistry, DeliverySegment, TurnRunRecord, ProbeResult, RuntimeDeps, SpawnFn } from "../contracts/runtime.ts";
+import type {
+  ConversationStore,
+  JobStore,
+  KeyBusy,
+  JobCallback,
+  MapOps,
+  PoolRegistry,
+  IdleTimerMap,
+  StringMap,
+  SyntheticBufferMap,
+  SessionDeliveryMap,
+  SessionJobHandlers,
+  PoolByKey,
+  JobRecord,
+  RunningSet,
+  WorkerRegistry,
+  DeliverySegment,
+  TurnRunRecord,
+  ProbeResult,
+  RuntimeDeps,
+  SpawnFn,
+} from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 
@@ -31,7 +52,11 @@ export interface WorkersDeps {
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   releaseWaiter: (key: string) => boolean;
   running: RunningSet;
-  sendAnswerSegment: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => Promise<void>;
+  sendAnswerSegment: (
+    job: JobRecord,
+    segment: DeliverySegment,
+    run: TurnRunRecord,
+  ) => Promise<void>;
   services: ApplicationServices;
   sessionDelivery: SessionDeliveryMap;
   sessionJobHandlers: SessionJobHandlers;

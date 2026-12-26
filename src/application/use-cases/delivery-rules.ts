@@ -21,4 +21,3 @@ export function isQuietAnswer(text: unknown): boolean {
   if (!body) return false;
   return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
 }
-

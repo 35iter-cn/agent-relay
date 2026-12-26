@@ -26,7 +26,11 @@ const MIN_REFRESH_MS = 60_000;
 const HELLO_TIMEOUT_MS = 15_000;
 const HEARTBEAT_LOG_EVERY = 3;
 
-export function heartbeatVerdict(conn: { lastServerPingAt: number; lastPongAt: number | null }, now: number, cfg: { serverPingTimeoutMs?: number; pongTimeoutMs?: number } = {}): string | null {
+export function heartbeatVerdict(
+  conn: { lastServerPingAt: number; lastPongAt: number | null },
+  now: number,
+  cfg: { serverPingTimeoutMs?: number; pongTimeoutMs?: number } = {},
+): string | null {
   const serverPingTimeoutMs = cfg.serverPingTimeoutMs ?? SERVER_PING_TIMEOUT_MS;
   const pongTimeoutMs = cfg.pongTimeoutMs ?? PONG_TIMEOUT_MS;
   if (now - conn.lastServerPingAt > serverPingTimeoutMs) return "no-server-ping";
@@ -38,13 +42,31 @@ export function refreshDelayMs(lifetimeMs: number, overrideMs: number = 0): numb
   return overrideMs || Math.max(Math.round(lifetimeMs * 0.8), MIN_REFRESH_MS);
 }
 
-export type Conn = { hello: SlackEnvelope | null; why: string | null; closed: boolean; lastServerPingAt: number; lastPongAt: number | null; pingSentAt: number | null; lastRttMs: number | null; lifetimeMs: number; onHello: (() => void) | null; waitClosed: Promise<string>; settle: (why: string) => void; shutdown: (why: string) => void; beatTimer?: ReturnType<typeof setInterval>; refreshTimer?: ReturnType<typeof setTimeout> };
+export type Conn = {
+  hello: SlackEnvelope | null;
+  why: string | null;
+  closed: boolean;
+  lastServerPingAt: number;
+  lastPongAt: number | null;
+  pingSentAt: number | null;
+  lastRttMs: number | null;
+  lifetimeMs: number;
+  onHello: (() => void) | null;
+  waitClosed: Promise<string>;
+  settle: (why: string) => void;
+  shutdown: (why: string) => void;
+  beatTimer?: ReturnType<typeof setInterval>;
+  refreshTimer?: ReturnType<typeof setTimeout>;
+};
 
 export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketClientDeps) {
   async function openSocket(appToken: string): Promise<string> {
     const res = await fetchFn("https://slack.com/api/apps.connections.open", {
       method: "POST",
-      headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        Authorization: `Bearer ${appToken}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
       body: "",
     });
     const body = (await res.json()) as SlackApiResult;
@@ -68,7 +90,10 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketCl
       settle: () => {},
       shutdown: () => {},
     };
-    conn.waitClosed = new Promise<string>((resolve) => (conn.settle = (why) => (conn.why = conn.why ?? why, resolve(conn.why ?? why))));
+    conn.waitClosed = new Promise<string>(
+      (resolve) =>
+        (conn.settle = (why) => ((conn.why = conn.why ?? why), resolve(conn.why ?? why))),
+    );
 
     const stale = (reason: string): void => {
       if (conn.why) return;
@@ -105,7 +130,12 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketCl
       const verdict = heartbeatVerdict(conn, now);
       if (verdict) return stale(verdict);
       beats += 1;
-      if (beats % HEARTBEAT_LOG_EVERY === 0) log("heartbeat", `rtt=${conn.lastRttMs ?? "-"}ms`, `server-ping-age=${now - conn.lastServerPingAt}ms`);
+      if (beats % HEARTBEAT_LOG_EVERY === 0)
+        log(
+          "heartbeat",
+          `rtt=${conn.lastRttMs ?? "-"}ms`,
+          `server-ping-age=${now - conn.lastServerPingAt}ms`,
+        );
       try {
         conn.pingSentAt = now;
         ws.ping();
@@ -136,7 +166,13 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketCl
         conn.lastServerPingAt = Date.now();
         conn.lifetimeMs = Number(envelope.debug_info?.approximate_connection_time ?? 0) * 1_000;
         const refreshIn = refreshDelayMs(conn.lifetimeMs, REFRESH_MS);
-        log("info", "hello", `${envelope.num_connections ?? 1} conn`, `lifetime=${Math.round(conn.lifetimeMs / 1_000)}s`, `refresh=${Math.round(refreshIn / 1_000)}s`);
+        log(
+          "info",
+          "hello",
+          `${envelope.num_connections ?? 1} conn`,
+          `lifetime=${Math.round(conn.lifetimeMs / 1_000)}s`,
+          `refresh=${Math.round(refreshIn / 1_000)}s`,
+        );
         conn.refreshTimer = setTimeout(() => conn.shutdown("refresh"), refreshIn);
         conn.onHello?.();
         return;
@@ -145,7 +181,11 @@ export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketCl
         const reason = envelope.reason ?? "";
         conn.why = `disconnect:${reason}`;
         log("warn", "disconnect", reason);
-        if (reason === "link_disabled") alertOnce("link_disabled", "relay: the Slack side disabled Socket Mode (link_disabled); events are not coming through until someone re-enables it manually");
+        if (reason === "link_disabled")
+          alertOnce(
+            "link_disabled",
+            "relay: the Slack side disabled Socket Mode (link_disabled); events are not coming through until someone re-enables it manually",
+          );
         try {
           ws.close();
         } catch {}

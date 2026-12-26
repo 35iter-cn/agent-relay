@@ -14,7 +14,11 @@ import { ABORT_SETTLE_MS, HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-cont
 import type { AcpWorkerOptions } from "./acp-contract.ts";
 import { createServerRequestHandler } from "./acp-server-request.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { WorkerExit, WorkerPromptInput, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";
+import type {
+  WorkerExit,
+  WorkerPromptInput,
+  WorkerStateSnapshot,
+} from "../../application/contracts/runtime.ts";
 import type { WorkerRecord } from "./types.ts";
 
 export function createAcpWorker({
@@ -42,7 +46,15 @@ export function createAcpWorker({
     env,
   }) as ChildProcessWithoutNullStreams;
 
-  const pending = new Map<number, { resolve: (value: Record<string, unknown> | null) => void; reject: (reason: unknown) => void; timer: ReturnType<typeof setTimeout> | null; method: string }>();
+  const pending = new Map<
+    number,
+    {
+      resolve: (value: Record<string, unknown> | null) => void;
+      reject: (reason: unknown) => void;
+      timer: ReturnType<typeof setTimeout> | null;
+      method: string;
+    }
+  >();
   const eventListeners = new Set<(record: WorkerRecord) => void>();
   const exitListeners = new Set<(exited: WorkerExit) => void>();
   const completeMethods = new Set(promptCompleteMethods);
@@ -77,9 +89,13 @@ export function createAcpWorker({
     }
   }
 
-  
-  function request(method: string, params: Record<string, unknown> = {}, timeoutMs: number = handshakeMs): Promise<Record<string, unknown> | null> {
-    if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
+  function request(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs: number = handshakeMs,
+  ): Promise<Record<string, unknown> | null> {
+    if (exited)
+      return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const id = (seq += 1);
     const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
     return new Promise<Record<string, unknown> | null>((resolve, reject) => {
@@ -132,12 +148,18 @@ export function createAcpWorker({
       return;
     }
     if (msg.method === "session/update") {
-      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<string, unknown>;
+      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<
+        string,
+        unknown
+      >;
       handleUpdate(params.update ?? params);
       return;
     }
     if (typeof msg.method === "string" && completeMethods.has(msg.method)) {
-      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<string, unknown>;
+      const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<
+        string,
+        unknown
+      >;
       settleTurn(String(params.stopReason ?? "end_turn"));
       return;
     }
@@ -150,17 +172,32 @@ export function createAcpWorker({
         const err = msg.error as Record<string, unknown>;
         waiting.reject(new Error(String(err.message ?? msg.error)));
       } else {
-        waiting.resolve(msg.result && typeof msg.result === "object" ? (msg.result as Record<string, unknown>) : null);
+        waiting.resolve(
+          msg.result && typeof msg.result === "object"
+            ? (msg.result as Record<string, unknown>)
+            : null,
+        );
       }
     }
   }
 
-  
-  const handleServerRequest = createServerRequestHandler({ emit, write, completeMethods, getPromptBusy: () => promptBusy });
+  const handleServerRequest = createServerRequestHandler({
+    emit,
+    write,
+    completeMethods,
+    getPromptBusy: () => promptBusy,
+  });
 
   function closeAssistantMessage(reason: string): void {
     if (!assistantText) return;
-    emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason } });
+    emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: assistantText }],
+        stopReason: reason,
+      },
+    });
     assistantText = "";
     emit({ type: "message_start", message: { role: "assistant" } });
   }
@@ -171,9 +208,15 @@ export function createAcpWorker({
     const updateKind = sessionUpdateKind(update);
     if (!isContentUpdate(updateKind)) return;
     if (isTextOpenUpdate(updateKind)) {
-      const content = update.content && typeof update.content === "object" ? (update.content as Record<string, unknown>) : {};
+      const content =
+        update.content && typeof update.content === "object"
+          ? (update.content as Record<string, unknown>)
+          : {};
       const contentList = Array.isArray(update.content) ? update.content : [];
-      const first = contentList[0] && typeof contentList[0] === "object" ? (contentList[0] as Record<string, unknown>) : {};
+      const first =
+        contentList[0] && typeof contentList[0] === "object"
+          ? (contentList[0] as Record<string, unknown>)
+          : {};
       const chunk = String(content.text ?? update.text ?? first.text ?? "");
       if (!turnOpen) {
         turnOpen = true;
@@ -183,7 +226,10 @@ export function createAcpWorker({
       if (chunk) {
         assistantText += chunk;
         turnHadText = true;
-        emit({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: assistantText }] } });
+        emit({
+          type: "message_update",
+          message: { role: "assistant", content: [{ type: "text", text: assistantText }] },
+        });
       }
       return;
     }
@@ -205,11 +251,20 @@ export function createAcpWorker({
   }
 
   function settleTurn(stopReason: string = "end_turn"): void {
-    const reason = stopReason === "cancelled" || stopReason === "cancel" ? "aborted" : stopReason === "end_turn" ? "stop" : stopReason;
+    const reason =
+      stopReason === "cancelled" || stopReason === "cancel"
+        ? "aborted"
+        : stopReason === "end_turn"
+          ? "stop"
+          : stopReason;
     if (assistantText) {
       emit({
         type: "message_end",
-        message: { role: "assistant", content: [{ type: "text", text: assistantText }], stopReason: reason },
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: assistantText }],
+          stopReason: reason,
+        },
       });
     }
     if (turnOpen) emit({ type: "turn_end" });
@@ -247,8 +302,12 @@ export function createAcpWorker({
   child.stderr?.on("data", (rawChunk: unknown) => {
     stderr = `${stderr}${String(rawChunk)}`.slice(-STDERR_CAP);
   });
-  child.stdin?.on?.("error", (error: unknown) => log("warn", "acp-stdin", String(error instanceof Error ? error.message : error)));
-  child.on("error", (error: unknown) => log("warn", "acp-spawn", String(error instanceof Error ? error.message : error)));
+  child.stdin?.on?.("error", (error: unknown) =>
+    log("warn", "acp-stdin", String(error instanceof Error ? error.message : error)),
+  );
+  child.on("error", (error: unknown) =>
+    log("warn", "acp-spawn", String(error instanceof Error ? error.message : error)),
+  );
   child.on("exit", (code: number | null, signal: string | null) => {
     exited = { code, signal };
     for (const [, waiting] of pending) {
@@ -280,7 +339,7 @@ export function createAcpWorker({
 
   return {
     mode: "acp",
-    
+
     get steerMode() {
       return steering ? "native" : "none";
     },

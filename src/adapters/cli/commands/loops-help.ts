@@ -4,7 +4,15 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const LOOP_DOC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "docs", "loop-prompts.md");
+const LOOP_DOC = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "..",
+  "docs",
+  "loop-prompts.md",
+);
 function configDirOf() {
   const home = process.env.HOME || process.env.USERPROFILE || homedir();
   return process.env.AGENT_RELAY_CONFIG_DIR ?? join(home, ".config/agent-relay");
@@ -17,7 +25,7 @@ export const LOOP_VERBS = [
     verb: "create",
     usage: 'loop create --slug <name> --bot <id> --cron "<expr>" [--title <text>]',
     detail: [
-      "--slug <name>    required; the id becomes <name>-slack, so \"intake\" → intake-slack",
+      '--slug <name>    required; the id becomes <name>-slack, so "intake" → intake-slack',
       "--bot <id>       required; the bot that runs and posts this loop, one of this relay's bots",
       "--title <text>   the name in each message header, ≤80 bytes, defaults to the loop id",
       `the prompt is ${PROMPT_DIR}: write it first, create refuses when it is missing or empty`,
@@ -42,21 +50,38 @@ export const LOOP_VERBS = [
     detail: ["every loop, armed and paused"],
     example: "agent-relay loop list",
   },
-  { verb: "show", usage: "loop show <id>", detail: ["definition, state, next due point and the last round"], example: "agent-relay loop show intake-slack" },
+  {
+    verb: "show",
+    usage: "loop show <id>",
+    detail: ["definition, state, next due point and the last round"],
+    example: "agent-relay loop show intake-slack",
+  },
   {
     verb: "run",
     usage: "loop run <id>",
-    detail: ["one round right now, trigger=manual, whatever the schedule says; lastRunAt moves to now"],
+    detail: [
+      "one round right now, trigger=manual, whatever the schedule says; lastRunAt moves to now",
+    ],
     example: "agent-relay loop run intake-slack",
   },
-  { verb: "log", usage: "loop log <id> [--limit 20]", detail: ["rounds newest first: runId, time, trigger, outcome"], example: "agent-relay loop log intake-slack --limit 5" },
+  {
+    verb: "log",
+    usage: "loop log <id> [--limit 20]",
+    detail: ["rounds newest first: runId, time, trigger, outcome"],
+    example: "agent-relay loop log intake-slack --limit 5",
+  },
   {
     verb: "show-run",
     usage: "loop show-run <runId>",
     detail: ["the whole output of one round, up to 32 KiB"],
     example: "agent-relay loop show-run intake-slack-r42",
   },
-  { verb: "pause", usage: "loop pause <id>", detail: ["stops the clock; a round already running finishes"], example: "agent-relay loop pause intake-slack" },
+  {
+    verb: "pause",
+    usage: "loop pause <id>",
+    detail: ["stops the clock; a round already running finishes"],
+    example: "agent-relay loop pause intake-slack",
+  },
   {
     verb: "resume",
     usage: "loop resume <id>",
@@ -126,7 +151,10 @@ const LOOP_SECTIONS = [
       "a loop runs on one bot; `loop update <id> --bot <id>` moves it there from the next round",
     ],
   },
-  { heading: "exit", lines: ["0 accepted (or printed locally) | 1 daemon not running | 3 refused:<reason>"] },
+  {
+    heading: "exit",
+    lines: ["0 accepted (or printed locally) | 1 daemon not running | 3 refused:<reason>"],
+  },
 ];
 
 const LOOP_SUMMARY = [
@@ -135,8 +163,15 @@ const LOOP_SUMMARY = [
 ];
 
 export function loopHelp() {
-  const sections = LOOP_SECTIONS.map((section) => (typeof section.lines === "function" ? { ...section, lines: section.lines() } : section));
-  return renderHelp({ title: "agent-relay loop — a prompt on a clock, a fresh session every round", summary: LOOP_SUMMARY, verbs: LOOP_VERBS, sections }).replaceAll("<configDir>", configDirOf());
+  const sections = LOOP_SECTIONS.map((section) =>
+    typeof section.lines === "function" ? { ...section, lines: section.lines() } : section,
+  );
+  return renderHelp({
+    title: "agent-relay loop — a prompt on a clock, a fresh session every round",
+    summary: LOOP_SUMMARY,
+    verbs: LOOP_VERBS,
+    sections,
+  }).replaceAll("<configDir>", configDirOf());
 }
 
 /**
@@ -145,4 +180,3 @@ export function loopHelp() {
  * config without the section has no table to check against; the daemon refuses
  * to start on that anyway.
  */
-

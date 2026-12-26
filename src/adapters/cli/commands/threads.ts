@@ -1,8 +1,18 @@
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { ioOf, refuse } from "../io.ts";
-import { advanceCursors, mergeMessages, newestTs, selectWindow, unreadableThread } from "../../../domain/threads/model.ts";
-import { readThreadStore, threadStoreFile, writeThreadStore } from "../../../adapters/persistence/thread-store.ts";
+import {
+  advanceCursors,
+  mergeMessages,
+  newestTs,
+  selectWindow,
+  unreadableThread,
+} from "../../../domain/threads/model.ts";
+import {
+  readThreadStore,
+  threadStoreFile,
+  writeThreadStore,
+} from "../../../adapters/persistence/thread-store.ts";
 import { fetchConversationMembers, fetchThreadReplies } from "../../slack/thread-reader.ts";
 import { createIdentityResolver } from "../../slack/identity.ts";
 import { errorMessage } from "../../../domain/shared/errors.ts";
@@ -21,7 +31,8 @@ const THREAD_VERBS = [
       "--through <ts> stops at that message, inclusive: a wake reads the trigger and everything before it",
       "--all ignores this bot's cursor and returns the whole cached thread — a fresh session rebuilding its context uses it; the cursor still advances",
     ],
-    example: "agent-relay thread read --channel C0123 --thread 1794634082.877169 --through 1794634082.877169",
+    example:
+      "agent-relay thread read --channel C0123 --thread 1794634082.877169 --through 1794634082.877169",
   },
 ];
 
@@ -36,10 +47,18 @@ const THREAD_SECTIONS = [
   { heading: "exit", lines: ["0 printed (readable or not) | 3 refused:<reason>"] },
 ];
 
-const THREAD_SUMMARY = ["read one thread's messages, from the cursors the session already has", "defaults come from the environment this round runs in"];
+const THREAD_SUMMARY = [
+  "read one thread's messages, from the cursors the session already has",
+  "defaults come from the environment this round runs in",
+];
 
 function threadHelp() {
-  return renderHelp({ title: "agent-relay thread — the conversation this round belongs to", summary: THREAD_SUMMARY, verbs: THREAD_VERBS, sections: THREAD_SECTIONS });
+  return renderHelp({
+    title: "agent-relay thread — the conversation this round belongs to",
+    summary: THREAD_SUMMARY,
+    verbs: THREAD_VERBS,
+    sections: THREAD_SECTIONS,
+  });
 }
 
 function flagText(flags: CliFlags, name: string): string {
@@ -64,7 +83,17 @@ export interface ReadThreadOptions {
   log?: Log;
 }
 
-export async function readThread({ channel, thread, botId, bots, config, fetchFn = undefined, through = null, all = false, log = () => {} }: ReadThreadOptions) {
+export async function readThread({
+  channel,
+  thread,
+  botId,
+  bots,
+  config,
+  fetchFn = undefined,
+  through = null,
+  all = false,
+  log = () => {},
+}: ReadThreadOptions) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
   const since = newestTs(store.messages);
@@ -85,15 +114,27 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
     stale = true;
     log("warn", "thread-read", channel, thread, error);
   }
-  if (!store.messages.length) return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
+  if (!store.messages.length)
+    return unreadableThread({ channel, thread, bot: botId, error: error ?? "empty-thread" });
   const botUser = bots[botId]?.botUser ?? null;
-  const botUsers = new Set(Object.values(bots).map((bot) => bot?.botUser).filter(Boolean));
+  const botUsers = new Set(
+    Object.values(bots)
+      .map((bot) => bot?.botUser)
+      .filter(Boolean),
+  );
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
   // `--all` is for a session that has just lost its context: the cursor it still holds
   // belongs to a context that no longer exists, so the whole cached thread is the window.
   // It is a read, not a rewind: the cursor still advances to the newest message seen.
-  const window = selectWindow(store.messages, { cursor: all ? null : store.cursors?.[botId], botUser, through: bound });
-  store.cursors = advanceCursors(store.cursors, { botIds: [botId], through: bound ?? newestTs(store.messages) });
+  const window = selectWindow(store.messages, {
+    cursor: all ? null : store.cursors?.[botId],
+    botUser,
+    through: bound,
+  });
+  store.cursors = advanceCursors(store.cursors, {
+    botIds: [botId],
+    through: bound ?? newestTs(store.messages),
+  });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
 
@@ -111,7 +152,11 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   let memberIds: string[] = [];
   let membersMore = false;
   try {
-    const got = await fetchConversationMembers({ channel, botToken: bots[botId]?.botToken, ...(fetchFn ? { fetchFn } : {}) });
+    const got = await fetchConversationMembers({
+      channel,
+      botToken: bots[botId]?.botToken,
+      ...(fetchFn ? { fetchFn } : {}),
+    });
     memberIds = got.members;
     membersMore = got.more;
   } catch (caught) {
@@ -139,13 +184,23 @@ export async function readThread({ channel, thread, botId, bots, config, fetchFn
   };
 }
 
-export async function handleThreadCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleThreadCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(threadDescriptor, rest, deps);
   if (!parsed) return;
   return threadCommand(parsed, config, log, deps);
 }
 
-async function threadCommand({ verb, flags }: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+async function threadCommand(
+  { verb, flags }: ParsedCommand,
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   if (!verb) return reject("action-required");
@@ -157,13 +212,29 @@ async function threadCommand({ verb, flags }: ParsedCommand, config: RelayConfig
   const all = flags.all === true;
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
-  const botId = flagText(flags, "bot") || String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
-  const unreadable = (error: unknown) => io.stdout.write(`${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`);
+  const botId =
+    flagText(flags, "bot") ||
+    String(env.AGENT_RELAY_BOT ?? "").trim() ||
+    (botIds.length === 1 ? botIds[0] : "");
+  const unreadable = (error: unknown) =>
+    io.stdout.write(
+      `${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`,
+    );
   // Outside a Slack wake (loops, notices) there is nothing to read: answer in the same shape.
   if (!channel || !thread) return unreadable("no-thread-in-env");
   if (!botId) return unreadable("need-bot");
   if (!bots[botId]?.botToken) return unreadable(`no-bot-token ${botId}`);
-  const result = await readThread({ channel, thread, botId, bots, config, through, all, log, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  const result = await readThread({
+    channel,
+    thread,
+    botId,
+    bots,
+    config,
+    through,
+    all,
+    log,
+    ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+  });
   io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 

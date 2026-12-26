@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
-import type { ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, ServiceStatus } from "./types.ts";
+import type {
+  ServiceAdapter,
+  ServiceAction,
+  ServiceConfig,
+  ServiceDeps,
+  ServiceStatus,
+} from "./types.ts";
 
 export const UNIT_NAME = "agent-relay.service";
 
@@ -21,7 +27,15 @@ export function loginShell(shell: unknown): string | null {
  * straight to the daemon. Paths with whitespace or quotes fall back to the direct form,
  * because the shell command is one quoted argument.
  */
-export function loginShellCommand({ execPath, cliPath, shell }: { execPath: string; cliPath: string; shell?: unknown }): [string, string, string] | null {
+export function loginShellCommand({
+  execPath,
+  cliPath,
+  shell,
+}: {
+  execPath: string;
+  cliPath: string;
+  shell?: unknown;
+}): [string, string, string] | null {
   const usable = loginShell(shell);
   if (!usable || !SAFE_ARG.test(execPath) || !SAFE_ARG.test(cliPath)) return null;
   return [usable, "-lc", `exec ${execPath} ${cliPath} serve`];
@@ -33,7 +47,15 @@ export function loginShellCommand({ execPath, cliPath, shell }: { execPath: stri
  * unit itself. No `Environment=` is written: the trigger carries no config, and the daemon
  * spells `AGENT_RELAY_PLATFORM` into its own process env at the top of `serve`.
  */
-export function systemdUnit({ execPath, cliPath, shell = null }: { execPath: string; cliPath: string; shell?: unknown }): string {
+export function systemdUnit({
+  execPath,
+  cliPath,
+  shell = null,
+}: {
+  execPath: string;
+  cliPath: string;
+  shell?: unknown;
+}): string {
   const wrapped = loginShellCommand({ execPath, cliPath, shell });
   const execStart = wrapped ? `${wrapped[0]} -lc '${wrapped[2]}'` : `${execPath} ${cliPath} serve`;
   return [
@@ -88,7 +110,9 @@ export function systemdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
   const self = deps.selfCommand ?? selfCommand;
   const run = deps.run ?? runCommand;
   const exists = deps.exists ?? existsSync;
-  const read = deps.read ?? ((file: string, encoding?: BufferEncoding) => readFileSync(file, encoding ?? "utf8"));
+  const read =
+    deps.read ??
+    ((file: string, encoding?: BufferEncoding) => readFileSync(file, encoding ?? "utf8"));
   const write = deps.write ?? writeFileSync;
   const mkdir = deps.mkdir ?? mkdirSync;
   const readdir = deps.readdir ?? ((dir: string) => readdirSync(dir));
@@ -127,11 +151,15 @@ export function systemdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
     },
     async start(): Promise<ServiceAction> {
       const res = await systemctl("start", UNIT_NAME);
-      return res.code === 0 ? { ok: true } : { ok: false, error: `systemctl start: ${res.stderr.trim() || res.code}` };
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: `systemctl start: ${res.stderr.trim() || res.code}` };
     },
     async stop(): Promise<ServiceAction> {
       const res = await systemctl("stop", UNIT_NAME);
-      return res.code === 0 ? { ok: true } : { ok: false, error: `systemctl stop: ${res.stderr.trim() || res.code}` };
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: `systemctl stop: ${res.stderr.trim() || res.code}` };
     },
     async install(): Promise<ServiceAction> {
       if (!hasSystemd()) return { ok: false, error: "no-supervisor" };
@@ -149,9 +177,11 @@ export function systemdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       }
       write(unitPath, systemdUnit({ execPath, cliPath, shell }));
       const reload = await systemctl("daemon-reload");
-      if (reload.code !== 0) return { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
+      if (reload.code !== 0)
+        return { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
       const enable = await systemctl("enable", UNIT_NAME);
-      if (enable.code !== 0) return { ok: false, error: `enable: ${enable.stderr.trim() || enable.code}` };
+      if (enable.code !== 0)
+        return { ok: false, error: `enable: ${enable.stderr.trim() || enable.code}` };
       return { ok: true, legacy: legacyUnits(), shell: loginShell(shell) };
     },
     async uninstall(): Promise<ServiceAction> {
@@ -159,7 +189,9 @@ export function systemdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       await systemctl("disable", UNIT_NAME);
       remove(unitPath, { force: true });
       const reload = await systemctl("daemon-reload");
-      return reload.code === 0 ? { ok: true } : { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
+      return reload.code === 0
+        ? { ok: true }
+        : { ok: false, error: `daemon-reload: ${reload.stderr.trim() || reload.code}` };
     },
   };
 }

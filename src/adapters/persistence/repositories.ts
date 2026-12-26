@@ -1,6 +1,10 @@
 import { createJob } from "../../domain/jobs/model.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
-import type { ConversationRecord, JobRecord, LoopRecord } from "../../application/contracts/runtime.ts";
+import type {
+  ConversationRecord,
+  JobRecord,
+  LoopRecord,
+} from "../../application/contracts/runtime.ts";
 import type { RoundRow } from "../../application/contracts/services.ts";
 import type { DbRow, SqliteDb } from "../../application/contracts/storage.ts";
 import {
@@ -13,10 +17,22 @@ import {
   setMeta,
   attachRoundThread,
 } from "./write.ts";
-import { conversationBusy, conversationIdForKey, parseRoundKey, roundBusy, roundFor, roundById } from "./queries.ts";
+import {
+  conversationBusy,
+  conversationIdForKey,
+  parseRoundKey,
+  roundBusy,
+  roundFor,
+  roundById,
+} from "./queries.ts";
 import { jobFromRow, loopFromRow, rowId } from "./mappers.ts";
 import { createConversationRepository } from "./repository-convs.ts";
-import { createMetaRepository, createNoticeRepository, createRestartRepository, createSeenRepository } from "./repository-aux.ts";
+import {
+  createMetaRepository,
+  createNoticeRepository,
+  createRestartRepository,
+  createSeenRepository,
+} from "./repository-aux.ts";
 
 export interface LoopTouchInput {
   loopId?: unknown;
@@ -51,7 +67,8 @@ export function createRepositories(db: SqliteDb) {
     if (!fresh) return null;
     const held = convCache.get(key);
     if (held) {
-      for (const field of Object.keys(held.target)) delete (held.target as unknown as Record<string, unknown>)[field];
+      for (const field of Object.keys(held.target))
+        delete (held.target as unknown as Record<string, unknown>)[field];
       Object.assign(held.target, fresh);
       return held.proxy;
     }
@@ -67,7 +84,8 @@ export function createRepositories(db: SqliteDb) {
     const held = jobCache.get(id);
     if (held) {
       const loop = held.target.loop;
-      for (const key of Object.keys(held.target)) delete (held.target as unknown as Record<string, unknown>)[key];
+      for (const key of Object.keys(held.target))
+        delete (held.target as unknown as Record<string, unknown>)[key];
       Object.assign(held.target, fresh);
       if (loop) held.target.loop = loop;
       return held.proxy;
@@ -143,7 +161,11 @@ export function createRepositories(db: SqliteDb) {
     return `job-${seq}`;
   }
 
-  function jobAddress(key: string | null | undefined, kind: string | null | undefined, origin: string = "user"): { conversationId?: number; targetRoundId?: number } {
+  function jobAddress(
+    key: string | null | undefined,
+    kind: string | null | undefined,
+    origin: string = "user",
+  ): { conversationId?: number; targetRoundId?: number } {
     if (!key) return {};
     const conversationId = conversationIdForKey(db, key);
     if (conversationId != null) return { conversationId };
@@ -153,7 +175,21 @@ export function createRepositories(db: SqliteDb) {
       const round = roundFor(db, parsed.loopId, parsed.round);
       if (round?.id != null) return { targetRoundId: Number(round.id) };
     }
-    const held = rememberConversation(db, { key, session: key, inbound: { botId: botIdFromKey(key) || "pi", text: "", rootText: "", channel: null, name: null } }, { origin });
+    const held = rememberConversation(
+      db,
+      {
+        key,
+        session: key,
+        inbound: {
+          botId: botIdFromKey(key) || "pi",
+          text: "",
+          rootText: "",
+          channel: null,
+          name: null,
+        },
+      },
+      { origin },
+    );
     return held ? { conversationId: held.conversationId } : {};
   }
 
@@ -191,7 +227,11 @@ export function createRepositories(db: SqliteDb) {
 
   const jobs = {
     nextId: nextJobId,
-    build(inbound: JobInboundInput, nowIso: () => string, overrides: Record<string, unknown> = {}): JobRecord {
+    build(
+      inbound: JobInboundInput,
+      nowIso: () => string,
+      overrides: Record<string, unknown> = {},
+    ): JobRecord {
       const input = { ...inbound, key: String(inbound.key ?? "") };
       const job = createJob(nextJobId(), input, nowIso);
       Object.assign(job, overrides);
@@ -222,7 +262,10 @@ export function createRepositories(db: SqliteDb) {
       return hydrateJob(row);
     },
     list(): JobRecord[] {
-      return db.query("SELECT * FROM jobs ORDER BY id").all().map((row) => hydrateJob(row));
+      return db
+        .query("SELECT * FROM jobs ORDER BY id")
+        .all()
+        .map((row) => hydrateJob(row));
     },
     delete(id: unknown): void {
       const n = rowId(id);
@@ -233,15 +276,21 @@ export function createRepositories(db: SqliteDb) {
     },
     queued(nowMs: number = Date.now()): JobRecord[] {
       return db
-        .query("SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id")
+        .query(
+          "SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id",
+        )
         .all(Number(nowMs))
         .map((row) => hydrateJob(row));
     },
     queuedCount(): number {
-      return Number(db.query("SELECT COUNT(*) AS c FROM jobs WHERE status = 'queued'").get()?.c ?? 0);
+      return Number(
+        db.query("SELECT COUNT(*) AS c FROM jobs WHERE status = 'queued'").get()?.c ?? 0,
+      );
     },
     latestForKey(key: unknown): JobRecord | null {
-      const row = db.query("SELECT * FROM jobs WHERE key = ? ORDER BY updated_at DESC, id DESC LIMIT 1").get(String(key ?? ""));
+      const row = db
+        .query("SELECT * FROM jobs WHERE key = ? ORDER BY updated_at DESC, id DESC LIMIT 1")
+        .get(String(key ?? ""));
       if (!row) return null;
       return hydrateJob(row);
     },
@@ -259,7 +308,11 @@ export function createRepositories(db: SqliteDb) {
       const text = String(key ?? "");
       const conversationId = conversationIdForKey(db, text);
       if (conversationId != null) {
-        const row = db.query("SELECT id FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') ORDER BY id DESC LIMIT 1").get(conversationId);
+        const row = db
+          .query(
+            "SELECT id FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') ORDER BY id DESC LIMIT 1",
+          )
+          .get(conversationId);
         return row ? `job-${row.id}` : null;
       }
       const parsed = parseRoundKey(text);
@@ -267,10 +320,16 @@ export function createRepositories(db: SqliteDb) {
       const round = roundFor(db, parsed.loopId, parsed.round);
       if (!round) return null;
       if (round.job_id != null) {
-        const row = db.query("SELECT id FROM jobs WHERE id = ? AND status IN ('running','retrying','answered')").get(Number(round.job_id));
+        const row = db
+          .query("SELECT id FROM jobs WHERE id = ? AND status IN ('running','retrying','answered')")
+          .get(Number(round.job_id));
         if (row) return `job-${row.id}`;
       }
-      const follow = db.query("SELECT id FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') ORDER BY id DESC LIMIT 1").get(Number(round.id));
+      const follow = db
+        .query(
+          "SELECT id FROM jobs WHERE target_loop_round_id = ? AND status IN ('running','retrying','answered') ORDER BY id DESC LIMIT 1",
+        )
+        .get(Number(round.id));
       return follow ? `job-${follow.id}` : null;
     },
   };
@@ -286,7 +345,10 @@ export function createRepositories(db: SqliteDb) {
       });
     },
     list(): LoopRecord[] {
-      return db.query("SELECT * FROM loops ORDER BY rowid").all().map((row) => proxyFor(loopFromRow(row), (target) => saveLoop(db, target)));
+      return db
+        .query("SELECT * FROM loops ORDER BY rowid")
+        .all()
+        .map((row) => proxyFor(loopFromRow(row), (target) => saveLoop(db, target)));
     },
     add(plain: LoopRecord): LoopRecord | null {
       saveLoop(db, raw(plain));
@@ -303,8 +365,13 @@ export function createRepositories(db: SqliteDb) {
     },
     touch(input: LoopTouchInput): void {
       const target = raw(input);
-      db.query("UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?").run(
-        Number(target.round), target.runId == null ? null : String(target.runId), Number(target.at ?? Date.now()), String(target.loopId),
+      db.query(
+        "UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?",
+      ).run(
+        Number(target.round),
+        target.runId == null ? null : String(target.runId),
+        Number(target.at ?? Date.now()),
+        String(target.loopId),
       );
     },
     rememberRound(input: RememberRoundInput): number {
@@ -338,8 +405,10 @@ export function createRepositories(db: SqliteDb) {
     seen,
     meta,
     restart,
-    conversationBusy: (conversationId: unknown, options: { excludeJobId?: unknown } = {}) => conversationBusy(db, conversationId, options),
-    roundBusy: (roundId: unknown, options: { excludeJobId?: unknown } = {}) => roundBusy(db, roundId, options),
+    conversationBusy: (conversationId: unknown, options: { excludeJobId?: unknown } = {}) =>
+      conversationBusy(db, conversationId, options),
+    roundBusy: (roundId: unknown, options: { excludeJobId?: unknown } = {}) =>
+      roundBusy(db, roundId, options),
     conversationIdForKey: (key: unknown) => conversationIdForKey(db, key),
     raw,
   };

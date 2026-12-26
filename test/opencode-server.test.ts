@@ -75,7 +75,11 @@ function fakeOpencodeServer({ password = "pw-test-123", infoStatus = 200 } = {})
         }
         const id = payload.id ?? `ses_auto_${state.sessions.size + 1}`;
         const existing = state.sessions.get(id);
-        const session = existing ?? { id, parentID: payload.parentID ?? null, title: payload.title ?? null };
+        const session = existing ?? {
+          id,
+          parentID: payload.parentID ?? null,
+          title: payload.title ?? null,
+        };
         state.sessions.set(session.id, session);
         return Response.json({ data: session });
       }
@@ -83,7 +87,9 @@ function fakeOpencodeServer({ password = "pw-test-123", infoStatus = 200 } = {})
       if (prompt && request.method === "POST") {
         const payload = JSON.parse(body || "{}");
         state.prompts.push({ sessionId: prompt[1], ...payload });
-        return Response.json({ data: { id: `inbox-${state.prompts.length}`, sessionID: prompt[1], type: "user" } });
+        return Response.json({
+          data: { id: `inbox-${state.prompts.length}`, sessionID: prompt[1], type: "user" },
+        });
       }
       const interrupt = url.pathname.match(/^\/api\/session\/([^/]+)\/interrupt$/);
       if (interrupt && request.method === "POST") {
@@ -177,7 +183,10 @@ test("TC-OS5 the worker factory resumes by session id when one is recorded, and 
 
     assert.equal(isPoolableKind("opencode"), false, "opencode no longer goes through the ACP pool");
     assert.equal(isPoolableKind("grok"), true);
-    assert.throws(() => createPoolFactory({ kind: "opencode" }), /pool kind not registered: opencode/);
+    assert.throws(
+      () => createPoolFactory({ kind: "opencode" }),
+      /pool kind not registered: opencode/,
+    );
     assert.equal(typeof createWorkerFactory({ kind: "opencode" }), "function");
   } finally {
     await resetOpencodeServerManagers();
@@ -200,7 +209,11 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
     assert.match(state.sessionId, /^ses_/);
     const create = server.state.requests.find((row) => row.path === "/api/session");
     const body = JSON.parse(create.body);
-    assert.equal(Object.hasOwn(body, "id"), false, "relay must not invent an id when the DB has none");
+    assert.equal(
+      Object.hasOwn(body, "id"),
+      false,
+      "relay must not invent an id when the DB has none",
+    );
     assert.equal(body.title, "th-abc");
     assert.equal(server.state.sessions.get(state.sessionId).id, state.sessionId);
   } finally {
@@ -221,10 +234,27 @@ test("TC-OS2 a prompt maps each step to one message_end with the step's finish",
     assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_2", text: "hello" });
 
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_2" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", ordinal: 0, text: "partial" } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", finish: "tool-calls" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", ordinal: 0, text: "final answer" } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", finish: "stop" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", ordinal: 0, text: "partial" },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_2", assistantMessageID: "msg_a1", finish: "tool-calls" },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_2",
+        assistantMessageID: "msg_a2",
+        ordinal: 0,
+        text: "final answer",
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_2", assistantMessageID: "msg_a2", finish: "stop" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_2" } });
     await tick(40);
 
@@ -256,8 +286,19 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end and no se
     await facade.prompt({ text: "hello" });
     const replay = () => {
       server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_3" } });
-      server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", ordinal: 0, text: "once" } });
-      server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", finish: "stop" } });
+      server.state.push({
+        type: "session.text.ended",
+        data: {
+          sessionID: "ses_test_3",
+          assistantMessageID: "msg_replayed",
+          ordinal: 0,
+          text: "once",
+        },
+      });
+      server.state.push({
+        type: "session.step.ended",
+        data: { sessionID: "ses_test_3", assistantMessageID: "msg_replayed", finish: "stop" },
+      });
       server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_3" } });
     };
     replay();
@@ -285,18 +326,37 @@ test("TC-OS21 prompt and steer carry attachments as file:// URIs", async () => {
     const imageUri = pathToFileURL(imagePath).href;
     const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: imagePath }];
     await facade.prompt({ text: "look at the image", images });
-    assert.deepEqual(server.state.prompts[0], { sessionId: "ses_test_21", text: "look at the image", files: [{ uri: imageUri }] });
+    assert.deepEqual(server.state.prompts[0], {
+      sessionId: "ses_test_21",
+      text: "look at the image",
+      files: [{ uri: imageUri }],
+    });
     // No execution frame has settled, so promptBusy is still true: steer takes the steer path.
     await facade.steer({ text: "add a note", images });
-    assert.deepEqual(server.state.prompts[1], { sessionId: "ses_test_21", text: "add a note", files: [{ uri: imageUri }], delivery: "steer" });
+    assert.deepEqual(server.state.prompts[1], {
+      sessionId: "ses_test_21",
+      text: "add a note",
+      files: [{ uri: imageUri }],
+      delivery: "steer",
+    });
     // An image without a path falls back to its data: URI — nothing is dropped.
-    await facade.prompt({ text: "no path", images: [{ type: "image", data: "aGk=", mimeType: "image/png" }] });
-    assert.deepEqual(server.state.prompts[2], { sessionId: "ses_test_21", text: "no path", files: [{ uri: "data:image/png;base64,aGk=" }] });
+    await facade.prompt({
+      text: "no path",
+      images: [{ type: "image", data: "aGk=", mimeType: "image/png" }],
+    });
+    assert.deepEqual(server.state.prompts[2], {
+      sessionId: "ses_test_21",
+      text: "no path",
+      files: [{ uri: "data:image/png;base64,aGk=" }],
+    });
     // Without images the body shape is unchanged — no files key.
     await facade.prompt({ text: "plain" });
     assert.deepEqual(server.state.prompts[3], { sessionId: "ses_test_21", text: "plain" });
     const tricky = join(tmpdir(), "relay", "my image #100%.png");
-    await facade.prompt({ text: "special path", images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }] });
+    await facade.prompt({
+      text: "special path",
+      images: [{ type: "image", data: "aGk=", mimeType: "image/png", path: tricky }],
+    });
     assert.equal(fileURLToPath(server.state.prompts[4].files[0].uri), tricky);
   } finally {
     await manager.close();
@@ -312,16 +372,45 @@ test("TC-OS22 an answer step and a background-result confirmation step each surv
   facade.onEvent((record) => events.push(record));
   try {
     await facade.state();
-    const answer = "Regression scope: the dispatch in core.mjs and job_attachments, two places; other modules are unaffected.";
+    const answer =
+      "Regression scope: the dispatch in core.mjs and job_attachments, two places; other modules are unaffected.";
     const confirmation = "The background task is complete; the results match the table above.";
     await facade.prompt({ text: "What is the regression scope?" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_22" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", ordinal: 0, text: answer } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", finish: "stop" } });
-    server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_22", id: "toolu_1", name: "bash" } });
-    server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_22", id: "toolu_1" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", ordinal: 0, text: confirmation } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", finish: "stop" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_22",
+        assistantMessageID: "msg_answer",
+        ordinal: 0,
+        text: answer,
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_22", assistantMessageID: "msg_answer", finish: "stop" },
+    });
+    server.state.push({
+      type: "session.tool.input.started",
+      data: { sessionID: "ses_test_22", id: "toolu_1", name: "bash" },
+    });
+    server.state.push({
+      type: "session.tool.called",
+      data: { sessionID: "ses_test_22", id: "toolu_1" },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_22",
+        assistantMessageID: "msg_confirm",
+        ordinal: 0,
+        text: confirmation,
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_22", assistantMessageID: "msg_confirm", finish: "stop" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_22" } });
     await tick(40);
 
@@ -347,17 +436,51 @@ test("TC-OS23 a replayed text block does not join twice into the answer", async 
     await facade.state();
     await facade.prompt({ text: "hello" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_23" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", ordinal: 0, text: "first block" } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", finish: "stop" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", ordinal: 0, text: "second block" } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", finish: "stop" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_23",
+        assistantMessageID: "msg_a",
+        ordinal: 0,
+        text: "first block",
+      },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_23",
+        assistantMessageID: "msg_a",
+        ordinal: 0,
+        text: "first block",
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_23", assistantMessageID: "msg_a", finish: "stop" },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_23",
+        assistantMessageID: "msg_b",
+        ordinal: 0,
+        text: "second block",
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_23", assistantMessageID: "msg_b", finish: "stop" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_23" } });
     await tick(40);
 
     const ends = events.filter((record) => record.type === "message_end");
     assert.equal(ends.length, 2);
-    assert.equal(ends[0].message.content[0].text, "first block", "the replayed block keeps its place, once");
+    assert.equal(
+      ends[0].message.content[0].text,
+      "first block",
+      "the replayed block keeps its place, once",
+    );
     assert.equal(ends[1].message.content[0].text, "second block");
   } finally {
     await manager.close();
@@ -375,15 +498,38 @@ test("TC-OS24 two text parts of one assistant message both survive", async () =>
     await facade.state();
     await facade.prompt({ text: "hello" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_24" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 0, text: "part one" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", ordinal: 1, text: "part two" } });
-    server.state.push({ type: "session.step.ended", data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", finish: "stop" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_24",
+        assistantMessageID: "msg_one",
+        ordinal: 0,
+        text: "part one",
+      },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_24",
+        assistantMessageID: "msg_one",
+        ordinal: 1,
+        text: "part two",
+      },
+    });
+    server.state.push({
+      type: "session.step.ended",
+      data: { sessionID: "ses_test_24", assistantMessageID: "msg_one", finish: "stop" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_24" } });
     await tick(40);
 
     const ends = events.filter((record) => record.type === "message_end");
     assert.equal(ends.length, 1);
-    assert.equal(ends[0].message.content[0].text, "part one\n\npart two", "ordinal separates the parts of one message");
+    assert.equal(
+      ends[0].message.content[0].text,
+      "part one\n\npart two",
+      "ordinal separates the parts of one message",
+    );
   } finally {
     await manager.close();
     server.stop();
@@ -399,12 +545,29 @@ test("TC-OS6 child and unknown session events never reach a facade", async () =>
   try {
     await facade.state();
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_child_6" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_child_6", assistantMessageID: "msg_child", ordinal: 0, text: "child text" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_child_6",
+        assistantMessageID: "msg_child",
+        ordinal: 0,
+        text: "child text",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_child_6" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_tui_6", assistantMessageID: "msg_tui", ordinal: 0, text: "tui text" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: { sessionID: "ses_tui_6", assistantMessageID: "msg_tui", ordinal: 0, text: "tui text" },
+    });
     await tick(40);
-    assert.deepEqual(events.filter((record) => record.type === "message_end"), []);
-    assert.equal(events.some((record) => record.type === "agent_settled"), false);
+    assert.deepEqual(
+      events.filter((record) => record.type === "message_end"),
+      [],
+    );
+    assert.equal(
+      events.some((record) => record.type === "agent_settled"),
+      false,
+    );
   } finally {
     await manager.close();
     server.stop();
@@ -443,7 +606,10 @@ test("TC-OS9 an idle server stops, and the next facade restarts it with the same
     assert.equal(spawned.length, 2, "the next message starts a new server");
     assert.equal(state.sessionId, "ses_test_9", "the session is resumed by id");
     const creates = server.state.requests.filter((row) => row.path === "/api/session");
-    assert.deepEqual(creates.map((row) => JSON.parse(row.body).id), ["ses_test_9", "ses_test_9"]);
+    assert.deepEqual(
+      creates.map((row) => JSON.parse(row.body).id),
+      ["ses_test_9", "ses_test_9"],
+    );
   } finally {
     await manager.close();
     server.stop();
@@ -485,9 +651,23 @@ test("TC-OS18 a tool call maps to tool_execution_start/end with the name from in
     await facade.state();
     await facade.prompt({ text: "run a tool" });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_18" } });
-    server.state.push({ type: "session.tool.input.started", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", name: "bash" } });
-    server.state.push({ type: "session.tool.called", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", input: { command: "echo hi" } } });
-    server.state.push({ type: "session.tool.success", data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", content: [] } });
+    server.state.push({
+      type: "session.tool.input.started",
+      data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", name: "bash" },
+    });
+    server.state.push({
+      type: "session.tool.called",
+      data: {
+        sessionID: "ses_test_18",
+        assistantMessageID: "msg_18",
+        id: "call_18",
+        input: { command: "echo hi" },
+      },
+    });
+    server.state.push({
+      type: "session.tool.success",
+      data: { sessionID: "ses_test_18", assistantMessageID: "msg_18", id: "call_18", content: [] },
+    });
     await tick(40);
     const start = events.find((record) => record.type === "tool_execution_start");
     const end = events.find((record) => record.type === "tool_execution_end");
@@ -515,17 +695,39 @@ test("TC-OS14 two sessions prompt at once and each answer stays on its own facad
     await Promise.all([a.state(), b.state()]);
     assert.equal(spawned.length, 1, "two sessions share one server");
     await Promise.all([a.prompt({ text: "a" }), b.prompt({ text: "b" })]);
-    assert.deepEqual(server.state.prompts.map((row) => row.sessionId).sort(), ["ses_test_14a", "ses_test_14b"]);
+    assert.deepEqual(server.state.prompts.map((row) => row.sessionId).sort(), [
+      "ses_test_14a",
+      "ses_test_14b",
+    ]);
 
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_14a" } });
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_14b" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_14b", assistantMessageID: "msg_14b", ordinal: 0, text: "answer-b" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_14a", assistantMessageID: "msg_14a", ordinal: 0, text: "answer-a" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_14b",
+        assistantMessageID: "msg_14b",
+        ordinal: 0,
+        text: "answer-b",
+      },
+    });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_14a",
+        assistantMessageID: "msg_14a",
+        ordinal: 0,
+        text: "answer-a",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_14b" } });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_14a" } });
     await tick(40);
 
-    const texts = (events) => events.filter((record) => record.type === "message_end").map((record) => record.message.content[0].text);
+    const texts = (events) =>
+      events
+        .filter((record) => record.type === "message_end")
+        .map((record) => record.message.content[0].text);
     assert.deepEqual(texts(eventsA), ["answer-a"]);
     assert.deepEqual(texts(eventsB), ["answer-b"]);
   } finally {
@@ -538,7 +740,13 @@ test("TC-OS14 two sessions prompt at once and each answer stays on its own facad
  * Minimal core harness so the orphan path is exercised with the real server facade:
  * a server-initiated turn must become one synthetic delivery to the original thread.
  */
-function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, relay = null, deps = {} } = {}) {
+function coreHarness({
+  manager = null,
+  sessionId = null,
+  adapterOverrides = {},
+  relay = null,
+  deps = {},
+} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-opencode-server-"));
   const sessionsDir = join(dir, "sessions");
   mkdirSync(sessionsDir, { recursive: true });
@@ -558,7 +766,8 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     ["terminated-stalled.md", "stalled"],
     ["terminated-restart.md", "re"],
     ["terminated-loop.md", "tl"],
-  ]) writeFileSync(join(promptsDir, "messages", name), body);
+  ])
+    writeFileSync(join(promptsDir, "messages", name), body);
   const configDir = join(dir, ".config/agent-relay");
   mkdirSync(configDir, { recursive: true });
   const config = {
@@ -597,25 +806,38 @@ function coreHarness({ manager = null, sessionId = null, adapterOverrides = {}, 
     ...adapterOverrides,
   };
   const facade = manager ? manager.sessionWorker(sessionId, "th-abc") : null;
-  const core = wrapCoreWithState(createCore({
-    adapter,
-    config,
-    deps: {
-      workerFactoryForKind: createWorkerFactory,
-      poolFactoryForKind: createPoolFactory,
-      ...(facade ? { workerFactory: () => facade } : {}),
-      log: () => {},
-      syntheticSettleMs: 30,
-      workerIdleMs: 60_000,
-      db,
-      ...deps,
-    },
-  }), db);
+  const core = wrapCoreWithState(
+    createCore({
+      adapter,
+      config,
+      deps: {
+        workerFactoryForKind: createWorkerFactory,
+        poolFactoryForKind: createPoolFactory,
+        ...(facade ? { workerFactory: () => facade } : {}),
+        log: () => {},
+        syntheticSettleMs: 30,
+        workerIdleMs: 60_000,
+        db,
+        ...deps,
+      },
+    }),
+    db,
+  );
   return { core, replies, facade, config, dir, db };
 }
 
 function inbound(overrides = {}) {
-  return { key: "th-abc", session: "fs-th-abc", dedupeId: "m1", authorId: "u-ok", text: "hello", channel: "C1", replyTo: "T1", messageId: "M1", ...overrides };
+  return {
+    key: "th-abc",
+    session: "fs-th-abc",
+    dedupeId: "m1",
+    authorId: "u-ok",
+    text: "hello",
+    channel: "C1",
+    replyTo: "T1",
+    messageId: "M1",
+    ...overrides,
+  };
 }
 
 async function until(predicate, { timeoutMs = 2_000, stepMs = 5 } = {}) {
@@ -634,13 +856,27 @@ test("TC-OS11 a prompt-driven turn is delivered once by its job, not by the even
   try {
     await facade.state();
     assert.equal(await core.handle(inbound()), "accepted");
-    assert.ok(await until(() => server.state.prompts.length === 1), "the prompt reached the server");
+    assert.ok(
+      await until(() => server.state.prompts.length === 1),
+      "the prompt reached the server",
+    );
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_11" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_11", assistantMessageID: "msg_11", ordinal: 0, text: "answer-11" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_11",
+        assistantMessageID: "msg_11",
+        ordinal: 0,
+        text: "answer-11",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_11" } });
     await tick(60);
 
-    assert.deepEqual(replies.map((row) => row.text), ["answer-11"]);
+    assert.deepEqual(
+      replies.map((row) => row.text),
+      ["answer-11"],
+    );
     const job = Object.values(core.state.jobs)[0];
     assert.equal(job.status, "done");
     assert.equal(job.code, undefined);
@@ -653,29 +889,57 @@ test("TC-OS11 a prompt-driven turn is delivered once by its job, not by the even
 test("TC-OS17 core routes opencode through one shared server and reuses the session id", async () => {
   const server = fakeOpencodeServer();
   const spawner = fakeSpawner(server);
-  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, deps: { spawn: spawner.spawn } });
+  const { core, replies } = coreHarness({
+    adapterOverrides: { piBin: "opencode" },
+    deps: { spawn: spawner.spawn },
+  });
   try {
     assert.equal(await core.handle(inbound()), "accepted");
-    assert.ok(await until(() => server.state.prompts.length === 1), "the prompt reached the server");
+    assert.ok(
+      await until(() => server.state.prompts.length === 1),
+      "the prompt reached the server",
+    );
     const sessionId = server.state.prompts[0].sessionId;
     assert.match(sessionId, /^ses_/);
     assert.equal(server.state.sessions.get(sessionId).id, sessionId);
     server.state.push({ type: "session.execution.started", data: { sessionID: sessionId } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: sessionId, assistantMessageID: "msg_17a", ordinal: 0, text: "answer-17" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: { sessionID: sessionId, assistantMessageID: "msg_17a", ordinal: 0, text: "answer-17" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: sessionId } });
     await tick(80);
-    assert.deepEqual(replies.map((row) => row.text), ["answer-17"]);
+    assert.deepEqual(
+      replies.map((row) => row.text),
+      ["answer-17"],
+    );
     assert.equal(core.state.convs["th-abc"].harnessSessionId, sessionId);
 
-    assert.equal(await core.handle(inbound({ dedupeId: "m2", messageId: "M2", text: "again" })), "accepted");
-    assert.ok(await until(() => server.state.prompts.length === 2), "the second turn reached the server");
-    assert.equal(server.state.prompts[1].sessionId, sessionId, "the session id is resumed, not re-created");
+    assert.equal(
+      await core.handle(inbound({ dedupeId: "m2", messageId: "M2", text: "again" })),
+      "accepted",
+    );
+    assert.ok(
+      await until(() => server.state.prompts.length === 2),
+      "the second turn reached the server",
+    );
+    assert.equal(
+      server.state.prompts[1].sessionId,
+      sessionId,
+      "the session id is resumed, not re-created",
+    );
     assert.equal(spawner.spawned.length, 1, "one server per bot");
     server.state.push({ type: "session.execution.started", data: { sessionID: sessionId } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: sessionId, assistantMessageID: "msg_17b", ordinal: 0, text: "answer-18" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: { sessionID: sessionId, assistantMessageID: "msg_17b", ordinal: 0, text: "answer-18" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: sessionId } });
     await tick(80);
-    assert.deepEqual(replies.map((row) => row.text), ["answer-17", "answer-18"]);
+    assert.deepEqual(
+      replies.map((row) => row.text),
+      ["answer-17", "answer-18"],
+    );
   } finally {
     await resetOpencodeServerManagers();
     server.stop();
@@ -685,15 +949,24 @@ test("TC-OS17 core routes opencode through one shared server and reuses the sess
 test("TC-OS19 a 401 while acquiring the server ends the turn as E2001 with the auth reason", async () => {
   const server = fakeOpencodeServer({ infoStatus: 401 });
   const spawner = fakeSpawner(server);
-  const { core, replies } = coreHarness({ adapterOverrides: { piBin: "opencode" }, deps: { spawn: spawner.spawn } });
+  const { core, replies } = coreHarness({
+    adapterOverrides: { piBin: "opencode" },
+    deps: { spawn: spawner.spawn },
+  });
   try {
     await core.handle(inbound());
-    assert.ok(await until(() => replies.length > 0), `expected a failure reply, got ${JSON.stringify(replies)}`);
+    assert.ok(
+      await until(() => replies.length > 0),
+      `expected a failure reply, got ${JSON.stringify(replies)}`,
+    );
     const job = Object.values(core.state.jobs)[0];
     assert.equal(job.status, "failed");
     assert.equal(job.code, "E2001");
     assert.match(job.raw, /401 auth/);
-    assert.match(replies.map((row) => row.text).join(""), /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} It never started$/m);
+    assert.match(
+      replies.map((row) => row.text).join(""),
+      /^E2001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} It never started$/m,
+    );
   } finally {
     await resetOpencodeServerManagers();
     server.stop();
@@ -709,14 +982,28 @@ test("TC-OS12 a server-initiated turn with no active job becomes one synthetic d
     await core.handle(inbound());
     assert.ok(await until(() => server.state.prompts.length === 1));
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_12" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_12", assistantMessageID: "msg_12a", ordinal: 0, text: "first" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: { sessionID: "ses_test_12", assistantMessageID: "msg_12a", ordinal: 0, text: "first" },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_12" } });
     await tick(80);
-    assert.deepEqual(replies.map((row) => row.text), ["first"]);
+    assert.deepEqual(
+      replies.map((row) => row.text),
+      ["first"],
+    );
 
     // The subagent finishes later: the server starts a turn of its own, no prompt in flight.
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_12" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_12", assistantMessageID: "msg_12b", ordinal: 0, text: "auto-wake-body" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_12",
+        assistantMessageID: "msg_12b",
+        ordinal: 0,
+        text: "auto-wake-body",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_12" } });
     await tick(120);
 
@@ -727,17 +1014,36 @@ test("TC-OS12 a server-initiated turn with no active job becomes one synthetic d
 
     // A replay of the same assistantMessageID is not delivered twice.
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_12" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_12", assistantMessageID: "msg_12b", ordinal: 0, text: "auto-wake-body" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_12",
+        assistantMessageID: "msg_12b",
+        ordinal: 0,
+        text: "auto-wake-body",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_12" } });
     await tick(80);
     assert.equal(replies.filter((row) => row.text === "auto-wake-body").length, 1);
 
     // Child/unknown sessions never deliver on the parent's thread.
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_child_12" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_child_12", assistantMessageID: "msg_12c", ordinal: 0, text: "child-text" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_child_12",
+        assistantMessageID: "msg_12c",
+        ordinal: 0,
+        text: "child-text",
+      },
+    });
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_child_12" } });
     await tick(60);
-    assert.equal(replies.some((row) => row.text === "child-text"), false);
+    assert.equal(
+      replies.some((row) => row.text === "child-text"),
+      false,
+    );
   } finally {
     await manager.close();
     server.stop();
@@ -753,14 +1059,28 @@ test("TC-OS13 an interrupted turn is not delivered as an answer", async () => {
     await core.handle(inbound());
     assert.ok(await until(() => server.state.prompts.length === 1));
     server.state.push({ type: "session.execution.started", data: { sessionID: "ses_test_13" } });
-    server.state.push({ type: "session.text.ended", data: { sessionID: "ses_test_13", assistantMessageID: "msg_13", ordinal: 0, text: "half an answer" } });
+    server.state.push({
+      type: "session.text.ended",
+      data: {
+        sessionID: "ses_test_13",
+        assistantMessageID: "msg_13",
+        ordinal: 0,
+        text: "half an answer",
+      },
+    });
     const aborting = facade.abort();
     assert.ok(await until(() => server.state.interrupts.length === 1));
-    server.state.push({ type: "session.execution.interrupted", data: { sessionID: "ses_test_13", reason: "user" } });
+    server.state.push({
+      type: "session.execution.interrupted",
+      data: { sessionID: "ses_test_13", reason: "user" },
+    });
     await aborting;
     await tick(60);
     assert.equal(server.state.interrupts.includes("ses_test_13"), true);
-    assert.equal(replies.some((row) => String(row.text).includes("half an answer")), false);
+    assert.equal(
+      replies.some((row) => String(row.text).includes("half an answer")),
+      false,
+    );
   } finally {
     await manager.close();
     server.stop();
@@ -771,16 +1091,26 @@ test("TC-OS13 an interrupted turn is not delivered as an answer", async () => {
 // Kept out of `bun test`'s normal path because it needs opencode on PATH, credentials and the network.
 test(
   "TC-OS20 real opencode serve: a subagent wake reaches the parent session over SSE",
-  { skip: process.env.OPENCODE_E2E === "1" ? false : "set OPENCODE_E2E=1 to run the real-binary case", timeout: 360_000 },
+  {
+    skip:
+      process.env.OPENCODE_E2E === "1" ? false : "set OPENCODE_E2E=1 to run the real-binary case",
+    timeout: 360_000,
+  },
   async () => {
-    const manager = createOpencodeServerManager({ bin: "opencode", cwd: process.cwd(), idleMs: 0, log: () => {} });
+    const manager = createOpencodeServerManager({
+      bin: "opencode",
+      cwd: process.cwd(),
+      idleMs: 0,
+      log: () => {},
+    });
     const parentId = manager.newSessionId();
     const parent = manager.sessionWorker(parentId, "e2e-parent");
     try {
       await parent.state();
       const events = [];
       parent.onEvent((record) => events.push({ ...record, at: Date.now() }));
-      const textOf = (record) => (record.message?.content ?? []).map((part) => part.text ?? "").join("");
+      const textOf = (record) =>
+        (record.message?.content ?? []).map((part) => part.text ?? "").join("");
       await parent.prompt({
         text:
           "Use the subagent tool (agent explore) with a task that runs `sleep 5` in the shell " +
@@ -797,12 +1127,18 @@ test(
         if (firstSettle) {
           wake =
             events.find(
-              (record) => record.type === "message_end" && record.at > firstSettle.at && textOf(record).includes("PONG-POC"),
+              (record) =>
+                record.type === "message_end" &&
+                record.at > firstSettle.at &&
+                textOf(record).includes("PONG-POC"),
             ) ?? null;
         }
         if (!wake) await tick(1_000);
       }
-      assert.ok(firstSettle, `expected the first turn to settle, got ${JSON.stringify(events.map((record) => record.type))}`);
+      assert.ok(
+        firstSettle,
+        `expected the first turn to settle, got ${JSON.stringify(events.map((record) => record.type))}`,
+      );
       assert.ok(
         wake,
         `expected a server-initiated parent turn carrying PONG-POC after the first settle, got ${JSON.stringify(events.filter((record) => record.type === "message_end").map(textOf))}`,

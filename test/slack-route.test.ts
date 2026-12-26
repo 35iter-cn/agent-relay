@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createBotDirectory, createMemberCache } from "../src/adapters/slack/membership.ts";
-import { classifyMentions, mentionedUserIds, mentionsBot, pruneThreadSpeak, relayHopVerdict, repliesToBotMessage, routeInbound } from "../src/adapters/slack/route.ts";
+import {
+  classifyMentions,
+  mentionedUserIds,
+  mentionsBot,
+  pruneThreadSpeak,
+  relayHopVerdict,
+  repliesToBotMessage,
+  routeInbound,
+} from "../src/adapters/slack/route.ts";
 import { MAX_RELAY_HOPS } from "../src/application/shared/limits.ts";
 
 const bots = {
@@ -26,10 +34,7 @@ test("TC-MB7c two present bots wake only the mentioned ones", () => {
     { ...base, text: "hi <@UPI> and <@UGROK|grok>" },
     { bots, members: new Set(["pi", "grok"]) },
   );
-  assert.deepEqual(
-    both.map((t) => t.botId).sort(),
-    ["grok", "pi"],
-  );
+  assert.deepEqual(both.map((t) => t.botId).sort(), ["grok", "pi"]);
 
   const onlyGrok = routeInbound(
     { ...base, text: "only <@UGROK>" },
@@ -61,7 +66,11 @@ test("TC-MB7g @another bot in a owned thread wakes only the mentioned bot", () =
       threadOwner: (thread, botId) => thread === "1792558000.000100" && owned.has(botId),
     },
   );
-  assert.deepEqual(targets, [{ botId: "pi", thread: "1792558000.000100" }], "prior speaker must shut up");
+  assert.deepEqual(
+    targets,
+    [{ botId: "pi", thread: "1792558000.000100" }],
+    "prior speaker must shut up",
+  );
 });
 
 test("TC-MB7h Slack App bot_id mentions count as a wake", () => {
@@ -80,7 +89,10 @@ test("TC-MB7h Slack App bot_id mentions count as a wake", () => {
 
 test("TC-MB7e any human author wakes a bot; there is no single-user allowlist", () => {
   assert.deepEqual(
-    routeInbound({ ...base, user: "USTRANGER", text: "<@UPI>" }, { bots, members: new Set(["pi"]) }),
+    routeInbound(
+      { ...base, user: "USTRANGER", text: "<@UPI>" },
+      { bots, members: new Set(["pi"]) },
+    ),
     [{ botId: "pi", thread: base.ts }],
   );
 });
@@ -89,7 +101,10 @@ test("TC-MB7f mention helpers parse Slack mrkdwn user tokens", () => {
   assert.deepEqual([...mentionedUserIds("a <@UPI> b <@UGROK|g>")].sort(), ["UGROK", "UPI"]);
   assert.equal(mentionsBot({ text: "hey <@UPI>" }, bots.pi), true);
   assert.equal(mentionsBot({ text: "hey <@UPI>" }, bots.grok), false);
-  assert.equal(repliesToBotMessage({ ...base, thread_ts: base.ts }, "pi", { threadOwner: () => true }), false);
+  assert.equal(
+    repliesToBotMessage({ ...base, thread_ts: base.ts }, "pi", { threadOwner: () => true }),
+    false,
+  );
 });
 
 test("TC-MB7i bare reply after a switch follows the new exclusive speaker only", () => {
@@ -103,7 +118,10 @@ test("TC-MB7i bare reply after a switch follows the new exclusive speaker only",
     { ...base, thread_ts: "1792558000.000100", text: "<@UPI> your turn" },
     opts,
   );
-  assert.deepEqual(switched.map((t) => t.botId), ["pi"]);
+  assert.deepEqual(
+    switched.map((t) => t.botId),
+    ["pi"],
+  );
   speaker = "pi";
   const bare = routeInbound(
     { ...base, thread_ts: "1792558000.000100", text: "then continue" },
@@ -187,8 +205,14 @@ test("TC-MB34 a configured bot wakes another bot only through an explicit @ with
       { bots, members: new Set(["pi", "grok"]), relayed: true, threadOwner: () => true },
     );
 
-  assert.deepEqual(relayed("<@UGROK> you continue looking"), [{ botId: "grok", thread: "1792558000.000100" }]);
-  assert.deepEqual(relayed("I finished the edit, suit yourself"), [], "bot chatter without @ wakes nobody");
+  assert.deepEqual(relayed("<@UGROK> you continue looking"), [
+    { botId: "grok", thread: "1792558000.000100" },
+  ]);
+  assert.deepEqual(
+    relayed("I finished the edit, suit yourself"),
+    [],
+    "bot chatter without @ wakes nobody",
+  );
   assert.deepEqual(relayed("<@UPI> I'll say it myself"), [], "self mention is not a handoff");
   assert.deepEqual(
     routeInbound(
@@ -226,12 +250,17 @@ test("TC-MB36 the relay budget counts one message once and stops after the budge
 
   const same = relayHopVerdict({ count: 2, ts: "1792559000.000100" }, { ts: "1792559000.000100" });
   assert.equal(same.allowed, true);
-  assert.deepEqual(same.next, { count: 2, ts: "1792559000.000100" }, "the sibling socket does not double count");
+  assert.deepEqual(
+    same.next,
+    { count: 2, ts: "1792559000.000100" },
+    "the sibling socket does not double count",
+  );
 });
 
 test("TC-MB36b the default budget is sixty and the block is announced once", () => {
   let held = null;
-  for (let i = 1; i <= MAX_RELAY_HOPS; i += 1) held = relayHopVerdict(held, { ts: `1792560${i}.000100` }).next;
+  for (let i = 1; i <= MAX_RELAY_HOPS; i += 1)
+    held = relayHopVerdict(held, { ts: `1792560${i}.000100` }).next;
   assert.equal(held.count, MAX_RELAY_HOPS);
   const first = relayHopVerdict(held, { ts: "1792561000.000100" });
   const second = relayHopVerdict(first.next, { ts: "1792562000.000100" });
@@ -257,38 +286,67 @@ test("TC-MB49 the membership cache refreshes after the TTL", async () => {
     },
   });
 
-  assert.deepEqual([...await cache.presentOrRefresh("CTEST")], ["pi"]);
+  assert.deepEqual([...(await cache.presentOrRefresh("CTEST"))], ["pi"]);
   members = new Set(["UPI", "UGROK"]);
   clock = 500;
-  assert.deepEqual([...await cache.presentOrRefresh("CTEST")], ["pi"], "inside the TTL the cache answers");
+  assert.deepEqual(
+    [...(await cache.presentOrRefresh("CTEST"))],
+    ["pi"],
+    "inside the TTL the cache answers",
+  );
   assert.equal(calls.length, 1);
 
   clock = 1_500;
-  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "a bot that joined later enters present");
+  assert.deepEqual(
+    [...(await cache.presentOrRefresh("CTEST"))].sort(),
+    ["grok", "pi"],
+    "a bot that joined later enters present",
+  );
   assert.equal(calls.length, 2);
 
   fail = true;
   clock = 3_000;
-  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "a failure falls back to all bots");
+  assert.deepEqual(
+    [...(await cache.presentOrRefresh("CTEST"))].sort(),
+    ["grok", "pi"],
+    "a failure falls back to all bots",
+  );
   assert.equal(cache.status("CTEST"), "unknown");
   fail = false;
   clock = 4_100;
-  assert.deepEqual([...await cache.presentOrRefresh("CTEST")].sort(), ["grok", "pi"], "an unknown entry is retried after the TTL");
+  assert.deepEqual(
+    [...(await cache.presentOrRefresh("CTEST"))].sort(),
+    ["grok", "pi"],
+    "an unknown entry is retried after the TTL",
+  );
   assert.equal(cache.status("CTEST"), "ok");
 });
 
 test("TC-MB51 a remote or unknown bot mention is classified as foreign, human mentions stay other", () => {
   const isBot = (id) => id === "UREMOTE";
-  const both = classifyMentions({ ...base, text: "<@UPI> <@UREMOTE> <@UHUMAN>" }, { bots, isBot, directoryKnown: true });
+  const both = classifyMentions(
+    { ...base, text: "<@UPI> <@UREMOTE> <@UHUMAN>" },
+    { bots, isBot, directoryKnown: true },
+  );
   assert.deepEqual(both.local, ["pi"]);
   assert.deepEqual(both.foreign, ["UREMOTE"]);
   assert.deepEqual(both.other, ["UHUMAN"]);
 
-  const appBot = classifyMentions({ ...base, text: "<@BREMOTE>" }, { bots, isBot, directoryKnown: true });
+  const appBot = classifyMentions(
+    { ...base, text: "<@BREMOTE>" },
+    { bots, isBot, directoryKnown: true },
+  );
   assert.deepEqual(appBot.foreign, ["BREMOTE"]);
 
-  const unknown = classifyMentions({ ...base, text: "<@UWHO>" }, { bots, isBot, directoryKnown: false });
-  assert.deepEqual(unknown.foreign, ["UWHO"], "an unknown directory keeps non-local mentions conservative");
+  const unknown = classifyMentions(
+    { ...base, text: "<@UWHO>" },
+    { bots, isBot, directoryKnown: false },
+  );
+  assert.deepEqual(
+    unknown.foreign,
+    ["UWHO"],
+    "an unknown directory keeps non-local mentions conservative",
+  );
 });
 
 test("TC-MB52 another bot in the channel disables the single-bot fallback", () => {
@@ -298,13 +356,20 @@ test("TC-MB52 another bot in the channel disables the single-bot fallback", () =
     members: new Set(["pi"]),
     otherBotsPresent: true,
   });
-  assert.deepEqual(targets, [], "host with one local bot must not answer bare text when another bot is present");
+  assert.deepEqual(
+    targets,
+    [],
+    "host with one local bot must not answer bare text when another bot is present",
+  );
 
-  const explicit = routeInbound({ ...base, text: "<@UPI> help me" }, {
-    bots: localOnly,
-    members: new Set(["pi"]),
-    otherBotsPresent: true,
-  });
+  const explicit = routeInbound(
+    { ...base, text: "<@UPI> help me" },
+    {
+      bots: localOnly,
+      members: new Set(["pi"]),
+      otherBotsPresent: true,
+    },
+  );
   assert.deepEqual(explicit, [{ botId: "pi", thread: base.ts }]);
 });
 
@@ -319,13 +384,19 @@ test("TC-MB53 a foreign bot mention beats an owned thread speaker", () => {
       threadOwner: () => true,
     },
   );
-  assert.deepEqual(targets, [], "the host must not treat a remote-bot mention as a bare reply to its own speaker");
+  assert.deepEqual(
+    targets,
+    [],
+    "the host must not treat a remote-bot mention as a bare reply to its own speaker",
+  );
 });
 
 test("TC-MB54 unknown roster allows explicit @ and recorded speaker but disables bare fallback", () => {
   const opts = { bots: { pi: bots.pi }, members: new Set(["pi"]), rosterKnown: false };
   assert.deepEqual(routeInbound(base, opts), []);
-  assert.deepEqual(routeInbound({ ...base, text: "<@UPI> help me" }, opts), [{ botId: "pi", thread: base.ts }]);
+  assert.deepEqual(routeInbound({ ...base, text: "<@UPI> help me" }, opts), [
+    { botId: "pi", thread: base.ts },
+  ]);
   assert.deepEqual(
     routeInbound(
       { ...base, thread_ts: "1792558000.000100", text: "continue" },
@@ -385,9 +456,13 @@ test("TC-MB56 a failed workspace directory makes the roster unverified", async (
 test("TC-MB50 threadSpeak is pruned by the root's age", () => {
   const now = 1_000_000;
   const kept = pruneThreadSpeak(
-    { "1000.000001": ["pi"], "980.000001": ["grok"], "legacy": ["omp"] },
+    { "1000.000001": ["pi"], "980.000001": ["grok"], legacy: ["omp"] },
     now,
     10_000,
   );
-  assert.deepEqual(Object.keys(kept).sort(), ["1000.000001", "legacy"], "old roots go, unparsable keys stay");
+  assert.deepEqual(
+    Object.keys(kept).sort(),
+    ["1000.000001", "legacy"],
+    "old roots go, unparsable keys stay",
+  );
 });

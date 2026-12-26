@@ -19,8 +19,13 @@ function formatter(zone: string): Intl.DateTimeFormat {
   if (!f) {
     f = new Intl.DateTimeFormat("en-US", {
       timeZone: zone,
-      year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
     });
     formatters.set(zone, f);
   }
@@ -32,10 +37,24 @@ function partsAt(ms: number, zone: string) {
   for (const part of formatter(zone).formatToParts(new Date(ms))) {
     if (part.type !== "literal") out[part.type] = Number(part.value);
   }
-  return { year: out.year, month: out.month, day: out.day, hour: out.hour, minute: out.minute, second: out.second };
+  return {
+    year: out.year,
+    month: out.month,
+    day: out.day,
+    hour: out.hour,
+    minute: out.minute,
+    second: out.second,
+  };
 }
 
-function epochOfLocal(year: number, month: number, day: number, hour: number, minute: number, zone: string): number {
+function epochOfLocal(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  zone: string,
+): number {
   const target = Date.UTC(year, month - 1, day, hour, minute);
   let guess = target;
   for (let i = 0; i < 4; i += 1) {
@@ -49,7 +68,12 @@ function epochOfLocal(year: number, month: number, day: number, hour: number, mi
   return guess;
 }
 
-function parseField(field: string, min: number, max: number, { sundaySeven = false }: { sundaySeven?: boolean } = {}): Set<number> | null {
+function parseField(
+  field: string,
+  min: number,
+  max: number,
+  { sundaySeven = false }: { sundaySeven?: boolean } = {},
+): Set<number> | null {
   const values = new Set<number>();
   for (const item of field.split(",")) {
     if (!ITEM.test(item)) return null;
@@ -75,7 +99,8 @@ function parseField(field: string, min: number, max: number, { sundaySeven = fal
       lo = Number(range);
       hi = lo;
     }
-    if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < min || hi > max || lo > hi) return null;
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < min || hi > max || lo > hi)
+      return null;
     for (let v = lo; v <= hi; v += step) values.add(sundaySeven && v === 7 ? 0 : v);
   }
   return values.size ? values : null;
@@ -106,7 +131,9 @@ function compile(text: string): ParsedCron | null {
 }
 
 export function parseCron(expr: unknown): ParsedCron | null {
-  const text = String(expr ?? "").trim().replace(/\s+/g, " ");
+  const text = String(expr ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
   const key = `${timeZone()}\n${text}`;
   if (cache.has(key)) return cache.get(key) ?? null;
   const parsed = compile(text);
@@ -130,7 +157,14 @@ export function cronNext(parsed: ParsedCron | null, fromMs: number): number {
   if (!parsed || !Number.isFinite(fromMs)) return Number.POSITIVE_INFINITY;
   const zone = timeZone();
   const start = partsAt(fromMs, zone);
-  const startMinuteEpoch = epochOfLocal(start.year, start.month, start.day, start.hour, start.minute, zone);
+  const startMinuteEpoch = epochOfLocal(
+    start.year,
+    start.month,
+    start.day,
+    start.hour,
+    start.minute,
+    zone,
+  );
   let cursor = startMinuteEpoch + 60_000;
   const hours = [...parsed.hour].sort((a, b) => a - b);
   const minutes = [...parsed.minute].sort((a, b) => a - b);
@@ -146,13 +180,27 @@ export function cronNext(parsed: ParsedCron | null, fromMs: number): number {
     }
     if (!dayMatches(parsed, p.year, p.month, p.day)) {
       const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
-      cursor = epochOfLocal(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), 0, 0, zone);
+      cursor = epochOfLocal(
+        nextDay.getUTCFullYear(),
+        nextDay.getUTCMonth() + 1,
+        nextDay.getUTCDate(),
+        0,
+        0,
+        zone,
+      );
       continue;
     }
     const hourHit = hours.find((h) => h >= p.hour);
     if (hourHit === undefined) {
       const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
-      cursor = epochOfLocal(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), 0, 0, zone);
+      cursor = epochOfLocal(
+        nextDay.getUTCFullYear(),
+        nextDay.getUTCMonth() + 1,
+        nextDay.getUTCDate(),
+        0,
+        0,
+        zone,
+      );
       continue;
     }
     if (hourHit > p.hour) {
@@ -162,13 +210,27 @@ export function cronNext(parsed: ParsedCron | null, fromMs: number): number {
       if (minuteHit === undefined) {
         if (p.hour === 23) {
           const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
-          cursor = epochOfLocal(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), 0, 0, zone);
+          cursor = epochOfLocal(
+            nextDay.getUTCFullYear(),
+            nextDay.getUTCMonth() + 1,
+            nextDay.getUTCDate(),
+            0,
+            0,
+            zone,
+          );
           continue;
         }
         const nextHour = hours.find((h) => h > p.hour);
         if (nextHour === undefined) {
           const nextDay = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
-          cursor = epochOfLocal(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), 0, 0, zone);
+          cursor = epochOfLocal(
+            nextDay.getUTCFullYear(),
+            nextDay.getUTCMonth() + 1,
+            nextDay.getUTCDate(),
+            0,
+            0,
+            zone,
+          );
           continue;
         }
         cursor = epochOfLocal(p.year, p.month, p.day, nextHour, minutes[0], zone);

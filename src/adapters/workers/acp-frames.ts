@@ -31,13 +31,13 @@ export function isTextOpenUpdate(kind: unknown): boolean {
   return typeof kind === "string" && TEXT_OPEN_UPDATES.has(kind);
 }
 
-export const CONTROL_METHODS = new Set([
-  "session/prompt_complete",
-  "session/request_permission",
-]);
+export const CONTROL_METHODS = new Set(["session/prompt_complete", "session/request_permission"]);
 
 export function isControlMethod(method: unknown): boolean {
-  return (typeof method === "string" && CONTROL_METHODS.has(method)) || method === "session/prompt_complete";
+  return (
+    (typeof method === "string" && CONTROL_METHODS.has(method)) ||
+    method === "session/prompt_complete"
+  );
 }
 
 export interface TurnCompletedWire {
@@ -67,9 +67,16 @@ export function turnCompletedFromWire(msg: unknown): TurnCompletedWire | null {
   };
   if (method === "_x.ai/session_notification" || method === "x.ai/session_notification") {
     const params = rec(message.params);
-    return asUpdate(params.update && typeof params.update === "object" ? params.update : params, params.sessionId ?? null);
+    return asUpdate(
+      params.update && typeof params.update === "object" ? params.update : params,
+      params.sessionId ?? null,
+    );
   }
-  if (method === "session/update" || method === "_x.ai/session/update" || method === "x.ai/session/update") {
+  if (
+    method === "session/update" ||
+    method === "_x.ai/session/update" ||
+    method === "x.ai/session/update"
+  ) {
     const params = rec(message.params);
     return asUpdate(params.update ?? params, params.sessionId ?? null);
   }
@@ -130,14 +137,28 @@ export function summarizePermissionOptions(options: unknown): PermissionOption[]
 export function choosePermissionOption(options: unknown): PermissionOption | null {
   if (!Array.isArray(options)) return null;
   const usable = options
-    .filter((option): option is PermissionOption => Boolean(option && typeof option === "object" && typeof (option as Frame).optionId === "string" && String((option as Frame).optionId).length > 0))
+    .filter((option): option is PermissionOption =>
+      Boolean(
+        option &&
+        typeof option === "object" &&
+        typeof (option as Frame).optionId === "string" &&
+        String((option as Frame).optionId).length > 0,
+      ),
+    )
     .map((option) => option as PermissionOption);
-  const byKind = (kind: string) => usable.find((option) => String(option.kind ?? "").toLowerCase() === kind);
+  const byKind = (kind: string) =>
+    usable.find((option) => String(option.kind ?? "").toLowerCase() === kind);
   const always = byKind("allow_always");
   if (always) return always;
   const once = byKind("allow_once");
   if (once) return once;
-  return usable.find((option) => String(option.kind ?? "").toLowerCase().startsWith("allow")) ?? null;
+  return (
+    usable.find((option) =>
+      String(option.kind ?? "")
+        .toLowerCase()
+        .startsWith("allow"),
+    ) ?? null
+  );
 }
 
 export function pickAcpWireFields(obj: unknown): Record<string, unknown> {
@@ -164,7 +185,11 @@ export function pickAcpWireFields(obj: unknown): Record<string, unknown> {
   copy("toolCallId", "tool_call_id");
   copy("exitCode", "exit_code");
   copy("sessionUpdate");
-  if (Array.isArray(obj) === false && source.task_snapshot && typeof source.task_snapshot === "object") {
+  if (
+    Array.isArray(obj) === false &&
+    source.task_snapshot &&
+    typeof source.task_snapshot === "object"
+  ) {
     const snap = pickAcpWireFields(source.task_snapshot);
     for (const [k, v] of Object.entries(snap)) out[`task.${k}`] = v;
   }
@@ -175,7 +200,15 @@ export function pickAcpWireFields(obj: unknown): Record<string, unknown> {
 
 export function summarizeAcpWire(
   msg: unknown,
-  { completeMethods = CONTROL_METHODS, selectedOptionId = null, selectedOptionKind = null }: { completeMethods?: Set<string>; selectedOptionId?: unknown; selectedOptionKind?: unknown } = {},
+  {
+    completeMethods = CONTROL_METHODS,
+    selectedOptionId = null,
+    selectedOptionKind = null,
+  }: {
+    completeMethods?: Set<string>;
+    selectedOptionId?: unknown;
+    selectedOptionKind?: unknown;
+  } = {},
 ): Record<string, unknown> {
   if (!msg || typeof msg !== "object") return { method: null };
   const message = msg as Frame;
@@ -221,7 +254,8 @@ export function summarizeAcpWire(
     Object.assign(summary, pickAcpWireFields(update));
     const meta = rec(update._meta);
     const origin = rec(meta["_claude/origin"]);
-    if (origin && typeof origin === "object" && typeof origin.kind === "string") summary.originKind = origin.kind;
+    if (origin && typeof origin === "object" && typeof origin.kind === "string")
+      summary.originKind = origin.kind;
   } else if (typeof message.method === "string" && completeMethods.has(message.method)) {
     const params = rec(message.params);
     summary.sessionId = params.sessionId ?? null;
@@ -229,7 +263,10 @@ export function summarizeAcpWire(
     const meta = rec(params._meta);
     summary.stopReason = summary.stopReason ?? params.stopReason ?? params.stop_reason ?? null;
     summary.promptId = summary.promptId ?? params.promptId ?? meta.promptId ?? null;
-  } else if (typeof message.method === "string" && (message.method.startsWith("_x.ai/") || message.method.startsWith("x.ai/"))) {
+  } else if (
+    typeof message.method === "string" &&
+    (message.method.startsWith("_x.ai/") || message.method.startsWith("x.ai/"))
+  ) {
     const params = rec(message.params);
     summary.sessionId = params.sessionId ?? null;
     Object.assign(summary, pickAcpWireFields(params));

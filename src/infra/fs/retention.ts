@@ -1,7 +1,11 @@
 import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
-export function pruneOldFiles(dir: string, retentionMs: number, nowMs: number = Date.now()): string[] {
+export function pruneOldFiles(
+  dir: string,
+  retentionMs: number,
+  nowMs: number = Date.now(),
+): string[] {
   let names: string[];
   try {
     names = readdirSync(dir);

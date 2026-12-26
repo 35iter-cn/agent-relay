@@ -1,21 +1,40 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { WorkerExit, WorkerFactoryOptions, WorkerPromptInput, WorkerStateSnapshot } from "../../application/contracts/runtime.ts";
+import type {
+  WorkerExit,
+  WorkerFactoryOptions,
+  WorkerPromptInput,
+  WorkerStateSnapshot,
+} from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
-export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env = {}, log = () => {}, deps = {}, handshakeMs = HANDSHAKE_MS, args = null }: WorkerFactoryOptions & { bin: string }) {
+export function createRpcWorker({
+  bin,
+  session,
+  resumeSessionId = null,
+  cwd,
+  env = {},
+  log = () => {},
+  deps = {},
+  handshakeMs = HANDSHAKE_MS,
+  args = null,
+}: WorkerFactoryOptions & { bin: string }) {
   if (!bin) throw new Error("rpc worker requires bin");
   const spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
   // Unified resume: only pass --session-id when the DB already has one. Otherwise let the
   // harness create a session and report its id back for recordHarnessSession to persist.
   const child = spawn(
     bin,
-    args ?? ["--mode", "rpc", ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : [])],
+    args ?? [
+      "--mode",
+      "rpc",
+      ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
+    ],
     {
       cwd,
       detached: true,
@@ -23,7 +42,14 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
       env,
     },
   ) as ChildProcessWithoutNullStreams;
-  const pending = new Map<string, { resolve: (value: unknown) => void; reject: (reason: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<
+    string,
+    {
+      resolve: (value: unknown) => void;
+      reject: (reason: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
   const eventListeners = new Set<WorkerListener>();
   const exitListeners = new Set<(exited: WorkerExit) => void>();
   let buffer = "";
@@ -107,8 +133,12 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
   child.stderr?.on("data", (chunk: unknown) => {
     stderr = `${stderr}${String(chunk)}`.slice(-STDERR_CAP);
   });
-  child.stdin?.on?.("error", (error: unknown) => log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)));
-  child.on("error", (error: unknown) => log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)));
+  child.stdin?.on?.("error", (error: unknown) =>
+    log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)),
+  );
+  child.on("error", (error: unknown) =>
+    log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)),
+  );
   child.on("exit", (code: number | null, signal: string | null) => {
     exited = { code, signal };
     for (const [, waiting] of pending) {
@@ -119,8 +149,13 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
     for (const listener of [...exitListeners]) listener(exited);
   });
 
-  function command(type: string, payload: Record<string, unknown> = {}, { timeoutMs = handshakeMs }: { timeoutMs?: number } = {}): Promise<unknown> {
-    if (exited) return Promise.reject(new Error(`rpc-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
+  function command(
+    type: string,
+    payload: Record<string, unknown> = {},
+    { timeoutMs = handshakeMs }: { timeoutMs?: number } = {},
+  ): Promise<unknown> {
+    if (exited)
+      return Promise.reject(new Error(`rpc-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const id = `req-${(seq += 1)}`;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -156,11 +191,18 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
       return () => exitListeners.delete(listener);
     },
     state: async (options?: unknown): Promise<WorkerStateSnapshot | null> => {
-      const value = await command("get_state", {}, options && typeof options === "object" ? (options as { timeoutMs?: number }) : {});
+      const value = await command(
+        "get_state",
+        {},
+        options && typeof options === "object" ? (options as { timeoutMs?: number }) : {},
+      );
       return value && typeof value === "object" ? (value as WorkerStateSnapshot) : null;
     },
     prompt: async ({ text, images }: WorkerPromptInput): Promise<string> => {
-      const data = await command("prompt", { message: text, ...(images?.length ? { images } : {}) });
+      const data = await command("prompt", {
+        message: text,
+        ...(images?.length ? { images } : {}),
+      });
       const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
       return record.disposition == null ? "started" : String(record.disposition);
     },
@@ -172,7 +214,10 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
     abort: () => command("abort"),
     close: async () => {
       if (exited) return;
-      await Promise.race([command("abort").catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 2_000))]);
+      await Promise.race([
+        command("abort").catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+      ]);
       try {
         child.stdin?.end();
       } catch {}
@@ -190,4 +235,3 @@ export function createRpcWorker({ bin, session, resumeSessionId = null, cwd, env
     },
   };
 }
-

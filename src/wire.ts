@@ -62,7 +62,12 @@ import { createBootRecovery } from "./application/use-cases/boot-recover.ts";
 import { createStatePrune } from "./application/use-cases/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
-import type { ConversationRecord, JobLike, RuntimeDeps, SpawnFn } from "./application/contracts/runtime.ts";
+import type {
+  ConversationRecord,
+  JobLike,
+  RuntimeDeps,
+  SpawnFn,
+} from "./application/contracts/runtime.ts";
 import type { NoticeService } from "./application/use-cases/notice-emit.ts";
 import type { PromptLibrary } from "./application/prompts/assemble.ts";
 import type { SqliteDb } from "./application/contracts/storage.ts";
@@ -92,23 +97,33 @@ export interface CoreDeps extends RuntimeDeps {
   backlogLimit?: number;
 }
 
-
-export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAdapter; config: RelayConfig; deps?: CoreDeps }) {
+export function createCore({
+  adapter,
+  config,
+  deps = {},
+}: {
+  adapter: PlatformAdapter;
+  config: RelayConfig;
+  deps?: CoreDeps;
+}) {
   const now = deps.now ?? (() => Date.now());
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;
   const readStartTicks = deps.readStartTicks ?? readProcStartTicks;
   const readBootIdImpl = deps.readBootId ?? readBootId;
-  const kill = deps.kill ?? ((target: number, signal?: NodeJS.Signals) => process.kill(target, signal));
-  const probeAlive = deps.probeAlive ?? ((pid: unknown) => {
-    if (!pid) return false;
-    try {
-      process.kill(Number(pid), 0);
-      return true;
-    } catch (error) {
-      return errorCode(error) === "EPERM";
-    }
-  });
+  const kill =
+    deps.kill ?? ((target: number, signal?: NodeJS.Signals) => process.kill(target, signal));
+  const probeAlive =
+    deps.probeAlive ??
+    ((pid: unknown) => {
+      if (!pid) return false;
+      try {
+        process.kill(Number(pid), 0);
+        return true;
+      } catch (error) {
+        return errorCode(error) === "EPERM";
+      }
+    });
   const log = deps.log ?? createLog();
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const exitProcess = deps.exit ?? ((code: number) => process.exit(code));
@@ -141,22 +156,32 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     : Array.isArray(deps.deliveryBackoffMs)
       ? deps.deliveryBackoffMs
       : DELIVERY_BACKOFF_MS;
-  const stateDbFile = deps.db ? null : (typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null);
+  const stateDbFile = deps.db
+    ? null
+    : typeof config.stateDb === "function"
+      ? config.stateDb()
+      : (config.stateDb ?? null);
   const db = deps.db ?? openStateDb(stateDbFile ?? join(config.configDir, "relay-slack.db"));
   const repos = deps.repos ?? createRepositories(db);
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const notices = deps.notices ?? createNoticeService({ store: noticeRepo, adapter, now, log });
-  const prompts = deps.prompts ?? createPrompts({
-    store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir, log }),
-    dir: config.promptsDir,
-    userDir: config.userPromptsDir,
-    log,
-    cli: config.cli,
-    configDir: config.configDir,
-  });
-  const workerIdleMs = Number.isFinite(deps.workerIdleMs) ? Number(deps.workerIdleMs) : WORKER_IDLE_MS;
-  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs) ? Number(deps.syntheticSettleMs) : SYNTHETIC_SETTLE_MS;
+  const prompts =
+    deps.prompts ??
+    createPrompts({
+      store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir, log }),
+      dir: config.promptsDir,
+      userDir: config.userPromptsDir,
+      log,
+      cli: config.cli,
+      configDir: config.configDir,
+    });
+  const workerIdleMs = Number.isFinite(deps.workerIdleMs)
+    ? Number(deps.workerIdleMs)
+    : WORKER_IDLE_MS;
+  const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
+    ? Number(deps.syntheticSettleMs)
+    : SYNTHETIC_SETTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir();
   ensurePrivateDir(logDir);
@@ -195,44 +220,119 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
   }
 
   const services = {
-    ...addressSvc, ...querySvc, ...writeSvc, ...soulSvc, ...promptSvc, ...historySvc,
-    ...commandSvc, ...mediaSvc, ...attachmentSvc, ...retentionSvc, ...pruneSvc,
-    ...noticeTargetSvc, ...workerSignalSvc, ...relayBinSvc, ...fsSvc,
+    ...addressSvc,
+    ...querySvc,
+    ...writeSvc,
+    ...soulSvc,
+    ...promptSvc,
+    ...historySvc,
+    ...commandSvc,
+    ...mediaSvc,
+    ...attachmentSvc,
+    ...retentionSvc,
+    ...pruneSvc,
+    ...noticeTargetSvc,
+    ...workerSignalSvc,
+    ...relayBinSvc,
+    ...fsSvc,
     shouldAnnounceBoot: bootSvc.shouldAnnounceBoot,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
   };
   const registry = createSessionRegistry(db, services);
   const handles = createRunHandles();
   const {
-    workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers,
-    slotFor, mapGet, mapHas, mapSet, mapDelete,
+    workers,
+    pools,
+    poolByKey,
+    idleTimers,
+    sessionDelivery,
+    syntheticBuffers,
+    slotFor,
+    mapGet,
+    mapHas,
+    mapSet,
+    mapDelete,
   } = registry;
   const {
-    running, notes, runtimeInbounds, children, stallTimers, sessionJobHandlers, progressPromises, lastDeliveredText,
+    running,
+    notes,
+    runtimeInbounds,
+    children,
+    stallTimers,
+    sessionJobHandlers,
+    progressPromises,
+    lastDeliveredText,
   } = handles;
 
   const restart: ReturnType<typeof createRestart> = createRestart({
-    jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts,
+    jobs,
+    restartRepo,
+    notices,
+    log,
+    appendLog,
+    now,
+    isoNow,
+    exitProcess,
+    restartOpts,
   });
 
   const watch: ReturnType<typeof createWatch> = createWatch({
     services,
     terminate: (...args: Parameters<typeof stop.terminate>) => stop.terminate(...args),
-    convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter,
+    convs,
+    timings,
+    now,
+    isoNow,
+    appendLog,
+    notices,
+    log,
+    botIdOfJob,
+    identifierLine,
+    stallTimers,
+    progressPromises,
+    adapter,
   });
 
   const workersModule: ReturnType<typeof createWorkers> = createWorkers({
     services,
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
-    isAnswerSegment: (...args: Parameters<typeof delivery.isAnswerSegment>) => delivery.isAnswerSegment(...args),
+    isAnswerSegment: (...args: Parameters<typeof delivery.isAnswerSegment>) =>
+      delivery.isAnswerSegment(...args),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
     probe: (...args: Parameters<typeof turn.probe>) => turn.probe(...args),
     releaseWaiter: (...args: Parameters<typeof turn.releaseWaiter>) => turn.releaseWaiter(...args),
-    sendAnswerSegment: (...args: Parameters<typeof delivery.sendAnswerSegment>) => delivery.sendAnswerSegment(...args),
-    adapter, config, deps, now, spawn, log, timings, db,
-    workers, pools, poolByKey, idleTimers, children, sessionDelivery, sessionJobHandlers,
-    syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
-    workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
+    sendAnswerSegment: (...args: Parameters<typeof delivery.sendAnswerSegment>) =>
+      delivery.sendAnswerSegment(...args),
+    adapter,
+    config,
+    deps,
+    now,
+    spawn,
+    log,
+    timings,
+    db,
+    workers,
+    pools,
+    poolByKey,
+    idleTimers,
+    children,
+    sessionDelivery,
+    sessionJobHandlers,
+    syntheticBuffers,
+    lastDeliveredText,
+    running,
+    mapGet,
+    mapSet,
+    mapDelete,
+    workerIdleMs,
+    syntheticSettleMs,
+    isoNow,
+    appendLog,
+    botIdOfJob,
+    instanceId,
+    poolOpts,
+    jobs,
+    convs,
   });
 
   const stop = createStop({
@@ -243,14 +343,37 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     dropQueued: (...args: Parameters<typeof delivery.dropQueued>) => delivery.dropQueued(...args),
     dropReceipts: (...args: Parameters<typeof turn.dropReceipts>) => turn.dropReceipts(...args),
-    isScheduled: (...args: Parameters<typeof schedule.isScheduled>) => schedule.isScheduled(...args),
+    isScheduled: (...args: Parameters<typeof schedule.isScheduled>) =>
+      schedule.isScheduled(...args),
     latestJobFor,
-    loopOfRound: (...args: Parameters<typeof schedule.loopOfRound>) => schedule.loopOfRound(...args),
-    notRunningText: (...args: Parameters<typeof delivery.notRunningText>) => delivery.notRunningText(...args),
+    loopOfRound: (...args: Parameters<typeof schedule.loopOfRound>) =>
+      schedule.loopOfRound(...args),
+    notRunningText: (...args: Parameters<typeof delivery.notRunningText>) =>
+      delivery.notRunningText(...args),
     replyToJob: (...args: Parameters<typeof delivery.replyToJob>) => delivery.replyToJob(...args),
-    sendContext: (...args: Parameters<typeof delivery.sendContext>) => delivery.sendContext(...args),
-    mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
-    prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
+    sendContext: (...args: Parameters<typeof delivery.sendContext>) =>
+      delivery.sendContext(...args),
+    mapGet,
+    mapHas,
+    children,
+    notes,
+    kill,
+    probeAlive,
+    appendLog,
+    log,
+    isoNow,
+    now,
+    notices,
+    prompts,
+    db,
+    stallGraceMs,
+    identifierLine,
+    botIdOfJob,
+    running,
+    workers,
+    adapter,
+    jobs,
+    convs,
   });
 
   const scheduleDeps = {
@@ -258,22 +381,53 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     acceptJob: (...args: Parameters<typeof turn.acceptJob>) => turn.acceptJob(...args),
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
-    steerIntoRunning: (...args: Parameters<typeof turn.steerIntoRunning>) => turn.steerIntoRunning(...args),
-    db, adapter, notices, log, appendLog, isoNow, now, config, running, sessionBound, botIdOfJob, loopHistoryDir,
-    jobs, convs, loops, seen, meta, noticeRepo,
+    steerIntoRunning: (...args: Parameters<typeof turn.steerIntoRunning>) =>
+      turn.steerIntoRunning(...args),
+    db,
+    adapter,
+    notices,
+    log,
+    appendLog,
+    isoNow,
+    now,
+    config,
+    running,
+    sessionBound,
+    botIdOfJob,
+    loopHistoryDir,
+    jobs,
+    convs,
+    loops,
+    seen,
+    meta,
+    noticeRepo,
   };
   const schedule = { ...createScheduler(scheduleDeps), ...createLoopRunner(scheduleDeps) };
 
   const delivery = createDelivery({
     services,
-    adapter, notices, log, appendLog, isoNow, now, latestJobFor, lastDeliveredText, deliveryBackoff,
-    botIdOfJob, clearProgress: watch.clearProgress, keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
-    db, jobs, convs, noticeRepo,
+    adapter,
+    notices,
+    log,
+    appendLog,
+    isoNow,
+    now,
+    latestJobFor,
+    lastDeliveredText,
+    deliveryBackoff,
+    botIdOfJob,
+    clearProgress: watch.clearProgress,
+    keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
+    db,
+    jobs,
+    convs,
+    noticeRepo,
   });
 
   const turn = createTurn({
     services,
-    acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) => workersModule.acquireWorker(...args),
+    acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
+      workersModule.acquireWorker(...args),
     armStallTimer: watch.armStallTimer,
     clearProgress: watch.clearProgress,
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
@@ -300,11 +454,46 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     sendAnswerSegment: delivery.sendAnswerSegment,
     settleRoundDelivery: delivery.settleRoundDelivery,
     startProgress: watch.startProgress,
-    adapter, config, deps, now, instanceId, log, timings, db,
-    notices, prompts, children, workers, pools, poolByKey, idleTimers, notes, runtimeInbounds, running,
-    sessionJobHandlers, progressPromises, sessionDelivery, syntheticBuffers, lastDeliveredText,
-    mapGet, mapHas, mapSet, mapDelete, slotFor, workerIdleMs, syntheticSettleMs, isoNow, appendLog,
-    botIdOfJob, sessionBound, readStartTicks, backlogLimit, poolOpts, jobs, convs, seen,
+    adapter,
+    config,
+    deps,
+    now,
+    instanceId,
+    log,
+    timings,
+    db,
+    notices,
+    prompts,
+    children,
+    workers,
+    pools,
+    poolByKey,
+    idleTimers,
+    notes,
+    runtimeInbounds,
+    running,
+    sessionJobHandlers,
+    progressPromises,
+    sessionDelivery,
+    syntheticBuffers,
+    lastDeliveredText,
+    mapGet,
+    mapHas,
+    mapSet,
+    mapDelete,
+    slotFor,
+    workerIdleMs,
+    syntheticSettleMs,
+    isoNow,
+    appendLog,
+    botIdOfJob,
+    sessionBound,
+    readStartTicks,
+    backlogLimit,
+    poolOpts,
+    jobs,
+    convs,
+    seen,
   });
   const commands: ReturnType<typeof createCommands> = createCommands({
     services,
@@ -319,15 +508,55 @@ export function createCore({ adapter, config, deps = {} }: { adapter: PlatformAd
     openRoundJob: schedule.openRoundJob,
     loopBusy: schedule.loopBusy,
     purgeLoopEverywhere: schedule.purgeLoopEverywhere,
-    adapter, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops, convs, restartRepo,
+    adapter,
+    config,
+    notices,
+    log,
+    appendLog,
+    now,
+    exitProcess,
+    commandDir,
+    db,
+    isoNow,
+    jobs,
+    loops,
+    convs,
+    restartRepo,
   });
 
   const bootRecovery = createBootRecovery({
     services,
-    schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, isoNow,
-    instanceId, readStartTicks, probeAlive, kill, readBootIdImpl,
+    schedule,
+    turn,
+    stop,
+    delivery,
+    restart,
+    jobs,
+    loops,
+    meta,
+    notices,
+    adapter,
+    log,
+    appendLog,
+    now,
+    isoNow,
+    instanceId,
+    readStartTicks,
+    probeAlive,
+    kill,
+    readBootIdImpl,
   });
-  const statePrune = createStatePrune({ services, now, logDir, commandDir, loopHistoryDir, db, convs, adapter, log });
+  const statePrune = createStatePrune({
+    services,
+    now,
+    logDir,
+    commandDir,
+    loopHistoryDir,
+    db,
+    convs,
+    adapter,
+    log,
+  });
   const { recover, onReady } = bootRecovery;
 
   return {

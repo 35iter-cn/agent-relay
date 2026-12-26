@@ -1,10 +1,24 @@
-import type { ConversationStore, JobStore, LoopStore, RestartRepoOps, JobRecord} from "../contracts/runtime.ts";
+import type {
+  ConversationStore,
+  JobStore,
+  LoopStore,
+  RestartRepoOps,
+  JobRecord,
+} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
-import { activeLoopCount, isLoopId, loopBotId, normalizeLoopTitle, validateBotId, validateLoopTitle, validateSchedule } from "../../domain/loops/model.ts";
+import {
+  activeLoopCount,
+  isLoopId,
+  loopBotId,
+  normalizeLoopTitle,
+  validateBotId,
+  validateLoopTitle,
+  validateSchedule,
+} from "../../domain/loops/model.ts";
 import type { LoopState } from "../../domain/loops/types.ts";
 import type { LoopRecord } from "../contracts/runtime.ts";
 import { createLoop } from "./loop-create.ts";
@@ -46,10 +60,41 @@ export interface CommandHandlerDeps {
 }
 
 export function createCommands(deps: CommandHandlerDeps) {
-  const { adapter, cancelJob, cancelRestart, cancelScheduled, loopBusy, openRoundJob, purgeLoopEverywhere, redeliver, requestRestart, restartJob, runLoopRound, scheduleJob } = deps;
-  const { services, config, notices, log, appendLog, now, exitProcess, commandDir, db, isoNow, jobs, loops: loopsRepo, convs, restartRepo } = deps;
+  const {
+    adapter,
+    cancelJob,
+    cancelRestart,
+    cancelScheduled,
+    loopBusy,
+    openRoundJob,
+    purgeLoopEverywhere,
+    redeliver,
+    requestRestart,
+    restartJob,
+    runLoopRound,
+    scheduleJob,
+  } = deps;
+  const {
+    services,
+    config,
+    notices,
+    log,
+    appendLog,
+    now,
+    exitProcess,
+    commandDir,
+    db,
+    isoNow,
+    jobs,
+    loops: loopsRepo,
+    convs,
+    restartRepo,
+  } = deps;
 
-  type Handler = (command: CommandInput, writtenAt?: number) => CommandOutcome | Promise<CommandOutcome>;
+  type Handler = (
+    command: CommandInput,
+    writtenAt?: number,
+  ) => CommandOutcome | Promise<CommandOutcome>;
   type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
   const _commandUnionExhaustive: MissingCommandOp extends never ? true : never = true;
   void _commandUnionExhaustive;
@@ -81,14 +126,30 @@ export function createCommands(deps: CommandHandlerDeps) {
       appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
       return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
     },
-    "loop-list": () => ({ ok: true, loops: Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop])) }),
+    "loop-list": () => ({
+      ok: true,
+      loops: Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop])),
+    }),
     "list-jobs": (command) => {
       const scheduledOnly = command.scheduledOnly === true;
-      const rows = jobs.list()
-        .filter((job) => (scheduledOnly ? job.status === "scheduled" : job.status === "scheduled" || job.status === "running"))
+      const rows = jobs
+        .list()
+        .filter((job) =>
+          scheduledOnly
+            ? job.status === "scheduled"
+            : job.status === "scheduled" || job.status === "running",
+        )
         .filter((job) => !command.key || job.key === command.key)
         .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
-        .map((job) => `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${job.inbound?.promptFile ?? String(job.inbound?.text ?? "").split("\n")[0].slice(0, 60)}`);
+        .map(
+          (job) =>
+            `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${
+              job.inbound?.promptFile ??
+              String(job.inbound?.text ?? "")
+                .split("\n")[0]
+                .slice(0, 60)
+            }`,
+        );
       return { ok: true, rows };
     },
     "cancel-schedule": (command) => {
@@ -206,7 +267,11 @@ export function createCommands(deps: CommandHandlerDeps) {
       if (!row) return { refused: "not-in-turn" };
       const job = services.latestJobSender(db, conversationId);
       if (!job) return { refused: "not-in-turn" };
-      return { conversationId, human: String(job.author_type ?? "") === "human", botId: job.bot_id ?? row.bot_id };
+      return {
+        conversationId,
+        human: String(job.author_type ?? "") === "human",
+        botId: job.bot_id ?? row.bot_id,
+      };
     }
     if (command.terminal === true) return { conversationId: null, human: true, botId: "terminal" };
     return { refused: "human-only" };
@@ -225,13 +290,21 @@ export function createCommands(deps: CommandHandlerDeps) {
       const name = String(command.name ?? "");
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
-      const soul = services.upsertSoul(db, { name, content: String(command.content ?? ""), createdBy: caller.botId, at: now() });
+      const soul = services.upsertSoul(db, {
+        name,
+        content: String(command.content ?? ""),
+        createdBy: caller.botId,
+        at: now(),
+      });
       const reload = soul.created || !soul.changed ? [] : services.markSoulChanged(db, soul.id);
       appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
       return { op, name, created: soul.created, reload };
     }
     if (op === "soul-list") {
-      const activeId = caller.conversationId == null ? null : services.conversationSoulId(db, caller.conversationId);
+      const activeId =
+        caller.conversationId == null
+          ? null
+          : services.conversationSoulId(db, caller.conversationId);
       const rows = services.listSouls(db).map((row) => ({
         name: row.name,
         bytes: Buffer.byteLength(row.content),
@@ -250,7 +323,8 @@ export function createCommands(deps: CommandHandlerDeps) {
       const row = services.soulByName(db, command.name);
       if (!row) return { op, refused: "not-found" };
       const inUse = services.conversationsUsingSoul(db, row.id);
-      if (inUse.length) return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
+      if (inUse.length)
+        return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
       services.deleteSoul(db, row.id);
       appendLog({ event: "soul-delete", name: row.name });
       return { op, name: row.name };
@@ -262,12 +336,18 @@ export function createCommands(deps: CommandHandlerDeps) {
       const current = services.conversationSoulId(db, caller.conversationId);
       if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
       services.setConversationSoul(db, caller.conversationId, row.id);
-      appendLog({ event: "soul-load", name: row.name, conversation: caller.conversationId, reset: true });
+      appendLog({
+        event: "soul-load",
+        name: row.name,
+        conversation: caller.conversationId,
+        reset: true,
+      });
       return { op, name: row.name, content: row.content, reset: true };
     }
     if (op === "soul-unload") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      if (services.conversationSoulId(db, caller.conversationId) == null) return { op, refused: "no-soul" };
+      if (services.conversationSoulId(db, caller.conversationId) == null)
+        return { op, refused: "no-soul" };
       services.setConversationSoul(db, caller.conversationId, null);
       appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
       return { op, reset: true };
@@ -319,7 +399,9 @@ export function createCommands(deps: CommandHandlerDeps) {
       const table = adapter.bots;
       return table && typeof table === "object" && Object.keys(table).length ? table : null;
     })();
-    const botProblem = (botId: unknown): string | null => validateBotId(botId) ?? (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
+    const botProblem = (botId: unknown): string | null =>
+      validateBotId(botId) ??
+      (botTable && !botTable[String(botId ?? "").trim()] ? "unknown-bot" : null);
     if (op === "loop-create") {
       const id = String(command.id ?? "");
       if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
@@ -397,5 +479,11 @@ export function createCommands(deps: CommandHandlerDeps) {
     return { op, refused: "unknown-op" };
   }
 
-  return { drainCommands, soulCaller, applySoulCommand, applyConversationCommand, applyLoopCommand };
+  return {
+    drainCommands,
+    soulCaller,
+    applySoulCommand,
+    applyConversationCommand,
+    applyLoopCommand,
+  };
 }

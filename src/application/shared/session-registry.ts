@@ -1,5 +1,13 @@
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { IdleTimerMap, MapOps, PoolByKey, PoolRegistry, SessionDeliveryMap, SyntheticBufferMap, WorkerRegistry } from "../contracts/runtime.ts";
+import type {
+  IdleTimerMap,
+  MapOps,
+  PoolByKey,
+  PoolRegistry,
+  SessionDeliveryMap,
+  SyntheticBufferMap,
+  WorkerRegistry,
+} from "../contracts/runtime.ts";
 
 export function createSessionRegistry(db: unknown, services: ApplicationServices) {
   const workers: WorkerRegistry = new Map();

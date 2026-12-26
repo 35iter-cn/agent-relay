@@ -12,7 +12,10 @@ export interface DeliveryError extends Error {
   code?: unknown;
 }
 
-export function deliveryError(message: unknown, { retryable = true, code = null }: { retryable?: boolean; code?: unknown } = {}): DeliveryError {
+export function deliveryError(
+  message: unknown,
+  { retryable = true, code = null }: { retryable?: boolean; code?: unknown } = {},
+): DeliveryError {
   const error = new Error(String(message)) as DeliveryError;
   error.retryable = retryable;
   error.code = code;
@@ -44,14 +47,31 @@ export interface DeliveryStep {
   hash?: string;
 }
 
-export function planParts({ answer, parts = [], chunkLimit, canEdit = false, media = null }: { answer?: unknown; parts?: JobPart[]; chunkLimit: number; canEdit?: boolean; media?: MediaPayload | null }): DeliveryStep[] {
+export function planParts({
+  answer,
+  parts = [],
+  chunkLimit,
+  canEdit = false,
+  media = null,
+}: {
+  answer?: unknown;
+  parts?: JobPart[];
+  chunkLimit: number;
+  canEdit?: boolean;
+  media?: MediaPayload | null;
+}): DeliveryStep[] {
   if (answer == null) return [];
   const files = media?.files ?? [];
-  const chunks = chunkText(String(answer), chunkLimit).filter((text) => !files.length || text.trim());
+  const chunks = chunkText(String(answer), chunkLimit).filter(
+    (text) => !files.length || text.trim(),
+  );
   const steps: DeliveryStep[] = chunks.map((text, i) => {
     const sent = parts.find((part) => part.i === i);
     if (!sent) return { i, text, action: "send" };
-    if (sent.hash === hashOf(text)) return sent.uncertainSince ? { i, text, action: "locate-or-send", since: sent.uncertainSince } : { i, action: "skip" };
+    if (sent.hash === hashOf(text))
+      return sent.uncertainSince
+        ? { i, text, action: "locate-or-send", since: sent.uncertainSince }
+        : { i, action: "skip" };
     if (canEdit && sent.messageId) return { i, text, action: "edit", messageId: sent.messageId };
     return { i, action: "skip" };
   });

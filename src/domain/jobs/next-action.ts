@@ -12,7 +12,22 @@ export type NextAction =
   | { type: "retry-delivery" }
   | { type: "finish" };
 
-export function nextAction(job: Job, { canEdit = false, chunkLimit, media = null, readStartTicks, probeAlive }: { canEdit?: boolean; chunkLimit: number; media?: MediaPayload | null; readStartTicks: (pid: unknown) => string | null; probeAlive?: (pid: unknown) => boolean }): NextAction {
+export function nextAction(
+  job: Job,
+  {
+    canEdit = false,
+    chunkLimit,
+    media = null,
+    readStartTicks,
+    probeAlive,
+  }: {
+    canEdit?: boolean;
+    chunkLimit: number;
+    media?: MediaPayload | null;
+    readStartTicks: (pid: unknown) => string | null;
+    probeAlive?: (pid: unknown) => boolean;
+  },
+): NextAction {
   switch (job.status) {
     case "scheduled":
       return { type: "none" };
@@ -22,14 +37,28 @@ export function nextAction(job: Job, { canEdit = false, chunkLimit, media = null
       // Pooled ACP leases share a pid across sessions — never SIGTERM by pid alone (C-7).
       if (job.lease?.poolId) {
         return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
-          ? { type: "interrupt-pooled", pid: job.lease.pid ?? null, poolId: job.lease.poolId, sessionId: job.lease.sessionId ?? null }
+          ? {
+              type: "interrupt-pooled",
+              pid: job.lease.pid ?? null,
+              poolId: job.lease.poolId,
+              sessionId: job.lease.sessionId ?? null,
+            }
           : { type: "interrupt" };
       }
       return isLeaseAlive(job.lease, { readStartTicks, probeAlive })
         ? { type: "reap-then-interrupt", pid: job.lease?.pid ?? null }
         : { type: "interrupt" };
     case "answered":
-      return { type: "resend", parts: planParts({ answer: media ? media.text : job.answer, parts: job.parts, chunkLimit, canEdit, media }) };
+      return {
+        type: "resend",
+        parts: planParts({
+          answer: media ? media.text : job.answer,
+          parts: job.parts,
+          chunkLimit,
+          canEdit,
+          media,
+        }),
+      };
     case "retrying":
       return { type: "retry-delivery" };
     default:

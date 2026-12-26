@@ -93,7 +93,11 @@ export function readPromptText(file: string): string {
   return readFileSync(file, "utf8").trim();
 }
 
-export function writeJobPromptFile(userPromptsDir: unknown, name: unknown, prompt: unknown): string {
+export function writeJobPromptFile(
+  userPromptsDir: unknown,
+  name: unknown,
+  prompt: unknown,
+): string {
   const file = jobPromptPath(userPromptsDir, name);
   const dir = joinPath(String(userPromptsDir ?? ""), "jobs", String(name ?? ""));
   const temp = joinPath(dir, `.prompt.md.${process.pid}.tmp`);

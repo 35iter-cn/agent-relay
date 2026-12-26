@@ -1,5 +1,10 @@
 import { spawn as spawnProcess } from "node:child_process";
-import { isLockHolderAlive, readLock, waitLockGone, waitForLock } from "../../../adapters/shared/instance-lock.ts";
+import {
+  isLockHolderAlive,
+  readLock,
+  waitLockGone,
+  waitForLock,
+} from "../../../adapters/shared/instance-lock.ts";
 import { serviceFor } from "../../service/index.ts";
 import { selfCommand } from "../../../adapters/shared/self.ts";
 import { ioOf, refuse } from "../io.ts";
@@ -42,7 +47,9 @@ export async function upCommand(config: RelayConfig, deps: CommandDeps = {}): Pr
   if (holder && alive(holder)) {
     const status = await svc.status();
     const legacy = Array.isArray(status.legacy) ? status.legacy : [];
-    const tail = legacy.length ? `\nlegacy unit still enabled: ${legacy.join(", ")} — the running daemon may not be this package` : "";
+    const tail = legacy.length
+      ? `\nlegacy unit still enabled: ${legacy.join(", ")} — the running daemon may not be this package`
+      : "";
     io.stdout.write(`already running (pid ${holder.pid})${tail}\n`);
     io.setExitCode(0);
     return;
@@ -60,7 +67,12 @@ export async function upCommand(config: RelayConfig, deps: CommandDeps = {}): Pr
     const child = spawn(exec, [script, "serve"], { detached: true, stdio: "ignore" });
     child?.unref?.();
   }
-  const pid = await waitFor(config.configDir, deps.waitMs ?? UP_WAIT_MS, { read, alive, sleep: deps.sleep, pollMs: deps.pollMs });
+  const pid = await waitFor(config.configDir, deps.waitMs ?? UP_WAIT_MS, {
+    read,
+    alive,
+    sleep: deps.sleep,
+    pollMs: deps.pollMs,
+  });
   if (pid) {
     io.stdout.write(`started (pid ${pid})\n`);
     io.setExitCode(0);
@@ -98,7 +110,11 @@ export async function downCommand(config: RelayConfig, deps: CommandDeps = {}): 
       return;
     }
   } else {
-    await dispatch(config, { op: "stop" }).catch(() => ({ delivered: false, result: null, file: "" }));
+    await dispatch(config, { op: "stop" }).catch(() => ({
+      delivered: false,
+      result: null,
+      file: "",
+    }));
   }
   const waitOpts: WaitLockDeps = { read, alive, sleep: deps.sleep, pollMs: deps.pollMs };
   if (await gone(config.configDir, deps.waitMs ?? DOWN_WAIT_MS, waitOpts)) {
@@ -130,19 +146,31 @@ export async function statusCommand(config: RelayConfig, deps: CommandDeps = {})
   const holder = read(config.configDir);
   const running = Boolean(holder && alive(holder));
   const status = await svc.status();
-  io.stdout.write(`${holder && running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`);
+  io.stdout.write(
+    `${holder && running ? `running (pid ${holder.pid})` : "not running"}\n${serviceLine(status)}\n`,
+  );
   io.setExitCode(running ? 0 : 1);
 }
 
 // ── service: the trigger that keeps the daemon alive, one per platform ──
 
-export async function handleServiceCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}): Promise<void> {
+export async function handleServiceCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+): Promise<void> {
   const parsed = parseCommand(serviceDescriptor, rest, deps);
   if (!parsed) return;
   return serviceCommand(parsed, config, log, deps);
 }
 
-async function serviceCommand({ verb }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}): Promise<void> {
+async function serviceCommand(
+  { verb }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+): Promise<void> {
   const io = ioOf(deps);
   const reject = (reason: string | undefined) => refuse(reason ?? "failed", { io });
   const svc = deps.service ?? serviceFor(config, deps);
@@ -154,11 +182,15 @@ async function serviceCommand({ verb }: ParsedCommand, config: RelayConfig, _log
       if (result.error === "drop-in") return reject(`drop-in-overrides-execstart ${result.path}`);
       return reject(result.error);
     }
-    io.stdout.write(`installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`);
+    io.stdout.write(
+      `installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`,
+    );
     if (result.startup) io.stdout.write(`startup: ${result.startup}\n`);
     const legacy = Array.isArray(result.legacy) ? result.legacy : [];
     if (legacy.length) {
-      io.stdout.write(`legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`);
+      io.stdout.write(
+        `legacy unit still enabled: ${legacy.join(", ")} — retire it with \`systemctl --user disable --now ${legacy.join(" ")}\`\n`,
+      );
     }
     io.setExitCode(0);
     return;
@@ -197,8 +229,16 @@ const SERVICE_VERBS = [
     ],
     example: "service install",
   },
-  { verb: "uninstall", usage: "service uninstall", detail: ["remove the trigger; the daemon is left as it is"] },
-  { verb: "status", usage: "service status", detail: ["what is written and whether the supervisor has it running"] },
+  {
+    verb: "uninstall",
+    usage: "service uninstall",
+    detail: ["remove the trigger; the daemon is left as it is"],
+  },
+  {
+    verb: "status",
+    usage: "service status",
+    detail: ["what is written and whether the supervisor has it running"],
+  },
 ];
 
 const SERVICE_SECTIONS = [
@@ -211,7 +251,12 @@ const SERVICE_SECTIONS = [
       "a Windows task installed before the wrapper does not come back on its own: run `service install` again",
     ],
   },
-  { heading: "exit", lines: ["0 installed / uninstalled / reported | 3 refused: no-supervisor or a drop-in override"] },
+  {
+    heading: "exit",
+    lines: [
+      "0 installed / uninstalled / reported | 3 refused: no-supervisor or a drop-in override",
+    ],
+  },
 ];
 
 const SERVICE_SUMMARY = [
@@ -220,7 +265,12 @@ const SERVICE_SUMMARY = [
 ];
 
 function serviceHelp() {
-  return renderHelp({ title: "agent-relay service — the trigger that keeps the daemon alive", summary: SERVICE_SUMMARY, verbs: SERVICE_VERBS, sections: SERVICE_SECTIONS });
+  return renderHelp({
+    title: "agent-relay service — the trigger that keeps the daemon alive",
+    summary: SERVICE_SUMMARY,
+    verbs: SERVICE_VERBS,
+    sections: SERVICE_SECTIONS,
+  });
 }
 
 const UP_PAGE = [
@@ -263,7 +313,8 @@ export const upDescriptor: CommandDescriptor = {
   usage: "up",
   summary: "start the daemon, through the supervisor when there is one",
   page: UP_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
+    upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps),
 };
 
 export const downDescriptor: CommandDescriptor = {
@@ -271,7 +322,8 @@ export const downDescriptor: CommandDescriptor = {
   usage: "down",
   summary: "stop the daemon, flushing on the way out",
   page: DOWN_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
+    downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps),
 };
 
 export const statusDescriptor: CommandDescriptor = {
@@ -279,7 +331,8 @@ export const statusDescriptor: CommandDescriptor = {
   usage: "status",
   summary: "is the daemon running, and what keeps it alive",
   page: STATUS_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) => statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps),
+  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
+    statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps),
 };
 
 export const serviceDescriptor: CommandDescriptor = {
@@ -289,5 +342,6 @@ export const serviceDescriptor: CommandDescriptor = {
   page: serviceHelp,
   actions: ["install", "uninstall", "status"],
   options: [],
-  run: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) => serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io } as CommandDeps),
+  run: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) =>
+    serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io } as CommandDeps),
 };

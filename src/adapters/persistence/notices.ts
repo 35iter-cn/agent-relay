@@ -28,7 +28,9 @@ export function readNotice(stateDbFile: unknown, id: unknown): NoticeReadResult 
   try {
     const db = new Database(file, { readonly: true });
     try {
-      const row = db.query("SELECT id, text, prompt FROM notices WHERE id = ?").get(seq) as NoticeRow | null;
+      const row = db
+        .query("SELECT id, text, prompt FROM notices WHERE id = ?")
+        .get(seq) as NoticeRow | null;
       if (!row) return { notice: null };
       const text = row.text ?? "";
       const prompt = row.prompt ?? "";

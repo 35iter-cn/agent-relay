@@ -37,7 +37,16 @@ export function createAcpPool({
   const completeMethods = new Set(promptCompleteMethods);
   const id = poolId ?? `pool-${kind}-${randomUUID().slice(0, 8)}`;
 
-  const pool: { kind: string; bin: string; pid: number | null; openedAt: number; slots: Map<string, PoolSlot>; childToParent: Map<string, string>; maxSessions: number; maxAgeMs: number } = {
+  const pool: {
+    kind: string;
+    bin: string;
+    pid: number | null;
+    openedAt: number;
+    slots: Map<string, PoolSlot>;
+    childToParent: Map<string, string>;
+    maxSessions: number;
+    maxAgeMs: number;
+  } = {
     kind,
     bin,
     pid: null,
@@ -65,7 +74,13 @@ export function createAcpPool({
   let pendingOpens = 0;
 
   const { resolveParentSessionId, handleLine, settleTurn } = createAcpPoolFrames({
-    pool, completeMethods, pending, write, emitFor, log, droppedOnce,
+    pool,
+    completeMethods,
+    pending,
+    write,
+    emitFor,
+    log,
+    droppedOnce,
   });
   void resolveParentSessionId;
 
@@ -75,8 +90,13 @@ export function createAcpPool({
     return true;
   }
 
-  function request(method: string, params: Record<string, unknown> = {}, timeoutMs: number = handshakeMs): Promise<Record<string, unknown> | null> {
-    if (exited) return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
+  function request(
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs: number = handshakeMs,
+  ): Promise<Record<string, unknown> | null> {
+    if (exited)
+      return Promise.reject(new Error(`acp-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
     const reqId = (seq += 1);
     const bounded = Number.isFinite(timeoutMs) && timeoutMs > 0;
     return new Promise<Record<string, unknown> | null>((resolve, reject) => {
@@ -162,8 +182,12 @@ export function createAcpPool({
     child.stderr?.on("data", (chunk: unknown) => {
       stderr = `${stderr}${String(chunk)}`.slice(-STDERR_CAP);
     });
-    child.stdin?.on?.("error", (error: unknown) => log("warn", "acp-pool-stdin", String(error instanceof Error ? error.message : error)));
-    child.on("error", (error: unknown) => log("warn", "acp-pool-spawn", String(error instanceof Error ? error.message : error)));
+    child.stdin?.on?.("error", (error: unknown) =>
+      log("warn", "acp-pool-stdin", String(error instanceof Error ? error.message : error)),
+    );
+    child.on("error", (error: unknown) =>
+      log("warn", "acp-pool-spawn", String(error instanceof Error ? error.message : error)),
+    );
     child.on("exit", (code: number | null, signal: string | null) => {
       exited = { code, signal };
       for (const [, waiting] of pending) {
@@ -196,12 +220,28 @@ export function createAcpPool({
       });
       // Handshake may return the initialize result; capabilities live under agentCapabilities.
       if (result && typeof result === "object") {
-        const caps = (result.agentCapabilities && typeof result.agentCapabilities === "object" ? result.agentCapabilities : result) as Record<string, unknown>;
-        const sessionCaps = caps.sessionCapabilities && typeof caps.sessionCapabilities === "object" ? (caps.sessionCapabilities as Record<string, unknown>) : {};
-        const topCaps = result.sessionCapabilities && typeof result.sessionCapabilities === "object" ? (result.sessionCapabilities as Record<string, unknown>) : {};
+        const caps = (
+          result.agentCapabilities && typeof result.agentCapabilities === "object"
+            ? result.agentCapabilities
+            : result
+        ) as Record<string, unknown>;
+        const sessionCaps =
+          caps.sessionCapabilities && typeof caps.sessionCapabilities === "object"
+            ? (caps.sessionCapabilities as Record<string, unknown>)
+            : {};
+        const topCaps =
+          result.sessionCapabilities && typeof result.sessionCapabilities === "object"
+            ? (result.sessionCapabilities as Record<string, unknown>)
+            : {};
         supportsClose = Boolean(sessionCaps.close ?? topCaps.close);
-        const meta = result._meta && typeof result._meta === "object" ? (result._meta as Record<string, unknown>) : {};
-        const steering = meta.steering && typeof meta.steering === "object" ? (meta.steering as Record<string, unknown>) : {};
+        const meta =
+          result._meta && typeof result._meta === "object"
+            ? (result._meta as Record<string, unknown>)
+            : {};
+        const steering =
+          meta.steering && typeof meta.steering === "object"
+            ? (meta.steering as Record<string, unknown>)
+            : {};
         steeringSupported = Boolean(steering.supported);
       }
       return true;
@@ -209,7 +249,13 @@ export function createAcpPool({
     return ready;
   }
 
-  async function open({ resumeSessionId = null, key = null }: { resumeSessionId?: string | null; key?: unknown } = {}): Promise<{ sessionId: string; poolId: string }> {
+  async function open({
+    resumeSessionId = null,
+    key = null,
+  }: { resumeSessionId?: string | null; key?: unknown } = {}): Promise<{
+    sessionId: string;
+    poolId: string;
+  }> {
     pendingOpens += 1;
     try {
       if (pool.slots.size >= maxSessions && !resumeSessionId) {
@@ -236,7 +282,10 @@ export function createAcpPool({
           return null;
         });
         if (loaded && !loaded.error) {
-          const loadedSession = loaded.session && typeof loaded.session === "object" ? (loaded.session as Record<string, unknown>) : {};
+          const loadedSession =
+            loaded.session && typeof loaded.session === "object"
+              ? (loaded.session as Record<string, unknown>)
+              : {};
           sessionId = String(loaded.sessionId ?? loadedSession.sessionId ?? resumeSessionId);
         } else {
           log("warn", "acp-pool-load-fallback-new", resumeSessionId);
@@ -249,7 +298,10 @@ export function createAcpPool({
           mcpServers: [],
           ...(kind === "grok" ? { _meta: { yoloMode: true } } : {}),
         });
-        const createdSession = created?.session && typeof created.session === "object" ? (created.session as Record<string, unknown>) : {};
+        const createdSession =
+          created?.session && typeof created.session === "object"
+            ? (created.session as Record<string, unknown>)
+            : {};
         const rawId = created?.sessionId ?? createdSession.sessionId ?? null;
         sessionId = rawId == null ? null : String(rawId);
       }
@@ -263,18 +315,37 @@ export function createAcpPool({
   }
 
   const api = createAcpPoolApi({
-    id, kind, pool, byKey, CLAIM_TTL_MS,
-    open, ensureProcess, request, notify, log, emitFor, settleTurn, contentOf, ensureSlot,
-    exitListeners, globalListeners,
+    id,
+    kind,
+    pool,
+    byKey,
+    CLAIM_TTL_MS,
+    open,
+    ensureProcess,
+    request,
+    notify,
+    log,
+    emitFor,
+    settleTurn,
+    contentOf,
+    ensureSlot,
+    exitListeners,
+    globalListeners,
     getSupportsClose: () => supportsClose,
     getSteeringSupported: () => steeringSupported,
     getExited: () => exited,
     getStderr: () => stderr,
     getChild: () => child,
     getPendingOpens: () => pendingOpens,
-    setClosed: (value: boolean) => { closed = value; },
-    setReady: (value: Promise<boolean> | null) => { ready = value; },
-    setChild: (value: ChildProcessWithoutNullStreams | null) => { child = value; },
+    setClosed: (value: boolean) => {
+      closed = value;
+    },
+    setReady: (value: Promise<boolean> | null) => {
+      ready = value;
+    },
+    setChild: (value: ChildProcessWithoutNullStreams | null) => {
+      child = value;
+    },
   });
 
   return api;

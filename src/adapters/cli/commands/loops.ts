@@ -1,7 +1,20 @@
 import { localStamp } from "../../../domain/shared/time.ts";
-import { MAX_LOOPS, isLoopId, loopBotId, loopIdForSlug, validateBotId, validateLoopTitle, validateSchedule, validateSlug } from "../../../domain/loops/model.ts";
+import {
+  MAX_LOOPS,
+  isLoopId,
+  loopBotId,
+  loopIdForSlug,
+  validateBotId,
+  validateLoopTitle,
+  validateSchedule,
+  validateSlug,
+} from "../../../domain/loops/model.ts";
 import { loopDueAt } from "../../../domain/loops/schedule.ts";
-import { canonicalPromptPath, validateLoopPrompt, validatePromptFile } from "../../../adapters/persistence/prompt-files.ts";
+import {
+  canonicalPromptPath,
+  validateLoopPrompt,
+  validatePromptFile,
+} from "../../../adapters/persistence/prompt-files.ts";
 import { findRound, listRounds } from "../../../adapters/persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
@@ -9,9 +22,27 @@ import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
-import type { CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand, SendCommandFn } from "../types.ts";
+import type {
+  CommandDeps,
+  CommandDescriptor,
+  DispatchResult,
+  ParsedCommand,
+  SendCommandFn,
+} from "../types.ts";
 
-export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
+export const LOOP_ACTIONS = new Set([
+  "create",
+  "list",
+  "show",
+  "update",
+  "pause",
+  "resume",
+  "delete",
+  "run",
+  "log",
+  "show-run",
+  "doctor",
+]);
 
 import { loopHelp } from "./loops-help.ts";
 export { LOOP_VERBS, loopHelp } from "./loops-help.ts";
@@ -32,7 +63,10 @@ interface DoctorRow {
   problems: string[];
 }
 
-function unknownBotProblem(config: Pick<RelayConfig, "bots"> | null | undefined, botId: unknown): string | null {
+function unknownBotProblem(
+  config: Pick<RelayConfig, "bots"> | null | undefined,
+  botId: unknown,
+): string | null {
   const table = config?.bots;
   if (!table || typeof table !== "object") return null;
   const ids = Object.keys(table);
@@ -40,7 +74,10 @@ function unknownBotProblem(config: Pick<RelayConfig, "bots"> | null | undefined,
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
-export function listLoopRows(config: RelayConfig, { nowMs = Date.now(), loops = {} }: { nowMs?: number; loops?: Record<string, Loop> } = {}): LoopRow[] {
+export function listLoopRows(
+  config: RelayConfig,
+  { nowMs = Date.now(), loops = {} }: { nowMs?: number; loops?: Record<string, Loop> } = {},
+): LoopRow[] {
   const rows: LoopRow[] = [];
   for (const loop of Object.values(loops ?? {})) {
     if (loop.state === "deleted") continue;
@@ -66,7 +103,10 @@ export function formatLoopRows(rows: LoopRow[]): string[] {
   });
 }
 
-export function doctorLoopRows(config: RelayConfig, { loops = {} }: { loops?: Record<string, Loop> } = {}): DoctorRow[] {
+export function doctorLoopRows(
+  config: RelayConfig,
+  { loops = {} }: { loops?: Record<string, Loop> } = {},
+): DoctorRow[] {
   const allowedWarnings = new Set(["legacy-id", "skip-recent"]);
   const rows: DoctorRow[] = [];
   for (const loop of Object.values(loops ?? {})) {
@@ -77,13 +117,19 @@ export function doctorLoopRows(config: RelayConfig, { loops = {} }: { loops?: Re
     else if (/^loop-[a-z]+-\d+$/.test(id)) problems.push("legacy-id");
     const refused = validatePromptFile(canonicalPromptPath(config.configDir, id));
     if (refused) problems.push(refused);
-    if (refused === "prompt-file-missing" && String(loop.prompt ?? "").trim()) problems.push("inline-prompt");
+    if (refused === "prompt-file-missing" && String(loop.prompt ?? "").trim())
+      problems.push("inline-prompt");
     if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
     const botRefused = unknownBotProblem(config, loopBotId(loop));
     if (botRefused) problems.push(botRefused);
     const skippedAt = Date.parse(loop.lastSkipAt ?? "");
-    if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000) problems.push("skip-recent");
-    const level = !problems.length ? "ok" : problems.every((item) => allowedWarnings.has(item)) ? "warn" : "fail";
+    if (Number.isFinite(skippedAt) && Date.now() - skippedAt < 7 * 86_400_000)
+      problems.push("skip-recent");
+    const level = !problems.length
+      ? "ok"
+      : problems.every((item) => allowedWarnings.has(item))
+        ? "warn"
+        : "fail";
     rows.push({ id, level, problems });
   }
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -93,7 +139,11 @@ export function doctorLoopRows(config: RelayConfig, { loops = {} }: { loops?: Re
  * Loops come from the daemon — the only writer. No daemon means no answer, and the
  * answer is said out loud instead of being replaced by a stale snapshot.
  */
-async function requireLoops(config: RelayConfig, dispatch: SendCommandFn, io: CliIo = ioOf()): Promise<Record<string, Loop> | null> {
+async function requireLoops(
+  config: RelayConfig,
+  dispatch: SendCommandFn,
+  io: CliIo = ioOf(),
+): Promise<Record<string, Loop> | null> {
   const reject = (reason: string) => refuse(reason, { io });
   let sent: DispatchResult | null = null;
   try {
@@ -114,13 +164,23 @@ async function requireLoops(config: RelayConfig, dispatch: SendCommandFn, io: Cl
   return payload.loops as Record<string, Loop>;
 }
 
-export async function handleLoopCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleLoopCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(loopDescriptor, rest, deps);
   if (!parsed) return;
   return loopCommand(parsed, config, log, deps);
 }
 
-export async function loopCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+export async function loopCommand(
+  { verb, positional, flags }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   const id = positional[0] ?? "";
@@ -135,9 +195,11 @@ export async function loopCommand({ verb, positional, flags }: ParsedCommand, co
   // everything about a loop's definition or state asks the daemon.
   if (verb === "log") {
     const limit = Number(flags.limit ?? 20);
-    const rounds = listRounds(config.loopHistoryDir, id, { limit: Number.isFinite(limit) ? limit : 20 });
-    const lines = rounds.map(
-      (round) => `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
+    const rounds = listRounds(config.loopHistoryDir, id, {
+      limit: Number.isFinite(limit) ? limit : 20,
+    });
+    const lines = rounds.map((round) =>
+      `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
     );
     io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
@@ -148,7 +210,9 @@ export async function loopCommand({ verb, positional, flags }: ParsedCommand, co
       reject("not-found");
       return;
     }
-    io.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
+    io.stdout.write(
+      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`,
+    );
     return;
   }
   const loops = await requireLoops(config, dispatch, io);
@@ -175,7 +239,11 @@ export async function loopCommand({ verb, positional, flags }: ParsedCommand, co
       reject("thread-flag-removed");
       return;
     }
-    if (flags["prompt-file"] !== undefined || flags.prompt !== undefined || flags["allow-inline"] !== undefined) {
+    if (
+      flags["prompt-file"] !== undefined ||
+      flags.prompt !== undefined ||
+      flags["allow-inline"] !== undefined
+    ) {
       reject("prompt-flag-removed");
       return;
     }
@@ -206,16 +274,15 @@ export async function loopCommand({ verb, positional, flags }: ParsedCommand, co
       reject("too-many-loops");
       return;
     }
-    await send(
-      {
-        op: "loop-create",
-        id,
-        cron,
-        title,
-        botId,
-        createdBy: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || null,
-      },
-    );
+    await send({
+      op: "loop-create",
+      id,
+      cron,
+      title,
+      botId,
+      createdBy:
+        process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || null,
+    });
     return;
   }
   if (!id) {
@@ -240,7 +307,9 @@ export async function loopCommand({ verb, positional, flags }: ParsedCommand, co
         `schedule: cron ${target.cron ?? "-"}`,
         `due: ${Number.isFinite(loopDueAt(target)) ? localStamp(loopDueAt(target)) : "-"}`,
         `rounds: ${target.lastRound ?? 0}  last: ${target.lastOutcome ?? "-"}  streak: ${target.failStreak ?? 0}`,
-        ...(Number.isFinite(Date.parse(target.lastSkipAt ?? "")) ? [`skipped: ${localStamp(Date.parse(String(target.lastSkipAt ?? "")))}`] : []),
+        ...(Number.isFinite(Date.parse(target.lastSkipAt ?? ""))
+          ? [`skipped: ${localStamp(Date.parse(String(target.lastSkipAt ?? "")))}`]
+          : []),
         `prompt-file: ${canonicalPromptPath(config.configDir, target.id)}`,
         "",
       ].join("\n"),
@@ -303,7 +372,19 @@ export const loopDescriptor: CommandDescriptor = {
   usage: "loop <action> …",
   summary: "a prompt on a clock, a fresh session every round",
   page: loopHelp,
-  actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"],
+  actions: [
+    "create",
+    "list",
+    "show",
+    "update",
+    "pause",
+    "resume",
+    "delete",
+    "run",
+    "log",
+    "show-run",
+    "doctor",
+  ],
   options: [
     ["--slug <name>", "the id becomes <name>-slack"],
     ["--bot <id>", "the bot that runs and posts this loop"],

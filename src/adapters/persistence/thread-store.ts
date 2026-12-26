@@ -22,10 +22,17 @@ export interface ThreadStore {
 const SAFE = /[^A-Za-z0-9._-]/g;
 
 export function threadStoreFile(configDir: string, channel: unknown, thread: unknown): string {
-  return join(configDir, "threads", `${String(channel ?? "").replace(SAFE, "_")}__${String(thread ?? "").replace(SAFE, "_")}.json`);
+  return join(
+    configDir,
+    "threads",
+    `${String(channel ?? "").replace(SAFE, "_")}__${String(thread ?? "").replace(SAFE, "_")}.json`,
+  );
 }
 
-export function readThreadStore(file: string, { channel = null, thread = null }: { channel?: string | null; thread?: string | null } = {}): ThreadStore {
+export function readThreadStore(
+  file: string,
+  { channel = null, thread = null }: { channel?: string | null; thread?: string | null } = {},
+): ThreadStore {
   const empty: ThreadStore = { channel, thread, updatedAt: null, cursors: {}, messages: [] };
   let raw: ThreadStoreFile | null;
   try {

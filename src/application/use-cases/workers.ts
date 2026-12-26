@@ -1,6 +1,15 @@
 import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import type { DeliverySegment, InteractionRecord, JobInboundRecord, JobRecord, PoolHandle, TurnInbound, TurnRunRecord, WorkerHandle } from "../contracts/runtime.ts";
+import type {
+  DeliverySegment,
+  InteractionRecord,
+  JobInboundRecord,
+  JobRecord,
+  PoolHandle,
+  TurnInbound,
+  TurnRunRecord,
+  WorkerHandle,
+} from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
@@ -12,18 +21,39 @@ import { createWorkerIdle } from "./worker-idle.ts";
 import { createWorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-
-
 export function createWorkers(input: WorkersDeps) {
   const { drainInbox, isAnswerSegment, keyIsBusy, sendAnswerSegment } = input;
   const {
-    adapter, config, deps, now, spawn, log, timings,
-    workers, pools, poolByKey, children,
-    syntheticBuffers, lastDeliveredText, running, mapGet, mapSet, mapDelete,
-    workerIdleMs, syntheticSettleMs, isoNow, appendLog, botIdOfJob, instanceId, poolOpts, jobs, convs,
+    adapter,
+    config,
+    deps,
+    now,
+    spawn,
+    log,
+    timings,
+    workers,
+    pools,
+    poolByKey,
+    children,
+    syntheticBuffers,
+    lastDeliveredText,
+    running,
+    mapGet,
+    mapSet,
+    mapDelete,
+    workerIdleMs,
+    syntheticSettleMs,
+    isoNow,
+    appendLog,
+    botIdOfJob,
+    instanceId,
+    poolOpts,
+    jobs,
+    convs,
   } = input;
 
-  const { attachSessionDelivery, rememberDeliveryCtx, deliveryInboundFor, assistantTextOf } = createWorkerDelivery(input, { handleSessionOrphanEvent });
+  const { attachSessionDelivery, rememberDeliveryCtx, deliveryInboundFor, assistantTextOf } =
+    createWorkerDelivery(input, { handleSessionOrphanEvent });
 
   function syntheticJobFor(key: string): JobRecord | null {
     const buf = syntheticBuffers.get(key);
@@ -58,7 +88,8 @@ export function createWorkers(input: WorkersDeps) {
       updatedAt: isoNow(),
     });
     const job = jobs.add(created);
-    const entry = convs.get(key) ?? convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
+    const entry =
+      convs.get(key) ?? convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
     if (entry) entry.activeJob = job.id;
     running.add(job.id);
     const buf = syntheticBuffers.get(key);
@@ -77,7 +108,14 @@ export function createWorkers(input: WorkersDeps) {
     if (!job) return;
     const entry = convs.get(key);
     const text = String(buf.text ?? "").trim();
-    const run: TurnRunRecord = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+    const run: TurnRunRecord = buf.run ?? {
+      text: "",
+      stopReason: null,
+      segments: [],
+      undelivered: [],
+      sending: Promise.resolve(),
+      index: 0,
+    };
     try {
       await run.sending;
       if (!text && !run.index) {
@@ -131,7 +169,9 @@ export function createWorkers(input: WorkersDeps) {
         armSyntheticSettle(key);
         return;
       }
-      void finishSyntheticJob(key).catch((error) => log("warn", "synthetic-settle", errorMessage(error)));
+      void finishSyntheticJob(key).catch((error) =>
+        log("warn", "synthetic-settle", errorMessage(error)),
+      );
     }, delay);
     buf.timer.unref?.();
   }
@@ -176,7 +216,9 @@ export function createWorkers(input: WorkersDeps) {
       return;
     }
     if (type === "message_update" && record.tool) {
-      const status = String(record.tool?.status ?? record.tool?.toolCall?.status ?? "").toLowerCase();
+      const status = String(
+        record.tool?.status ?? record.tool?.toolCall?.status ?? "",
+      ).toLowerCase();
       markSyntheticTool(key, !["completed", "failed", "cancelled", "canceled"].includes(status));
       return;
     }
@@ -199,12 +241,26 @@ export function createWorkers(input: WorkersDeps) {
           const buf = syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
           buf.jobId = job.id;
           buf.text = "";
-          buf.run = buf.run ?? { text: "", stopReason: null, segments: [], undelivered: [], sending: Promise.resolve(), index: 0 };
+          buf.run = buf.run ?? {
+            text: "",
+            stopReason: null,
+            segments: [],
+            undelivered: [],
+            sending: Promise.resolve(),
+            index: 0,
+          };
           syntheticBuffers.set(key, buf);
           const run = buf.run;
           run.index += 1;
           const segment: DeliverySegment = { index: run.index, text: body, stopReason: reason };
-          appendLog({ event: "answer-segment", job: job.id, key, index: segment.index, chars: body.length, stopReason: reason });
+          appendLog({
+            event: "answer-segment",
+            job: job.id,
+            key,
+            index: segment.index,
+            chars: body.length,
+            stopReason: reason,
+          });
           run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
           armSyntheticSettle(key);
         }
@@ -235,11 +291,23 @@ export function createWorkers(input: WorkersDeps) {
     armSyntheticSettle(key);
   }
 
-  const { workerFactoryFor, poolFactoryFor, sweepPoolAge, findPoolWithSlot } = createWorkerPools(input);
+  const { workerFactoryFor, poolFactoryFor, sweepPoolAge, findPoolWithSlot } =
+    createWorkerPools(input);
   const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
-  const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, { sweepPoolAge });
+  const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, {
+    sweepPoolAge,
+  });
 
-  async function acquirePooledSession(key: string, session: string, chain: number, inbound: TurnInbound | JobInboundRecord | null, kind: string, bin: string, resumeSessionId: string | null, job: JobRecord | null = null): Promise<WorkerHandle> {
+  async function acquirePooledSession(
+    key: string,
+    session: string,
+    chain: number,
+    inbound: TurnInbound | JobInboundRecord | null,
+    kind: string,
+    bin: string,
+    resumeSessionId: string | null,
+    job: JobRecord | null = null,
+  ): Promise<WorkerHandle> {
     void session;
     const existing = mapGet(poolByKey, key, job);
     if (existing) {
@@ -261,7 +329,13 @@ export function createWorkers(input: WorkersDeps) {
       const created: PoolHandle = poolFactoryFor(kind)({
         bin,
         cwd: config.cwd,
-        env: workerEnv(key, chain, inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi", inbound, rowIdentityFor(job, key)),
+        env: workerEnv(
+          key,
+          chain,
+          inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi",
+          inbound,
+          rowIdentityFor(job, key),
+        ),
         log,
         byKey: poolByKey,
         deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
@@ -291,7 +365,13 @@ export function createWorkers(input: WorkersDeps) {
     return worker;
   }
 
-  async function acquireWorker(key: string, session: string, chain: number, inbound: TurnInbound | JobInboundRecord | null = null, job: JobRecord | null = null): Promise<WorkerHandle> {
+  async function acquireWorker(
+    key: string,
+    session: string,
+    chain: number,
+    inbound: TurnInbound | JobInboundRecord | null = null,
+    job: JobRecord | null = null,
+  ): Promise<WorkerHandle> {
     clearIdleTimer(key, job);
     let worker = mapGet(workers, key, job);
     if (worker && !worker.exited()) return worker;
@@ -337,7 +417,13 @@ export function createWorkers(input: WorkersDeps) {
           reported: reportedId,
         });
       } else {
-        appendLog({ event: "acp-session", key, sessionId: reportedId, resumed: Boolean(resumeSessionId), kind });
+        appendLog({
+          event: "acp-session",
+          key,
+          sessionId: reportedId,
+          resumed: Boolean(resumeSessionId),
+          kind,
+        });
       }
     }
     // sessionFile is observational (omp still reports it); resume no longer depends on it.
@@ -358,10 +444,27 @@ export function createWorkers(input: WorkersDeps) {
   }
 
   return {
-    clearIdleTimer, clearSyntheticBuffer, attachSessionDelivery, rememberDeliveryCtx,
-    deliveryInboundFor, assistantTextOf, syntheticJobFor, openSyntheticJob, finishSyntheticJob,
-    armSyntheticSettle, markSyntheticTool, handleSessionOrphanEvent, scheduleIdleClose,
-    workerFactoryFor, poolFactoryFor, sweepPoolAge, findPoolWithSlot, rowIdentityFor,
-    recordHarnessSession, workerEnv, acquirePooledSession, acquireWorker,
+    clearIdleTimer,
+    clearSyntheticBuffer,
+    attachSessionDelivery,
+    rememberDeliveryCtx,
+    deliveryInboundFor,
+    assistantTextOf,
+    syntheticJobFor,
+    openSyntheticJob,
+    finishSyntheticJob,
+    armSyntheticSettle,
+    markSyntheticTool,
+    handleSessionOrphanEvent,
+    scheduleIdleClose,
+    workerFactoryFor,
+    poolFactoryFor,
+    sweepPoolAge,
+    findPoolWithSlot,
+    rowIdentityFor,
+    recordHarnessSession,
+    workerEnv,
+    acquirePooledSession,
+    acquireWorker,
   };
 }

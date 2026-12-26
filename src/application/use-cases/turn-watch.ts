@@ -1,6 +1,13 @@
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { ConversationStore, JobCallback, JobRecord, ProgressPromises, StallTimerMap, ToolActivity } from "../contracts/runtime.ts";
+import type {
+  ConversationStore,
+  JobCallback,
+  JobRecord,
+  ProgressPromises,
+  StallTimerMap,
+  ToolActivity,
+} from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { ProgressMark } from "../contracts/messaging.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -30,7 +37,21 @@ export interface WatchDeps {
 
 export function createWatch(deps: WatchDeps) {
   const { terminate } = deps;
-  const { services, convs, timings, now, isoNow, appendLog, notices, log, botIdOfJob, identifierLine, stallTimers, progressPromises, adapter } = deps;
+  const {
+    services,
+    convs,
+    timings,
+    now,
+    isoNow,
+    appendLog,
+    notices,
+    log,
+    botIdOfJob,
+    identifierLine,
+    stallTimers,
+    progressPromises,
+    adapter,
+  } = deps;
 
   function sessionFileFor(key: string): string | null {
     const file = convs.get(key)?.harnessSessionFile ?? null;
@@ -47,15 +68,22 @@ export function createWatch(deps: WatchDeps) {
     return job.lease?.startedAt ?? Date.parse(job.createdAt);
   }
 
-  function progress(job: JobRecord, key: string): { kind: string; at: number; tool: ToolActivity | null } {
+  function progress(
+    job: JobRecord,
+    key: string,
+  ): { kind: string; at: number; tool: ToolActivity | null } {
     const activity = job.activity;
     if (activity && Number.isFinite(activity.at)) {
-      return activity.open ? { kind: "tool", at: activity.at, tool: activity.open } : { kind: "entry", at: activity.at, tool: null };
+      return activity.open
+        ? { kind: "tool", at: activity.at, tool: activity.open }
+        : { kind: "entry", at: activity.at, tool: null };
     }
     const signal = services.readSessionSignal(sessionFileFor(key)!);
     if (signal.ok) {
-      if (signal.open && Number.isFinite(signal.open.startedAt)) return { kind: "tool", at: Number(signal.open.startedAt), tool: signal.open };
-      if (Number.isFinite(signal.lastEntryAt)) return { kind: "entry", at: Number(signal.lastEntryAt), tool: null };
+      if (signal.open && Number.isFinite(signal.open.startedAt))
+        return { kind: "tool", at: Number(signal.open.startedAt), tool: signal.open };
+      if (Number.isFinite(signal.lastEntryAt))
+        return { kind: "entry", at: Number(signal.lastEntryAt), tool: null };
     }
     return { kind: "fallback", at: fallbackActivityAt(job, key), tool: null };
   }
@@ -66,7 +94,8 @@ export function createWatch(deps: WatchDeps) {
     // Before first content frame: firstFrameMs applies only when there is no real
     // tool/entry activity yet (session-file or event). Pi e2e / RPC still stall on tools.
     if (job.waitingFirstFrame && activity.kind === "fallback") {
-      const waitingAt = Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
+      const waitingAt =
+        Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
       const silenceMs = now() - waitingAt;
       if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
       job.stallNotifiedAt = isoNow();
@@ -75,7 +104,15 @@ export function createWatch(deps: WatchDeps) {
       job.stallTool = null;
       job.stallRunningMs = null;
       job.lastActivityAt = isoAt(waitingAt);
-      appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, pid: job.lease?.pid ?? null });
+      appendLog({
+        event: "stall",
+        job: job.id,
+        key: job.key,
+        session: job.session,
+        silenceMs,
+        reason: job.stallReason,
+        pid: job.lease?.pid ?? null,
+      });
       try {
         const noticedAt = now();
         return await notices.emit({
@@ -102,7 +139,18 @@ export function createWatch(deps: WatchDeps) {
     job.stallTool = tool?.name ?? null;
     job.stallRunningMs = kind === "tool" ? silenceMs : null;
     job.lastActivityAt = isoAt(at);
-    appendLog({ event: "stall", job: job.id, key: job.key, session: job.session, silenceMs, reason: job.stallReason, tool: job.stallTool, callIds: tool?.callIds ?? [], runningMs: job.stallRunningMs, pid: job.lease?.pid ?? null });
+    appendLog({
+      event: "stall",
+      job: job.id,
+      key: job.key,
+      session: job.session,
+      silenceMs,
+      reason: job.stallReason,
+      tool: job.stallTool,
+      callIds: tool?.callIds ?? [],
+      runningMs: job.stallRunningMs,
+      pid: job.lease?.pid ?? null,
+    });
     try {
       const noticedAt = now();
       const notice = await notices.emit({
@@ -132,10 +180,18 @@ export function createWatch(deps: WatchDeps) {
     const count = Number(job.loopNoticeCount ?? 0);
     if (count > timings.loopNoticeMax) return null;
     const lastAt = Date.parse(job.loopNoticeAt ?? "");
-    if (count > 0 && (!Number.isFinite(lastAt) || now() - lastAt < timings.loopRenoticeMs)) return null;
+    if (count > 0 && (!Number.isFinite(lastAt) || now() - lastAt < timings.loopRenoticeMs))
+      return null;
     job.loopNoticeCount = count + 1;
     job.loopNoticeAt = isoNow();
-    appendLog({ event: "loop-running-notice", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, count: job.loopNoticeCount });
+    appendLog({
+      event: "loop-running-notice",
+      job: job.id,
+      key: job.key,
+      session: job.session,
+      elapsedMs: elapsed,
+      count: job.loopNoticeCount,
+    });
     try {
       const noticedAt = now();
       await notices.emit({
@@ -159,7 +215,14 @@ export function createWatch(deps: WatchDeps) {
     job.loopParkedAt = isoNow();
     job.parkedRoundMinutes = billedMinutes;
     job.cutoffAt = isoAt(lastAt);
-    appendLog({ event: "loop-parked", job: job.id, key: job.key, session: job.session, elapsedMs: elapsed, minutes: billedMinutes });
+    appendLog({
+      event: "loop-parked",
+      job: job.id,
+      key: job.key,
+      session: job.session,
+      elapsedMs: elapsed,
+      minutes: billedMinutes,
+    });
     await terminate(job.key, "E5002", job);
     return "parked";
   }
@@ -223,7 +286,8 @@ export function createWatch(deps: WatchDeps) {
     const wasWaiting = Boolean(job.waitingFirstFrame);
     job.waitingFirstFrame = false;
     job.turnStartedAt = now();
-    if (wasWaiting) appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
+    if (wasWaiting)
+      appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
     job.activity = { at: now(), open: job.activity?.open ?? null };
   }
 
