@@ -58,7 +58,7 @@ import { RestartService } from "./application/recovery/restart-handle.ts";
 import { createScheduler } from "./application/schedule/schedule-job.ts";
 import { createLoopRunner } from "./application/schedule/loop-run.ts";
 import { createStop } from "./application/turns/turn-stop.ts";
-import { createTurn } from "./application/turns/inbound-accept.ts";
+import { TurnRuntime } from "./application/turns/inbound-accept.ts";
 import { TurnWatch } from "./application/turns/turn-watch.ts";
 import { TurnActivity } from "./application/turns/turn-activity.ts";
 import { TurnProgress } from "./application/turns/turn-progress.ts";
@@ -436,7 +436,7 @@ export function createCore({
     noticeRepo,
   });
 
-  const turn = createTurn({
+  const turn = new TurnRuntime({
     addresses: addressesPort,
     unitOfWork,
     attachments: attachmentsPort,
