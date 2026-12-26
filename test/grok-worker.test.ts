@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { GrokWorker } from "../src/adapters/workers/grok.ts";
+import { GrokPoolManager } from "../src/adapters/workers/grok.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { workerKindFromBin } from "../src/application/contracts/workers.ts";
+
+function newGrokWorker(options) {
+  const manager = new GrokPoolManager({ ...options, bin: options.bin ?? "grok" });
+  return manager.sessionWorker(options);
+}
 
 function fakeAcpChild() {
   const child = new EventEmitter();
@@ -45,6 +50,7 @@ function fakeAcpChild() {
               jsonrpc: "2.0",
               method: "session/update",
               params: {
+                sessionId: "sess-grok-1",
                 update: {
                   sessionUpdate: "agent_message_chunk",
                   content: { text: "hello from grok" },
@@ -78,7 +84,7 @@ test("TC-MB13 workerKindFromBin maps grok binaries", () => {
 test("TC-MB13b grok ACP worker handshakes, prompts, and emits Pi-shaped settle events", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -108,7 +114,7 @@ test("TC-MB13b grok ACP worker handshakes, prompts, and emits Pi-shaped settle e
 
 test("TC-MB53 an ACP prompt carries image content blocks", async () => {
   const child = fakeAcpChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -130,7 +136,7 @@ test("TC-MB53 an ACP prompt carries image content blocks", async () => {
 
 test("TC-MB13c grok ACP resumes with session/load when resumeSessionId is set", async () => {
   const child = fakeAcpChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -161,7 +167,7 @@ function fakeAcpChildWithFrames(frames) {
       for (const frame of frames) {
         child.stdout.emit(
           "data",
-          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: frame } })}\n`,
+          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-grok-1", update: frame } })}\n`,
         );
       }
       child.stdout.emit(
@@ -185,7 +191,7 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
     { sessionUpdate: "tool_call_update", toolCallId: "c1" },
     { sessionUpdate: "agent_message_chunk", content: { text: "It's 3:09 PM now." } },
   ]);
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -219,7 +225,7 @@ function fakeAcpHeldChild() {
       queueMicrotask(() =>
         child.stdout.emit(
           "data",
-          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "half" } } } })}\n`,
+          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-grok-1", update: { sessionUpdate: "agent_message_chunk", content: { text: "half" } } } })}\n`,
         ),
       );
       return true;
@@ -242,7 +248,7 @@ function fakeAcpHeldChild() {
 
 test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer", async () => {
   const child = fakeAcpHeldChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -294,7 +300,7 @@ function askRequest({ id = 1, sessionId = "sess-grok-1", toolCallId = "toolu_ask
 
 test("TC-MB14 a grok ask is answered in the protocol and reported, instead of hanging the round", async () => {
   const child = fakeAcpChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -322,7 +328,7 @@ test("TC-MB14 a grok ask is answered in the protocol and reported, instead of ha
 
 test("TC-MB15 an unknown server request is refused by name instead of being dropped", async () => {
   const child = fakeAcpChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -352,7 +358,7 @@ test("TC-MB16 a server request id that collides with ours does not resolve our o
     }
     return result;
   };
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -371,7 +377,7 @@ test("TC-MB16 a server request id that collides with ours does not resolve our o
 
 test("TC-MB17 a permission request is answered with the offered option and journaled", async () => {
   const child = fakeAcpChild();
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -427,7 +433,7 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
     resolvePrompt(msg.id);
     return true;
   };
-  const worker = new GrokWorker({
+  const worker = newGrokWorker({
     bin: "grok",
     session: "slack-1-grok",
     cwd: "/tmp",
@@ -479,7 +485,10 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
     `${JSON.stringify({
       jsonrpc: "2.0",
       method: "session/update",
-      params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } } },
+      params: {
+        sessionId: "sess-grok-1",
+        update: { sessionUpdate: "agent_message_chunk", content: { text: "new answer" } },
+      },
     })}\n`,
   );
   child.stdout.emit(

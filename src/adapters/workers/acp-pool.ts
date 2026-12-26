@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { HANDSHAKE_MS, STDERR_CAP, contentOf } from "./acp-contract.ts";
 import {
   choosePermissionOption,
   isContentUpdate,
@@ -24,6 +23,21 @@ import type {
   WorkerStateSnapshot,
 } from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
+
+export const HANDSHAKE_MS = 30_000;
+export const STDERR_CAP = 8 * 1024;
+
+export type AcpContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+export function contentOf(text: unknown, images?: WorkerPromptInput["images"]): AcpContentBlock[] {
+  const content: AcpContentBlock[] = [{ type: "text", text: String(text ?? "") }];
+  for (const image of images ?? []) {
+    content.push({ type: "image", data: image.data, mimeType: image.mimeType });
+  }
+  return content;
+}
 
 type Frame = Record<string, unknown>;
 const rec = (value: unknown): Frame => (value && typeof value === "object" ? (value as Frame) : {});

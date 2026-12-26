@@ -12,7 +12,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GrokWorker } from "../src/adapters/workers/grok.ts";
+import { createGrokPooledWorker } from "../src/adapters/workers/grok.ts";
 
 const kind = process.argv[2] ?? "grok";
 if (kind !== "grok") {
@@ -22,7 +22,7 @@ if (kind !== "grok") {
 const cwd = process.argv[3] ?? mkdtempSync(join(tmpdir(), "uat-acp-"));
 
 const log = (level, ...parts) => console.log(`  [${level}]`, ...parts);
-const worker = new GrokWorker({
+const worker = createGrokPooledWorker({
   bin: kind,
   session: `uat-${Date.now()}`,
   cwd,
