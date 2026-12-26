@@ -89,6 +89,7 @@ export interface TurnWorkerDeps {
   prompts: PromptLibrary;
   pruneSeen: () => void;
   readStartTicks: (pid: unknown) => string | null;
+  reloadIdleMs: number;
   rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
   roundStartedAt: (job: JobRecord) => number;
   roundTargetOf: (job: JobRecord) => RoundLoop | null;

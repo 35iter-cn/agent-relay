@@ -1,7 +1,6 @@
 import type { TurnWorkerDeps } from "./turn-run.ts";
 import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
-import { CONVERSATION_RELOAD_IDLE_MS } from "../shared/limits.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export function createTurnPrompt(
@@ -38,7 +37,7 @@ export function createTurnPrompt(
       excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")),
     });
     if (endedAt == null) return false;
-    return now() - endedAt > CONVERSATION_RELOAD_IDLE_MS;
+    return now() - endedAt > input.reloadIdleMs;
   }
 
   /** When due, first swap the session that should be swapped, then enter this round; when not due, just run. */

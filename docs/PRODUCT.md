@@ -65,10 +65,16 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
   lives there. Runtime behaviour numbers live in code —
-  `src/application/shared/limits.ts` — and change with a test, not a knob.
+  `src/application/shared/limits.ts` — and change with a test, not a knob. The
+  one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
+  (comma-separated `key=ms`) to shorten named limits so time-based cases can
+  run; only `serve.ts` reads it, unknown keys or bad values refuse to start,
+  active overrides are logged, it is stripped from worker environments, and an
+  unset variable changes nothing.
 - **Process-identity environment only.** Allowed env vars are `HOME` /
   `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_WORKDIR`,
-  `AGENT_RELAY_PLATFORM`, and the per-turn `AGENT_RELAY_SELF_CHAIN`,
+  `AGENT_RELAY_PLATFORM`, the per-turn `AGENT_RELAY_SELF_CHAIN`,
   `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`, plus exactly one of
-  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`. A new product
-  knob is a `config.json` key, never an environment variable.
+  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`, and the
+  test-only `AGENT_RELAY_UAT_LIMITS` described above. A new product knob is a
+  `config.json` key, never an environment variable.

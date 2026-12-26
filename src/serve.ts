@@ -2,6 +2,12 @@ import { watch } from "node:fs";
 import { PLATFORM, type Log, type RelayConfig } from "./application/contracts/config.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
+import {
+  parseUatLimits,
+  formatUatLimits,
+  uatCoreDeps,
+  UAT_LIMITS_ENV,
+} from "./infra/config/uat-limits.ts";
 import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
 import { createPlatform } from "./adapters/slack/platform.ts";
 import { createWorkerFactory } from "./adapters/workers/factory.ts";
@@ -44,6 +50,17 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
   const io = ioOf(deps);
   const exit = deps.exit ?? ((code: number) => io.exit(code));
   const every = deps.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
+  let uatLimits;
+  try {
+    uatLimits = parseUatLimits(env[UAT_LIMITS_ENV]);
+  } catch (error) {
+    log("error", "uat-limits", errorMessage(error));
+    exit(1);
+    return;
+  }
+  if (Object.keys(uatLimits).length)
+    log("warn", "uat-limits", "active", formatUatLimits(uatLimits));
+  const tickMs = uatLimits.tickMs ?? 15_000;
   const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
   const watchDir = deps.watch ?? ((path: string, listener: () => void) => watch(path, listener));
   ensureDir(config.configDir);
@@ -82,6 +99,7 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
       db,
       repos,
       workerFactoryForKind: createWorkerFactory,
+      ...uatCoreDeps(uatLimits),
     },
   });
   core.pruneLogs();
@@ -111,7 +129,7 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
   const boot = async () => {
     if (booted) return;
     booted = true;
-    every(tick, 15_000).unref?.();
+    every(tick, tickMs).unref?.();
     ensureDir(config.commandDir());
     try {
       watcher = watchDir(config.commandDir(), () => wakeDrain());

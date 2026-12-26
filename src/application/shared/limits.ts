@@ -41,6 +41,7 @@ export const LOOP_NOTICE_MS = 45 * 60_000;
 export const LOOP_RENOTICE_MS = 2 * 3_600_000;
 export const LOOP_NOTICE_MAX = 3;
 export const LOOP_PARK_MS = 6 * 3_600_000;
+export const LOOP_THROTTLE_MS = 3_600_000;
 
 /** Restart: no deadline by default; the quiet window after the last finished round. */
 export const RESTART_WAIT_MS = 0;
@@ -58,3 +59,6 @@ export const RESTART_EXIT_DELAY_MS = 500;
 export const POOL_FIRST_FRAME_MS = 30 * 60_000;
 
 export const THREAD_RETENTION_MS = 30 * 86_400_000;
+
+/** Test-only timing override, read by `serve.ts` on UAT daemons; never a product knob. */
+export const UAT_LIMITS_ENV = "AGENT_RELAY_UAT_LIMITS";

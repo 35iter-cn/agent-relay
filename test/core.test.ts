@@ -5643,7 +5643,7 @@ function idleSeed(db, endedAgoMs, session = "ses-old") {
 }
 
 /** A harness that records the options (resumeSessionId) and prompt handed to the worker each round. */
-function idleHarness(db) {
+function idleHarness(db, extraDeps = {}) {
   const seen = [];
   const workers = [];
   const built = harness({
@@ -5655,6 +5655,7 @@ function idleHarness(db) {
         workers.push(worker);
         return worker;
       },
+      ...extraDeps,
     },
   });
   return { ...built, seen, sent: () => workers.flatMap((worker) => worker.prompts) };
@@ -5704,6 +5705,18 @@ test("TC-CV12 a conversation inside the idle window resumes quietly, with no col
   assert.match(prompt, /^<message>/);
   assert.doesNotMatch(prompt, /COMMON|<developer kind="reload"/);
   assert.match(prompt, /just over five minutes/);
+});
+
+test("TC-CV13 the idle reload threshold follows the injected reloadIdleMs", async () => {
+  const db = openStateDb(":memory:");
+  idleSeed(db, 2 * 60_000);
+  const { core, seen, sent } = idleHarness(db, { reloadIdleMs: 60_000 });
+
+  assert.equal(await core.handle(idleMessage("two minutes later", "m-short-idle")), "accepted");
+  await tick();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].resumeSessionId, undefined, "Reloads after the shortened threshold");
+  assert.match(sent()[0], /<developer kind="reload">/);
 });
 
 test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the flag waits for the next message", async () => {
