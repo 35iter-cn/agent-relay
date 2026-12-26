@@ -1525,6 +1525,74 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
   }
 });
 
+test("TC-MB40b a root notice without an owner does not seed threadSpeak", async () => {
+  const controller = new AbortController();
+  const posts = [];
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("chat.postMessage")) {
+      posts.push({
+        auth: init?.headers?.Authorization ?? "",
+        body: JSON.parse(String(init?.body)),
+      });
+      return { ok: true, json: async () => ({ ok: true, ts: "1792559000.000110" }) };
+    }
+    if (String(url).includes("apps.connections.open")) {
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const core = testCore();
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    log: () => {},
+    deps: {
+      repos: core.repos,
+      fetch: fetchFn,
+      WebSocket: FakeSocket,
+      abortSignal: controller.signal,
+    },
+  });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
+  try {
+    await adapter.postNotice("system notice", { group: "system" });
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].auth, "Bearer xoxb-pi", "the primary bot still posts the notice");
+    assert.deepEqual(core.repos.meta.threadSpeakMap(), {}, "a botless notice owns no thread");
+  } finally {
+    controller.abort();
+    await started;
+  }
+});
+
+test("TC-MB40c a bare reply in an unowned notice thread wakes nobody even with one bot present", async () => {
+  const root = "1792559000.000120";
+  const event = {
+    type: "message",
+    channel: "CTEST",
+    ts: "1792559000.000121",
+    thread_ts: root,
+    text: "bare reply",
+    user: "UTEST",
+  };
+  const run = await runHostEvents({
+    section: dualBotSection(),
+    events: [event],
+    setup: (repos) =>
+      repos.notices.insert(
+        {
+          id: "ntc-9",
+          platform: "slack",
+          messageId: root,
+          sentAt: new Date().toISOString(),
+          text: "N1002:2026-12-26T00:00:00+00:00 Relay restarted",
+          prompt: "",
+        },
+        Date.now(),
+      ),
+  });
+  assert.deepEqual(run.messages, [], "a botless root notice has no owning speaker");
+});
+
 test("TC-MB41 acceptsEvent lets a configured bot hand off only by naming this bot, with a body", () => {
   const scope = {
     ...TEST_SCOPE,
@@ -1790,8 +1858,15 @@ function crossHostFetch({ usersFailure = false } = {}) {
   };
 }
 
-async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap = 80 } = {}) {
+async function runHostEvents({
+  section,
+  events,
+  fetchFn = crossHostFetch(),
+  gap = 80,
+  setup = () => {},
+} = {}) {
   const core = testCore();
+  setup(core.repos);
   const messages = [];
   const controller = new AbortController();
   class HostSocket {

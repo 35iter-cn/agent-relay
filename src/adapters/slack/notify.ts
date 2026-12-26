@@ -61,7 +61,7 @@ export function createNoticeSender({
     {
       channel = null,
       group = "",
-      botId = primaryId,
+      botId = null,
       thread = null,
     }: {
       channel?: string | null;
@@ -77,7 +77,7 @@ export function createNoticeSender({
     if (target?.refused) throw new Error(`postNotice ${target.refused}`);
     if (target?.unmapped) log("warn", "notice-group", `${target.unmapped} → ${target.group}`);
     const api = apiFor(bot.botToken);
-    const owner = botId ?? primaryId;
+    const owner = botId ? String(botId).trim() : null;
     const replyTo = String(thread ?? "").trim() || null;
     const send = async (
       channel: string,

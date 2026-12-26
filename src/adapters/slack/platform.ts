@@ -321,6 +321,17 @@ export function createPlatform({
           }
           if (speakers.length) setThreadSpeakers(thread, speakers);
         }
+        const rootNotice = thread ? repos?.notices.byMessageId(thread) : null;
+        if (
+          rootNotice &&
+          !rootNotice.botId &&
+          !verdict.relayed &&
+          mentions.local.length === 0 &&
+          mentions.foreign.length === 0 &&
+          threadSpeakers(thread).size === 0
+        ) {
+          return log("ignore", "notice-owner", event.ts ?? "", botId);
+        }
         const targets = routeInbound(event, {
           bots,
           members: roster.local,

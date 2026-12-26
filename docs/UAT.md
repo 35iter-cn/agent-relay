@@ -97,8 +97,8 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 
 | Case | Tier | Steps | Observable assertion |
 | --- | --- | --- | --- |
-| U-F1 Stall notice and reply | S | With `stallMs` / `stallCheckMs` shortened (or a long silent command), make a bot turn go silent past the stall threshold, then bare-reply in the notice thread while it is still running. | `N3001` notice appears in the system group with the owning bot; the notice row has that `bot_id`; the bare reply routes to that bot, replies in the notice thread, and the job is linked to the notice; the running turn is steered, not deadlocked. |
-| U-F2 Restart / boot notices | F | Restart the relay (and reboot where available). | `N1002` / `N1001` notices appear in the system group as expected; bare reply in a notice without an owning bot wakes nobody. |
+| U-F1 Stall notice and reply | S | With `stallMs` / `stallCheckMs` shortened (or a long silent command), make a bot turn go silent past the stall threshold, then bare-reply in the notice thread while that stalled job is still running, and send one follow-up while the reply's job is running. | `N3001` notice appears in the system group with the owning bot; the notice row has that `bot_id`; the bare reply routes to that bot, replies in the notice thread, and the job is linked to the notice; the running turn is steered, not deadlocked; the steer row is consumed when the steered job settles. |
+| U-F2 Restart / boot notices | F | Restart the relay (and reboot where available). | `N1002` / `N1001` notices appear in the system group as expected; a root notice without an owning bot does not seed thread ownership and a bare reply in its thread wakes nobody. |
 | U-F3 Long-running loop notice | F | With `loopNoticeMs` (and `loopRenoticeMs` / `loopParkMs`) shortened, let a loop round outlive the running-notice threshold. | `N3002` appears; reminder interval and park ceiling behave as configured. |
 | U-F4 Backlog notice | F | Push queued jobs past the backlog circuit breaker. | `N4001` posted once to the system group; the excess message is dropped. Hard to trigger naturally; may be NOT COVERED with reason. |
 
