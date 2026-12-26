@@ -1,9 +1,12 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { Log } from "../../application/contracts/config.ts";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type {
+  TimerHandle,
   WorkerExit,
   WorkerFactoryOptions,
+  WorkerHandle,
   WorkerPromptInput,
   WorkerStateSnapshot,
 } from "../../application/contracts/runtime.ts";
@@ -11,76 +14,120 @@ import type { WorkerListener, WorkerRecord } from "./types.ts";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+const DIALOG_METHODS: Record<string, true> = {
+  select: true,
+  confirm: true,
+  input: true,
+  editor: true,
+};
 
-export function createRpcWorker({
-  bin,
-  session,
-  resumeSessionId = null,
-  cwd,
-  env = {},
-  log = () => {},
-  deps = {},
-  handshakeMs = HANDSHAKE_MS,
-  args = null,
-}: WorkerFactoryOptions & { bin: string }) {
-  if (!bin) throw new Error("rpc worker requires bin");
-  const spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
-  // Unified resume: only pass --session-id when the DB already has one. Otherwise let the
-  // harness create a session and report its id back for recordHarnessSession to persist.
-  const child = spawn(
+interface PendingRequest {
+  resolve: (value: unknown) => void;
+  reject: (reason: Error) => void;
+  timer: TimerHandle;
+}
+
+export type RpcWorkerOptions = Omit<WorkerFactoryOptions, "args" | "resumeSessionId"> & {
+  bin: string;
+  args: string[];
+};
+
+export class RpcWorker implements WorkerHandle {
+  [key: string]: unknown;
+  readonly mode = "rpc";
+  readonly steerMode = "native";
+  readonly pid: number | null;
+  readonly session: unknown;
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly log: Log;
+  private readonly handshakeMs: number;
+  private readonly pending = new Map<string, PendingRequest>();
+  private readonly eventListeners = new Set<WorkerListener>();
+  private readonly exitListeners = new Set<(exited: WorkerExit) => void>();
+  private buffer = "";
+  private stderr = "";
+  private seq = 0;
+  private exitRecord: WorkerExit | null = null;
+
+  constructor({
     bin,
-    args ?? [
-      "--mode",
-      "rpc",
-      ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
-    ],
-    {
+    session,
+    cwd,
+    env = {},
+    log = () => {},
+    deps = {},
+    handshakeMs = HANDSHAKE_MS,
+    args,
+  }: RpcWorkerOptions) {
+    if (!bin) throw new Error("rpc worker requires bin");
+    this.log = log;
+    this.handshakeMs = handshakeMs;
+    this.session = session;
+    const spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
+    this.child = spawn(bin, args, {
       cwd,
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],
       env,
-    },
-  ) as ChildProcessWithoutNullStreams;
-  const pending = new Map<
-    string,
-    {
-      resolve: (value: unknown) => void;
-      reject: (reason: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
-  const eventListeners = new Set<WorkerListener>();
-  const exitListeners = new Set<(exited: WorkerExit) => void>();
-  let buffer = "";
-  let stderr = "";
-  let seq = 0;
-  let exited: { code: number | null; signal: string | null } | null = null;
+    }) as ChildProcessWithoutNullStreams;
+    this.pid = this.child.pid ?? null;
+    this.attachProcess();
+  }
 
-  function write(record: Record<string, unknown>): boolean {
-    if (exited || !child.stdin?.writable) return false;
-    child.stdin.write(`${JSON.stringify(record)}\n`);
+  private attachProcess(): void {
+    this.child.stdout?.setEncoding?.("utf8");
+    this.child.stdout?.on("data", (chunk: unknown) => {
+      this.buffer += String(chunk);
+      let index = this.buffer.indexOf("\n");
+      while (index >= 0) {
+        this.handleLine(this.buffer.slice(0, index));
+        this.buffer = this.buffer.slice(index + 1);
+        index = this.buffer.indexOf("\n");
+      }
+    });
+    this.child.stderr?.setEncoding?.("utf8");
+    this.child.stderr?.on("data", (chunk: unknown) => {
+      this.stderr = `${this.stderr}${String(chunk)}`.slice(-STDERR_CAP);
+    });
+    this.child.stdin?.on?.("error", (error: unknown) =>
+      this.log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)),
+    );
+    this.child.on("error", (error: unknown) =>
+      this.log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)),
+    );
+    this.child.on("exit", (code: number | null, signal: string | null) => {
+      const exited: WorkerExit = { code, signal };
+      this.exitRecord = exited;
+      for (const [, waiting] of this.pending) {
+        clearTimeout(waiting.timer);
+        waiting.reject(new Error(`rpc-exit ${code ?? signal ?? ""}`.trim()));
+      }
+      this.pending.clear();
+      for (const listener of [...this.exitListeners]) listener(exited);
+    });
+  }
+
+  write(record: Record<string, unknown>): boolean {
+    if (this.exitRecord || !this.child.stdin?.writable) return false;
+    this.child.stdin.write(`${JSON.stringify(record)}\n`);
     return true;
   }
 
-  function emit(record: WorkerRecord): void {
-    for (const listener of eventListeners) {
+  private emit(record: WorkerRecord): void {
+    for (const listener of this.eventListeners) {
       try {
         listener(record);
       } catch (error) {
-        log("warn", "rpc-listener", errorMessage(error));
+        this.log("warn", "rpc-listener", errorMessage(error));
       }
     }
   }
 
-  function handleRecord(record: WorkerRecord): void {
+  private handleRecord(record: WorkerRecord): void {
     const method = String(record.method ?? "");
     if (record.type === "extension_ui_request") {
-      if (DIALOG_METHODS.has(method)) {
-        // The extension is blocked until this is answered. Report it before answering,
-        // so the kernel can say in its own voice what a cancelled dialog means; then
-        // cancel exactly as before — the harness's own tool result is what changes.
-        emit({
+      if (Object.hasOwn(DIALOG_METHODS, method)) {
+        this.emit({
           type: INTERACTION_REQUEST,
           kind: method,
           requestId: String(record.id),
@@ -89,149 +136,136 @@ export function createRpcWorker({
           optionCount: Array.isArray(record.options) ? record.options.length : null,
           declinedWith: "cancelled",
         });
-        write({ type: "extension_ui_response", id: record.id, cancelled: true });
+        this.write({ type: "extension_ui_response", id: record.id, cancelled: true });
       }
       return;
     }
     if (record.type === "response") {
       const id = String(record.id ?? "");
-      const waiting = pending.get(id);
+      const waiting = this.pending.get(id);
       if (!waiting) return;
-      pending.delete(id);
+      this.pending.delete(id);
       clearTimeout(waiting.timer);
       if (record.success === false) waiting.reject(new Error(String(record.error ?? "rpc-failed")));
       else waiting.resolve(record.data ?? null);
       return;
     }
-    emit(record);
+    this.emit(record);
   }
 
-  function handleLine(line: string): void {
+  private handleLine(line: string): void {
     const text = line.replace(/\r$/, "");
     if (!text) return;
     let record: unknown;
     try {
       record = JSON.parse(text);
     } catch (error) {
-      log("warn", "rpc-frame", errorMessage(error));
+      this.log("warn", "rpc-frame", errorMessage(error));
       return;
     }
-    if (record && typeof record === "object") handleRecord(record as WorkerRecord);
+    if (record && typeof record === "object") this.handleRecord(record as WorkerRecord);
   }
 
-  child.stdout?.setEncoding?.("utf8");
-  child.stdout?.on("data", (chunk: unknown) => {
-    buffer += String(chunk);
-    let index = buffer.indexOf("\n");
-    while (index >= 0) {
-      handleLine(buffer.slice(0, index));
-      buffer = buffer.slice(index + 1);
-      index = buffer.indexOf("\n");
-    }
-  });
-  child.stderr?.setEncoding?.("utf8");
-  child.stderr?.on("data", (chunk: unknown) => {
-    stderr = `${stderr}${String(chunk)}`.slice(-STDERR_CAP);
-  });
-  child.stdin?.on?.("error", (error: unknown) =>
-    log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)),
-  );
-  child.on("error", (error: unknown) =>
-    log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)),
-  );
-  child.on("exit", (code: number | null, signal: string | null) => {
-    exited = { code, signal };
-    for (const [, waiting] of pending) {
-      clearTimeout(waiting.timer);
-      waiting.reject(new Error(`rpc-exit ${code ?? signal ?? ""}`.trim()));
-    }
-    pending.clear();
-    for (const listener of [...exitListeners]) listener(exited);
-  });
-
-  function command(
+  command(
     type: string,
     payload: Record<string, unknown> = {},
-    { timeoutMs = handshakeMs }: { timeoutMs?: number } = {},
+    opts: { timeoutMs?: number } = {},
   ): Promise<unknown> {
-    if (exited)
-      return Promise.reject(new Error(`rpc-exit ${exited.code ?? exited.signal ?? ""}`.trim()));
-    const id = `req-${(seq += 1)}`;
-    return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`rpc-timeout ${type}`));
-      }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
-      if (!write({ id, type, ...payload })) {
-        clearTimeout(timer);
-        pending.delete(id);
-        reject(new Error("rpc-stdin-closed"));
-      }
-    });
+    if (this.exitRecord)
+      return Promise.reject(
+        new Error(`rpc-exit ${this.exitRecord.code ?? this.exitRecord.signal ?? ""}`.trim()),
+      );
+    const id = `req-${(this.seq += 1)}`;
+    const timeoutMs = opts.timeoutMs === undefined ? this.handshakeMs : opts.timeoutMs;
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    const timer = setTimeout(() => {
+      this.pending.delete(id);
+      reject(new Error(`rpc-timeout ${type}`));
+    }, timeoutMs);
+    this.pending.set(id, { resolve, reject, timer });
+    if (!this.write({ id, type, ...payload })) {
+      clearTimeout(timer);
+      this.pending.delete(id);
+      reject(new Error("rpc-stdin-closed"));
+    }
+    return promise;
   }
 
-  return {
-    mode: "rpc",
-    /** The harness takes a steer mid-turn. */
-    steerMode: "native",
-    pid: child.pid ?? null,
-    session,
-    exited: () => exited,
-    kill: (signal: string) => child.kill(signal as NodeJS.Signals),
-    stderrTail: (limit: number = 1024) => stderr.slice(-limit),
-    write,
-    command,
-    onEvent: (listener: WorkerListener) => {
-      eventListeners.add(listener);
-      return () => eventListeners.delete(listener);
-    },
-    onExit: (listener: (exited: WorkerExit) => void) => {
-      exitListeners.add(listener);
-      return () => exitListeners.delete(listener);
-    },
-    state: async (options?: unknown): Promise<WorkerStateSnapshot | null> => {
-      const value = await command(
-        "get_state",
-        {},
-        options && typeof options === "object" ? (options as { timeoutMs?: number }) : {},
-      );
-      return value && typeof value === "object" ? (value as WorkerStateSnapshot) : null;
-    },
-    prompt: async ({ text, images }: WorkerPromptInput): Promise<string> => {
-      const data = await command("prompt", {
-        message: text,
-        ...(images?.length ? { images } : {}),
-      });
-      const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-      return record.disposition == null ? "started" : String(record.disposition);
-    },
-    steer: async ({ text, images }: WorkerPromptInput): Promise<string> => {
-      const data = await command("steer", { message: text, ...(images?.length ? { images } : {}) });
-      const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
-      return record.disposition == null ? "queued" : String(record.disposition);
-    },
-    abort: () => command("abort"),
-    close: async () => {
-      if (exited) return;
-      await Promise.race([
-        command("abort").catch(() => {}),
-        new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
-      ]);
-      try {
-        child.stdin?.end();
-      } catch {}
-      try {
-        child.kill("SIGTERM");
-      } catch {}
-      await new Promise<void>((resolve) => {
-        if (exited) return resolve();
-        const timer = setTimeout(resolve, 5_000);
-        exitListeners.add(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-    },
-  };
+  exited(): WorkerExit | null {
+    return this.exitRecord;
+  }
+
+  kill(signal: string): unknown {
+    return this.child.kill(signal as NodeJS.Signals);
+  }
+
+  stderrTail(limit: number = 1024): string {
+    return this.stderr.slice(-limit);
+  }
+
+  onEvent(listener: WorkerListener): () => boolean {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
+  }
+
+  onExit(listener: (exited: WorkerExit) => void): () => boolean {
+    this.exitListeners.add(listener);
+    return () => this.exitListeners.delete(listener);
+  }
+
+  async state(options?: unknown): Promise<WorkerStateSnapshot | null> {
+    const value = await this.command(
+      "get_state",
+      {},
+      options && typeof options === "object" ? (options as { timeoutMs?: number }) : {},
+    );
+    return value && typeof value === "object" ? (value as WorkerStateSnapshot) : null;
+  }
+
+  async prompt({ text, images }: WorkerPromptInput): Promise<string> {
+    const data = await this.command("prompt", {
+      message: text,
+      ...(images?.length ? { images } : {}),
+    });
+    const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+    return record.disposition == null ? "started" : String(record.disposition);
+  }
+
+  async steer({ text, images }: WorkerPromptInput): Promise<string> {
+    const data = await this.command("steer", {
+      message: text,
+      ...(images?.length ? { images } : {}),
+    });
+    const record = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+    return record.disposition == null ? "queued" : String(record.disposition);
+  }
+
+  abort(): Promise<unknown> {
+    return this.command("abort");
+  }
+
+  async close(): Promise<void> {
+    if (this.exitRecord) return;
+    const timeout = Promise.withResolvers<void>();
+    setTimeout(() => timeout.resolve(), 2_000);
+    await Promise.race([this.command("abort").catch(() => {}), timeout.promise]);
+    try {
+      this.child.stdin?.end();
+    } catch {}
+    try {
+      this.child.kill("SIGTERM");
+    } catch {}
+    if (this.exitRecord) return;
+    const done = Promise.withResolvers<void>();
+    const timer = setTimeout(() => done.resolve(), 5_000);
+    this.exitListeners.add(() => {
+      clearTimeout(timer);
+      done.resolve();
+    });
+    await done.promise;
+  }
+}
+
+export function createRpcWorker(options: RpcWorkerOptions): RpcWorker {
+  return new RpcWorker(options);
 }

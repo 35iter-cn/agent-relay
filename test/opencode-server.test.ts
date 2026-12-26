@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createOpencodeServerManager } from "../src/adapters/workers/opencode-server.ts";
-import { resetOpencodeServerManagers } from "../src/adapters/workers/opencode-managers.ts";
-import { createOpencodeServerWorker } from "../src/adapters/workers/opencode-worker.ts";
-import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
-import { isPoolableKind } from "../src/application/contracts/workers.ts";
+import {
+  OpencodeServerManager,
+  createOpencodeServerWorker,
+  resetOpencodeServerManagers,
+} from "../src/adapters/workers/opencode.ts";
+import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { createCore } from "../src/wire.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
@@ -132,7 +133,7 @@ function fakeSpawner(server, { announcePassword = true } = {}) {
 
 function managerFor(server, overrides = {}) {
   const spawner = fakeSpawner(server, overrides);
-  const manager = createOpencodeServerManager({
+  const manager = new OpencodeServerManager({
     bin: "opencode",
     cwd: "/tmp",
     deps: { spawn: spawner.spawn },
@@ -181,11 +182,11 @@ test("TC-OS5 the worker factory resumes by session id when one is recorded, and 
     const create = server.state.requests.find((row) => row.path === "/api/session");
     assert.equal(JSON.parse(create.body).id, "ses_resume_5");
 
-    assert.equal(isPoolableKind("opencode"), false, "opencode no longer goes through the ACP pool");
-    assert.equal(isPoolableKind("grok"), true);
+    assert.equal(typeof createWorkerFactory({ kind: "grok" }), "function");
+    assert.equal(typeof createWorkerFactory({ kind: "pi" }), "function");
     assert.throws(
-      () => createPoolFactory({ kind: "opencode" }),
-      /pool kind not registered: opencode/,
+      () => createWorkerFactory({ kind: "unknown" }),
+      /worker kind not registered: unknown/,
     );
     assert.equal(typeof createWorkerFactory({ kind: "opencode" }), "function");
   } finally {
@@ -812,7 +813,6 @@ function coreHarness({
       config,
       deps: {
         workerFactoryForKind: createWorkerFactory,
-        poolFactoryForKind: createPoolFactory,
         ...(facade ? { workerFactory: () => facade } : {}),
         log: () => {},
         syntheticSettleMs: 30,
@@ -1097,7 +1097,7 @@ test(
     timeout: 360_000,
   },
   async () => {
-    const manager = createOpencodeServerManager({
+    const manager = new OpencodeServerManager({
       bin: "opencode",
       cwd: process.cwd(),
       idleMs: 0,

@@ -8,7 +8,6 @@ import type {
   JobCallback,
   JobVoidCallback,
   MapOps,
-  PoolRegistry,
   IdleTimerMap,
   StringMap,
   NoticeMap,
@@ -16,7 +15,6 @@ import type {
   SessionDeliveryMap,
   SessionJobHandlers,
   ProgressPromises,
-  PoolByKey,
   RuntimeInboundMap,
   WorkerHandle,
   RunningSet,
@@ -86,9 +84,6 @@ export interface TurnWorkerDeps {
   notes: NoticeMap;
   notices: NoticeService;
   now: () => number;
-  poolByKey: PoolByKey;
-  poolOpts: Record<string, unknown>;
-  pools: PoolRegistry;
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   progressPromises: ProgressPromises;
   prompts: PromptLibrary;

@@ -1,7 +1,10 @@
-import { createRpcWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
+import { createRpcWorker, HANDSHAKE_MS, type RpcWorker } from "./worker-rpc.ts";
 import type {
+  WorkerExit,
   WorkerFactoryOptions,
+  WorkerHandle,
   WorkerPromptInput,
+  WorkerStateSnapshot,
 } from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
 
@@ -10,50 +13,78 @@ import type { WorkerListener, WorkerRecord } from "./types.ts";
  * Continuity is `--session-id` when the DB already has one; otherwise omp creates
  * a session and reports `sessionId` via get_state for the kernel to persist.
  */
-export function createOmpWorker({
-  bin = "omp",
-  session,
-  cwd,
-  env = {},
-  log = () => {},
-  deps = {},
-  handshakeMs = HANDSHAKE_MS,
-  args = null,
-  resumeSessionId = null,
-}: WorkerFactoryOptions = {}) {
-  const launchArgs = args ?? [
-    "--mode",
-    "rpc",
-    "--auto-approve",
-    ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
-  ];
-  const worker = createRpcWorker({
-    bin,
+export class OmpWorker implements WorkerHandle {
+  [key: string]: unknown;
+  readonly mode = "rpc";
+  readonly steerMode = "native";
+  readonly kind = "omp";
+  readonly pid: number | null;
+  readonly session: unknown;
+  private readonly worker: RpcWorker;
+  private sessionFile: string | null = null;
+  private readonly ready: Promise<WorkerStateSnapshot | null>;
+
+  constructor({
+    bin = "omp",
     session,
     cwd,
-    env,
-    log,
-    deps,
-    handshakeMs,
-    resumeSessionId,
-    args: launchArgs,
-  });
-
-  let sessionFile: string | null = null;
-  const ready = (async () => {
-    const state = await worker.state();
-    sessionFile = state?.sessionFile ?? null;
-    return state;
-  })();
-
-  async function afterReady<T>(fn: () => T | Promise<T>): Promise<T> {
-    await ready;
-    return fn();
+    env = {},
+    log = () => {},
+    deps = {},
+    handshakeMs = HANDSHAKE_MS,
+    args = null,
+    resumeSessionId = null,
+  }: WorkerFactoryOptions = {}) {
+    const launchArgs = args ?? [
+      "--mode",
+      "rpc",
+      "--auto-approve",
+      ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
+    ];
+    this.worker = createRpcWorker({
+      bin,
+      session,
+      cwd,
+      env,
+      log,
+      deps,
+      handshakeMs,
+      args: launchArgs,
+    });
+    this.pid = this.worker.pid ?? null;
+    this.session = session;
+    this.ready = this.worker.state().then((state) => {
+      this.sessionFile = state?.sessionFile ?? null;
+      return state;
+    });
   }
 
-  /** OMP emits `session_settled`; core waits on Pi-shaped `agent_settled`. */
-  function onEvent(listener: WorkerListener) {
-    return worker.onEvent((record: WorkerRecord) => {
+  exited(): unknown {
+    return this.worker.exited();
+  }
+
+  kill(signal: string): unknown {
+    return this.worker.kill(signal);
+  }
+
+  stderrTail(limit: number = 1024): string {
+    return this.worker.stderrTail(limit);
+  }
+
+  write(record: Record<string, unknown>): boolean {
+    return this.worker.write(record);
+  }
+
+  command(
+    type: string,
+    payload: Record<string, unknown> = {},
+    opts?: { timeoutMs?: number },
+  ): Promise<unknown> {
+    return this.worker.command(type, payload, opts);
+  }
+
+  onEvent(listener: WorkerListener): () => boolean {
+    return this.worker.onEvent((record: WorkerRecord) => {
       if (record.type === "session_settled") {
         listener({
           type: "agent_settled",
@@ -66,27 +97,36 @@ export function createOmpWorker({
     });
   }
 
-  return {
-    mode: "rpc",
-    steerMode: "native",
-    kind: "omp",
-    pid: worker.pid,
-    session,
-    exited: worker.exited,
-    kill: worker.kill,
-    stderrTail: worker.stderrTail,
-    write: worker.write,
-    command: worker.command,
-    onEvent,
-    onExit: worker.onExit,
-    state: () =>
-      afterReady(async () => {
-        const live = await worker.state();
-        return { ...live, sessionFile: live?.sessionFile ?? sessionFile };
-      }),
-    prompt: (opts: WorkerPromptInput) => afterReady(() => worker.prompt(opts)),
-    steer: (opts: WorkerPromptInput) => afterReady(() => worker.steer(opts)),
-    abort: () => afterReady(() => worker.abort()),
-    close: () => worker.close(),
-  };
+  onExit(listener: (exited: WorkerExit) => void): () => boolean {
+    return this.worker.onExit(listener);
+  }
+
+  async state(): Promise<WorkerStateSnapshot | null> {
+    await this.ready;
+    const live = await this.worker.state();
+    return { ...live, sessionFile: live?.sessionFile ?? this.sessionFile };
+  }
+
+  async prompt(opts: WorkerPromptInput): Promise<string> {
+    await this.ready;
+    return this.worker.prompt(opts);
+  }
+
+  async steer(opts: WorkerPromptInput): Promise<string | null> {
+    await this.ready;
+    return this.worker.steer(opts);
+  }
+
+  async abort(): Promise<unknown> {
+    await this.ready;
+    return this.worker.abort();
+  }
+
+  close(): Promise<unknown> {
+    return this.worker.close();
+  }
+}
+
+export function createOmpWorker(options: WorkerFactoryOptions = {}): OmpWorker {
+  return new OmpWorker(options);
 }

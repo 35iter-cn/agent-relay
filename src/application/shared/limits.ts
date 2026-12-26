@@ -55,13 +55,6 @@ export const RESTART_EXIT_CODE = 75;
 /** The stopping daemon waits this long before exiting, so the request's receipt lands. */
 export const RESTART_EXIT_DELAY_MS = 500;
 
-/**
- * ACP session pool (grok). Pooling is the only grok mode this deployment runs;
- * opencode is HTTP-only and pi/omp stay 1:1.
- */
-export const POOL_ENABLED = true;
-export const POOL_MAX_SESSIONS = 3;
-export const POOL_MAX_AGE_MS = 4 * 3_600_000;
 export const POOL_FIRST_FRAME_MS = 30 * 60_000;
 
 export const THREAD_RETENTION_MS = 30 * 86_400_000;

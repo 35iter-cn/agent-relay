@@ -24,7 +24,7 @@ import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
+import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 import {
   conversationSoulId,
@@ -205,7 +205,6 @@ function harness({
       config,
       deps: {
         workerFactoryForKind: createWorkerFactory,
-        poolFactoryForKind: createPoolFactory,
         ...workerDeps,
         db,
         log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
@@ -6232,4 +6231,112 @@ test("TC-CMD10 loop-update leaves the prompt to its file and refuses a bad title
     ok: false,
     refused: "unknown-op",
   });
+});
+
+test("TC-ST41 cancel during grok initialize cannot kill relay or prompt the cancelled session", async () => {
+  const child = new EventEmitter();
+  child.pid = 0;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.written = [];
+  let initializeMessage = null;
+  let sessionSeq = 0;
+  const initializeSeen = Promise.withResolvers();
+  const firstDone = Promise.withResolvers();
+  const secondDone = Promise.withResolvers();
+  child.stdin = {
+    writable: true,
+    write: (chunk) => {
+      const msg = JSON.parse(String(chunk).trim());
+      child.written.push(msg);
+      if (msg.method === "initialize") {
+        initializeMessage = msg;
+        initializeSeen.resolve();
+        return true;
+      }
+      queueMicrotask(() => {
+        const reply = (result) =>
+          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result })}\n`);
+        if (msg.method === "authenticate") reply({});
+        else if (msg.method === "session/new") {
+          sessionSeq += 1;
+          reply({ sessionId: `sess-open-${sessionSeq}` });
+        } else if (msg.method === "session/load") {
+          reply({ sessionId: msg.params?.sessionId });
+        } else if (msg.method === "session/prompt") reply({ stopReason: "rate_limit" });
+        else if (msg.method === "session/close") reply({});
+      });
+      return true;
+    },
+    end: () => {},
+  };
+  child.kill = () => child.emit("exit", 0, null);
+  const killTargets = [];
+  const { core } = harness({
+    adapterOverrides: {
+      worker: "pi",
+      workerMode: "rpc",
+      piBin: "grok-cancel-open",
+      reply: async (inbound) => {
+        if (inbound.key === "th-abc") firstDone.resolve();
+        if (inbound.key === "th-other") secondDone.resolve();
+        return { messageId: "m" };
+      },
+    },
+    deps: {
+      spawn: () => child,
+      kill: (target) => killTargets.push(target),
+      stallGraceMs: 0,
+    },
+  });
+  try {
+    await core.handle(inbound({ text: "first" }));
+    await core.handle(
+      inbound({
+        key: "th-other",
+        session: "fs-th-other",
+        dedupeId: "m2",
+        messageId: "M2",
+        text: "second",
+      }),
+    );
+    await initializeSeen.promise;
+    assert.ok(initializeMessage);
+    const firstJob = Object.values(core.state.jobs).find((job) => job.key === "th-abc");
+    const secondJob = Object.values(core.state.jobs).find((job) => job.key === "th-other");
+    const cancelResult = await core.cancelJob({ job: firstJob.id });
+    assert.ok(initializeMessage);
+    child.stdout.emit(
+      "data",
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: initializeMessage.id,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+        },
+      })}\n`,
+    );
+    await Promise.all([firstDone.promise, secondDone.promise]);
+    assert.deepEqual(
+      {
+        outcome: cancelResult.outcome,
+        unsafeKillTargets: killTargets.filter((target) => target === 0 || Object.is(target, -0)),
+        firstStatus: firstJob.status,
+        secondStatus: secondJob.status,
+        secondCode: secondJob.code,
+        promptCount: child.written.filter((msg) => msg.method === "session/prompt").length,
+      },
+      {
+        outcome: "cancelled",
+        unsafeKillTargets: [],
+        firstStatus: "cancelled",
+        secondStatus: "failed",
+        secondCode: "E3003",
+        promptCount: 1,
+      },
+    );
+  } finally {
+    child.emit("exit", 0, null);
+  }
 });

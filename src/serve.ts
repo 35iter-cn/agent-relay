@@ -4,7 +4,7 @@ import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
 import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
 import { createPlatform } from "./adapters/slack/platform.ts";
-import { createPoolFactory, createWorkerFactory } from "./adapters/workers/factory.ts";
+import { createWorkerFactory } from "./adapters/workers/factory.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
 import type { SqliteDb } from "./application/contracts/storage.ts";
@@ -82,7 +82,6 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
       db,
       repos,
       workerFactoryForKind: createWorkerFactory,
-      poolFactoryForKind: createPoolFactory,
     },
   });
   core.pruneLogs();
