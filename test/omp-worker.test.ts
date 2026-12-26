@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createOmpWorker } from "../src/adapters/workers/omp.ts";
+import { OmpWorker } from "../src/adapters/workers/omp.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { workerKindFromBin } from "../src/application/contracts/workers.ts";
 
@@ -71,7 +71,7 @@ test("TC-OO1 workerKindFromBin maps omp and opencode", () => {
 test("TC-OO2 omp spawn args are mode rpc without --session-id when the DB has none", async () => {
   const child = fakeOmpChild();
   let captured = null;
-  const worker = createOmpWorker({
+  const worker = new OmpWorker({
     bin: "omp",
     session: "slack-1-omp",
     cwd: "/tmp",
@@ -92,7 +92,7 @@ test("TC-OO2 omp spawn args are mode rpc without --session-id when the DB has no
 test("TC-OO3 omp resumes with --session-id when the DB already has one", async () => {
   const child = fakeOmpChild();
   let captured = null;
-  const worker = createOmpWorker({
+  const worker = new OmpWorker({
     bin: "omp",
     session: "slack-1-omp",
     cwd: "/tmp",
@@ -123,7 +123,7 @@ test("TC-OO3 omp resumes with --session-id when the DB already has one", async (
 test("TC-OO3b omp maps session_settled to agent_settled", async () => {
   const child = fakeOmpChild();
   const events = [];
-  const worker = createOmpWorker({
+  const worker = new OmpWorker({
     bin: "omp",
     session: "slack-1-omp",
     cwd: "/tmp",

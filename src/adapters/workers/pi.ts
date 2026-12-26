@@ -1,4 +1,4 @@
-import { createRpcWorker, HANDSHAKE_MS, type RpcWorker } from "./worker-rpc.ts";
+import { HANDSHAKE_MS, RpcWorker } from "./worker-rpc.ts";
 import type {
   WorkerExit,
   WorkerFactoryOptions,
@@ -31,7 +31,7 @@ export class PiWorker implements WorkerHandle {
       "rpc",
       ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
     ];
-    this.worker = createRpcWorker({
+    this.worker = new RpcWorker({
       bin,
       session,
       cwd,
@@ -96,8 +96,4 @@ export class PiWorker implements WorkerHandle {
   close(): Promise<void> {
     return this.worker.close();
   }
-}
-
-export function createPiWorker(options: WorkerFactoryOptions = {}): PiWorker {
-  return new PiWorker(options);
 }

@@ -1,4 +1,4 @@
-import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession, type AcpWorker } from "./acp.ts";
+import { HANDSHAKE_MS, AcpWorker, acpLoadOrNewSession } from "./acp.ts";
 import type { AcpHandshakeApi } from "./acp-contract.ts";
 import type {
   WorkerExit,
@@ -40,7 +40,7 @@ export class ClaudeWorker implements WorkerHandle {
     /** Prior ACP session id to `session/load`; omit to `session/new`. */
     resumeSessionId = null,
   }: WorkerFactoryOptions = {}) {
-    this.worker = createAcpWorker({
+    this.worker = new AcpWorker({
       kind: "claude",
       bin,
       session,
@@ -126,8 +126,4 @@ export class ClaudeWorker implements WorkerHandle {
   close(): Promise<void> {
     return this.worker.close();
   }
-}
-
-export function createClaudeWorker(options: WorkerFactoryOptions = {}): ClaudeWorker {
-  return new ClaudeWorker(options);
 }

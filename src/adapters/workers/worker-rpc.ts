@@ -264,7 +264,3 @@ export class RpcWorker implements WorkerHandle {
     await done.promise;
   }
 }
-
-export function createRpcWorker(options: RpcWorkerOptions): RpcWorker {
-  return new RpcWorker(options);
-}

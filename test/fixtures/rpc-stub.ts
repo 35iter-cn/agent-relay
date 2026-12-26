@@ -1,4 +1,4 @@
-// A fake RPC worker for tests: it speaks the same surface as createRpcWorker but
+// A fake RPC worker for tests: it speaks the same surface as RpcWorker but
 // is backed by a test child process, so a test can keep controlling timing by
 // emitting stdout and close on the child.
 import { EventEmitter } from "node:events";

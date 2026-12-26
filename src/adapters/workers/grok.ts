@@ -1,13 +1,6 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  HANDSHAKE_MS,
-  STDERR_CAP,
-  contentOf,
-  createAcpWorker,
-  acpLoadOrNewSession,
-  type AcpWorker,
-} from "./acp.ts";
+import { HANDSHAKE_MS, STDERR_CAP, AcpWorker, contentOf, acpLoadOrNewSession } from "./acp.ts";
 import type { AcpHandshakeApi } from "./acp-contract.ts";
 import {
   choosePermissionOption,
@@ -115,7 +108,7 @@ export class GrokWorker implements WorkerHandle {
     /** Prior ACP session id to `session/load`; omit to `session/new`. */
     resumeSessionId = null,
   }: WorkerFactoryOptions = {}) {
-    this.worker = createAcpWorker({
+    this.worker = new AcpWorker({
       kind: "grok",
       bin,
       session,
@@ -225,10 +218,6 @@ export class GrokWorker implements WorkerHandle {
   close(): Promise<void> {
     return this.worker.close();
   }
-}
-
-export function createGrokWorker(options: WorkerFactoryOptions = {}): GrokWorker {
-  return new GrokWorker(options);
 }
 
 export class GrokPool {
@@ -1225,11 +1214,6 @@ export class GrokSessionWorker implements WorkerHandle {
   async close(): Promise<void> {
     await this.pool.closeSession(this.acpSessionId);
   }
-}
-
-/** Build a grok-configured ACP pool. */
-export function createGrokPool(options: GrokWorkerOptions = {}): GrokPool {
-  return new GrokPool(options);
 }
 
 export class GrokPoolManager {

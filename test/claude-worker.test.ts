@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createClaudeWorker } from "../src/adapters/workers/claude.ts";
+import { ClaudeWorker } from "../src/adapters/workers/claude.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { workerKindFromBin } from "../src/application/contracts/workers.ts";
 
@@ -79,7 +79,7 @@ test("TC-CW1 workerKindFromBin maps claude binaries", () => {
 test("TC-CW2 claude ACP worker handshakes, prompts, and emits Pi-shaped settle events", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -107,7 +107,7 @@ test("TC-CW2 claude ACP worker handshakes, prompts, and emits Pi-shaped settle e
 
 test("TC-CW3 claude ACP resumes with session/load when resumeSessionId is set", async () => {
   const child = fakeAcpChild();
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -136,7 +136,7 @@ function frame(update) {
 test("TC-CW4 a cost-bearing usage_update settles an auto-wake round with its text", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -159,7 +159,7 @@ test("TC-CW4 a cost-bearing usage_update settles an auto-wake round with its tex
 test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -178,7 +178,7 @@ test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async
 test("TC-CW6 a cost frame does not double-settle while the relay awaits its own prompt result", async () => {
   const child = fakeAcpChild({ holdPrompt: true });
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -201,7 +201,7 @@ test("TC-CW6 a cost frame does not double-settle while the relay awaits its own 
 test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",
@@ -216,7 +216,7 @@ test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
 test("TC-CW8 a round that ends after a tool call still settles on the cost frame", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({
+  const worker = new ClaudeWorker({
     bin: "claude-agent-acp",
     session: "slack-1-claude",
     cwd: "/tmp",

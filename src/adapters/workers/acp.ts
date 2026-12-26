@@ -522,8 +522,4 @@ export class AcpWorker implements WorkerHandle {
   }
 }
 
-export function createAcpWorker(options: AcpWorkerOptions): AcpWorker {
-  return new AcpWorker(options);
-}
-
 export { acpLoadOrNewSession } from "./acp-handshake.ts";
