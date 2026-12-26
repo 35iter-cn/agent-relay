@@ -32,14 +32,12 @@ collaborators across that gap.
 | `src/main.ts` · `src/cli.mjs` | CLI process entry (shebang / installed trigger) |
 | `src/serve.ts` | Daemon boot: instance lock, DB, platform, core, timers, Socket Mode |
 | `src/wire.ts` | Composition root: assemble use cases + infra into `createCore` |
-| `src/domain/jobs/` | Job model, kinds, delivery plans, leases, media, recovery next-action |
-| `src/domain/loops/` | Loop / cron / round pure rules |
-| `src/domain/notices/` · `souls/` · `threads/` | Notice titles; soul validation; thread domain bits |
+| `src/domain/jobs/` · `threads/` · `loops/` · `notices/` · `souls/` | Aggregate models/entities with state transitions and pure rules |
 | `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
 | `src/domain/shared/` | Chunking, time, mime, errors, hashing |
 | `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
-| `src/application/services/` | Notice service and prompt library |
-| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | Turn lifecycle, delivery, loops, schedule, restart, workers, commands, boot recovery |
+| `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
+| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | `TurnRuntime` + action classes, `DeliveryRuntime`, `LoopScheduler` + `LoopRoundTracker`/`ScheduleSupport`, `CommandService`, `Recovery`, `WorkersRuntime` |
 | `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
