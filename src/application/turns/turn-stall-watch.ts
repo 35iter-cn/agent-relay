@@ -1,5 +1,5 @@
 import type { NoticeService } from "../services/notice.ts";
-import type { JobCallback, JobRecord } from "../contracts/runtime.ts";
+import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { Log } from "../contracts/config.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -15,6 +15,7 @@ export interface StallWatchDeps {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   isoNow: () => string;
+  jobs: JobStore;
   log: Log;
   notices: NoticeService;
   now: () => number;
@@ -48,6 +49,7 @@ export class StallWatch {
       job.stallTool = null;
       job.stallRunningMs = null;
       job.lastActivityAt = isoAt(waitingAt);
+      this.deps.jobs.save(job);
       appendLog({
         event: "stall",
         job: job.id,
@@ -83,6 +85,7 @@ export class StallWatch {
     job.stallTool = tool?.name ?? null;
     job.stallRunningMs = kind === "tool" ? silenceMs : null;
     job.lastActivityAt = isoAt(at);
+    this.deps.jobs.save(job);
     appendLog({
       event: "stall",
       job: job.id,

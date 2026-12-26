@@ -121,6 +121,8 @@ export function createDelivery(deps: DeliveryDeps) {
               },
             ];
             job.updatedAt = isoNow();
+            jobs.save(job);
+            jobs.save(job);
             appendLog({
               event: "delivery-located",
               job: job.id,
@@ -138,6 +140,7 @@ export function createDelivery(deps: DeliveryDeps) {
             ...job.parts.filter((part) => part.i !== step.i),
             { i: step.i, kind: "media", messageId: null, hash: step.hash, sentAt: isoNow() },
           ];
+          jobs.save(job);
           if (posted?.degraded) {
             // The adapter already put the note in the thread; the log names what was lost.
             job.code = "E4001";
@@ -165,6 +168,7 @@ export function createDelivery(deps: DeliveryDeps) {
               sentAt: isoNow(),
             },
           ];
+          jobs.save(job);
         } else {
           const sent = await adapter.reply(sendContext(job), step.text ?? "");
           if (!sent?.messageId)
@@ -178,8 +182,10 @@ export function createDelivery(deps: DeliveryDeps) {
               sentAt: isoNow(),
             },
           ];
+          jobs.save(job);
         }
         job.updatedAt = isoNow();
+        jobs.save(job);
       } catch (error) {
         job.parts = [
           ...job.parts.filter((part) => part.i !== step.i),
@@ -191,6 +197,7 @@ export function createDelivery(deps: DeliveryDeps) {
             uncertainSince: job.parts.find((part) => part.i === step.i)?.uncertainSince ?? now(),
           },
         ];
+        jobs.save(job);
         log("error", "reply", errorMessage(error));
         throw error;
       }
@@ -217,6 +224,7 @@ export function createDelivery(deps: DeliveryDeps) {
         job.deliveryAttempts = (job.deliveryAttempts ?? 0) + 1;
         job.deliveryFailedAt = job.deliveryFailedAt ?? isoNow();
         job.deliveryError = describeDeliveryFailure(error);
+        jobs.save(job);
         appendLog({
           event: "delivery-failed",
           code: "E4001",
@@ -244,6 +252,7 @@ export function createDelivery(deps: DeliveryDeps) {
       job.deliveryFailedAt = undefined;
       job.deliveryError = undefined;
       job.deliveryRetryAt = undefined;
+      jobs.save(job);
     }
     await clearProgress(job);
     if (failed && job.status === "answered") {
@@ -267,6 +276,7 @@ export function createDelivery(deps: DeliveryDeps) {
       job.answer = undefined;
     }
     job.updatedAt = isoNow();
+    jobs.save(job);
     return job.status;
   }
 
@@ -430,6 +440,7 @@ export function createDelivery(deps: DeliveryDeps) {
     if (entry) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
+      convs.save(entry);
     }
     if (notice.messageId && loop) {
       loops.attachRoundThread({
@@ -492,6 +503,7 @@ export function createDelivery(deps: DeliveryDeps) {
       if (job.status !== "failed") job.status = "done";
       job.answer = undefined;
       job.updatedAt = isoNow();
+      jobs.save(job);
       return job.status;
     }
     const entry = convs.get(job.key);
@@ -544,6 +556,7 @@ export function createDelivery(deps: DeliveryDeps) {
     if (job.status !== "failed") job.status = "done";
     job.answer = undefined;
     job.updatedAt = isoNow();
+    jobs.save(job);
     return job.status;
   }
 
@@ -557,6 +570,7 @@ export function createDelivery(deps: DeliveryDeps) {
       job.noop = true;
       job.answer = undefined;
       job.updatedAt = isoNow();
+      jobs.save(job);
       appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
       return job.status;
     }
@@ -590,6 +604,7 @@ export function createDelivery(deps: DeliveryDeps) {
       job.status = "failed";
       job.error = job.error ?? "reply-failed";
       job.updatedAt = isoNow();
+      jobs.save(job);
       return job.status;
     }
     job.noticeId = notice.id;
@@ -600,6 +615,7 @@ export function createDelivery(deps: DeliveryDeps) {
     if (entry) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
+      convs.save(entry);
     }
     if (notice.messageId && job.loop) {
       loops.attachRoundThread({
@@ -650,6 +666,7 @@ export function createDelivery(deps: DeliveryDeps) {
     job.status = "done";
     job.answer = undefined;
     job.updatedAt = isoNow();
+    jobs.save(job);
     return job.status;
   }
 
@@ -661,6 +678,7 @@ export function createDelivery(deps: DeliveryDeps) {
       if (keyIsBusy(job.key, job)) continue;
       job.status = "answered";
       job.updatedAt = isoNow();
+      jobs.save(job);
       await deliver(job);
       return 1;
     }

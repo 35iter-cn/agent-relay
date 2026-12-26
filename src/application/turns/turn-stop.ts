@@ -147,6 +147,7 @@ export function createStop(deps: StopDeps) {
       job.cutoffBasis = stalled ? "progress" : "stop";
       outcome = (await terminate(key, terminationCode(job), job)) as string;
       job.updatedAt = isoNow();
+      jobs.save(job);
       appendLog({ event: "action", action, key, job: job.id, outcome });
       if (action !== "restart") return true;
     } else {
@@ -195,6 +196,7 @@ export function createStop(deps: StopDeps) {
       job.status = "cancelled";
       job.error = "cancelled";
       job.updatedAt = isoNow();
+      jobs.save(job);
       await clearProgress(job);
       await replyToJob(job, replyText("E1003", now()));
       return { job: job.id, outcome: "cancelled" };
@@ -358,7 +360,10 @@ export function createStop(deps: StopDeps) {
       running.delete(job.id);
       mapGet(workers, job.key)?.setWakeBusy?.(false);
       const entry = convs.get(job.key);
-      if (entry?.activeJob === job.id) entry.activeJob = null;
+      if (entry?.activeJob === job.id) {
+        entry.activeJob = null;
+        if (entry) convs.save(entry);
+      }
     }
     await dropReceipts(job);
     job.status = isScheduled(job) ? "cancelled" : "interrupted";
@@ -367,6 +372,8 @@ export function createStop(deps: StopDeps) {
     job.answer = undefined;
     job.progress = null;
     job.updatedAt = isoNow();
+    jobs.save(job);
+    jobs.save(job);
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   }
 

@@ -1,8 +1,9 @@
-import type { JobRecord } from "../contracts/runtime.ts";
+import type { JobRecord, JobStore } from "../contracts/runtime.ts";
 
 export interface TurnStateDeps {
   appendLog: (record: Record<string, unknown>) => void;
   isoNow: () => string;
+  jobs: JobStore;
   now: () => number;
 }
 
@@ -12,6 +13,7 @@ export class TurnState {
   markTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = true;
     job.turnWaitingAt = this.deps.now();
+    this.deps.jobs.save(job);
     this.deps.appendLog({
       event: "turn_waiting",
       job: job.id,
@@ -32,10 +34,12 @@ export class TurnState {
         session: job.session,
       });
     job.activity = { at: this.deps.now(), open: job.activity?.open ?? null };
+    this.deps.jobs.save(job);
   }
 
   clearTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = false;
     job.turnWaitingAt = null;
+    this.deps.jobs.save(job);
   }
 }

@@ -198,12 +198,15 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
     loop.lastOutcome = null;
+    loops.save(loop);
+    jobs.save(job);
     appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
     if (source.error) {
       job.status = "failed";
       job.error = source.error;
       job.loopRoundStatus = "failed";
       job.updatedAt = isoNow();
+      jobs.save(job);
       appendLog({
         event: "prompt-source",
         loop: loop.id,
@@ -255,6 +258,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
       }
       if (reason === "busy") {
         loop.lastSkipAt = isoAt(at);
+        loops.save(loop);
         appendLog({ event: "loop-skip", loop: loop.id, at: isoAt(at) });
         continue;
       }
@@ -275,12 +279,14 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     const noop = Boolean(job.noop);
     const delivered = job.status === "done" && !noop;
     const outcome = noop && roundOk ? "noop" : roundOk && delivered && messageId ? "ok" : "failed";
-    if (outcome === "failed" && !job.error)
+    if (outcome === "failed" && !job.error) {
       job.error = roundOk
         ? delivered
           ? "no-message-id"
           : "reply-failed"
         : (job.loopRoundStatus ?? "failed");
+      jobs.save(job);
+    }
     if (loop) {
       loop.lastMessageId = messageId;
       loop.lastOutcome = outcome;
@@ -291,12 +297,14 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
         loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
         if (loop.failStreak >= 3 && loop.state === "armed") {
           loop.state = "paused";
+          loops.save(loop);
           const at = now();
           notices
             .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
             .catch((error) => log("warn", "loop-pause-notice", errorMessage(error)));
         }
       }
+      loops.save(loop);
     }
     history.appendRound(loopHistoryDir, jobLoop.id, {
       runId,

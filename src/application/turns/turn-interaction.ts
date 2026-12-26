@@ -38,6 +38,7 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
     job.askDeclines = n;
     job.askDeclinedAt = isoNow();
     job.updatedAt = job.askDeclinedAt;
+    jobs.save(job);
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
       notes.set(job.id, "E3002");
@@ -58,6 +59,7 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
       // live turn). Cancel the turn; runRpcJob sends the note as the round's next prompt.
       // `chat_about_this` told the model someone is there to discuss; the note says nobody saw it.
       job.askRestart = true;
+      jobs.save(job);
       try {
         await worker?.abort?.();
       } catch (error) {
@@ -86,8 +88,12 @@ export function createTurnInteraction(input: TurnWorkerDeps) {
     job.retryAt = isoAt(now() + DEFER_RETRY_MS);
     job.lease = null;
     job.updatedAt = isoNow();
+    jobs.save(job);
     const entry = convs.get(job.key);
-    if (entry?.activeJob === job.id) entry.activeJob = null;
+    if (entry?.activeJob === job.id) {
+      entry.activeJob = null;
+      convs.save(entry);
+    }
     appendLog({
       event: "deferred",
       job: job.id,

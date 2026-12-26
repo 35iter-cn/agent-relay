@@ -1,13 +1,14 @@
 import type { ProgressMark } from "../contracts/messaging.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
-import type { JobRecord, ProgressPromises } from "../contracts/runtime.ts";
+import type { JobRecord, JobStore, ProgressPromises } from "../contracts/runtime.ts";
 import { ctxOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export interface TurnProgressDeps {
   adapter: PlatformAdapter;
   isoNow: () => string;
+  jobs: JobStore;
   log: Log;
   progressPromises: ProgressPromises;
 }
@@ -25,6 +26,7 @@ export class TurnProgress {
         if (!progress) return null;
         job.progress = progress;
         job.updatedAt = this.deps.isoNow();
+        this.deps.jobs.save(job);
         return progress;
       })
       .catch((error) => {
@@ -46,5 +48,6 @@ export class TurnProgress {
       this.deps.log("warn", "progress-done", errorMessage(error));
     }
     job.progress = null;
+    this.deps.jobs.save(job);
   }
 }
