@@ -24,6 +24,7 @@ import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import type { ScheduleSupport } from "./schedule-support.ts";
 
 const RUNAWAY_PER_HOUR = 12;
 const PROMPT_MAX_BYTES = 8 * 1024;
@@ -51,6 +52,7 @@ export interface SchedulerDeps {
   loops: LoopRepositoryPort;
   prompts: PromptRepositoryPort;
   selfChain: () => string | undefined;
+  support: ScheduleSupport;
   sessionBound: BoolCallback;
   steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
@@ -75,6 +77,7 @@ function createSchedulerImpl(deps: SchedulerDeps) {
     convs,
     seen,
     noticeRepo,
+    support,
   } = deps;
 
   function migrateScheduledPrompts() {
@@ -116,38 +119,7 @@ function createSchedulerImpl(deps: SchedulerDeps) {
     if (moved) log("info", "prompt-migrate", `${moved} scheduled jobs`);
   }
 
-  function pruneSeen() {
-    seen.prune();
-  }
-
-  function isScheduled(job: JobRecord): boolean {
-    return kindOf(job) === "scheduled";
-  }
-
-  function scheduledBrief(job: JobRecord): string {
-    const file = String(job.inbound?.promptFile ?? "").trim();
-    if (file) {
-      try {
-        const text = prompts.readPromptText(file);
-        if (text) return text;
-      } catch {}
-    }
-    return String(job.inbound?.text ?? "").trim();
-  }
-
-  function scheduledFields(job: JobRecord): Record<string, string> {
-    return {
-      task_kind: kindOf(job),
-      schedule_name: String(job.inbound?.name ?? "").trim(),
-      schedule_at: String(job.dueAt ?? "").trim(),
-      schedule_late_seconds:
-        Number(job.lateMs) > 0 ? String(Math.round(Number(job.lateMs) / 1000)) : "",
-    };
-  }
-
-  function isScheduledLike(job: JobRecord): boolean {
-    return isScheduled(job) || kindOf(job) === "wake";
-  }
+  const { pruneSeen, isScheduled, scheduledBrief, scheduledFields, isScheduledLike } = support;
 
   function promptPathFor(name: string): string {
     return prompts.jobPromptPath(config.userPromptsDir, name);

@@ -47,6 +47,9 @@ import { pruneStateDb } from "./infra/sqlite/prune.ts";
 import { WorkerRuntime } from "./application/workers/worker-runtime.ts";
 import { NoticeService } from "./application/services/notice.ts";
 import { JobService } from "./application/services/jobs.ts";
+import { BusySupport } from "./application/services/busy.ts";
+import { ScheduleSupport } from "./application/schedule/schedule-support.ts";
+import { LoopRoundTracker } from "./application/schedule/loop-tracker.ts";
 import { ThreadService } from "./application/services/threads.ts";
 import { LoopService } from "./application/services/loops.ts";
 import { SoulService } from "./application/services/souls.ts";
@@ -275,52 +278,47 @@ export function createCore({
     restartOpts,
   });
 
-  const turnActivity = new TurnActivity({
-    conversations: convs,
-    files: { readSignal: readSessionSignal, mtimeMs: fileMtimeMs },
-  });
   const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log, progressPromises });
   const turnState = new TurnState({ appendLog, isoNow, jobs, now });
-  const stallWatch = new StallWatch({
-    activity: turnActivity,
-    appendLog,
-    botIdOfJob,
+  const busy = new BusySupport({
+    addresses: addressesPort,
+    convs,
     isoNow,
     jobs,
-    log,
-    notices,
-    now,
-    timings,
+    mapGet,
+    workers,
   });
-  const loopHealth = new LoopHealth({
-    activity: turnActivity,
+  const delivery = new DeliveryRuntime({
+    loops,
+    mediaPort,
+    adapter,
+    notices,
+    log,
     appendLog,
-    botIdOfJob,
     isoNow,
-    jobs,
-    log,
-    notices,
     now,
-    terminate: (...args: Parameters<typeof stop.terminate>) => stop.terminate(...args),
-    timings,
+    latestJobFor,
+    lastDeliveredText,
+    deliveryBackoff,
+    botIdOfJob,
+    clearProgress: turnProgress.clearProgress.bind(turnProgress),
+    keyIsBusy: busy.keyIsBusy,
+    jobs,
+    convs,
+    noticeRepo,
   });
-  const watch = new TurnWatch({ loop: loopHealth, stall: stallWatch, stallTimers, timings, log });
-
   const workerRuntime = new WorkerRuntime({
     sessions: repos.workerSessions,
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
-
   const workersModule: WorkersRuntime = new WorkersRuntime({
     workerRuntime,
-    drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
-    isAnswerSegment: (...args: Parameters<typeof delivery.isAnswerSegment>) =>
-      delivery.isAnswerSegment(...args),
-    keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
-    probe: (...args: Parameters<typeof turn.probe>) => turn.probe(...args),
-    releaseWaiter: (...args: Parameters<typeof turn.releaseWaiter>) => turn.releaseWaiter(...args),
-    sendAnswerSegment: (...args: Parameters<typeof delivery.sendAnswerSegment>) =>
-      delivery.sendAnswerSegment(...args),
+    drainInbox: (...args: Parameters<TurnRuntime["drainInbox"]>) => turn.drainInbox(...args),
+    isAnswerSegment: delivery.isAnswerSegment,
+    keyIsBusy: busy.keyIsBusy,
+    probe: busy.probe,
+    releaseWaiter: busy.releaseWaiter,
+    sendAnswerSegment: delivery.sendAnswerSegment,
     adapter,
     config,
     deps,
@@ -349,100 +347,50 @@ export function createCore({
     jobs,
     convs,
   });
-
-  const stop = new TurnStop({
-    addresses: addressesPort,
-    clearProgress: turnProgress.clearProgress.bind(turnProgress),
-    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
-    drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
-    dropQueued: (...args: Parameters<typeof delivery.dropQueued>) => delivery.dropQueued(...args),
-    dropReceipts: (...args: Parameters<typeof turn.dropReceipts>) => turn.dropReceipts(...args),
-    isScheduled: (...args: Parameters<typeof schedule.isScheduled>) =>
-      schedule.isScheduled(...args),
-    latestJobFor,
-    loopOfRound: (...args: Parameters<typeof schedule.loopOfRound>) =>
-      schedule.loopOfRound(...args),
-    notRunningText: (...args: Parameters<typeof delivery.notRunningText>) =>
-      delivery.notRunningText(...args),
-    replyToJob: (...args: Parameters<typeof delivery.replyToJob>) => delivery.replyToJob(...args),
-    sendContext: (...args: Parameters<typeof delivery.sendContext>) =>
-      delivery.sendContext(...args),
-    mapGet,
-    mapHas,
-    children,
-    notes,
-    kill,
-    probeAlive,
-    appendLog,
-    log,
-    isoNow,
-    now,
-    notices,
-    prompts,
-    stallGraceMs,
-    botIdOfJob,
-    running,
-    workers,
-    adapter,
-    jobs,
-    convs,
+  const turnActivity = new TurnActivity({
+    conversations: convs,
+    files: { readSignal: readSessionSignal, mtimeMs: fileMtimeMs },
   });
-
-  const scheduleDeps = {
-    conversations: conversationsPort,
-    history: historyPort,
-    loopsRepo: loops,
-    loopService,
-    prompts: promptPort,
-    selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
-    acceptJob: (...args: Parameters<typeof turn.acceptJob>) => turn.acceptJob(...args),
-    drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
-    keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
-    steerIntoRunning: (...args: Parameters<typeof turn.steerIntoRunning>) =>
-      turn.steerIntoRunning(...args),
-    db,
-    adapter,
-    notices,
-    log,
+  const stallWatch = new StallWatch({
+    activity: turnActivity,
     appendLog,
+    botIdOfJob,
     isoNow,
+    jobs,
+    log,
+    notices,
     now,
+    timings,
+  });
+  const loopHealth = new LoopHealth({
+    activity: turnActivity,
+    appendLog,
+    botIdOfJob,
+    isoNow,
+    jobs,
+    log,
+    notices,
+    now,
+    terminate: (...args: Parameters<TurnStop["terminate"]>) => stop.terminate(...args),
+    timings,
+  });
+  const watch = new TurnWatch({ loop: loopHealth, stall: stallWatch, stallTimers, timings, log });
+  const support = new ScheduleSupport({ prompts: promptPort, seen });
+  const tracker = new LoopRoundTracker({
+    appendLog,
     config,
-    running,
-    sessionBound,
-    botIdOfJob,
-    loopHistoryDir,
-    loopThrottleMs,
-    jobs,
     convs,
-    loops,
-    seen,
-    meta,
-    noticeRepo,
-  };
-  const schedule = new LoopScheduler(scheduleDeps);
-
-  const delivery = new DeliveryRuntime({
-    loops,
-    mediaPort,
-    adapter,
-    notices,
-    log,
-    appendLog,
+    history: historyPort,
     isoNow,
-    now,
-    latestJobFor,
-    lastDeliveredText,
-    deliveryBackoff,
-    botIdOfJob,
-    clearProgress: turnProgress.clearProgress.bind(turnProgress),
-    keyIsBusy: (...args: Parameters<typeof turn.keyIsBusy>) => turn.keyIsBusy(...args),
     jobs,
-    convs,
-    noticeRepo,
+    log,
+    loopHistoryDir,
+    loopService,
+    loops,
+    notices,
+    now,
+    prompts: promptPort,
   });
-
   const turn = new TurnRuntime({
     addresses: addressesPort,
     unitOfWork,
@@ -452,8 +400,7 @@ export function createCore({
     conversations: conversationsPort,
     souls: soulService,
     steers: steersPort,
-    acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
-      workersModule.acquireWorker(...args),
+    acquireWorker: workersModule.acquireWorker,
     armStallTimer: watch.armStallTimer.bind(watch),
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
@@ -462,19 +409,19 @@ export function createCore({
     deliverRound: delivery.deliverRound,
     deliverRoundMessage: delivery.deliverRoundMessage,
     disarmStallTimer: watch.disarmStallTimer.bind(watch),
-    finishRound: schedule.finishRound,
-    interrupt: stop.interrupt,
+    finishRound: tracker.finishRound,
+    interrupt: (...args: Parameters<TurnStop["interrupt"]>) => stop.interrupt(...args),
     isAnswerSegment: delivery.isAnswerSegment,
-    isScheduledLike: schedule.isScheduledLike,
-    loopOfRound: schedule.loopOfRound,
+    isScheduledLike: support.isScheduledLike,
+    loopOfRound: tracker.loopOfRound,
     markTurnStarted: turnState.markTurnStarted.bind(turnState),
     markTurnWaiting: turnState.markTurnWaiting.bind(turnState),
-    pruneSeen: schedule.pruneSeen,
+    pruneSeen: support.pruneSeen,
     rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
-    roundTargetOf: schedule.roundTargetOf,
+    roundTargetOf: tracker.roundTargetOf,
     scheduleIdleClose: workersModule.scheduleIdleClose,
-    scheduledBrief: schedule.scheduledBrief,
-    scheduledFields: schedule.scheduledFields,
+    scheduledBrief: support.scheduledBrief,
+    scheduledFields: support.scheduledFields,
     sendAnswerSegment: delivery.sendAnswerSegment,
     settleRoundDelivery: delivery.settleRoundDelivery,
     startProgress: turnProgress.startProgress.bind(turnProgress),
@@ -516,6 +463,75 @@ export function createCore({
     convs,
     seen,
   });
+  const stop = new TurnStop({
+    addresses: addressesPort,
+    clearProgress: turnProgress.clearProgress.bind(turnProgress),
+    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
+    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
+    drainInbox: turn.drainInbox,
+    dropQueued: delivery.dropQueued,
+    dropReceipts: turn.dropReceipts,
+    isScheduled: support.isScheduled,
+    latestJobFor,
+    loopOfRound: tracker.loopOfRound,
+    notRunningText: delivery.notRunningText,
+    replyToJob: delivery.replyToJob,
+    sendContext: delivery.sendContext,
+    mapGet,
+    mapHas,
+    children,
+    notes,
+    kill,
+    probeAlive,
+    appendLog,
+    log,
+    isoNow,
+    now,
+    notices,
+    prompts,
+    stallGraceMs,
+    botIdOfJob,
+    running,
+    workers,
+    adapter,
+    jobs,
+    convs,
+  });
+  const scheduleDeps = {
+    conversations: conversationsPort,
+    history: historyPort,
+    loopsRepo: loops,
+    loopService,
+    tracker,
+    support,
+    prompts: promptPort,
+    selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
+    acceptJob: turn.acceptJob,
+    drainInbox: turn.drainInbox,
+    keyIsBusy: busy.keyIsBusy,
+    steerIntoRunning: turn.steerIntoRunning,
+    db,
+    adapter,
+    notices,
+    log,
+    appendLog,
+    isoNow,
+    now,
+    config,
+    running,
+    sessionBound,
+    botIdOfJob,
+    loopHistoryDir,
+    loopThrottleMs,
+    jobs,
+    convs,
+    loops,
+    seen,
+    meta,
+    noticeRepo,
+  };
+  const schedule = new LoopScheduler(scheduleDeps);
+
   const commands: CommandService = new CommandService({
     commandFiles: commandFilePort,
     conversations: conversationsPort,

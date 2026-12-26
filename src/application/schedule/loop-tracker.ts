@@ -1,0 +1,130 @@
+import type { NoticePort } from "../contracts/notice.ts";
+import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
+import type { LoopService } from "../services/loops.ts";
+import { parseRoundKey } from "../shared/round-key.ts";
+import type {
+  ConversationStore,
+  JobRecord,
+  JobStore,
+  LoopStore,
+  RoundLoop,
+} from "../contracts/runtime.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
+import { kindOf } from "../../domain/jobs/model.ts";
+import { loopBotId } from "../../domain/loops/model.ts";
+import { roundKeyFor, truncateOutput } from "../../domain/loops/round.ts";
+import { localStamp } from "../../domain/shared/time.ts";
+import { SYSTEM_GROUP } from "../shared/consts.ts";
+import { messageText } from "../../domain/replies.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
+
+export interface LoopTrackerDeps {
+  appendLog: (record: Record<string, unknown>) => void;
+  config: RelayConfig;
+  convs: ConversationStore;
+  history: LoopHistoryPort;
+  isoNow: () => string;
+  jobs: JobStore;
+  log: Log;
+  loopHistoryDir: string;
+  loopService: LoopService;
+  loops: LoopStore;
+  notices: NoticePort;
+  now: () => number;
+  prompts: PromptRepositoryPort;
+}
+
+export class LoopRoundTracker {
+  constructor(private readonly deps: LoopTrackerDeps) {}
+
+  loopLastLine = (loop: {
+    lastRunAt?: string | null;
+    lastOutcome?: string | null;
+    lastRunId?: string | null;
+  }): string => {
+    const at = Date.parse(loop.lastRunAt ?? "");
+    if (!Number.isFinite(at)) return "This is the first round.";
+    return `${localStamp(at)} ${loop.lastOutcome ?? "-"} (${loop.lastRunId ?? "-"})`;
+  };
+
+  loopOfRound = (job: JobRecord): RoundLoop | null => {
+    const { loops, prompts, config } = this.deps;
+    if (job?.loop?.id) return job.loop;
+    const parsed = parseRoundKey(job?.key);
+    const loop = parsed ? loops.get(parsed.loopId) : null;
+    if (!parsed || !loop) return null;
+    return {
+      id: loop.id,
+      title: loop.title ?? null,
+      round: parsed.round,
+      prompt:
+        prompts.resolveLoopPrompt(prompts.canonicalPromptPath(config.configDir, loop.id)).text ??
+        "",
+      promptFile: prompts.canonicalPromptPath(config.configDir, loop.id),
+      dir: prompts.loopDir(config.configDir, loop.id),
+      last: this.loopLastLine(loop),
+      trigger: "resume",
+      lateMs: 0,
+      botId: job.inbound?.botId ?? loopBotId(loop),
+    };
+  };
+
+  roundTargetOf = (job: JobRecord): RoundLoop | null => {
+    if (kindOf(job) === "loop") return job.loop ?? this.loopOfRound(job);
+    if (job.targetRoundId != null) return this.loopOfRound(job);
+    return null;
+  };
+
+  finishRound = async (job: JobRecord): Promise<void> => {
+    const { loops, loopService, convs, jobs, now, notices, log, history, loopHistoryDir, isoNow } =
+      this.deps;
+    const jobLoop = job.loop;
+    if (!jobLoop) return;
+    const loop = loops.get(jobLoop.id);
+    const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
+    const messageId = convs.get(job.key)?.messageId ?? job.parts?.[0]?.messageId ?? null;
+    const roundOk = job.loopRoundStatus !== "failed";
+    const noop = Boolean(job.noop);
+    const delivered = job.status === "done" && !noop;
+    const outcome = noop && roundOk ? "noop" : roundOk && delivered && messageId ? "ok" : "failed";
+    if (outcome === "failed" && !job.error) {
+      job.error = roundOk
+        ? delivered
+          ? "no-message-id"
+          : "reply-failed"
+        : (job.loopRoundStatus ?? "failed");
+      jobs.save(job);
+    }
+    if (loop) {
+      loop.lastMessageId = messageId;
+      loop.lastOutcome = outcome;
+      const roundBot = jobLoop.botId ?? loopBotId(loop);
+      if (loopBotId(loop) === roundBot) {
+        loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
+        if (loop.failStreak >= 3 && loop.state === "armed") {
+          loopService.setState(loop, "paused");
+          const at = now();
+          notices
+            .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
+            .catch((error) => log("warn", "loop-pause-notice", errorMessage(error)));
+        }
+      }
+      loopService.save(loop);
+    }
+    history.appendRound(loopHistoryDir, jobLoop.id, {
+      runId,
+      loopId: jobLoop.id,
+      round: jobLoop.round ?? 0,
+      at: isoNow(),
+      trigger: jobLoop.trigger,
+      jobId: job.id,
+      key: job.key,
+      bot: jobLoop.botId ?? null,
+      messageId,
+      outcome,
+      error: job.error ?? null,
+      lateMs: jobLoop.lateMs ?? 0,
+      output: truncateOutput(job.loopOutput ?? ""),
+    });
+  };
+}
