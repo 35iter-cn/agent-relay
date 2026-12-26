@@ -63,6 +63,7 @@ import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
 import { LoopScheduler } from "./application/schedule/loop-run.ts";
+import { InboxDrainer } from "./application/turns/inbox.ts";
 import { TurnStop } from "./application/turns/turn-stop.ts";
 import { TurnRuntime } from "./application/turns/inbound-accept.ts";
 import { TurnWatch } from "./application/turns/turn-watch.ts";
@@ -313,9 +314,10 @@ export function createCore({
     sessions: repos.workerSessions,
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
+  const inbox = new InboxDrainer();
   const workersModule: WorkersRuntime = new WorkersRuntime({
     workerRuntime,
-    drainInbox: (...args: Parameters<TurnRuntime["drainInbox"]>) => turn.drainInbox(...args),
+    drainInbox: inbox.drainInbox,
     isAnswerSegment: delivery.isAnswerSegment,
     keyIsBusy: busy.keyIsBusy,
     probe: busy.probe,
@@ -428,6 +430,7 @@ export function createCore({
   const watch = new TurnWatch({ loop: loopHealth, stall: stallWatch, stallTimers, timings, log });
   const turn = new TurnRuntime({
     addresses: addressesPort,
+    inbox,
     unitOfWork,
     jobService,
     threadService,

@@ -12,9 +12,11 @@ import { TurnRunner } from "./turn-run.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { JobService } from "../services/jobs.ts";
 import type { ThreadService } from "../services/threads.ts";
+import type { InboxDrainer } from "./inbox.ts";
 
 export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
   addresses: AddressRepository;
+  inbox: InboxDrainer;
   interrupt: InterruptFn;
   unitOfWork: UnitOfWork;
   jobService: JobService;
@@ -29,6 +31,7 @@ export class TurnRuntime {
 
   constructor(input: TurnDeps) {
     this.input = input;
+    input.inbox.bind(() => this.drainInbox());
     this.steer = new TurnSteer({
       adapter: input.adapter,
       addresses: input.addresses,
@@ -46,13 +49,13 @@ export class TurnRuntime {
       acceptJob: (...args) => this.acceptJob(...args),
       guardBacklog: (job) => this.guardBacklog(job),
       startProgress: input.startProgress,
-      drainInbox: () => this.drainInbox(),
+      drainInbox: input.inbox.drainInbox,
     });
     this.worker = new TurnRunner({
       ...input,
       probe: this.steer.probe,
       dropReceipts: this.steer.dropReceipts,
-      drainInbox: () => this.drainInbox(),
+      drainInbox: input.inbox.drainInbox,
     });
   }
 
