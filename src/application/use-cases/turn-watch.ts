@@ -1,5 +1,5 @@
 import type { NoticeService } from "./notice-emit.ts";
-import type { ApplicationServices } from "../contracts/services.ts";
+import type { FileStatPort, WorkerSignalPort } from "../contracts/worker-signals.ts";
 import type {
   ConversationStore,
   JobCallback,
@@ -23,88 +23,71 @@ export interface WatchDeps {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   convs: ConversationStore;
+  files: FileStatPort;
   identifierLine: JobCallback;
   isoNow: () => string;
   log: Log;
   notices: NoticeService;
   now: () => number;
   progressPromises: ProgressPromises;
-  services: ApplicationServices;
+  signals: WorkerSignalPort;
   stallTimers: StallTimerMap;
   terminate: (key: string, code: string, job: JobRecord) => Promise<unknown>;
   timings: Record<string, number>;
 }
 
-export function createWatch(deps: WatchDeps) {
-  const { terminate } = deps;
-  const {
-    services,
-    convs,
-    timings,
-    now,
-    isoNow,
-    appendLog,
-    notices,
-    log,
-    botIdOfJob,
-    identifierLine,
-    stallTimers,
-    progressPromises,
-    adapter,
-  } = deps;
+export class TurnWatch {
+  constructor(private readonly deps: WatchDeps) {}
 
-  function sessionFileFor(key: string): string | null {
-    const file = convs.get(key)?.harnessSessionFile ?? null;
+  sessionFileFor(key: string): string | null {
+    const file = this.deps.convs.get(key)?.harnessSessionFile ?? null;
     return file || null;
   }
 
-  function fallbackActivityAt(job: JobRecord, key: string): number {
-    const file = sessionFileFor(key);
+  fallbackActivityAt(job: JobRecord, key: string): number {
+    const file = this.sessionFileFor(key);
     if (file) {
       try {
-        return services.fileMtimeMs(file);
+        return this.deps.files.mtimeMs(file);
       } catch {}
     }
     return job.lease?.startedAt ?? Date.parse(job.createdAt);
   }
 
-  function progress(
-    job: JobRecord,
-    key: string,
-  ): { kind: string; at: number; tool: ToolActivity | null } {
+  progress(job: JobRecord, key: string): { kind: string; at: number; tool: ToolActivity | null } {
     const activity = job.activity;
     if (activity && Number.isFinite(activity.at)) {
       return activity.open
         ? { kind: "tool", at: activity.at, tool: activity.open }
         : { kind: "entry", at: activity.at, tool: null };
     }
-    const signal = services.readSessionSignal(sessionFileFor(key)!);
+    const signal = this.deps.signals.readSessionSignal(this.sessionFileFor(key)!);
     if (signal.ok) {
       if (signal.open && Number.isFinite(signal.open.startedAt))
         return { kind: "tool", at: Number(signal.open.startedAt), tool: signal.open };
       if (Number.isFinite(signal.lastEntryAt))
         return { kind: "entry", at: Number(signal.lastEntryAt), tool: null };
     }
-    return { kind: "fallback", at: fallbackActivityAt(job, key), tool: null };
+    return { kind: "fallback", at: this.fallbackActivityAt(job, key), tool: null };
   }
 
-  async function checkStall(job: JobRecord): Promise<Notice | null> {
+  async checkStall(job: JobRecord): Promise<Notice | null> {
     if (job.status !== "running" || job.stallNotifiedAt) return null;
-    const activity = progress(job, job.key);
+    const activity = this.progress(job, job.key);
     // Before first content frame: firstFrameMs applies only when there is no real
     // tool/entry activity yet (session-file or event). Pi e2e / RPC still stall on tools.
     if (job.waitingFirstFrame && activity.kind === "fallback") {
       const waitingAt =
         Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
-      const silenceMs = now() - waitingAt;
-      if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
-      job.stallNotifiedAt = isoNow();
+      const silenceMs = this.deps.now() - waitingAt;
+      if (!Number.isFinite(silenceMs) || silenceMs < this.deps.timings.firstFrameMs) return null;
+      job.stallNotifiedAt = this.deps.isoNow();
       job.stallSilenceMs = silenceMs;
       job.stallReason = "first_frame";
       job.stallTool = null;
       job.stallRunningMs = null;
       job.lastActivityAt = isoAt(waitingAt);
-      appendLog({
+      this.deps.appendLog({
         event: "stall",
         job: job.id,
         key: job.key,
@@ -114,32 +97,33 @@ export function createWatch(deps: WatchDeps) {
         pid: job.lease?.pid ?? null,
       });
       try {
-        const noticedAt = now();
-        return await notices.emit({
+        const noticedAt = this.deps.now();
+        return await this.deps.notices.emit({
           head: messageText("N3001", noticedAt),
-          text: identifierLine(job),
+          text: this.deps.identifierLine(job),
           group: SYSTEM_GROUP,
-          botId: botIdOfJob(job),
+          botId: this.deps.botIdOfJob(job),
           at: noticedAt,
         });
       } catch (error) {
-        log("error", "stall-notify", errorMessage(error));
+        this.deps.log("error", "stall-notify", errorMessage(error));
         return null;
       }
     }
     const { kind, at, tool } = activity;
-    const silenceMs = now() - at;
+    const silenceMs = this.deps.now() - at;
     if (!Number.isFinite(silenceMs)) return null;
-    const declared = services.declaredTimeoutMs(tool);
-    if (declared !== null && silenceMs < declared + services.TOOL_GRACE_MS) return null;
-    if (silenceMs < (kind === "tool" ? timings.toolStallMs : timings.stallMs)) return null;
-    job.stallNotifiedAt = isoNow();
+    const declared = this.deps.signals.declaredTimeoutMs(tool);
+    if (declared !== null && silenceMs < declared + this.deps.signals.toolGraceMs) return null;
+    if (silenceMs < (kind === "tool" ? this.deps.timings.toolStallMs : this.deps.timings.stallMs))
+      return null;
+    job.stallNotifiedAt = this.deps.isoNow();
     job.stallSilenceMs = silenceMs;
     job.stallReason = kind === "tool" ? "tool" : kind === "entry" ? "silent" : "fallback";
     job.stallTool = tool?.name ?? null;
     job.stallRunningMs = kind === "tool" ? silenceMs : null;
     job.lastActivityAt = isoAt(at);
-    appendLog({
+    this.deps.appendLog({
       event: "stall",
       job: job.id,
       key: job.key,
@@ -152,39 +136,44 @@ export function createWatch(deps: WatchDeps) {
       pid: job.lease?.pid ?? null,
     });
     try {
-      const noticedAt = now();
-      const notice = await notices.emit({
+      const noticedAt = this.deps.now();
+      const notice = await this.deps.notices.emit({
         head: messageText("N3001", noticedAt),
-        text: identifierLine(job),
+        text: this.deps.identifierLine(job),
         group: SYSTEM_GROUP,
-        botId: botIdOfJob(job),
+        botId: this.deps.botIdOfJob(job),
         at: noticedAt,
       });
       return notice;
     } catch (error) {
-      log("error", "stall-notify", errorMessage(error));
+      this.deps.log("error", "stall-notify", errorMessage(error));
       return null;
     }
   }
 
-  function roundStartedAt(job: JobRecord): number {
+  roundStartedAt(job: JobRecord): number {
     return job.lease?.startedAt ?? job.startedAt ?? Date.parse(job.createdAt);
   }
 
-  async function checkLoopHealth(job: JobRecord): Promise<string | null> {
+  async checkLoopHealth(job: JobRecord): Promise<string | null> {
     if (kindOf(job) !== "loop" || job.status !== "running") return null;
-    const elapsed = now() - roundStartedAt(job);
+    const elapsed = this.deps.now() - this.roundStartedAt(job);
     if (!Number.isFinite(elapsed)) return null;
-    if (timings.loopParkMs > 0 && elapsed >= timings.loopParkMs) return parkLoopRound(job, elapsed);
-    if (!(timings.loopNoticeMs > 0) || elapsed < timings.loopNoticeMs) return null;
+    if (this.deps.timings.loopParkMs > 0 && elapsed >= this.deps.timings.loopParkMs)
+      return this.parkLoopRound(job, elapsed);
+    if (!(this.deps.timings.loopNoticeMs > 0) || elapsed < this.deps.timings.loopNoticeMs)
+      return null;
     const count = Number(job.loopNoticeCount ?? 0);
-    if (count > timings.loopNoticeMax) return null;
+    if (count > this.deps.timings.loopNoticeMax) return null;
     const lastAt = Date.parse(job.loopNoticeAt ?? "");
-    if (count > 0 && (!Number.isFinite(lastAt) || now() - lastAt < timings.loopRenoticeMs))
+    if (
+      count > 0 &&
+      (!Number.isFinite(lastAt) || this.deps.now() - lastAt < this.deps.timings.loopRenoticeMs)
+    )
       return null;
     job.loopNoticeCount = count + 1;
-    job.loopNoticeAt = isoNow();
-    appendLog({
+    job.loopNoticeAt = this.deps.isoNow();
+    this.deps.appendLog({
       event: "loop-running-notice",
       job: job.id,
       key: job.key,
@@ -193,29 +182,29 @@ export function createWatch(deps: WatchDeps) {
       count: job.loopNoticeCount,
     });
     try {
-      const noticedAt = now();
-      await notices.emit({
+      const noticedAt = this.deps.now();
+      await this.deps.notices.emit({
         head: messageText("N3002", noticedAt),
-        text: identifierLine(job),
+        text: this.deps.identifierLine(job),
         group: SYSTEM_GROUP,
-        botId: botIdOfJob(job),
+        botId: this.deps.botIdOfJob(job),
         at: noticedAt,
       });
     } catch (error) {
-      log("error", "loop-running-notice", errorMessage(error));
+      this.deps.log("error", "loop-running-notice", errorMessage(error));
       return null;
     }
     return "noticed";
   }
 
-  async function parkLoopRound(job: JobRecord, elapsed: number): Promise<string | null> {
+  async parkLoopRound(job: JobRecord, elapsed: number): Promise<string | null> {
     if (job.loopParkedAt) return null;
-    const { at: lastAt } = progress(job, job.key);
-    const billedMinutes = Math.max(0, Math.round((lastAt - roundStartedAt(job)) / 60_000));
-    job.loopParkedAt = isoNow();
+    const { at: lastAt } = this.progress(job, job.key);
+    const billedMinutes = Math.max(0, Math.round((lastAt - this.roundStartedAt(job)) / 60_000));
+    job.loopParkedAt = this.deps.isoNow();
     job.parkedRoundMinutes = billedMinutes;
     job.cutoffAt = isoAt(lastAt);
-    appendLog({
+    this.deps.appendLog({
       event: "loop-parked",
       job: job.id,
       key: job.key,
@@ -223,93 +212,78 @@ export function createWatch(deps: WatchDeps) {
       elapsedMs: elapsed,
       minutes: billedMinutes,
     });
-    await terminate(job.key, "E5002", job);
+    await this.deps.terminate(job.key, "E5002", job);
     return "parked";
   }
 
-  function armStallTimer(job: JobRecord, key: string): void {
+  armStallTimer(job: JobRecord, key: string): void {
     const timer = setInterval(() => {
-      checkStall(job)
-        .then(() => checkLoopHealth(job))
-        .catch((error) => log("warn", "stall", errorMessage(error)));
-    }, timings.checkMs);
+      this.checkStall(job)
+        .then(() => this.checkLoopHealth(job))
+        .catch((error) => this.deps.log("warn", "stall", errorMessage(error)));
+    }, this.deps.timings.checkMs);
     timer.unref?.();
-    stallTimers.set(key, timer);
+    this.deps.stallTimers.set(key, timer);
   }
 
-  function disarmStallTimer(key: string): void {
-    clearInterval(stallTimers.get(key));
-    stallTimers.delete(key);
+  disarmStallTimer(key: string): void {
+    clearInterval(this.deps.stallTimers.get(key));
+    this.deps.stallTimers.delete(key);
   }
 
-  function startProgress(job: JobRecord): Promise<unknown> {
-    const existing = progressPromises.get(job.id);
+  startProgress(job: JobRecord): Promise<unknown> {
+    const existing = this.deps.progressPromises.get(job.id);
     if (existing) return existing;
-    const progressPromise: Promise<unknown> = Promise.resolve(adapter.onProgress(ctxOf(job)))
+    const progressPromise: Promise<unknown> = Promise.resolve(
+      this.deps.adapter.onProgress(ctxOf(job)),
+    )
       .then((progress: ProgressMark | null) => {
         if (!progress) return null;
         job.progress = progress;
-        job.updatedAt = isoNow();
+        job.updatedAt = this.deps.isoNow();
         return progress;
       })
       .catch((error) => {
-        log("warn", "progress", errorMessage(error));
+        this.deps.log("warn", "progress", errorMessage(error));
         return null;
       });
-    progressPromises.set(job.id, progressPromise);
+    this.deps.progressPromises.set(job.id, progressPromise);
     void progressPromise;
     return progressPromise;
   }
 
   /** A fast turn can finish before `onProgress` resolves; wait for it before removing. */
-  async function clearProgress(job: JobRecord): Promise<void> {
-    const pending = progressPromises.get(job.id);
+  async clearProgress(job: JobRecord): Promise<void> {
+    const pending = this.deps.progressPromises.get(job.id);
     if (pending) await pending.catch(() => null);
-    progressPromises.delete(job.id);
+    this.deps.progressPromises.delete(job.id);
     try {
-      await adapter.onProgressDone(ctxOf(job));
+      await this.deps.adapter.onProgressDone(ctxOf(job));
     } catch (error) {
-      log("warn", "progress-done", errorMessage(error));
+      this.deps.log("warn", "progress-done", errorMessage(error));
     }
     job.progress = null;
   }
 
   /** Waiting for the first content frame. The reaction is already set at accept; this only gates stall. */
-  function markTurnWaiting(job: JobRecord): void {
+  markTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = true;
-    job.turnWaitingAt = now();
-    appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
+    job.turnWaitingAt = this.deps.now();
+    this.deps.appendLog({ event: "turn_waiting", job: job.id, key: job.key, session: job.session });
   }
 
   /** Turn started: only updates activity. The reaction is set at accept and removed at settle. */
-  async function markTurnStarted(job: JobRecord): Promise<void> {
+  async markTurnStarted(job: JobRecord): Promise<void> {
     const wasWaiting = Boolean(job.waitingFirstFrame);
     job.waitingFirstFrame = false;
-    job.turnStartedAt = now();
+    job.turnStartedAt = this.deps.now();
     if (wasWaiting)
-      appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
-    job.activity = { at: now(), open: job.activity?.open ?? null };
+      this.deps.appendLog({ event: "turn_start", job: job.id, key: job.key, session: job.session });
+    job.activity = { at: this.deps.now(), open: job.activity?.open ?? null };
   }
 
-  function clearTurnWaiting(job: JobRecord): void {
+  clearTurnWaiting(job: JobRecord): void {
     job.waitingFirstFrame = false;
     job.turnWaitingAt = null;
   }
-
-  return {
-    sessionFileFor,
-    fallbackActivityAt,
-    progress,
-    checkStall,
-    roundStartedAt,
-    checkLoopHealth,
-    parkLoopRound,
-    armStallTimer,
-    disarmStallTimer,
-    startProgress,
-    clearProgress,
-    markTurnWaiting,
-    markTurnStarted,
-    clearTurnWaiting,
-  };
 }

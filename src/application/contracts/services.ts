@@ -107,7 +107,6 @@ export interface SessionSignal {
 }
 
 export interface ApplicationServices {
-  TOOL_GRACE_MS: number;
   addressBusy(db: unknown, address: RowAddress | null, options?: unknown): boolean;
   addressKey(address: RowAddress | null | undefined): string | null;
   addressOfJob(job: unknown): RowAddress | null;
@@ -131,9 +130,6 @@ export interface ApplicationServices {
   conversationNeedsReset(db: unknown, conversationId: unknown): boolean;
   conversationSoulId(db: unknown, conversationId: unknown): number | null;
   conversationsUsingSoul(db: unknown, soulId: unknown): Array<{ id: number }>;
-  declaredTimeoutMs(
-    open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined,
-  ): number | null;
   deleteSoul(db: unknown, id: unknown): boolean;
   ensureLoop(db: unknown, loop: unknown, at?: number): string;
   expandAttachments(input: {
@@ -142,7 +138,6 @@ export interface ApplicationServices {
     includeText?: boolean;
   }): ExpandedAttachments;
   extractMedia(answer: unknown, options?: { maxBytes?: number }): MediaPayload;
-  fileMtimeMs(file: string): number;
   headOfArgs(args: unknown): string;
   jobPromptPath(userPromptsDir: unknown, name: unknown): string;
   lastTurnEndedAt(
@@ -163,10 +158,6 @@ export interface ApplicationServices {
   promptFileExists(file: string): boolean;
   readCommandJson(file: string): CommandFile | null;
   readPromptText(file: string): string;
-  readSessionSignal(
-    file: string,
-    options?: { tailBytes?: number; maxBytes?: number },
-  ): SessionSignal;
   rememberRound(
     db: unknown,
     input?: {
