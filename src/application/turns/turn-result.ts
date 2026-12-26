@@ -145,7 +145,3 @@ export class TurnResultApplier {
     runtimeInbounds.delete(job.id);
   };
 }
-
-export function createTurnResult(input: TurnWorkerDeps): TurnResultApplier {
-  return new TurnResultApplier(input);
-}

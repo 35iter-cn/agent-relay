@@ -370,7 +370,3 @@ export class TurnStop {
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   };
 }
-
-export function createStop(deps: StopDeps): TurnStop {
-  return new TurnStop(deps);
-}

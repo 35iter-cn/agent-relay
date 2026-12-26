@@ -57,32 +57,88 @@ export interface SchedulerDeps {
   steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
 
-function createSchedulerImpl(deps: SchedulerDeps) {
-  const { drainInbox, keyIsBusy, steerIntoRunning } = deps;
-  const {
-    conversations,
-    loops: loopsPort,
-    prompts,
-    selfChain,
-    adapter,
-    notices,
-    log,
-    appendLog,
-    isoNow,
-    now,
-    config,
-    sessionBound,
-    botIdOfJob,
-    jobs,
-    convs,
-    seen,
-    noticeRepo,
-    support,
-  } = deps;
+// A scheduled job carries a round key. At fire time that key says where the round
+// belongs: the same conversation when it is that conversation's own session, otherwise
+// the thread whose last message the round posted (a loop round posts a notice).
+interface ScheduledTarget {
+  error?: string;
+  round?: boolean;
+  key?: string;
+  session?: string;
+  channel?: string | null;
+  thread?: string | null;
+}
 
-  function migrateScheduledPrompts() {
+interface ScheduleInput {
+  key?: string | null;
+  name?: string;
+  prompt?: string;
+  dueAt?: string | null;
+  join?: boolean;
+  graceMs?: number;
+  targetRoundId?: number | null;
+  conversationId?: number | null;
+}
+
+export class ScheduleRuntime {
+  private drainInbox;
+  private keyIsBusy;
+  private steerIntoRunning;
+  private conversations;
+  private loopsPort;
+  private prompts;
+  private selfChain;
+  private adapter;
+  private notices;
+  private log;
+  private appendLog;
+  private isoNow;
+  private now;
+  private config;
+  private sessionBound;
+  private botIdOfJob;
+  private jobs;
+  private convs;
+  private seen;
+  private noticeRepo;
+  private support;
+  pruneSeen;
+  isScheduled;
+  scheduledBrief;
+  scheduledFields;
+  isScheduledLike;
+  constructor(deps: SchedulerDeps) {
+    this.drainInbox = deps.drainInbox;
+    this.keyIsBusy = deps.keyIsBusy;
+    this.steerIntoRunning = deps.steerIntoRunning;
+    this.conversations = deps.conversations;
+    this.loopsPort = deps.loops;
+    this.prompts = deps.prompts;
+    this.selfChain = deps.selfChain;
+    this.adapter = deps.adapter;
+    this.notices = deps.notices;
+    this.log = deps.log;
+    this.appendLog = deps.appendLog;
+    this.isoNow = deps.isoNow;
+    this.now = deps.now;
+    this.config = deps.config;
+    this.sessionBound = deps.sessionBound;
+    this.botIdOfJob = deps.botIdOfJob;
+    this.jobs = deps.jobs;
+    this.convs = deps.convs;
+    this.seen = deps.seen;
+    this.noticeRepo = deps.noticeRepo;
+    this.support = deps.support;
+    const __tmp21 = this.support;
+    this.pruneSeen = __tmp21.pruneSeen;
+    this.isScheduled = __tmp21.isScheduled;
+    this.scheduledBrief = __tmp21.scheduledBrief;
+    this.scheduledFields = __tmp21.scheduledFields;
+    this.isScheduledLike = __tmp21.isScheduledLike;
+  }
+  migrateScheduledPrompts = () => {
     let moved = 0;
-    for (const job of jobs.list()) {
+    for (const job of this.jobs.list()) {
       if (job.status !== "scheduled") continue;
       const inbound = job.inbound ?? {};
       if (inbound.promptFile) continue;
@@ -95,43 +151,41 @@ function createSchedulerImpl(deps: SchedulerDeps) {
       if (!name) continue;
       if (name.length > 64) name = name.slice(0, 64);
       if (!NAME_PATTERN.test(name)) continue;
-      if (name !== raw && (seen.has(name) || prompts.promptFileExists(promptPathFor(name)))) {
+      if (
+        name !== raw &&
+        (this.seen.has(name) || this.prompts.promptFileExists(this.promptPathFor(name)))
+      ) {
         const base = name.slice(0, 60);
         let seq = 2;
         while (
-          seen.has(`${base}-${seq}`) ||
-          prompts.promptFileExists(promptPathFor(`${base}-${seq}`))
+          this.seen.has(`${base}-${seq}`) ||
+          this.prompts.promptFileExists(this.promptPathFor(`${base}-${seq}`))
         )
           seq += 1;
         name = `${base}-${seq}`;
       }
       try {
-        if (!prompts.promptFileExists(promptPathFor(name)))
-          writePromptFile(name, String(inbound.text ?? ""));
+        if (!this.prompts.promptFileExists(this.promptPathFor(name)))
+          this.writePromptFile(name, String(inbound.text ?? ""));
         inbound.name = name;
-        inbound.promptFile = promptPathFor(name);
-        jobs.save(job);
+        inbound.promptFile = this.promptPathFor(name);
+        this.jobs.save(job);
         moved += 1;
       } catch (error) {
-        log("warn", "prompt-migrate", job.id, errorMessage(error));
+        this.log("warn", "prompt-migrate", job.id, errorMessage(error));
       }
     }
-    if (moved) log("info", "prompt-migrate", `${moved} scheduled jobs`);
-  }
-
-  const { pruneSeen, isScheduled, scheduledBrief, scheduledFields, isScheduledLike } = support;
-
-  function promptPathFor(name: string): string {
-    return prompts.jobPromptPath(config.userPromptsDir, name);
-  }
-
-  function writePromptFile(name: string, prompt: string): string {
-    return prompts.writeJobPromptFile(config.userPromptsDir, name, prompt);
-  }
-
-  function recentlyScheduled(key: string): number {
-    const since = now() - 3_600_000;
-    return jobs
+    if (moved) this.log("info", "prompt-migrate", `${moved} scheduled jobs`);
+  };
+  promptPathFor = (name: string): string => {
+    return this.prompts.jobPromptPath(this.config.userPromptsDir, name);
+  };
+  writePromptFile = (name: string, prompt: string): string => {
+    return this.prompts.writeJobPromptFile(this.config.userPromptsDir, name, prompt);
+  };
+  recentlyScheduled = (key: string): number => {
+    const since = this.now() - 3_600_000;
+    return this.jobs
       .list()
       .filter(
         (job) =>
@@ -139,33 +193,19 @@ function createSchedulerImpl(deps: SchedulerDeps) {
           kindOf(job) !== "conversation" &&
           Date.parse(job.createdAt ?? "") > since,
       ).length;
-  }
-
-  function callerChain() {
-    const inside = selfChain();
+  };
+  callerChain = () => {
+    const inside = this.selfChain();
     return { inside: inside !== undefined, depth: Number(inside ?? 0) + 1 };
-  }
-
-  // A scheduled job carries a round key. At fire time that key says where the round
-  // belongs: the same conversation when it is that conversation's own session, otherwise
-  // the thread whose last message the round posted (a loop round posts a notice).
-  interface ScheduledTarget {
-    error?: string;
-    round?: boolean;
-    key?: string;
-    session?: string;
-    channel?: string | null;
-    thread?: string | null;
-  }
-
-  function scheduledTarget(job: JobRecord): ScheduledTarget {
-    const entry = convs.get(job.key);
+  };
+  scheduledTarget = (job: JobRecord): ScheduledTarget => {
+    const entry = this.convs.get(job.key);
     const botId = job.inbound?.botId;
     if (job.targetRoundId != null) {
       return {
         round: true,
         key: job.key,
-        session: entry?.session ?? adapter.sessionFor(job.key, botId),
+        session: entry?.session ?? this.adapter.sessionFor(job.key, botId),
         channel: entry?.channel ?? null,
         thread: entry?.messageId ?? null,
       };
@@ -173,14 +213,16 @@ function createSchedulerImpl(deps: SchedulerDeps) {
     // The key maps to the very session the state recorded: this round continues that
     // conversation. A loop round's key maps elsewhere, so it opens its own thread.
     const sameSession =
-      entry && (job.key === entry.session || adapter.sessionFor(job.key, botId) === entry.session);
+      entry &&
+      (job.key === entry.session || this.adapter.sessionFor(job.key, botId) === entry.session);
     if (sameSession) {
-      if (!sessionBound(entry)) return { error: "E4003" };
+      if (!this.sessionBound(entry)) return { error: "E4003" };
       return {
         key: job.key,
         session: entry.session,
         channel: entry.channel ?? null,
-        thread: adapter.resolveThread(job.key) ?? entry.messageId ?? job.inbound?.replyTo ?? null,
+        thread:
+          this.adapter.resolveThread(job.key) ?? entry.messageId ?? job.inbound?.replyTo ?? null,
       };
     }
     // Any other round key (a loop round) has no conversation to continue: it belongs to
@@ -188,49 +230,47 @@ function createSchedulerImpl(deps: SchedulerDeps) {
     const noticeId = /^notice-(.+)$/.exec(String(job.key ?? ""))?.[1];
     const thread =
       entry?.messageId ??
-      (noticeId ? noticeRepo.get(noticeId)?.messageId : null) ??
+      (noticeId ? this.noticeRepo.get(noticeId)?.messageId : null) ??
       job.inbound?.replyTo ??
-      adapter.resolveThread(job.key) ??
+      this.adapter.resolveThread(job.key) ??
       null;
     if (!thread) return { error: "E4002" };
-    const key = adapter.sessionFor(thread, botId);
+    const key = this.adapter.sessionFor(thread, botId);
     return {
       key,
-      session: adapter.sessionFor(key, botId),
+      session: this.adapter.sessionFor(key, botId),
       channel: entry?.channel ?? null,
       thread,
     };
-  }
-
-  async function failScheduledRound(job: JobRecord, code: string) {
+  };
+  failScheduledRound = async (job: JobRecord, code: string) => {
     job.status = "failed";
     job.code = code;
     job.error = code;
-    job.updatedAt = isoNow();
-    jobs.save(job);
-    appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
+    this.appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
     try {
-      const at = now();
-      await notices.emit({
+      const at = this.now();
+      await this.notices.emit({
         head: messageText(code, at),
         group: SYSTEM_GROUP,
         channel: job.inbound?.channel ?? null,
-        botId: botIdOfJob(job),
+        botId: this.botIdOfJob(job),
         at,
       });
     } catch (error) {
-      log("warn", "scheduled-failed-notice", errorMessage(error));
+      this.log("warn", "scheduled-failed-notice", errorMessage(error));
     }
     return "failed";
-  }
-
+  };
   // Where a due job goes once it is due: resolve the target, merge a --join wake into a
   // running turn when it can, or queue it behind whatever is running on its key.
-  async function fireDueJob(job: JobRecord): Promise<string> {
+  fireDueJob = async (job: JobRecord): Promise<string> => {
     // A --join wake goes into the turn that is already running on the key it was
     // scheduled from; only a wake that finds nothing running resolves its target.
     if (job.kind === "wake") {
-      const steered = await steerIntoRunning(
+      const steered = await this.steerIntoRunning(
         { ...job.inbound, key: job.key, kind: "wake" },
         "wake",
       );
@@ -238,15 +278,15 @@ function createSchedulerImpl(deps: SchedulerDeps) {
         job.status = "done";
         job.answer = null;
         job.mergedInto = steered.job;
-        job.updatedAt = isoNow();
-        jobs.save(job);
-        appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
+        job.updatedAt = this.isoNow();
+        this.jobs.save(job);
+        this.appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
       }
     }
     if (job.kind === "scheduled" || job.kind === "wake") {
-      const target = scheduledTarget(job);
-      if (target.error) return failScheduledRound(job, target.error);
+      const target = this.scheduledTarget(job);
+      if (target.error) return this.failScheduledRound(job, target.error);
       job.key = target.key ?? job.key;
       job.session = target.session ?? job.session;
       job.inbound = {
@@ -256,27 +296,27 @@ function createSchedulerImpl(deps: SchedulerDeps) {
         channel: (target.round ? target.channel : (target.channel ?? job.inbound?.channel)) ?? null,
         replyTo: target.thread ?? null,
       };
-      jobs.save(job);
+      this.jobs.save(job);
     }
-    if (keyIsBusy(job.key, job)) {
+    if (this.keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
-        job.waitLoggedAt = isoNow();
-        jobs.save(job);
-        appendLog({
+        job.waitLoggedAt = this.isoNow();
+        this.jobs.save(job);
+        this.appendLog({
           event: "job-waiting-key",
           job: job.id,
           key: job.key,
-          lateMs: now() - Date.parse(job.dueAt ?? ""),
+          lateMs: this.now() - Date.parse(job.dueAt ?? ""),
         });
       }
       return "waiting";
     }
     job.status = "queued";
-    job.lateMs = now() - Date.parse(job.dueAt ?? "");
+    job.lateMs = this.now() - Date.parse(job.dueAt ?? "");
     job.waitLoggedAt = undefined;
-    job.updatedAt = isoNow();
-    jobs.save(job);
-    appendLog({
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
+    this.appendLog({
       event: "job-due",
       job: job.id,
       key: job.key,
@@ -284,20 +324,8 @@ function createSchedulerImpl(deps: SchedulerDeps) {
       chain: job.chain,
     });
     return "queued";
-  }
-
-  interface ScheduleInput {
-    key?: string | null;
-    name?: string;
-    prompt?: string;
-    dueAt?: string | null;
-    join?: boolean;
-    graceMs?: number;
-    targetRoundId?: number | null;
-    conversationId?: number | null;
-  }
-
-  async function scheduleJob({
+  };
+  scheduleJob = async ({
     key,
     name,
     prompt,
@@ -306,60 +334,63 @@ function createSchedulerImpl(deps: SchedulerDeps) {
     graceMs = DEFAULT_GRACE_MS,
     targetRoundId = null,
     conversationId = null,
-  }: ScheduleInput = {}) {
+  }: ScheduleInput = {}) => {
     const scheduleName = String(name ?? "");
     if (!NAME_PATTERN.test(scheduleName)) return { rejected: "name-invalid" };
     let scheduleKey = String(key ?? "");
     if (conversationId != null) {
-      const conv = conversations.conversationById(conversationId);
-      const threadTs = conv ? conversations.threadTsForConversation(conv.thread_id) : null;
+      const conv = this.conversations.conversationById(conversationId);
+      const threadTs = conv ? this.conversations.threadTsForConversation(conv.thread_id) : null;
       if (!conv || !threadTs) return { rejected: "unknown-conversation" };
       scheduleKey = `slack-${String(threadTs).replaceAll(".", "")}-${conv.bot_id}`;
     } else if (targetRoundId != null) {
-      const round = loopsPort.roundById(targetRoundId);
+      const round = this.loopsPort.roundById(targetRoundId);
       if (!round) return { rejected: "unknown-round" };
       scheduleKey = `${round.loop_id}-r${round.round}`;
-    } else if (!scheduleKey || !convs.get(scheduleKey)) return { rejected: "unknown-key" };
+    } else if (!scheduleKey || !this.convs.get(scheduleKey)) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
     if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
-    if (seen.has(scheduleName) || prompts.promptFileExists(promptPathFor(scheduleName)))
+    if (
+      this.seen.has(scheduleName) ||
+      this.prompts.promptFileExists(this.promptPathFor(scheduleName))
+    )
       return { rejected: "name-taken" };
-    if (recentlyScheduled(scheduleKey) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
+    if (this.recentlyScheduled(scheduleKey) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
     const parsed = Date.parse(dueAt ?? "");
-    const at = Number.isFinite(parsed) ? parsed : now();
-    const context = adapter.selfContext(scheduleKey);
+    const at = Number.isFinite(parsed) ? parsed : this.now();
+    const context = this.adapter.selfContext(scheduleKey);
     let promptFile;
     try {
-      promptFile = writePromptFile(scheduleName, body);
+      promptFile = this.writePromptFile(scheduleName, body);
     } catch (error) {
-      log("warn", "prompt-write", errorMessage(error));
+      this.log("warn", "prompt-write", errorMessage(error));
       return { rejected: "write-failed" };
     }
     const inbound: TurnInbound = {
       key: scheduleKey,
-      session: adapter.sessionFor(scheduleKey),
+      session: this.adapter.sessionFor(scheduleKey),
       dedupeId: scheduleName,
       name: scheduleName,
       promptFile,
       text: body,
-      rootText: convs.get(scheduleKey)?.rootText ?? body,
+      rootText: this.convs.get(scheduleKey)?.rootText ?? body,
       authorId: "self",
       messageId: null,
       ...context,
     };
 
-    const caller = callerChain();
+    const caller = this.callerChain();
     // A --join wake that fires now goes straight into the turn already running on this
     // key; nothing is created when it lands.
-    if (at <= now() && join) {
-      const steered = await steerIntoRunning(
+    if (at <= this.now() && join) {
+      const steered = await this.steerIntoRunning(
         { ...inbound, key: scheduleKey, kind: "wake" },
         "wake",
       );
       if (steered) return steered;
     }
-    const created = jobs.build(inbound, isoNow, {
+    const created = this.jobs.build(inbound, this.isoNow, {
       kind: join ? "wake" : "scheduled",
       targetRoundId: targetRoundId ?? null,
       conversationId: conversationId != null ? Number(conversationId) : null,
@@ -368,138 +399,64 @@ function createSchedulerImpl(deps: SchedulerDeps) {
       expiresAt: isoAt(at + graceMs),
       status: "scheduled",
     });
-    const job = jobs.add(created);
-    const entry = convs.get(scheduleKey);
+    const job = this.jobs.add(created);
+    const entry = this.convs.get(scheduleKey);
     if (entry && !entry.rootText) {
       entry.rootText = job.inbound.rootText;
-      convs.save(entry);
+      this.convs.save(entry);
     }
-    pruneSeen();
-    appendLog({
+    this.pruneSeen();
+    this.appendLog({
       event: "job-scheduled",
       job: job.id,
       key: scheduleKey,
       due: job.dueAt,
       chain: job.chain,
     });
-    if (at <= now()) {
-      await fireDueJob(job);
-      drainInbox();
+    if (at <= this.now()) {
+      await this.fireDueJob(job);
+      this.drainInbox();
     }
     return { job: job.id };
-  }
-
-  function findJobByName(name: string) {
-    const id = seen.get(name);
+  };
+  findJobByName = (name: string) => {
+    const id = this.seen.get(name);
     if (id) {
-      const job = jobs.get(id);
+      const job = this.jobs.get(id);
       if (job) return job;
     }
-    return jobs.findByName(name);
-  }
-
-  function cancelScheduled({ name }: { name?: string } = {}) {
-    const job = findJobByName(String(name ?? ""));
+    return this.jobs.findByName(name);
+  };
+  cancelScheduled = ({ name }: { name?: string } = {}) => {
+    const job = this.findJobByName(String(name ?? ""));
     if (!job) return { rejected: "unknown" };
     if (job.status !== "scheduled") return { rejected: "already-started", job: job.id };
     job.status = "cancelled";
     job.error = "cancelled";
-    job.updatedAt = isoNow();
-    jobs.save(job);
-    appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
+    this.appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
     return { job: job.id };
-  }
-
-  async function startDueJobs() {
+  };
+  startDueJobs = async () => {
     let touched = 0;
-    for (const job of jobs.list()) {
+    for (const job of this.jobs.list()) {
       if (job.status !== "scheduled") continue;
       const due = Date.parse(job.dueAt ?? "");
-      if (!Number.isFinite(due) || due > now()) continue;
-      if (Date.parse(job.expiresAt ?? "") < now()) {
+      if (!Number.isFinite(due) || due > this.now()) continue;
+      if (Date.parse(job.expiresAt ?? "") < this.now()) {
         job.status = "cancelled";
         job.error = "expired";
-        job.updatedAt = isoNow();
-        jobs.save(job);
-        appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
+        job.updatedAt = this.isoNow();
+        this.jobs.save(job);
+        this.appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
         touched += 1;
         continue;
       }
-      const outcome = await fireDueJob(job);
+      const outcome = await this.fireDueJob(job);
       if (outcome !== "waiting") touched += 1;
     }
-    drainInbox();
+    this.drainInbox();
     return touched;
-  }
-
-  return {
-    migrateScheduledPrompts,
-    pruneSeen,
-    isScheduled,
-    scheduledBrief,
-    scheduledFields,
-    isScheduledLike,
-    promptPathFor,
-    writePromptFile,
-    recentlyScheduled,
-    callerChain,
-    scheduledTarget,
-    failScheduledRound,
-    fireDueJob,
-    scheduleJob,
-    findJobByName,
-    cancelScheduled,
-    startDueJobs,
-    NAME_PATTERN,
   };
-}
-
-export class ScheduleRuntime {
-  private readonly impl: ReturnType<typeof createSchedulerImpl>;
-  constructor(deps: SchedulerDeps) {
-    this.impl = createSchedulerImpl(deps);
-  }
-  migrateScheduledPrompts = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["migrateScheduledPrompts"]>
-  ) => this.impl.migrateScheduledPrompts(...args);
-  pruneSeen = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["pruneSeen"]>) =>
-    this.impl.pruneSeen(...args);
-  isScheduled = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["isScheduled"]>) =>
-    this.impl.isScheduled(...args);
-  scheduledBrief = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledBrief"]>
-  ) => this.impl.scheduledBrief(...args);
-  scheduledFields = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledFields"]>
-  ) => this.impl.scheduledFields(...args);
-  isScheduledLike = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["isScheduledLike"]>
-  ) => this.impl.isScheduledLike(...args);
-  promptPathFor = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["promptPathFor"]>) =>
-    this.impl.promptPathFor(...args);
-  writePromptFile = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["writePromptFile"]>
-  ) => this.impl.writePromptFile(...args);
-  recentlyScheduled = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["recentlyScheduled"]>
-  ) => this.impl.recentlyScheduled(...args);
-  callerChain = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["callerChain"]>) =>
-    this.impl.callerChain(...args);
-  scheduledTarget = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduledTarget"]>
-  ) => this.impl.scheduledTarget(...args);
-  failScheduledRound = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["failScheduledRound"]>
-  ) => this.impl.failScheduledRound(...args);
-  fireDueJob = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["fireDueJob"]>) =>
-    this.impl.fireDueJob(...args);
-  scheduleJob = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["scheduleJob"]>) =>
-    this.impl.scheduleJob(...args);
-  findJobByName = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["findJobByName"]>) =>
-    this.impl.findJobByName(...args);
-  cancelScheduled = (
-    ...args: Parameters<ReturnType<typeof createSchedulerImpl>["cancelScheduled"]>
-  ) => this.impl.cancelScheduled(...args);
-  startDueJobs = (...args: Parameters<ReturnType<typeof createSchedulerImpl>["startDueJobs"]>) =>
-    this.impl.startDueJobs(...args);
 }

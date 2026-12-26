@@ -188,7 +188,3 @@ export class TurnRuntime {
   steerIntoRunning = (inbound: TurnInbound, kind: Parameters<TurnSteer["steerIntoRunning"]>[1]) =>
     this.steer.steerIntoRunning(inbound, kind);
 }
-
-export function createTurn(input: TurnDeps): TurnRuntime {
-  return new TurnRuntime(input);
-}

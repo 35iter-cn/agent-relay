@@ -164,6 +164,29 @@ test("composition root uses explicit constructors, not a spread service bag", ()
   assert.equal(/\.\.\.\s*create[A-Z]/.test(text), false);
 });
 
+test("runtime orchestrators are classes and not factory wrappers", () => {
+  const expected: Record<string, string> = {
+    "application/turns/inbound-accept.ts": "TurnRuntime",
+    "application/turns/inbound-steer.ts": "TurnSteer",
+    "application/turns/turn-run.ts": "TurnRunner",
+    "application/turns/turn-stop.ts": "TurnStop",
+    "application/delivery/delivery-deliver.ts": "DeliveryRuntime",
+    "application/schedule/schedule-job.ts": "ScheduleRuntime",
+    "application/schedule/loop-run.ts": "LoopScheduler",
+    "application/commands/command-handle.ts": "CommandService",
+    "application/workers/workers.ts": "WorkersRuntime",
+  };
+  for (const [rel, cls] of Object.entries(expected)) {
+    const text = readFileSync(join(srcRoot, rel), "utf8");
+    assert.equal(text.includes(`export class ${cls}`), true, `${rel} exports ${cls}`);
+    assert.equal(
+      /function\s+create[A-Za-z0-9_]*Impl\b/.test(text),
+      false,
+      `${rel} must not hide a factory implementation`,
+    );
+  }
+});
+
 test("application modules form an acyclic dependency graph", () => {
   const appRoot = join(srcRoot, "application");
   const files = walk(appRoot).map((file) => resolve(file));

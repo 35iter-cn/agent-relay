@@ -118,10 +118,3 @@ export class TurnPrompt {
     return prompts.conversation(base);
   };
 }
-
-export function createTurnPrompt(
-  input: TurnWorkerDeps,
-  deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
-): TurnPrompt {
-  return new TurnPrompt(input, deps);
-}

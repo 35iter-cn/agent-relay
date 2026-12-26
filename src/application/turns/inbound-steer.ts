@@ -42,28 +42,11 @@ export interface TurnSteerDeps {
   workers: WorkerRegistry;
 }
 
-function createTurnSteerImpl(input: TurnSteerDeps) {
-  const {
-    addresses,
-    attachments,
-    adapter,
-    log,
-    appendLog,
-    isoNow,
-    prompts,
-    jobs,
-    convs,
-    seen,
-    workers,
-    mapGet,
-    interrupt,
-    acceptJob,
-    guardBacklog,
-    startProgress,
-    drainInbox,
-  } = input;
+export class TurnSteer {
+  constructor(private readonly deps: TurnSteerDeps) {}
 
-  async function probe(key: string) {
+  probe = async (key: string) => {
+    const { mapGet, workers } = this.deps;
     const worker = mapGet(workers, key);
     if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
     let snapshot = null;
@@ -75,9 +58,10 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
     if (!snapshot) return { kind: "stale", pending: 0 };
     if (snapshot.isStreaming) return { kind: "busy", pending: 0 };
     return { kind: "idle", pending: Number(snapshot.pendingMessageCount ?? 0) };
-  }
+  };
 
-  function releaseWaiter(key: string) {
+  releaseWaiter = (key: string): boolean => {
+    const { jobs, isoNow } = this.deps;
     let touched = false;
     for (const job of jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
@@ -87,19 +71,15 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       touched = true;
     }
     return touched;
-  }
+  };
 
-  function allowsJoin(inbound: TurnInbound): boolean {
+  allowsJoin = (inbound: TurnInbound): boolean => {
     const kind = kindOf({ kind: inbound.kind ?? "conversation" });
     return kind === "conversation" || kind === "wake";
-  }
+  };
 
-  /**
-   * With a db and the job/row has an address, decide busy by row; otherwise fall back to activeJob on the display key (the no-db unit-test path).
-   */
-  function keyIsBusy(key: string, job: JobRecord | null = null) {
-    // When asking "is this key still held by someone", the asking row itself does not count as holding it: a delivery retry is this row
-    // waiting on itself, and counting itself as busy would mean the retry never happens.
+  keyIsBusy = (key: string, job: JobRecord | null = null): boolean => {
+    const { addresses, convs, jobs } = this.deps;
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     const address = addresses.jobAddress(job, job?.key ?? key);
     if (address) return addresses.addressBusy(address, { excludeJobId });
@@ -108,11 +88,20 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
     const holder = jobs.get(activeId);
     if (!holder) return false;
     return !isFinished(holder) && holder.id !== job?.id;
-  }
+  };
 
-  async function handleNoticeReply(inbound: TurnInbound, notice: Notice) {
-    // A notice posted as a channel root is context, not a session: the reply joins
-    // the ordinary thread conversation keyed by that root and the bot that owns it.
+  handleNoticeReply = async (inbound: TurnInbound, notice: Notice) => {
+    const {
+      adapter,
+      appendLog,
+      seen,
+      acceptJob,
+      guardBacklog,
+      isoNow,
+      jobs,
+      startProgress,
+      drainInbox,
+    } = this.deps;
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;
     const keyed: TurnInbound = {
       ...inbound,
@@ -121,9 +110,7 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       noticeId: notice.id,
       rootText: notice.text ?? inbound.text,
     };
-    // A reply in a notice's thread is still a word to the turn that thread belongs to:
-    // while that turn runs it interjects, instead of queueing a second job behind it.
-    if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
+    if (!(await this.replaceRunningTurn(keyed)) && (await this.deliveredAsSteer(keyed))) {
       appendLog({
         event: "notice-steer",
         job: seen.get(inbound.dedupeId) ?? null,
@@ -144,20 +131,22 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
     startProgress(job);
     drainInbox();
     return "accepted";
-  }
+  };
 
-  async function steerTarget(inbound: TurnInbound) {
-    if (!allowsJoin(inbound)) return null;
+  steerTarget = async (inbound: TurnInbound) => {
+    const { mapGet, workers, convs, jobs } = this.deps;
+    if (!this.allowsJoin(inbound)) return null;
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited()) return null;
     const activeId = convs.get(inbound.key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     if (!active || isFinished(active)) return null;
-    const snapshot = await probe(inbound.key);
+    const snapshot = await this.probe(inbound.key);
     return snapshot.kind === "busy" ? { worker, job: active } : null;
-  }
+  };
 
-  async function addReceipt(inbound: TurnInbound, key: string = inbound.key ?? "") {
+  addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
+    const { adapter, log } = this.deps;
     try {
       const receipt = await adapter.addReceipt({
         messageId: inbound.messageId ?? null,
@@ -172,17 +161,16 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       log("warn", "receipt-add", errorMessage(error));
       return null;
     }
-  }
+  };
 
-  async function dropReceipts(job: JobRecord) {
+  dropReceipts = async (job: JobRecord) => {
+    const { adapter, jobs, log } = this.deps;
     const receipts = job.receipts ?? [];
     job.receipts = [];
     jobs.save(job);
     if (!receipts.length) return;
     for (const receipt of receipts) {
       try {
-        // The channel and bot travel with the receipt: by now the job's inbound context is gone,
-        // and a platform's fallback channel is its default group, not this message's.
         await adapter.removeReceipt({
           messageId: receipt.messageId ?? null,
           channel: receipt.channel ?? job.inbound?.channel ?? null,
@@ -194,12 +182,11 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
         log("warn", "receipt-remove", errorMessage(error));
       }
     }
-  }
+  };
 
-  // A wake is the relay's own brief, not a person's message: it steers the words as they
-  // are, without a `<message>` block naming a sender who never wrote them.
-  async function steerIntoRunning(inbound: TurnInbound, kind: JobKind) {
-    const target = await steerTarget({ ...inbound, kind });
+  steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
+    const { attachments, jobs, isoNow, appendLog, log } = this.deps;
+    const target = await this.steerTarget({ ...inbound, kind });
     if (!target) return null;
     const payload = attachments.expandAttachments({
       prompt: inbound.text,
@@ -236,24 +223,16 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       kind,
     });
     return { job: target.job.id, outcome: "steered" };
-  }
+  };
 
-  /**
-   * ACP refuses a second prompt on a live session, so a new message *replaces*
-   * the running turn instead of waiting behind it: stop the turn, then let the
-   * message become its own job. A harness with a native steer keeps steering.
-   */
-  async function replaceRunningTurn(inbound: TurnInbound) {
+  replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
+    const { mapGet, workers, convs, jobs, appendLog, interrupt, log } = this.deps;
     const worker = mapGet(workers, inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = convs.get(inbound.key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     if (!active || isFinished(active)) return false;
     appendLog({ event: "interject-cancel", job: active.id, key: inbound.key });
-    // Mark the job interrupted *before* the worker settles: the cancelled turn emits
-    // its final message_end and agent_settled, and the stale result must find a
-    // finished job, not a live one.
-    // No "reply to continue" notice: the message that caused the stop is already here.
     await interrupt(active, { notice: false });
     try {
       await worker.abort?.();
@@ -261,13 +240,12 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       log("warn", "interject-abort", errorMessage(error));
     }
     return true;
-  }
+  };
 
-  async function deliveredAsSteer(inbound: TurnInbound) {
-    const target = await steerTarget(inbound);
+  deliveredAsSteer = async (inbound: TurnInbound): Promise<boolean> => {
+    const { attachments, prompts, adapter, log, isoNow, jobs, appendLog } = this.deps;
+    const target = await this.steerTarget(inbound);
     if (!target) return false;
-    // Same block a turn's own message gets, so the session can tell who said it and where
-    // the text ends; the attachment paths already ride inside it, only images take the side channel.
     const payload = attachments.expandAttachments({
       prompt: prompts.steerMessage({ adapter, inbound }),
       attachments: inbound.attachments,
@@ -279,10 +257,8 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
     } catch (error) {
       log("warn", "steer", errorMessage(error));
     }
-    if (!disposition) {
-      return false;
-    }
-    const receipt = await addReceipt(inbound, target.job.key);
+    if (!disposition) return false;
+    const receipt = await this.addReceipt(inbound, target.job.key);
     target.job.steers = [
       ...(target.job.steers ?? []),
       {
@@ -298,11 +274,10 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
     if (receipt) {
       target.job.receipts = [...(target.job.receipts ?? []), receipt];
       jobs.save(target.job);
-      if (isFinished(target.job)) await dropReceipts(target.job);
+      if (isFinished(target.job)) await this.dropReceipts(target.job);
     }
     target.job.updatedAt = isoNow();
     jobs.save(target.job);
-    // The row is the record: a restart must still know the words that were interjected.
     appendLog({
       event: "steer",
       job: target.job.id,
@@ -311,52 +286,5 @@ function createTurnSteerImpl(input: TurnSteerDeps) {
       disposition,
     });
     return true;
-  }
-
-  return {
-    probe,
-    releaseWaiter,
-    allowsJoin,
-    keyIsBusy,
-    handleNoticeReply,
-    steerTarget,
-    addReceipt,
-    dropReceipts,
-    steerIntoRunning,
-    replaceRunningTurn,
-    deliveredAsSteer,
   };
-}
-
-export class TurnSteer {
-  private readonly impl: ReturnType<typeof createTurnSteerImpl>;
-  constructor(deps: TurnSteerDeps) {
-    this.impl = createTurnSteerImpl(deps);
-  }
-  probe = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["probe"]>) =>
-    this.impl.probe(...args);
-  releaseWaiter = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["releaseWaiter"]>) =>
-    this.impl.releaseWaiter(...args);
-  allowsJoin = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["allowsJoin"]>) =>
-    this.impl.allowsJoin(...args);
-  keyIsBusy = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["keyIsBusy"]>) =>
-    this.impl.keyIsBusy(...args);
-  handleNoticeReply = (
-    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["handleNoticeReply"]>
-  ) => this.impl.handleNoticeReply(...args);
-  steerTarget = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["steerTarget"]>) =>
-    this.impl.steerTarget(...args);
-  addReceipt = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["addReceipt"]>) =>
-    this.impl.addReceipt(...args);
-  dropReceipts = (...args: Parameters<ReturnType<typeof createTurnSteerImpl>["dropReceipts"]>) =>
-    this.impl.dropReceipts(...args);
-  steerIntoRunning = (
-    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["steerIntoRunning"]>
-  ) => this.impl.steerIntoRunning(...args);
-  replaceRunningTurn = (
-    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["replaceRunningTurn"]>
-  ) => this.impl.replaceRunningTurn(...args);
-  deliveredAsSteer = (
-    ...args: Parameters<ReturnType<typeof createTurnSteerImpl>["deliveredAsSteer"]>
-  ) => this.impl.deliveredAsSteer(...args);
 }

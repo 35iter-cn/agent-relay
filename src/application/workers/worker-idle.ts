@@ -54,7 +54,3 @@ export class WorkerIdleController {
     mapSet(idleTimers, key, timer);
   };
 }
-
-export function createWorkerIdle(input: WorkersDeps): WorkerIdleController {
-  return new WorkerIdleController(input);
-}
