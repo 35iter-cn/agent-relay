@@ -37,7 +37,6 @@ export interface StopDeps {
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
   convs: ConversationStore;
-  drainInbox: () => void;
   dropQueued: (key: string) => string[];
   dropReceipts: DropReceiptsFn;
   isScheduled: (job: JobRecord) => boolean;
@@ -136,7 +135,7 @@ export class TurnStop {
   };
 
   spawnSuccessor = (base: JobRecord, key: string, text: string): JobRecord => {
-    const { prompts, now, jobs, isoNow, loopOfRound, addresses, appendLog, drainInbox } = this.deps;
+    const { prompts, now, jobs, isoNow, loopOfRound, addresses, appendLog } = this.deps;
     const prompt = [String(text ?? "").trim(), prompts.restartPrompt()]
       .filter(Boolean)
       .join("\n\n");
@@ -161,7 +160,6 @@ export class TurnStop {
     }
     const next = jobs.add(created);
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
-    drainInbox();
     return next;
   };
 

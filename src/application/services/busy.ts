@@ -1,4 +1,6 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log } from "../contracts/config.ts";
 import type {
   ConversationStore,
   JobRecord,
@@ -7,16 +9,19 @@ import type {
   WorkerRegistry,
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
+import { errorMessage } from "../../domain/shared/errors.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
 export class BusySupport {
   constructor(
     private readonly deps: {
+      adapter: PlatformAdapter;
       addresses: AddressRepository;
       convs: ConversationStore;
       isoNow: () => string;
       jobs: JobStore;
+      log: Log;
       mapGet: MapOps["mapGet"];
       workers: WorkerRegistry;
     },
@@ -58,5 +63,26 @@ export class BusySupport {
     const holder = jobs.get(activeId);
     if (!holder) return false;
     return !isFinished(holder) && holder.id !== job?.id;
+  };
+
+  dropReceipts = async (job: JobRecord): Promise<void> => {
+    const { jobs, adapter, log } = this.deps;
+    const receipts = job.receipts ?? [];
+    job.receipts = [];
+    jobs.save(job);
+    if (!receipts.length) return;
+    for (const receipt of receipts) {
+      try {
+        await adapter.removeReceipt({
+          messageId: receipt.messageId ?? null,
+          channel: receipt.channel ?? job.inbound?.channel ?? null,
+          botId: receipt.botId ?? job.inbound?.botId ?? null,
+          key: job.key,
+          receipt,
+        });
+      } catch (error) {
+        log("warn", "receipt-remove", errorMessage(error));
+      }
+    }
   };
 }
