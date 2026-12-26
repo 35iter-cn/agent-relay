@@ -14,7 +14,6 @@ import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
-import { createWorkerRuntime } from "./worker-runtime.ts";
 import { createWorkerIdle } from "./worker-idle.ts";
 import { createWorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -292,7 +291,7 @@ export function createWorkers(input: WorkersDeps) {
     throw new Error(`worker factory not configured: ${kind}`);
   }
 
-  const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
+  const workerRuntime = input.workerRuntime;
   const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input);
 
   async function acquireWorker(
@@ -318,7 +317,13 @@ export function createWorkers(input: WorkersDeps) {
       bin,
       session,
       cwd: config.cwd,
-      env: workerEnv(key, chain, botId, inbound, rowIdentityFor(job, key)),
+      env: workerRuntime.workerEnv(
+        key,
+        chain,
+        botId,
+        inbound,
+        workerRuntime.rowIdentityFor(job, key),
+      ),
       log,
       deps: { spawn, ...(deps.fetch ? { fetch: deps.fetch } : {}) },
       idleMs: workerIdleMs,
@@ -334,7 +339,7 @@ export function createWorkers(input: WorkersDeps) {
     // no more `switch_session` by path; the path is only for the watchdog reading jsonl.
     // With a db the handle must land on conversations / loop_rounds; changing only memory is lost after a restart.
     const reportedId = snapshot?.sessionId ?? null;
-    if (reportedId && recordHarnessSession(key, reportedId)) {
+    if (reportedId && workerRuntime.recordHarnessSession(key, reportedId)) {
       if (kind === "pi") {
         appendLog({
           event: reportedId === resumeSessionId ? "pi-session" : "pi-session-adopted",
@@ -384,9 +389,13 @@ export function createWorkers(input: WorkersDeps) {
     handleSessionOrphanEvent,
     scheduleIdleClose,
     workerFactoryFor,
-    rowIdentityFor,
-    recordHarnessSession,
-    workerEnv,
+    rowIdentityFor: (...args: Parameters<WorkersDeps["workerRuntime"]["rowIdentityFor"]>) =>
+      workerRuntime.rowIdentityFor(...args),
+    recordHarnessSession: (
+      ...args: Parameters<WorkersDeps["workerRuntime"]["recordHarnessSession"]>
+    ) => workerRuntime.recordHarnessSession(...args),
+    workerEnv: (...args: Parameters<WorkersDeps["workerRuntime"]["workerEnv"]>) =>
+      workerRuntime.workerEnv(...args),
     acquireWorker,
   };
 }

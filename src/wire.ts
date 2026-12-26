@@ -11,7 +11,6 @@ import * as retentionSvc from "./infra/fs/retention.ts";
 import * as pruneSvc from "./infra/sqlite/prune.ts";
 import * as noticeTargetSvc from "./adapters/slack/notice-target.ts";
 import * as workerSignalSvc from "./adapters/workers/signals.ts";
-import * as relayBinSvc from "./adapters/workers/relay-bin.ts";
 import * as fsSvc from "./infra/fs/fs.ts";
 import * as bootSvc from "./infra/process/boot.ts";
 import { spawn as spawnProcess } from "node:child_process";
@@ -42,6 +41,8 @@ import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
+import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
+import { WorkerRuntime } from "./application/use-cases/worker-runtime.ts";
 import { createNoticeService } from "./application/use-cases/notice-emit.ts";
 import { loopBotId } from "./domain/loops/model.ts";
 import { createPrompts } from "./application/prompts/assemble.ts";
@@ -239,7 +240,6 @@ export function createCore({
     ...pruneSvc,
     ...noticeTargetSvc,
     ...workerSignalSvc,
-    ...relayBinSvc,
     ...fsSvc,
     shouldAnnounceBoot: bootSvc.shouldAnnounceBoot,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
@@ -297,8 +297,13 @@ export function createCore({
     adapter,
   });
 
+  const workerRuntime = new WorkerRuntime({
+    sessions: repos.workerSessions,
+    workerEnv: () => workerEnvWithShim(config.configDir),
+  });
+
   const workersModule: ReturnType<typeof createWorkers> = createWorkers({
-    services,
+    workerRuntime,
     drainInbox: (...args: Parameters<typeof turn.drainInbox>) => turn.drainInbox(...args),
     isAnswerSegment: (...args: Parameters<typeof delivery.isAnswerSegment>) =>
       delivery.isAnswerSegment(...args),

@@ -27,6 +27,7 @@ import {
 } from "./queries.ts";
 import { jobFromRow, loopFromRow, rowId } from "./mappers.ts";
 import { createConversationRepository } from "./repository-convs.ts";
+import { createWorkerSessionRepository } from "./worker-sessions.ts";
 import {
   createMetaRepository,
   createNoticeRepository,
@@ -391,6 +392,7 @@ export function createRepositories(db: SqliteDb) {
     },
   };
 
+  const workerSessions = createWorkerSessionRepository(db, convs);
   const notices = createNoticeRepository(db, metaGet, metaSet);
   const seen = createSeenRepository(db);
   const meta = createMetaRepository(db, metaGet, metaSet);
@@ -401,6 +403,7 @@ export function createRepositories(db: SqliteDb) {
     jobs,
     convs,
     loops,
+    workerSessions,
     notices,
     seen,
     meta,

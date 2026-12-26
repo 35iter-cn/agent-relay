@@ -111,7 +111,6 @@ export interface ApplicationServices {
   addressBusy(db: unknown, address: RowAddress | null, options?: unknown): boolean;
   addressKey(address: RowAddress | null | undefined): string | null;
   addressOfJob(job: unknown): RowAddress | null;
-  agentSessionIdForConversation(db: unknown, conversationId: unknown): string | null;
   appendRound(dir: string, loopId: string, entry: unknown): void;
   attachRoundThread(
     db: unknown,
@@ -179,11 +178,6 @@ export interface ApplicationServices {
     file: string,
     options?: { tailBytes?: number; maxBytes?: number },
   ): SessionSignal;
-  rememberConversation(
-    db: unknown,
-    job: unknown,
-    options?: { origin?: string },
-  ): { threadId: number; conversationId: number } | null;
   rememberRound(
     db: unknown,
     input?: {
@@ -207,7 +201,6 @@ export interface ApplicationServices {
   selfChain: () => string | undefined;
   setAgentSession(db: unknown, conversationId: unknown, sessionId: unknown): boolean;
   setConversationSoul(db: unknown, conversationId: unknown, soulId: unknown): boolean;
-  setRoundAgentSession(db: unknown, roundId: unknown, sessionId: unknown): boolean;
   shouldAnnounceBoot(previousId: string | null, currentId: string | null): boolean;
   soulByName(db: unknown, name: unknown): SoulRow | null;
   soulForConversation(db: unknown, conversationId: unknown): SoulRow | null;
@@ -221,7 +214,6 @@ export interface ApplicationServices {
     input: { name: string; content: string; createdBy?: unknown; at?: number },
   ): SavedSoul;
   validateLoopPrompt(input?: { id?: unknown; configDir?: unknown }): string | null;
-  workerEnvWithShim(configDir: string, env?: NodeJS.ProcessEnv): Record<string, string>;
   writeCommandResult(file: string, result: unknown): void;
   writeJobPromptFile(userPromptsDir: unknown, name: unknown, prompt: unknown): string;
 }

@@ -96,6 +96,51 @@ a round whose message is exactly `NOOP` after trimming (and light markdown strip
 is dropped whole; the word anywhere else in a body is text. Conversation-category
 replies are never filtered on it.
 
+## Dependency injection and composition
+
+Dependencies point inward and are injected explicitly. A use case depends on
+narrow ports declared in `src/application/contracts/`; repository
+implementations depend on SQLite and query helpers; no use case imports
+`SqliteDb`, SQL, or `src/adapters/persistence/` internals.
+
+- **Ports belong to the consumer.** A use case declares only the methods it
+  calls, in its own dependency interface. Keep related persistence operations
+  together in a repository port when they represent one responsibility; do not
+  pass `db` through a use case into query functions.
+- **Repositories own persistence.** A repository port is implemented in
+  `src/adapters/persistence/` and is constructed with `db` there. Its methods
+  speak domain records and row addresses, not SQL statements or table rows.
+- **Use classes for stateful collaborators.** Turn orchestration, worker
+  runtime, watches, schedulers, delivery, and adapters use classes or factories
+  with constructor injection so methods read `this.deps.<port>`. Pure domain
+  rules and small pure helpers stay plain functions.
+- **Manual composition root.** `src/wire.ts` imports concrete implementations by
+  name and constructs the object graph with explicit constructor calls. It does
+  not build a `services` bag or spread namespace modules into one object, and
+  there is no runtime DI container: typed constructor wiring already gives
+  lifetime and find-reference visibility.
+- **Shrink the old service surface.** Do not add fields to `ApplicationServices`.
+  When a slice moves to a class with constructor-injected ports, remove its
+  functions from `ApplicationServices` and pass the narrow dependency instead.
+
+Example — the worker runtime slice:
+
+```text
+wire.ts
+  new WorkerRuntime({
+    sessions: repos.workerSessions,
+    workerEnv: () => workerEnvWithShim(config.configDir),
+  })
+    -> WorkerSessionRepository (application port)
+    -> adapters/persistence/worker-sessions.ts (owns SqliteDb, queries, writes)
+```
+
+`WorkerRuntime` (`src/application/use-cases/worker-runtime.ts`) knows neither
+`db` nor the query modules; `WorkerSessionRepository`
+(`src/application/contracts/worker-runtime.ts`) declares the two persistence
+methods it needs; and the adapter implementation
+(`src/adapters/persistence/worker-sessions.ts`) holds the database details.
+
 ## Conventions that keep the design intact
 
 - **The adapter is the only place that knows Slack.** The runtime reaches it
