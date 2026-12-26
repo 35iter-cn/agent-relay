@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { test, expect } from "bun:test";
 import { createRpcWorker } from "../src/adapters/workers/worker-rpc.ts";
+import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
 function fakeRpc({ pid = 4242 } = {}) {
   const child = new EventEmitter();
@@ -27,6 +28,7 @@ function harness(options = {}) {
   const child = fakeRpc(options);
   const worker = createRpcWorker({
     bin: "pi",
+    args: ["--mode", "rpc"],
     session: "slack-key-1",
     cwd: "/tmp",
     env: {},
@@ -141,9 +143,10 @@ test("TC-RPC5 an exit rejects pending commands and notifies the exit listener wi
 
 test("TC-RPC6 only a recorded session id is passed; otherwise the harness creates one", async () => {
   const seen = [];
+  const workerFactory = createWorkerFactory({ kind: "pi" });
   const make = (extra) => {
     const child = fakeRpc();
-    createRpcWorker({
+    workerFactory({
       bin: "pi",
       session: "slack-key-1",
       ...extra,

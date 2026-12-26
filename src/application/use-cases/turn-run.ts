@@ -186,6 +186,14 @@ export function createTurnWorker(input: TurnWorkerDeps) {
       } catch (error) {
         log("error", "rpc-handshake", errorMessage(error));
         scheduleIdleClose(key);
+        const note = takeNote(job);
+        if (note)
+          return applyWorkerResult(job, entry, inbound, {
+            code: note,
+            status: "cancelled",
+            started,
+            mode: "rpc",
+          });
         return applyWorkerResult(job, entry, inbound, {
           code: "E2001",
           raw: errorMessage(error),

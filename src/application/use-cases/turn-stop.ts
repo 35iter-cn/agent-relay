@@ -235,6 +235,22 @@ export function createStop(deps: StopDeps) {
     const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
     if (job?.id) notes.set(job.id, code);
+    const killChild = (signal: NodeJS.Signals) => {
+      const pid = Number(child.pid);
+      if (Number.isInteger(pid) && pid > 0) {
+        try {
+          kill(-pid, signal);
+        } catch {
+          try {
+            child.kill?.(signal);
+          } catch {}
+        }
+        return;
+      }
+      try {
+        child.kill?.(signal);
+      } catch {}
+    };
     // Pooled session: cancel this slot only. Wait for its terminal; if it never comes,
     // kill the shared process only when no sibling turn is running.
     if (child.poolId) {
@@ -252,13 +268,7 @@ export function createStop(deps: StopDeps) {
           appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
           return "stuck";
         }
-        try {
-          kill(-child.pid!, "SIGKILL");
-        } catch {
-          try {
-            child.kill?.("SIGKILL");
-          } catch {}
-        }
+        killChild("SIGKILL");
         return "hard";
       })();
     }
@@ -276,24 +286,12 @@ export function createStop(deps: StopDeps) {
       }, 250);
       const timer = setTimeout(() => {
         if (!mapHas(children, key)) return finish("soft");
-        try {
-          kill(-child.pid!, "SIGKILL");
-        } catch {
-          try {
-            child.kill("SIGKILL");
-          } catch {}
-        }
+        killChild("SIGKILL");
         finish("hard");
       }, graceMs);
       watch.unref?.();
       timer.unref?.();
-      try {
-        kill(-child.pid!, "SIGTERM");
-      } catch {
-        try {
-          child.kill("SIGTERM");
-        } catch {}
-      }
+      killChild("SIGTERM");
     });
   }
 

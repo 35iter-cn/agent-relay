@@ -253,7 +253,6 @@ export interface WorkerFactoryOptions {
   idleMs?: number;
   startupMs?: number;
   now?: () => number;
-  byKey?: PoolByKey | null;
   poolId?: string | null;
   promptCompleteMethods?: string[];
   handshake?: (api: unknown) => Promise<unknown>;
@@ -262,11 +261,9 @@ export interface WorkerFactoryOptions {
   kind?: string;
 }
 export type WorkerFactory = (options: WorkerFactoryOptions) => WorkerHandle;
-export type PoolFactory = (options: WorkerFactoryOptions) => PoolHandle;
 export interface RuntimeDeps {
   workerFactory?: WorkerFactory;
   workerFactoryForKind?: (options: { kind: string }) => WorkerFactory;
-  poolFactoryForKind?: (options: { kind: string }) => PoolFactory;
   fetch?: (...args: unknown[]) => Promise<unknown>;
   [key: string]: unknown;
 }
@@ -309,22 +306,6 @@ export interface WorkerHandle {
   close: () => Promise<unknown>;
   setWakeBusy?: (busy: unknown) => void;
   command?: (type: string) => Promise<unknown>;
-  [key: string]: unknown;
-}
-export interface PoolHandle {
-  exited(): boolean;
-  slots: Map<string, unknown>;
-  sessionWorker(sessionId: string, key?: unknown): WorkerHandle;
-  closeSession(
-    sessionId: string,
-  ): Promise<{ sessionId: string; closed: boolean; supported: boolean }>;
-  close(): Promise<void>;
-  busy(): boolean;
-  recycle(): Promise<unknown>;
-  open(opts?: unknown): Promise<{ sessionId: string; poolId: string }>;
-  openedAt: number;
-  maxAgeMs: number;
-  maxSessions: number;
   [key: string]: unknown;
 }
 export interface ProbeResult {
@@ -416,12 +397,10 @@ export type SessionDelivery = { worker: WorkerHandle; off?: () => void };
 export type SessionDeliveryMap = Map<unknown, SessionDelivery>;
 export type SessionJobHandlers = Map<unknown, (record: Record<string, unknown>) => void>;
 export type ProgressPromises = Map<unknown, Promise<unknown>>;
-export type PoolByKey = Map<unknown, { poolId: string; sessionId: string }>;
 export type RuntimeInboundMap = Map<unknown, JobInboundRecord>;
 export type NoticeMap = Map<unknown, string>;
 export type RuntimeMap = Map<unknown, unknown>;
 export type WorkerRegistry = Map<unknown, WorkerHandle>;
-export type PoolRegistry = Map<unknown, PoolHandle>;
 export type RunningSet = Set<unknown>;
 export type LatestJobLookup = (key: string) => JobRecord | null;
 export interface KeyBusy {

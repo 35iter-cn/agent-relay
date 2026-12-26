@@ -16,7 +16,7 @@ import { createJob } from "../src/domain/jobs/model.ts";
 import { createPlatform as createSlack } from "../src/adapters/slack/platform.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { createPoolFactory, createWorkerFactory } from "../src/adapters/workers/factory.ts";
+import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 function fakeChild({ stdout = "", code = 0 } = {}) {
@@ -119,7 +119,6 @@ function harness({
       config,
       deps: {
         workerFactoryForKind: createWorkerFactory,
-        poolFactoryForKind: createPoolFactory,
         ...workerDeps,
         ...deps,
         db,

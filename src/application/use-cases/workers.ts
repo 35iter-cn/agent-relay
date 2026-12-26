@@ -1,13 +1,12 @@
-import { isPoolableKind, workerKindFromBin } from "../contracts/workers.ts";
-import { INTERACTION_REQUEST } from "../contracts/workers.ts";
+import { INTERACTION_REQUEST, workerKindFromBin } from "../contracts/workers.ts";
 import type {
   DeliverySegment,
   InteractionRecord,
   JobInboundRecord,
   JobRecord,
-  PoolHandle,
   TurnInbound,
   TurnRunRecord,
+  WorkerFactory,
   WorkerHandle,
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
@@ -16,7 +15,6 @@ import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
 import { createWorkerRuntime } from "./worker-runtime.ts";
-import { createWorkerPools } from "./worker-pools.ts";
 import { createWorkerIdle } from "./worker-idle.ts";
 import { createWorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -32,8 +30,6 @@ export function createWorkers(input: WorkersDeps) {
     log,
     timings,
     workers,
-    pools,
-    poolByKey,
     children,
     syntheticBuffers,
     lastDeliveredText,
@@ -47,7 +43,6 @@ export function createWorkers(input: WorkersDeps) {
     appendLog,
     botIdOfJob,
     instanceId,
-    poolOpts,
     jobs,
     convs,
   } = input;
@@ -291,79 +286,14 @@ export function createWorkers(input: WorkersDeps) {
     armSyntheticSettle(key);
   }
 
-  const { workerFactoryFor, poolFactoryFor, sweepPoolAge, findPoolWithSlot } =
-    createWorkerPools(input);
-  const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
-  const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input, {
-    sweepPoolAge,
-  });
-
-  async function acquirePooledSession(
-    key: string,
-    session: string,
-    chain: number,
-    inbound: TurnInbound | JobInboundRecord | null,
-    kind: string,
-    bin: string,
-    resumeSessionId: string | null,
-    job: JobRecord | null = null,
-  ): Promise<WorkerHandle> {
-    void session;
-    const existing = mapGet(poolByKey, key, job);
-    if (existing) {
-      const pool = pools.get(existing.poolId);
-      if (pool && !pool.exited() && pool.slots.has(existing.sessionId)) {
-        const worker = pool.sessionWorker(existing.sessionId, key);
-        mapSet(workers, key, worker, job);
-        mapSet(children, key, worker, job);
-        attachSessionDelivery(key, worker);
-        return worker;
-      }
-      mapDelete(poolByKey, key, job);
-    }
-    // Sweep before choosing: a pool this round is about to open must not be recycled
-    // out from under the new session.
-    sweepPoolAge();
-    let pool = findPoolWithSlot(kind, bin);
-    if (!pool) {
-      const created: PoolHandle = poolFactoryFor(kind)({
-        bin,
-        cwd: config.cwd,
-        env: workerEnv(
-          key,
-          chain,
-          inbound?.botId ?? botIdOfJob({ key, inbound }) ?? "pi",
-          inbound,
-          rowIdentityFor(job, key),
-        ),
-        log,
-        byKey: poolByKey,
-        deps: { spawn, maxSessions: poolOpts.maxSessions, maxAgeMs: poolOpts.maxAgeMs },
-      });
-      pool = created;
-      pools.set(pool.id, pool);
-      appendLog({ event: "acp-pool-spawn", poolId: pool.id, kind });
-    }
-    const opened = await pool.open({ resumeSessionId, key });
-    const worker = pool.sessionWorker(opened.sessionId, key);
-    mapSet(workers, key, worker, job);
-    mapSet(children, key, worker, job);
-    // pool.open still indexes by display key; mirror under the row slot when known
-    const binding = mapGet(poolByKey, key) ?? mapGet(poolByKey, key, job);
-    if (binding) mapSet(poolByKey, key, binding, job);
-    attachSessionDelivery(key, worker);
-    if (recordHarnessSession(key, opened.sessionId)) {
-      appendLog({
-        event: "acp-session",
-        key,
-        sessionId: opened.sessionId,
-        poolId: opened.poolId,
-        resumed: Boolean(resumeSessionId),
-        kind,
-      });
-    }
-    return worker;
+  function workerFactoryFor(kind: string): WorkerFactory {
+    if (deps.workerFactory) return deps.workerFactory;
+    if (typeof deps.workerFactoryForKind === "function") return deps.workerFactoryForKind({ kind });
+    throw new Error(`worker factory not configured: ${kind}`);
   }
+
+  const { rowIdentityFor, recordHarnessSession, workerEnv } = createWorkerRuntime(input);
+  const { clearIdleTimer, clearSyntheticBuffer, scheduleIdleClose } = createWorkerIdle(input);
 
   async function acquireWorker(
     key: string,
@@ -383,10 +313,6 @@ export function createWorkers(input: WorkersDeps) {
     // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
     // let the agent create one, then recordHarnessSession writes it back.
     const resumeSessionId = convs.get(key)?.harnessSessionId ?? null;
-
-    if (poolOpts.enabled && isPoolableKind(kind) && !deps.workerFactory) {
-      return acquirePooledSession(key, session, chain, inbound, kind, bin, resumeSessionId, job);
-    }
 
     const created: WorkerHandle = workerFactoryFor(kind)({
       bin,
@@ -458,13 +384,9 @@ export function createWorkers(input: WorkersDeps) {
     handleSessionOrphanEvent,
     scheduleIdleClose,
     workerFactoryFor,
-    poolFactoryFor,
-    sweepPoolAge,
-    findPoolWithSlot,
     rowIdentityFor,
     recordHarnessSession,
     workerEnv,
-    acquirePooledSession,
     acquireWorker,
   };
 }

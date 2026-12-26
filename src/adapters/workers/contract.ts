@@ -1,6 +1,6 @@
 /**
  * Worker harness surface used by kernel/core.
- * Implementations: `pi.ts` (Pi RPC), `grok.ts` (ACP), `opencode-server.ts`
+ * Implementations: `pi.ts` (Pi RPC), `grok.ts` (ACP), `opencode.ts`
  * (private `opencode serve` over HTTP/SSE).
  *
  * A worker exposes:

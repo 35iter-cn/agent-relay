@@ -17,7 +17,6 @@ export function createTurnPrompt(
     prompts,
     workers,
     children,
-    poolByKey,
     mapGet,
     mapDelete,
     appendLog,
@@ -82,10 +81,6 @@ export function createTurnPrompt(
     }
     mapDelete(workers, job.key, job);
     mapDelete(children, job.key, job);
-    // A pooled harness indexes the live session by key too; a stale entry would hand the
-    // old session straight back to acquirePooledSession.
-    mapDelete(poolByKey, job.key, job);
-
     if (entry) {
       entry.harnessSessionId = null;
       entry.harnessSessionFile = null;

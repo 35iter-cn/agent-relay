@@ -5,13 +5,11 @@ import type {
   KeyBusy,
   JobCallback,
   MapOps,
-  PoolRegistry,
   IdleTimerMap,
   StringMap,
   SyntheticBufferMap,
   SessionDeliveryMap,
   SessionJobHandlers,
-  PoolByKey,
   JobRecord,
   RunningSet,
   WorkerRegistry,
@@ -46,9 +44,6 @@ export interface WorkersDeps {
   mapGet: MapOps["mapGet"];
   mapSet: MapOps["mapSet"];
   now: () => number;
-  poolByKey: PoolByKey;
-  poolOpts: Record<string, unknown>;
-  pools: PoolRegistry;
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   releaseWaiter: (key: string) => boolean;
   running: RunningSet;

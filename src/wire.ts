@@ -23,10 +23,7 @@ import {
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
   LOOP_RENOTICE_MS,
-  POOL_ENABLED,
   POOL_FIRST_FRAME_MS,
-  POOL_MAX_AGE_MS,
-  POOL_MAX_SESSIONS,
   RESTART_SETTLE_MS,
   RESTART_WAIT_MS,
   STALL_CHECK_MS,
@@ -144,12 +141,6 @@ export function createCore({
     settleMs: RESTART_SETTLE_MS,
     ...(deps.restart ?? {}),
   };
-  const poolOpts = {
-    enabled: POOL_ENABLED,
-    maxSessions: POOL_MAX_SESSIONS,
-    maxAgeMs: POOL_MAX_AGE_MS,
-    firstFrameMs: timings.firstFrameMs,
-  };
   const deliveryRetryMs = Number(deps.deliveryRetryMs);
   const deliveryBackoff = Number.isFinite(deliveryRetryMs)
     ? DELIVERY_BACKOFF_MS.map(() => deliveryRetryMs)
@@ -242,8 +233,6 @@ export function createCore({
   const handles = createRunHandles();
   const {
     workers,
-    pools,
-    poolByKey,
     idleTimers,
     sessionDelivery,
     syntheticBuffers,
@@ -312,8 +301,6 @@ export function createCore({
     timings,
     db,
     workers,
-    pools,
-    poolByKey,
     idleTimers,
     children,
     sessionDelivery,
@@ -330,7 +317,6 @@ export function createCore({
     appendLog,
     botIdOfJob,
     instanceId,
-    poolOpts,
     jobs,
     convs,
   });
@@ -466,8 +452,6 @@ export function createCore({
     prompts,
     children,
     workers,
-    pools,
-    poolByKey,
     idleTimers,
     notes,
     runtimeInbounds,
@@ -490,7 +474,6 @@ export function createCore({
     sessionBound,
     readStartTicks,
     backlogLimit,
-    poolOpts,
     jobs,
     convs,
     seen,

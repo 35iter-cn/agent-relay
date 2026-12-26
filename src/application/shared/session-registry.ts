@@ -2,8 +2,6 @@ import type { ApplicationServices } from "../contracts/services.ts";
 import type {
   IdleTimerMap,
   MapOps,
-  PoolByKey,
-  PoolRegistry,
   SessionDeliveryMap,
   SyntheticBufferMap,
   WorkerRegistry,
@@ -11,8 +9,6 @@ import type {
 
 export function createSessionRegistry(db: unknown, services: ApplicationServices) {
   const workers: WorkerRegistry = new Map();
-  const pools: PoolRegistry = new Map();
-  const poolByKey: PoolByKey = new Map();
   const idleTimers: IdleTimerMap = new Map();
   const sessionDelivery: SessionDeliveryMap = new Map();
   const syntheticBuffers: SyntheticBufferMap = new Map();
@@ -58,5 +54,5 @@ export function createSessionRegistry(db: unknown, services: ApplicationServices
   }
 
   const ops: MapOps = { mapGet, mapHas, mapSet, mapDelete, slotFor };
-  return { workers, pools, poolByKey, idleTimers, sessionDelivery, syntheticBuffers, ...ops };
+  return { workers, idleTimers, sessionDelivery, syntheticBuffers, ...ops };
 }

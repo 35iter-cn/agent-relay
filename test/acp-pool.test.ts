@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { createAcpPool } from "../src/adapters/workers/acp-pool.ts";
-import { createGrokPool } from "../src/adapters/workers/grok-pool.ts";
+import {
+  GrokPoolManager,
+  createGrokPool,
+  resetGrokPoolManagers,
+} from "../src/adapters/workers/grok.ts";
+import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
 function fakePoolChild({
   sessions = {},
@@ -238,7 +242,7 @@ test("TC-AP7 sessionWorker facade exposes poolId and routes prompt", async () =>
 
 test("TC-AP7b child session updates do not deliver on unknown child id", async () => {
   const child = fakePoolChild();
-  const pool = createAcpPool({
+  const pool = createGrokPool({
     kind: "grok",
     bin: "grok",
     cwd: "/tmp",
@@ -729,4 +733,274 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
         record.type === "message_end" && record.message?.content?.[0]?.text === "new answer",
     ),
   );
+});
+
+test("TC-AP30 concurrent opens count pending sessions toward maxSessions", async () => {
+  const child = fakePoolChild();
+  const pool = createGrokPool({
+    bin: "grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const results = await Promise.allSettled([
+    pool.open({ key: "k-concurrent-1" }),
+    pool.open({ key: "k-concurrent-2" }),
+    pool.open({ key: "k-concurrent-3" }),
+    pool.open({ key: "k-concurrent-4" }),
+  ]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 3);
+  assert.equal(results.filter((result) => result.status === "rejected").length, 1);
+  assert.equal(pool.slots.size, 3);
+});
+
+test("TC-AP31 an opening pool is not recycled as empty", async () => {
+  const child = fakePoolChild();
+  const write = child.stdin.write;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    if (msg.method === "initialize") {
+      child.written.push(msg);
+      return true;
+    }
+    return write(chunk);
+  };
+  let killed = false;
+  child.kill = () => {
+    killed = true;
+    child.emit("exit", 0, null);
+  };
+  const manager = new GrokPoolManager({
+    bin: "grok",
+    cwd: "/tmp",
+    log: () => {},
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const opening = manager.open({ session: "k-opening" });
+  manager.sweep();
+  assert.equal(killed, false);
+  await manager.close();
+  await opening.catch(() => {});
+});
+
+function poolSpawner(options = {}) {
+  const children = [];
+  const spawn = () => {
+    const child = fakePoolChild(options);
+    child.pid = 515151 + children.length;
+    children.push(child);
+    return child;
+  };
+  return { spawn, children };
+}
+
+function pooledWorkerFactory(spawn, options = {}) {
+  return createWorkerFactory({ kind: "grok" })({
+    bin: "grok",
+    cwd: "/tmp",
+    ...options,
+    deps: { spawn, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+}
+
+test("TC-AP32 the factory path reuses a live grok process", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner();
+  try {
+    const a = pooledWorkerFactory(spawn, { session: "k-reuse-a" });
+    const b = pooledWorkerFactory(spawn, { session: "k-reuse-b" });
+    await Promise.all([a.state(), b.state()]);
+    assert.equal(children.length, 1);
+    assert.equal(a.poolId, b.poolId);
+    assert.notEqual(a.acpSessionId, b.acpSessionId);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP33 a fourth concurrent session opens another process", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner();
+  try {
+    const workers = ["1", "2", "3", "4"].map((n) =>
+      pooledWorkerFactory(spawn, { session: `k-fourth-${n}` }),
+    );
+    await Promise.all(workers.map((worker) => worker.state()));
+    assert.equal(children.length, 2);
+    assert.equal(new Set(workers.map((worker) => worker.poolId)).size, 2);
+    assert.equal(workers.filter((worker) => worker.poolId === workers[0].poolId).length, 3);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP34 a failed open is exited and can be reacquired", async () => {
+  await resetGrokPoolManagers();
+  const children = [];
+  const spawn = () => {
+    const child = fakePoolChild();
+    child.pid = 515151 + children.length;
+    if (children.length === 0) {
+      child.stdin.write = (chunk) => {
+        const msg = JSON.parse(String(chunk).trim());
+        if (msg.method === "initialize") {
+          child.written.push(msg);
+          return true;
+        }
+        return true;
+      };
+    }
+    children.push(child);
+    return child;
+  };
+  try {
+    const first = pooledWorkerFactory(spawn, { session: "k-open-fail", handshakeMs: 20 });
+    await assert.rejects(() => first.state(), /acp-timeout/);
+    assert.equal(first.exited(), true);
+    const second = pooledWorkerFactory(spawn, { session: "k-open-retry", handshakeMs: 20 });
+    const snapshot = await second.state();
+    assert.equal(children.length, 2);
+    assert.ok(snapshot.sessionId);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP35 closing the last session exits the pool process", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner();
+  try {
+    const worker = pooledWorkerFactory(spawn, { session: "k-close-last" });
+    await worker.state();
+    let exited = false;
+    children[0].on("exit", () => {
+      exited = true;
+    });
+    await worker.close();
+    assert.equal(exited, true);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP36 resume reuses an existing slot in the same process", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner();
+  try {
+    const first = pooledWorkerFactory(spawn, { session: "k-resume-a" });
+    const firstState = await first.state();
+    const second = pooledWorkerFactory(spawn, {
+      session: "k-resume-b",
+      resumeSessionId: firstState.sessionId,
+    });
+    const secondState = await second.state();
+    assert.equal(secondState.sessionId, firstState.sessionId);
+    assert.equal(second.poolId, first.poolId);
+    assert.equal(children.length, 1);
+    assert.equal(children[0].written.filter((msg) => msg.method === "session/new").length, 1);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP37 lazy workers retain early listeners and live capabilities", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner({ steering: true });
+  try {
+    const worker = pooledWorkerFactory(spawn, { session: "k-lazy" });
+    const events = [];
+    const exits = [];
+    worker.onEvent((record) => events.push(record.type));
+    worker.onExit((exited) => exits.push(exited));
+    assert.equal(worker.pid, null);
+    assert.equal(worker.steerMode, "none");
+    await worker.state();
+    assert.equal(worker.pid, children[0].pid);
+    assert.equal(worker.steerMode, "native");
+    await worker.prompt({ text: "hello" });
+    assert.ok(events.includes("agent_settled"));
+    children[0].emit("exit", 0, null);
+    assert.equal(exits.length, 1);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP38 a closing slot is reloaded after close instead of being reused", async () => {
+  const child = fakePoolChild();
+  const write = child.stdin.write;
+  let closeMessage = null;
+  child.stdin.write = (chunk) => {
+    const msg = JSON.parse(String(chunk).trim());
+    if (msg.method === "session/close") {
+      child.written.push(msg);
+      closeMessage = msg;
+      return true;
+    }
+    return write(chunk);
+  };
+  const manager = new GrokPoolManager({
+    bin: "grok-close-reuse",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const first = manager.sessionWorker({ session: "k-close-a" });
+  const firstState = await first.state();
+  const closing = first.close();
+  assert.ok(closeMessage);
+  const second = manager.sessionWorker({
+    session: "k-close-b",
+    resumeSessionId: firstState.sessionId,
+  });
+  const secondOpening = second.state();
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: closeMessage.id, result: {} })}\n`,
+  );
+  await closing;
+  await secondOpening;
+  await second.prompt({ text: "after close" });
+  assert.equal(child.written.filter((msg) => msg.method === "session/prompt").length, 1);
+  await manager.close();
+});
+
+test("TC-AP39 early listener unsubscribe remains effective after opening", async () => {
+  await resetGrokPoolManagers();
+  const { spawn, children } = poolSpawner();
+  try {
+    const worker = pooledWorkerFactory(spawn, { session: "k-listener-off" });
+    const events = [];
+    const exits = [];
+    const offEvent = worker.onEvent((record) => events.push(record.type));
+    const offExit = worker.onExit((exited) => exits.push(exited));
+    await worker.state();
+    offEvent();
+    offExit();
+    await worker.prompt({ text: "hello" });
+    children[0].emit("exit", 0, null);
+    assert.deepEqual(events, []);
+    assert.deepEqual(exits, []);
+  } finally {
+    await resetGrokPoolManagers();
+  }
+});
+
+test("TC-AP40 close during opening removes the slot after the open completes", async () => {
+  const child = fakePoolChild();
+  const manager = new GrokPoolManager({
+    bin: "grok-close-opening",
+    cwd: "/tmp",
+    deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+  });
+  const worker = manager.sessionWorker({ session: "k-close-opening" });
+  const opening = worker.state();
+  const settled = opening.then(
+    () => ({ status: "fulfilled" }),
+    (error) => ({ status: "rejected", error }),
+  );
+  const closing = worker.close();
+  await closing;
+  const result = await settled;
+  assert.equal(result.status, "rejected");
+  assert.ok(child.written.some((msg) => msg.method === "session/close"));
+  await manager.close();
 });
