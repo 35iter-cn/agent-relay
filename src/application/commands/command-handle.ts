@@ -27,7 +27,7 @@ import {
 } from "../../domain/loops/model.ts";
 import type { LoopState } from "../../domain/loops/types.ts";
 import type { LoopRecord } from "../contracts/runtime.ts";
-import { createLoop } from "../schedule/loop-create.ts";
+import { createLoop } from "../../domain/loops/model.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import type {
   Command,

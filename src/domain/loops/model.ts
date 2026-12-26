@@ -1,4 +1,4 @@
-import type { LoopMap } from "./types.ts";
+import type { Loop, LoopMap } from "./types.ts";
 import { cronNext, parseCron } from "./cron.ts";
 
 const DEFAULT_PLATFORM = "slack";
@@ -75,4 +75,44 @@ export function validateBotId(botId: unknown): string | null {
   const value = String(botId ?? "").trim();
   if (!value) return "bot-required";
   return BOT_ID_PATTERN.test(value) ? null : "bad-bot";
+}
+
+export function createLoop({
+  id,
+  configDir,
+  promptFile,
+  cron = null,
+  title = null,
+  botId = "pi",
+  createdBy = null,
+  nowIso,
+}: {
+  id: string;
+  configDir?: unknown;
+  promptFile?: string;
+  cron?: unknown;
+  title?: unknown;
+  botId?: string;
+  createdBy?: unknown;
+  nowIso: string;
+}): Loop & { lastMessageId: string | null; createdBy: unknown } {
+  return {
+    id,
+    title: normalizeLoopTitle(title),
+    prompt: "",
+    promptFile: promptFile ?? `${String(configDir ?? "")}/prompts/loops/${id}/prompt.md`,
+    promptInline: false,
+    cron: cron as string,
+    botId: loopBotId({ botId }),
+    state: "armed",
+    createdAt: nowIso,
+    createdBy,
+    lastRunAt: null,
+    lastRunId: null,
+    lastRound: 0,
+    lastMessageId: null,
+    lastOutcome: null,
+    lastSkipAt: null,
+    failStreak: 0,
+  };
 }

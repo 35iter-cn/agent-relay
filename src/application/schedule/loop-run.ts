@@ -1,9 +1,6 @@
 import type { NoticePort } from "../contracts/notice.ts";
-import type {
-  LoopHistoryPort,
-  LoopRepositoryPort,
-  PromptRepositoryPort,
-} from "../contracts/persistence.ts";
+import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
+import type { LoopService } from "../services/loops.ts";
 import { parseRoundKey } from "../shared/round-key.ts";
 import type {
   AcceptJobFn,
@@ -52,7 +49,7 @@ export interface LoopRunnerDeps {
   now: () => number;
   running: RunningSet;
   history: LoopHistoryPort;
-  loopsRepo: LoopRepositoryPort;
+  loopService: LoopService;
   prompts: PromptRepositoryPort;
 }
 
@@ -60,7 +57,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
   const { acceptJob, drainInbox } = deps;
   const {
     history,
-    loopsRepo,
+    loopService,
     prompts,
     adapter,
     notices,
@@ -157,7 +154,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
     const promptFile = prompts.canonicalPromptPath(config.configDir, loop.id);
     const source = prompts.resolveLoopPrompt(promptFile);
     const ownerBot = loopBotId(loop);
-    loopsRepo.ensure(loop, at);
+    loopService.ensure(loop, at);
     const job = acceptJob(
       {
         key: runId,
@@ -191,14 +188,13 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
       lateMs,
       botId: ownerBot,
     };
-    loopsRepo.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
-    loopsRepo.touch({ loopId: loop.id, round, runId, at });
-    meta.addRoundStamp(at);
+    loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
+    loopService.touch({ loopId: loop.id, round, runId, at });
     loop.lastRound = round;
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
     loop.lastOutcome = null;
-    loops.save(loop);
+    loopService.save(loop);
     jobs.save(job);
     appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
     if (source.error) {
@@ -258,7 +254,7 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
       }
       if (reason === "busy") {
         loop.lastSkipAt = isoAt(at);
-        loops.save(loop);
+        loopService.save(loop);
         appendLog({ event: "loop-skip", loop: loop.id, at: isoAt(at) });
         continue;
       }
@@ -297,14 +293,14 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
         loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
         if (loop.failStreak >= 3 && loop.state === "armed") {
           loop.state = "paused";
-          loops.save(loop);
+          loopService.save(loop);
           const at = now();
           notices
             .emit({ head: messageText("N2001", at), text: loop.id, group: SYSTEM_GROUP, at })
             .catch((error) => log("warn", "loop-pause-notice", errorMessage(error)));
         }
       }
-      loops.save(loop);
+      loopService.save(loop);
     }
     history.appendRound(loopHistoryDir, jobLoop.id, {
       runId,

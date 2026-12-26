@@ -132,6 +132,32 @@ test("persistence boundaries: no repository proxies or raw SQL in application", 
   assert.deepEqual(hits, [], `persistence boundary violations:\n${hits.join("\n")}`);
 });
 
+test("application slices depend only on contracts, shared, or their own slice", () => {
+  const appRoot = join(srcRoot, "application");
+  const shared = new Set(["contracts", "shared"]);
+  const allowedTargets = new Set(["contracts", "shared", "services"]);
+  const hits: string[] = [];
+  for (const file of walk(appRoot)) {
+    const rel = relative(appRoot, file);
+    const slice = rel.split("/")[0];
+    if (shared.has(slice)) continue;
+    const text = readFileSync(file, "utf8");
+    if (/\bservices\./.test(text) || /\bdb\./.test(text))
+      hits.push(`${relative(repoRoot, file)}: uses legacy service bag or db`);
+    for (const { spec } of specifiers(text)) {
+      if (!spec.startsWith(".")) continue;
+      const target = resolve(dirname(file), spec);
+      if (!target.startsWith(appRoot)) continue;
+      const targetSlice = relative(appRoot, target).split("/")[0];
+      const allowed =
+        slice === "services" ? shared.has(targetSlice) : allowedTargets.has(targetSlice);
+      if (targetSlice !== slice && !allowed)
+        hits.push(`${relative(repoRoot, file)}: imports sibling slice ${targetSlice}`);
+    }
+  }
+  assert.deepEqual(hits, [], `application slice violations:\n${hits.join("\n")}`);
+});
+
 test("application modules form an acyclic dependency graph", () => {
   const appRoot = join(srcRoot, "application");
   const files = walk(appRoot).map((file) => resolve(file));
