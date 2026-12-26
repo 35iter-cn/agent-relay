@@ -12,7 +12,7 @@ import { messageText, replyText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import type { JobRecord } from "../contracts/runtime.ts";
 import type { ReplyTarget } from "../contracts/messaging.ts";
-import type { DeliveryDeps } from "./delivery-deliver.ts";
+import type { DeliveryDeps } from "../contracts/delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;

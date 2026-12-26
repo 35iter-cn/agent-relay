@@ -1,5 +1,5 @@
-import type { PromptLibrary } from "../services/prompt-library.ts";
-import type { NoticeService } from "../services/notice.ts";
+import type { PromptLibrary } from "./prompts.ts";
+import type { NoticePort } from "./notice.ts";
 import type {
   AttachmentPort,
   ConversationRepositoryPort,
@@ -87,7 +87,7 @@ export interface TurnWorkerDeps {
   markTurnStarted: (job: JobRecord) => Promise<void>;
   markTurnWaiting: (job: JobRecord) => void | Promise<void>;
   notes: NoticeMap;
-  notices: NoticeService;
+  notices: NoticePort;
   souls: SoulRepositoryPort;
   steers: SteerRepositoryPort;
   now: () => number;

@@ -1,4 +1,4 @@
-import type { TurnWorkerDeps } from "./turn-run.ts";
+import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type {
   InteractionRecord,
   JobInboundRecord,
