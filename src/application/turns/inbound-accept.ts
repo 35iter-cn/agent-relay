@@ -10,11 +10,15 @@ import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
 import { createTurnWorker } from "./turn-run.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
+import type { JobService } from "../services/jobs.ts";
+import type { ThreadService } from "../services/threads.ts";
 
 export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
   addresses: AddressRepository;
   interrupt: InterruptFn;
   unitOfWork: UnitOfWork;
+  jobService: JobService;
+  threadService: ThreadService;
 }
 
 export class TurnRuntime {
@@ -71,47 +75,20 @@ export class TurnRuntime {
   };
 
   startJob = (job: JobRecord): void => {
-    const { convs, instanceId, now, isoNow, jobs, running, worker, runtimeInbounds } = {
-      convs: this.input.convs,
-      instanceId: this.input.instanceId,
-      now: this.input.now,
-      isoNow: this.input.isoNow,
-      jobs: this.input.jobs,
-      running: this.input.running,
-      worker: this.worker,
-      runtimeInbounds: this.input.runtimeInbounds,
-    };
-    const entry = convs.get(job.key) ??
-      convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? {
-        key: job.key,
-        session: job.session ?? job.key,
-      };
-    entry.channel = job.inbound.channel ?? entry.channel ?? null;
-    entry.activeJob = job.id;
-    convs.save(entry);
-    job.status = "running";
-    job.instanceId = instanceId;
-    delete job.retryAt;
-    job.lease = { pid: null, startTicks: null, startedAt: now() };
-    job.updatedAt = isoNow();
-    jobs.save(job);
+    const { instanceId, now, running, runtimeInbounds } = this.input;
+    const entry = this.input.threadService.start(job);
+    this.input.jobService.start(job, instanceId, now());
     running.add(job.id);
-    worker
+    this.worker
       .execute(job, entry)
       .catch((error) => {
         this.input.log("error", "execute", errorMessage(error));
-        job.status = "failed";
-        job.error = errorMessage(error);
-        job.updatedAt = this.input.isoNow();
-        this.input.jobs.save(job);
+        this.input.jobService.fail(job, errorMessage(error));
       })
       .finally(async () => {
         this.input.running.delete(job.id);
         job.elapsedMs = this.input.now() - roundStartedAt(job);
-        if (entry?.activeJob === job.id) {
-          entry.activeJob = null;
-          this.input.convs.save(entry);
-        }
+        this.input.threadService.clearActive(entry, job.id);
         await this.steer.dropReceipts(job);
         job.updatedAt = this.input.isoNow();
         this.input.jobs.save(job);
@@ -135,7 +112,7 @@ export class TurnRuntime {
   };
 
   handle = async (inbound: TurnInbound) => {
-    const { seen, notices, jobs, log, workers, mapGet, isoNow, startProgress } = this.input;
+    const { seen, notices, jobs, log, workers, mapGet, startProgress } = this.input;
     const known = seen.get(inbound.dedupeId);
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
     const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
@@ -154,10 +131,7 @@ export class TurnRuntime {
 
     const job = this.acceptJob(inbound);
     if (this.guardBacklog(job)) {
-      job.status = "failed";
-      job.error = "queue-backlog";
-      job.updatedAt = isoNow();
-      jobs.save(job);
+      this.input.jobService.fail(job, "queue-backlog");
       seen.delete(inbound.dedupeId);
       return "backlog";
     }

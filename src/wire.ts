@@ -46,6 +46,10 @@ import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { pruneStateDb } from "./infra/sqlite/prune.ts";
 import { WorkerRuntime } from "./application/workers/worker-runtime.ts";
 import { NoticeService } from "./application/services/notice.ts";
+import { JobService } from "./application/services/jobs.ts";
+import { ThreadService } from "./application/services/threads.ts";
+import { LoopService } from "./application/services/loops.ts";
+import { SoulService } from "./application/services/souls.ts";
 import { loopBotId } from "./domain/loops/model.ts";
 import { createPrompts } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
@@ -227,9 +231,12 @@ export function createCore({
   }
 
   const unitOfWork = createUnitOfWork(db);
+  const jobService = new JobService({ isoNow, jobs, unitOfWork });
+  const threadService = new ThreadService({ convs, unitOfWork });
+  const loopService = new LoopService({ loops, loopsRepo: loops, meta });
+  const soulService = new SoulService(createSoulPort(db));
   const addressesPort = createAddressRepository(db);
   const conversationsPort = createConversationPort(db);
-  const soulsPort = createSoulPort(db);
   const historyPort = createHistoryPort();
   const promptPort = createPromptPort();
   const steersPort = createSteerPort(db);
@@ -387,6 +394,7 @@ export function createCore({
     conversations: conversationsPort,
     history: historyPort,
     loopsRepo: loops,
+    loopService,
     prompts: promptPort,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
     acceptJob: (...args: Parameters<typeof turn.acceptJob>) => turn.acceptJob(...args),
@@ -439,9 +447,11 @@ export function createCore({
   const turn = new TurnRuntime({
     addresses: addressesPort,
     unitOfWork,
+    jobService,
+    threadService,
     attachments: attachmentsPort,
     conversations: conversationsPort,
-    souls: soulsPort,
+    souls: soulService,
     steers: steersPort,
     acquireWorker: (...args: Parameters<typeof workersModule.acquireWorker>) =>
       workersModule.acquireWorker(...args),
@@ -512,7 +522,7 @@ export function createCore({
     conversations: conversationsPort,
     noticeTargets: noticeTargetPort,
     prompts: promptPort,
-    souls: soulsPort,
+    souls: soulService,
     cancelJob: stop.cancelJob,
     restartJob: stop.restartJob,
     cancelRestart: restart.cancelRestart,
