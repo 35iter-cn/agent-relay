@@ -19,10 +19,12 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
 import {
+  CONVERSATION_RELOAD_IDLE_MS,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
   LOOP_RENOTICE_MS,
+  LOOP_THROTTLE_MS,
   POOL_FIRST_FRAME_MS,
   RESTART_SETTLE_MS,
   RESTART_WAIT_MS,
@@ -31,6 +33,7 @@ import {
   STALL_TOOL_MS,
   SYNTHETIC_SETTLE_MS,
   SYNTHETIC_TOOL_MAX_MS,
+  THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
 import { isoAt } from "./domain/shared/time.ts";
@@ -90,7 +93,10 @@ export interface CoreDeps extends RuntimeDeps {
   notices?: NoticeService;
   prompts?: PromptLibrary;
   workerIdleMs?: number;
+  reloadIdleMs?: number;
   syntheticSettleMs?: number;
+  threadRetentionMs?: number;
+  loopThrottleMs?: number;
   backlogLimit?: number;
 }
 
@@ -170,9 +176,18 @@ export function createCore({
   const workerIdleMs = Number.isFinite(deps.workerIdleMs)
     ? Number(deps.workerIdleMs)
     : WORKER_IDLE_MS;
+  const reloadIdleMs = Number.isFinite(deps.reloadIdleMs)
+    ? Number(deps.reloadIdleMs)
+    : CONVERSATION_RELOAD_IDLE_MS;
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
     ? Number(deps.syntheticSettleMs)
     : SYNTHETIC_SETTLE_MS;
+  const threadRetentionMs = Number.isFinite(deps.threadRetentionMs)
+    ? Number(deps.threadRetentionMs)
+    : THREAD_RETENTION_MS;
+  const loopThrottleMs = Number.isFinite(deps.loopThrottleMs)
+    ? Number(deps.loopThrottleMs)
+    : LOOP_THROTTLE_MS;
   const logDir = join(config.logDir, adapter.name);
   const commandDir = config.commandDir();
   ensurePrivateDir(logDir);
@@ -381,6 +396,7 @@ export function createCore({
     sessionBound,
     botIdOfJob,
     loopHistoryDir,
+    loopThrottleMs,
     jobs,
     convs,
     loops,
@@ -473,6 +489,7 @@ export function createCore({
     botIdOfJob,
     sessionBound,
     readStartTicks,
+    reloadIdleMs,
     backlogLimit,
     jobs,
     convs,
@@ -539,6 +556,7 @@ export function createCore({
     convs,
     adapter,
     log,
+    threadRetentionMs,
   });
   const { recover, onReady } = bootRecovery;
 

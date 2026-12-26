@@ -16,6 +16,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { LOOP_THROTTLE_MS } from "../shared/limits.ts";
 import { messageText } from "../../domain/replies.ts";
 import { loopBotId } from "../../domain/loops/model.ts";
 import {
@@ -40,6 +41,7 @@ export interface LoopRunnerDeps {
   jobs: JobStore;
   log: Log;
   loopHistoryDir: string;
+  loopThrottleMs?: number;
   loops: LoopStore;
   meta: MetaStore;
   notices: NoticeService;
@@ -211,7 +213,10 @@ export function createLoopRunner(deps: LoopRunnerDeps) {
 
   function throttleNotice(loopId: string = ""): void {
     const at = Date.parse(meta.get("loop_throttle_at") ?? "");
-    if (Number.isFinite(at) && now() - at < 3_600_000) return;
+    const throttleMs = Number.isFinite(deps.loopThrottleMs)
+      ? Number(deps.loopThrottleMs)
+      : LOOP_THROTTLE_MS;
+    if (Number.isFinite(at) && now() - at < throttleMs) return;
     const noticedAt = now();
     meta.set("loop_throttle_at", isoAt(noticedAt));
     notices

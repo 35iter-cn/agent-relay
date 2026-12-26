@@ -33,6 +33,16 @@ its own bots and workspace, never the local daemon serving the current session.
   run before merge; otherwise use F.
 - Clean up artifacts created by the run: loops and their prompt directories,
   schedules, temporary threads and files.
+- Time-based cases: on a UAT daemon only, start it with
+  `AGENT_RELAY_UAT_LIMITS=key=ms,key=ms` to shorten named limits from
+  `src/application/shared/limits.ts` (for example
+  `workerIdleMs=120000,reloadIdleMs=60000,stallMs=30000,tickMs=2000`). Keys:
+  `workerIdleMs`, `reloadIdleMs`, `syntheticSettleMs`, `syntheticToolMaxMs`,
+  `stallMs`, `toolStallMs`, `stallCheckMs`, `firstFrameMs`, `loopNoticeMs`,
+  `loopRenoticeMs`, `loopParkMs`, `loopThrottleMs`, `threadRetentionMs`,
+  `tickMs`, `restartWaitMs`, `restartSettleMs`, `deliveryRetryMs`. Unknown
+  keys or non-positive values refuse to start; active overrides are logged as
+  `uat-limits active`. Never set it on a production daemon.
 
 Below, "bot" means any configured bot with the matching harness; harness names
 are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
@@ -62,8 +72,9 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 | U-C1 Cancel while running | S | Start a long turn, then cancel the job while it is running. | Relay stays running with the same pid; job ends cancelled; cancel feedback appears in the thread; sibling sessions and later messages still work. |
 | U-C2 Cancel during initialize / first frame | S | Catch a turn before its first frame (accepted/dispatch/waiting with no turn start), then cancel. | No zero or negative pid kill is issued; no later prompt is sent for the cancelled session; turn ends cancelled; relay pid unchanged; later messages work. |
 | U-C3 Graceful restart | S | With no active job, request restart; then repeat while a turn is active. | Idle: `restart-done` recorded, pid changes, status running, every bot online and answering. Active: running turn is allowed to finish or settle; its reply is not lost; restart then completes. |
-| U-C4 Conversation reload | F | Trigger a conversation reload, then send the next message in that thread. | Next turn starts a fresh session (`session-reset` recorded) and still answers correctly. |
+| U-C4 Conversation reload | F | Trigger a conversation reload, or with `reloadIdleMs` shortened wait past the idle threshold, then send the next message in that thread. | Next turn starts a fresh session (`session-reset` recorded, `reason` matches reset/idle) and still answers correctly. |
 | U-C5 Session continuation | S | Send two consecutive messages in one bot thread. | Second turn reuses the session (`dispatch full:false`), not a cold start. |
+| U-C6 Idle worker recycling | F | With `workerIdleMs` shortened, open one session, let it sit past the threshold with no active job, then send a new message. | The idle worker is closed and its process exits; the next message starts a fresh worker and answers; no orphan process remains. |
 
 ## D. Loop and round notices
 
@@ -72,7 +83,7 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 | U-D1 Loop round | S | Create a loop with a short cron and a bot owner, then start a round. | Round result is posted in the loop group as a bot-owned notice with loop id, title and round number; loop log outcome `ok`. |
 | U-D2 Human reply in a round thread | S | In that round's thread, send a bare human reply with a unique token, then a follow-up message. | Bare reply routes to the loop's bot, reply lands in the same thread, job is linked to the notice (`noticeId` / notice-root key), no other bot wakes; follow-up continues the same session; the next loop round posts as its own new thread. |
 | U-D3 Reply while a round runs | F | With a round in flight, send a bare human reply in that round's thread. | The reply steers/interjects the running turn (`notice-steer` in log) instead of queueing a stalled second job. |
-| U-D4 Loop health notices | F | Exhaust the loop failure streak; exceed the hourly round limit; let a round run past the running-notice threshold. | Pause notice, throttle notice and running notice are posted to the system group with the expected codes; thresholds are hours, so mark NOT COVERED with the reason when not practical. |
+| U-D4 Loop health notices | F | Exhaust the loop failure streak; exceed the hourly round limit; with `loopNoticeMs` shortened let a round run past the running-notice threshold. | Pause notice, throttle notice and running notice are posted to the system group with the expected codes. |
 
 ## E. Schedule
 
@@ -85,9 +96,9 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 
 | Case | Tier | Steps | Observable assertion |
 | --- | --- | --- | --- |
-| U-F1 Stall notice and reply | S | Make a bot turn go silent past the stall threshold, then bare-reply in the notice thread while it is still running. | `N3001` notice appears in the system group with the owning bot; the notice row has that `bot_id`; the bare reply routes to that bot, replies in the notice thread, and the job is linked to the notice; the running turn is steered, not deadlocked. |
+| U-F1 Stall notice and reply | S | With `stallMs` / `stallCheckMs` shortened (or a long silent command), make a bot turn go silent past the stall threshold, then bare-reply in the notice thread while it is still running. | `N3001` notice appears in the system group with the owning bot; the notice row has that `bot_id`; the bare reply routes to that bot, replies in the notice thread, and the job is linked to the notice; the running turn is steered, not deadlocked. |
 | U-F2 Restart / boot notices | F | Restart the relay (and reboot where available). | `N1002` / `N1001` notices appear in the system group as expected; bare reply in a notice without an owning bot wakes nobody. |
-| U-F3 Long-running loop notice | F | Let a loop round outlive the running-notice threshold. | `N3002` appears; reminder interval and park ceiling behave as configured. |
+| U-F3 Long-running loop notice | F | With `loopNoticeMs` (and `loopRenoticeMs` / `loopParkMs`) shortened, let a loop round outlive the running-notice threshold. | `N3002` appears; reminder interval and park ceiling behave as configured. |
 | U-F4 Backlog notice | F | Push queued jobs past the backlog circuit breaker. | `N4001` posted once to the system group; the excess message is dropped. Hard to trigger naturally; may be NOT COVERED with reason. |
 
 ## G. Delivery

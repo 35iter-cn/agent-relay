@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { UAT_LIMITS_ENV } from "../../application/shared/limits.ts";
 import { selfCommand } from "../shared/self.ts";
 
 /**
@@ -72,6 +73,7 @@ export function workerEnvWithShim(
   const inherited: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined || name.toLowerCase() === "path") continue;
+    if (name === UAT_LIMITS_ENV) continue;
     inherited[name] = value;
   }
   return {
