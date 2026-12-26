@@ -8,8 +8,9 @@ import { handleLoopCommand, listLoopRows, formatLoopRows, doctorLoopRows } from 
 import { emptyState } from "../src/state/schema.mjs";
 import { writeJsonAtomic } from "../src/shared/json.mjs";
 import { appendRound } from "../src/loops/history.mjs";
+import { openStateDb } from "../src/state/db.mjs";
 
-function makeConfig() {
+function makeConfig(overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-loopcli-"));
   const configDir = join(dir, ".config/agent-relay");
   return {
@@ -19,7 +20,9 @@ function makeConfig() {
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
     stateFile: () => join(configDir, "relay-fake.json"),
+    stateDb: () => join(configDir, "relay-slack.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
+    ...overrides,
   };
 }
 
@@ -485,4 +488,62 @@ test("TC-LC22 delete sends loop-delete and prints a busy refusal as refused", as
   });
   assert.equal(busy.code, 3);
   assert.match(busy.out, /refused: busy/);
+});
+
+test("TC-LC23 round prints the round row and history, including the agent session id", async () => {
+  const config = makeConfig();
+  mkdirSync(config.configDir, { recursive: true });
+  const now = Date.parse("2026-11-06T00:00:00.000Z");
+  const db = openStateDb(config.stateDb());
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("loop-slack-1", "*/30 * * * *", "armed", now);
+  db.query("INSERT INTO threads (thread_ts,channel,origin,last_msg_at,created_at) VALUES (?,?,?,?,?)").run("111.222", "C0LOOP", "loop_result", now, now);
+  const threadId = db.query("SELECT id FROM threads WHERE thread_ts = ?").get("111.222").id;
+  const jobId = Number(
+    db
+      .query("INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,bot_id,channel,thread,message_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run("loop", "done", now, now + 1, "loop-slack-1-r1", "prompt", "prompt", "pi", "C0LOOP", "111.222", "m1").lastInsertRowid,
+  );
+  db.query("INSERT INTO loop_rounds (id,job_id,loop_id,round,agent_session_id,thread_id,started_at) VALUES (?,?,?,?,?,?,?)")
+    .run(1993, jobId, "loop-slack-1", 1, "ses-round-1", threadId, now);
+  db.close();
+  appendRound(config.loopHistoryDir, "loop-slack-1", {
+    runId: "loop-slack-1-r1",
+    loopId: "loop-slack-1",
+    round: 1,
+    roundId: 1993,
+    agentSessionId: "ses-round-1",
+    at: "2026-11-06T00:05:00.000Z",
+    trigger: "tick",
+    jobId: `job-${jobId}`,
+    bot: "pi",
+    messageId: "m1",
+    outcome: "ok",
+    output: "first round",
+  });
+  const shown = await run(["round", "loop-slack-1-r1"], config);
+  assert.equal(shown.code, 0);
+  assert.match(shown.out, /^runId: loop-slack-1-r1$/m);
+  assert.match(shown.out, /^roundId: 1993$/m);
+  assert.match(shown.out, new RegExp(`^jobId: job-${jobId}$`, "m"));
+  assert.match(shown.out, /^bot: pi$/m);
+  assert.match(shown.out, /^trigger: tick$/m);
+  assert.match(shown.out, /^status: done$/m);
+  assert.match(shown.out, /^outcome: ok$/m);
+  assert.match(shown.out, /^agentSessionId: ses-round-1$/m);
+  assert.match(shown.out, /^channel: C0LOOP$/m);
+  assert.match(shown.out, /^threadTs: 111\.222$/m);
+  assert.match(shown.out, /^messageId: m1$/m);
+  const missing = await run(["round"], config);
+  assert.equal(missing.code, 3);
+  assert.match(missing.out, /refused: missing-id/);
+  const bad = await run(["round", "not-a-run"], config);
+  assert.equal(bad.code, 3);
+  assert.match(bad.out, /refused: bad-run-id/);
+  const unknown = await run(["round", "loop-slack-1-r9"], config);
+  assert.equal(unknown.code, 3);
+  assert.match(unknown.out, /refused: not-found/);
+  const noDbConfig = makeConfig({ stateDb: () => join(config.configDir, "missing.db") });
+  const noDb = await run(["round", "loop-slack-1-r9"], noDbConfig);
+  assert.equal(noDb.code, 3);
+  assert.match(noDb.out, /refused: no-state-db/);
 });

@@ -180,7 +180,7 @@ Message the bot in a Slack channel. With a single bot in the channel a plain mes
 | Files in | Slack attachments (up to 4 files, 20 MB each) are saved for the agent. |
 | Replyable notices | `notice emit` posts a status notice to a group or channel; a reply in a channel-top notice's thread starts a conversation with the bot that posted it. |
 | Schedules | `schedule` queues one round for later (`--in 30m`, `--at <iso>`), targeted at the conversation or loop round it was created from. |
-| Cron loops | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`loop log`, `loop show-run`), and pauses after three consecutive failures. |
+| Cron loops | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`loop log`, `loop show-run`, `loop round`), and pauses after three consecutive failures. |
 | Souls | `soul` manages a library of named identities (voice, stance, how to address people) that can be bound per `(thread, bot)` conversation. |
 | Restart recovery | State lives in SQLite; `agent-relay restart` waits for rounds in flight to finish before restarting. |
 
@@ -192,7 +192,7 @@ agent-relay service install | uninstall | status
 agent-relay restart [status|cancel]
 agent-relay job list | cancel | restart | redeliver
 agent-relay schedule [create|list|cancel]
-agent-relay loop create | list | show | update | pause | resume | delete | run | log | show-run | doctor
+agent-relay loop create | list | show | update | pause | resume | delete | run | log | show-run | round | doctor
 agent-relay notice emit | get
 agent-relay thread read
 agent-relay soul list | show | set | delete | load | unload
