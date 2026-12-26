@@ -1,12 +1,17 @@
 #!/usr/bin/env bun
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import {
+  assertHead,
+  declaredTimeoutMs,
+  headOfArgs,
+  TOOL_GRACE_MS,
+} from "../../application/shared/worker-signals.ts";
+
+export { assertHead, declaredTimeoutMs, headOfArgs, TOOL_GRACE_MS };
 
 export const TAIL_BYTES = 256 * 1024;
 export const TAIL_MAX_BYTES = 2 * 1024 * 1024;
-export const TOOL_GRACE_MS = 60_000;
-
-const HEAD_CHARS = 120;
 const FAILED = (reason: unknown) => ({ ok: false, reason });
 
 interface ToolCallBlock {
@@ -26,31 +31,6 @@ interface AcpEntry {
   type?: string;
   timestamp?: string;
   message?: AcpMessage;
-}
-
-export function headOfArgs(args: unknown): string {
-  const value = (args ?? {}) as { command?: unknown; path?: unknown };
-  const raw =
-    typeof value.command === "string"
-      ? (value.command.split("\n").find((line) => line.trim()) ?? "")
-      : typeof value.path === "string"
-        ? value.path
-        : JSON.stringify(value);
-  const head = String(raw).trim();
-  return head.length > HEAD_CHARS ? `${head.slice(0, HEAD_CHARS)}…` : head;
-}
-
-export function assertHead(toolCall: { arguments?: unknown } | null | undefined): string {
-  return headOfArgs(toolCall?.arguments);
-}
-
-export function declaredTimeoutMs(
-  open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined,
-): number | null {
-  const declared = (open?.tools ?? [])
-    .map((tool) => tool.declaredMs)
-    .filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms) && ms > 0);
-  return declared.length ? Math.max(...declared) : null;
 }
 
 function parseEntry(line: string): AcpEntry | null {

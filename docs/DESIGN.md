@@ -107,6 +107,13 @@ implementations depend on SQLite and query helpers; no use case imports
   calls, in its own dependency interface. Keep related persistence operations
   together in a repository port when they represent one responsibility; do not
   pass `db` through a use case into query functions.
+- **Inject boundaries, not pure helpers.** Constants, pure parsing/formatting,
+  and stateless rules live in `domain/` or `application/shared/` and are imported
+  directly by the classes that need them. Do not turn a pure function into a
+  constructor dependency just to make it testable: test the function directly,
+  or call the real implementation from the class. Only side-effecting or
+  replaceable boundaries (repositories, file/process/platform I/O, clocks,
+  loggers, collaborators) belong in constructor dependencies.
 - **Repositories own persistence.** A repository port is implemented in
   `src/adapters/persistence/` and is constructed with `db` there. Its methods
   speak domain records and row addresses, not SQL statements or table rows.

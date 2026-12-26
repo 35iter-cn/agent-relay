@@ -9,8 +9,3 @@ export function readBootId(path: string = BOOT_ID_PATH): string | null {
     return null;
   }
 }
-
-export function shouldAnnounceBoot(previousId: string | null, currentId: string | null): boolean {
-  if (!currentId) return false;
-  return previousId !== currentId;
-}

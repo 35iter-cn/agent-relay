@@ -19,6 +19,7 @@ import { nextAction } from "../../domain/jobs/next-action.ts";
 import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { shouldAnnounceBoot } from "../shared/boot.ts";
 
 export interface BootRecoveryDeps {
   adapter: PlatformAdapter;
@@ -38,7 +39,6 @@ export interface BootRecoveryDeps {
   readStartTicks: (pid: unknown) => string | null;
   restart: RestartOps;
   schedule: ScheduleOps;
-  shouldAnnounceBoot: (previousId: string | null, currentId: string | null) => boolean;
   stop: StopOps;
   turn: TurnOps;
 }
@@ -186,8 +186,7 @@ export class BootRecovery {
   }
 
   async onReady(): Promise<boolean> {
-    const { restart, adapter, readBootIdImpl, meta, notices, now, log, shouldAnnounceBoot } =
-      this.deps;
+    const { restart, adapter, readBootIdImpl, meta, notices, now, log } = this.deps;
     await restart.closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();
