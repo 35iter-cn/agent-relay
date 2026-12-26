@@ -179,6 +179,7 @@ export class BootRecovery {
       try {
         const next = stop.spawnSuccessor(job, key, "");
         next.auto = "boot-resume";
+        jobs.save(next);
         appendLog({ event: "boot-resume", job: next.id, from: job.id, key });
         touched += 1;
       } catch (error) {

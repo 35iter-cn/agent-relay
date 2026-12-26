@@ -211,11 +211,7 @@ export function createMetaRepository(
   return meta;
 }
 
-export function createRestartRepository(
-  db: SqliteDb,
-  proxyFor: <T extends object>(target: T, persist: (target: T) => void) => T,
-  raw: <T extends object>(value: T) => T,
-) {
+export function createRestartRepository(db: SqliteDb, raw: <T extends object>(value: T) => T) {
   const restart = {
     get(): RestartRecord | null {
       const req = db.query("SELECT * FROM restart WHERE id = 1").get();
@@ -236,9 +232,7 @@ export function createRestartRepository(
       if (req.by) value.by = String(req.by);
       if (req.cancelled_at != null) value.cancelledAt = iso(req.cancelled_at);
       if (req.cancelled_by) value.cancelledBy = String(req.cancelled_by);
-      return proxyFor(value, (target) => {
-        saveRestartRowFull(db, target);
-      });
+      return value;
     },
     save(value: RestartRecord): void {
       saveRestartRowFull(db, raw(value));

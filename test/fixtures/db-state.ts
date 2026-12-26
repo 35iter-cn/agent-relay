@@ -321,12 +321,28 @@ function keysOf(db: SqliteDb, table: string, column: string, where = ""): string
     .map((row) => String(row.k));
 }
 
+function saving<T extends object>(value: T, save: (value: T) => void): T {
+  return new Proxy(value, {
+    set(target, prop, next) {
+      (target as unknown as Record<string | symbol, unknown>)[prop] = next;
+      save(target);
+      return true;
+    },
+    deleteProperty(target, prop) {
+      delete (target as unknown as Record<string | symbol, unknown>)[prop];
+      save(target);
+      return true;
+    },
+  });
+}
+
 export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null) {
   const repos = sharedRepos ?? createRepositories(db);
   const jobs = new Proxy({} as Record<string, JobRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      return repos.jobs.get(prop) ?? undefined;
+      const job = repos.jobs.get(prop);
+      return job ? saving(job, (next) => repos.jobs.save(next)) : undefined;
     },
     set(_t, prop, value) {
       if (typeof prop !== "string") return true;
@@ -354,7 +370,8 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
   const convs = new Proxy({} as Record<string, ConversationRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      return repos.convs.get(prop) ?? undefined;
+      const entry = repos.convs.get(prop);
+      return entry ? saving(entry, (next) => repos.convs.save(next)) : undefined;
     },
     set(_t, prop, value) {
       if (typeof prop !== "string") return true;
@@ -406,7 +423,8 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
   const loops = new Proxy({} as Record<string, LoopRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      return repos.loops.get(prop) ?? undefined;
+      const loop = repos.loops.get(prop);
+      return loop ? saving(loop, (next) => repos.loops.save(next)) : undefined;
     },
     set(_t, prop, value) {
       if (typeof prop !== "string" || !value) return true;
@@ -514,7 +532,8 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
       return repos.meta.threadSpeakMap();
     },
     get restart() {
-      return repos.restart.get() ?? undefined;
+      const req = repos.restart.get();
+      return req ? saving(req, (next) => repos.restart.save(next)) : undefined;
     },
   };
   return state;

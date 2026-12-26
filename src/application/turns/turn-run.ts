@@ -289,15 +289,18 @@ export function createTurnWorker(input: TurnWorkerDeps) {
               tools: [],
             },
           };
+          jobs.save(job);
           return;
         }
         if (record.type === "session_activity") {
           // Child-session frames count as progress for stall detection, not as answer text.
           job.activity = { at: now(), open: job.activity?.open ?? null };
+          jobs.save(job);
           return;
         }
         if (record.type === "tool_execution_end") {
           job.activity = { at: now(), open: null };
+          jobs.save(job);
           return;
         }
         if (
@@ -314,6 +317,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
             );
           } else {
             job.activity = { at: now(), open: job.activity?.open ?? null };
+            jobs.save(job);
           }
           return;
         }
@@ -486,6 +490,7 @@ export function createTurnWorker(input: TurnWorkerDeps) {
         if (retry) {
           job.emptyRetryAt = isoNow();
           job.updatedAt = job.emptyRetryAt;
+          jobs.save(job);
           appendLog({ event: "empty-retry", job: job.id, key, stopReason: run.stopReason ?? null });
           run.text = "";
           run.stopReason = null;
