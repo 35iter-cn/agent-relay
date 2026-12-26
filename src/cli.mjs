@@ -17,6 +17,7 @@ import { MAX_LOOPS, canonicalPromptPath, isLoopId, loopBotId, loopIdForSlug, val
 import { loopDueAt } from "./loops/schedule.mjs";
 import { validatePromptFile } from "./loops/prompt.mjs";
 import { findRound, listRounds } from "./loops/history.mjs";
+import { formatRoundInfo, readRoundInfo } from "./loops/round-info.mjs";
 import { withHead } from "./notices/title.mjs";
 import { looksLikeChannelId, noticeGroups, resolveNoticeTarget } from "./notices/target.mjs";
 import { messageText } from "./runtime/replies.mjs";
@@ -25,7 +26,7 @@ import { selfCommand } from "./shared/self.mjs";
 import { threadCommand } from "./threads/cli.mjs";
 import { SOUL_MAX_BYTES, validateSoulContent, validateSoulName } from "./souls/model.mjs";
 
-export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"]);
+export const LOOP_ACTIONS = new Set(["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "round", "doctor"]);
 export const JOB_ACTIONS = new Set(["cancel", "list", "redeliver", "restart"]);
 export const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
 export const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
@@ -895,6 +896,17 @@ export async function loopCommand({ verb, positional, flags }, config, log, deps
       return;
     }
     process.stdout.write(`${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`);
+    return;
+  }
+  if (verb === "round") {
+    const stateDbFile = typeof config.stateDb === "function" ? config.stateDb() : config.stateDb ?? null;
+    const { info, error } = readRoundInfo({ stateDbFile, historyDir: config.loopHistoryDir, runId: id });
+    if (error) return refuse(error);
+    if (!info) {
+      refuse("not-found");
+      return;
+    }
+    process.stdout.write(`${formatRoundInfo(info)}\n`);
     return;
   }
   const loops = await requireLoops(config, dispatch);

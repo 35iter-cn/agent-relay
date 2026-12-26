@@ -14,6 +14,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.mjs";
 import { hashOf } from "../src/jobs/delivery.mjs";
 import { configureTimeZone } from "../src/shared/time.mjs";
 import { openStateDb } from "../src/state/db.mjs";
+import { listRounds } from "../src/loops/history.mjs";
 import { seedPromptTree } from "./fixtures/prompts-seed.mjs";
 import { clearResetPending, conversationSoulId, requestConversationReset, setConversationSoul, upsertSoul } from "../src/state/souls.mjs";
 
@@ -4020,6 +4021,8 @@ test("TC-DB35 a loop round writes its harness session id onto the round row", as
   const round = db.query("SELECT agent_session_id FROM loop_rounds WHERE loop_id = 'loop-slack-1' AND round = 1").get();
   assert.ok(round, "The round row must be stored");
   assert.equal(round.agent_session_id, remembered, "loop_rounds.agent_session_id matches the in-memory handle");
+  const history = listRounds(config.loopHistoryDir ?? join(config.configDir, "loops"), "loop-slack-1")[0];
+  assert.equal(history.agentSessionId, remembered, "the round history keeps the same harness session id");
 });
 
 /** One conversation + one running round; the command surface drain uses follows the TC-SL9 path. */

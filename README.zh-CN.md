@@ -161,7 +161,7 @@ agent-relay status            # 检查是否在运行
 | 入站文件 | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。 |
 | 可回复通知 | `notice emit` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。 |
 | 定时任务 | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。 |
-| Cron 循环 | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`），连续失败三次后暂停。 |
+| Cron 循环 | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`、`loop round`），连续失败三次后暂停。 |
 | Souls | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。 |
 | 重启恢复 | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。 |
 
@@ -173,7 +173,7 @@ agent-relay service install | uninstall | status
 agent-relay restart [status|cancel]
 agent-relay job list | cancel | restart | redeliver
 agent-relay schedule [create|list|cancel]
-agent-relay loop create | list | show | update | pause | resume | delete | run | log | show-run | doctor
+agent-relay loop create | list | show | update | pause | resume | delete | run | log | show-run | round | doctor
 agent-relay notice emit | get
 agent-relay thread read
 agent-relay soul list | show | set | delete | load | unload

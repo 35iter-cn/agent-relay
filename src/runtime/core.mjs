@@ -3491,6 +3491,8 @@ export function createCore({ adapter, config, deps = {} }) {
   async function finishRound(job) {
     const loop = state.loops?.[job.loop?.id];
     const runId = roundKeyFor(job.loop.id, job.loop.round);
+    const roundRow = db ? roundFor(db, job.loop.id, job.loop.round) : null;
+    const agentSessionId = roundRow?.agent_session_id ?? state.convs?.[job.key]?.harnessSessionId ?? null;
     const messageId = state.convs?.[job.key]?.messageId ?? job.parts?.[0]?.messageId ?? null;
     const roundOk = job.loopRoundStatus !== "failed";
     const noop = Boolean(job.noop);
@@ -3519,6 +3521,8 @@ export function createCore({ adapter, config, deps = {} }) {
       runId,
       loopId: job.loop.id,
       round: job.loop.round,
+      roundId: roundRow?.id ?? null,
+      agentSessionId,
       at: isoNow(),
       trigger: job.loop.trigger,
       jobId: job.id,

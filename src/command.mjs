@@ -52,7 +52,7 @@ export const FAMILIES = {
   },
   loop: {
     page: loopHelp,
-    actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "doctor"],
+    actions: ["create", "list", "show", "update", "pause", "resume", "delete", "run", "log", "show-run", "round", "doctor"],
     options: [
       ["--slug <name>", "the id becomes <name>-slack"],
       ["--bot <id>", "the bot that runs and posts this loop"],

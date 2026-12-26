@@ -49,6 +49,12 @@ export const LOOP_VERBS = [
     detail: ["the whole output of one round, up to 32 KiB"],
     example: "agent-relay loop show-run intake-slack-r42",
   },
+  {
+    verb: "round",
+    usage: "loop round <runId>",
+    detail: ["one round's row and history metadata, including the harness agent session id"],
+    example: "agent-relay loop round intake-slack-r42",
+  },
   { verb: "pause", usage: "loop pause <id>", detail: ["stops the clock; a round already running finishes"], example: "agent-relay loop pause intake-slack" },
   {
     verb: "resume",
