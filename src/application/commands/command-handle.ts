@@ -74,216 +74,269 @@ export interface CommandHandlerDeps {
   souls: SoulRepositoryPort;
 }
 
-function createCommandsImpl(deps: CommandHandlerDeps) {
-  const {
-    adapter,
-    cancelJob,
-    cancelRestart,
-    cancelScheduled,
-    loopBusy,
-    openRoundJob,
-    purgeLoopEverywhere,
-    redeliver,
-    requestRestart,
-    restartJob,
-    runLoopRound,
-    scheduleJob,
-  } = deps;
-  const {
-    commandFiles,
-    conversations,
-    noticeTargets,
-    prompts: promptRepo,
-    souls,
-    config,
-    notices,
-    log,
-    appendLog,
-    now,
-    exitProcess,
-    commandDir,
-    isoNow,
-    jobs,
-    loops: loopsRepo,
-    convs,
-    restartRepo,
-  } = deps;
+type Handler = (
+  command: CommandInput,
+  writtenAt?: number,
+) => CommandOutcome | Promise<CommandOutcome>;
 
-  type Handler = (
-    command: CommandInput,
-    writtenAt?: number,
-  ) => CommandOutcome | Promise<CommandOutcome>;
-  type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
-  const _commandUnionExhaustive: MissingCommandOp extends never ? true : never = true;
-  void _commandUnionExhaustive;
+type MissingCommandOp = Exclude<Command["op"], CommandExactOp | `${CommandPrefix}${string}`>;
 
-  const exactHandlers: Record<CommandExactOp, Handler> = {
-    emit: async (command, writtenAt) => {
-      const thread = String(command.thread ?? "").trim() || null;
-      // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
-      // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
-      const target = noticeTargets.resolveNoticeTarget(config, {
-        channel: command.channel || command.group || "",
-        thread,
-        state: { convs: convs.channelMap() },
-      });
-      if (target.refused) return { ok: false, refused: target.refused };
-      await notices.emit({
-        head: String(command.head ?? ""),
-        text: String(command.text ?? ""),
-        prompt: String(command.prompt ?? ""),
-        channel: target.channel ?? null,
-        group: target.group ?? "",
-        thread,
-        at: writtenAt,
-      });
-      return { ok: true };
-    },
-    schedule: async (command) => {
-      const outcome = await scheduleJob(command);
-      appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-    "loop-list": () => ({
-      ok: true,
-      loops: Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop])),
-    }),
-    "list-jobs": (command) => {
-      const scheduledOnly = command.scheduledOnly === true;
-      const rows = jobs
-        .list()
-        .filter((job) =>
-          scheduledOnly
-            ? job.status === "scheduled"
-            : job.status === "scheduled" || job.status === "running",
-        )
-        .filter((job) => !command.key || job.key === command.key)
-        .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
-        .map(
-          (job) =>
-            `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${
-              job.inbound?.promptFile ??
-              String(job.inbound?.text ?? "")
-                .split("\n")[0]
-                .slice(0, 60)
-            }`,
-        );
-      return { ok: true, rows };
-    },
-    "cancel-schedule": (command) => {
-      const outcome = cancelScheduled(command);
-      appendLog({ event: "command-cancel-schedule", ...outcome, name: String(command.name ?? "") });
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-    "cancel-job": async (command) => {
-      const outcome = await cancelJob(command);
-      appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-    "restart-job": async (command) => {
-      const outcome = await restartJob(command);
-      appendLog({ event: "command-restart-job", ...outcome, job: String(command.job ?? "") });
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-    restart: (command) => {
-      const outcome = requestRestart(command);
-      return { ok: true, ...outcome };
-    },
-    "restart-cancel": (command) => {
-      const outcome = cancelRestart(command);
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-    "restart-status": () => ({ ok: true, restart: restartRepo.get() }),
-    stop: () => ({ ok: true }),
-    redeliver: async (command) => {
-      const outcome = await redeliver(command);
-      appendLog({ event: "command-redeliver", ...outcome });
-      return outcome.rejected ? { ok: false, refused: outcome.rejected } : { ok: true, ...outcome };
-    },
-  };
-
-  const prefixHandlers: Record<CommandPrefix, Handler> = {
-    "soul-": (command) => {
-      const outcome = applySoulCommand(command);
-      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
-    },
-    "conversation-": (command) => {
-      const outcome = applyConversationCommand(command);
-      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
-    },
-    "loop-": async (command) => {
-      const outcome = await applyLoopCommand(command);
-      appendLog({ event: command.op, ...outcome });
-      return outcome?.refused ? { ok: false, refused: outcome.refused } : { ok: true, ...outcome };
-    },
-  };
-
-  async function drainCommands() {
+export class CommandService {
+  private adapter;
+  private cancelJob;
+  private cancelRestart;
+  private cancelScheduled;
+  private loopBusy;
+  private openRoundJob;
+  private purgeLoopEverywhere;
+  private redeliver;
+  private requestRestart;
+  private restartJob;
+  private runLoopRound;
+  private scheduleJob;
+  private commandFiles;
+  private conversations;
+  private noticeTargets;
+  private promptRepo;
+  private souls;
+  private config;
+  private notices;
+  private log;
+  private appendLog;
+  private now;
+  private exitProcess;
+  private commandDir;
+  private isoNow;
+  private jobs;
+  private loopsRepo;
+  private convs;
+  private restartRepo;
+  private _commandUnionExhaustive: MissingCommandOp extends never ? true : never;
+  private exactHandlers: Record<CommandExactOp, Handler>;
+  private prefixHandlers: Record<CommandPrefix, Handler>;
+  constructor(private readonly deps: CommandHandlerDeps) {
+    this.adapter = this.deps.adapter;
+    this.cancelJob = this.deps.cancelJob;
+    this.cancelRestart = this.deps.cancelRestart;
+    this.cancelScheduled = this.deps.cancelScheduled;
+    this.loopBusy = this.deps.loopBusy;
+    this.openRoundJob = this.deps.openRoundJob;
+    this.purgeLoopEverywhere = this.deps.purgeLoopEverywhere;
+    this.redeliver = this.deps.redeliver;
+    this.requestRestart = this.deps.requestRestart;
+    this.restartJob = this.deps.restartJob;
+    this.runLoopRound = this.deps.runLoopRound;
+    this.scheduleJob = this.deps.scheduleJob;
+    this.commandFiles = this.deps.commandFiles;
+    this.conversations = this.deps.conversations;
+    this.noticeTargets = this.deps.noticeTargets;
+    this.promptRepo = this.deps.prompts;
+    this.souls = this.deps.souls;
+    this.config = this.deps.config;
+    this.notices = this.deps.notices;
+    this.log = this.deps.log;
+    this.appendLog = this.deps.appendLog;
+    this.now = this.deps.now;
+    this.exitProcess = this.deps.exitProcess;
+    this.commandDir = this.deps.commandDir;
+    this.isoNow = this.deps.isoNow;
+    this.jobs = this.deps.jobs;
+    this.loopsRepo = this.deps.loops;
+    this.convs = this.deps.convs;
+    this.restartRepo = this.deps.restartRepo;
+    this._commandUnionExhaustive = true;
+    void this._commandUnionExhaustive;
+    this.exactHandlers = {
+      emit: async (command, writtenAt) => {
+        const thread = String(command.thread ?? "").trim() || null;
+        // the target is resolved here exactly once: group name, channel id, thread ownership, default group — using the db's facts,
+        // not the snapshot in the caller's hand. An old CLI put the resolved result in group; this still catches it.
+        const target = this.noticeTargets.resolveNoticeTarget(this.config, {
+          channel: command.channel || command.group || "",
+          thread,
+          state: { convs: this.convs.channelMap() },
+        });
+        if (target.refused) return { ok: false, refused: target.refused };
+        await this.notices.emit({
+          head: String(command.head ?? ""),
+          text: String(command.text ?? ""),
+          prompt: String(command.prompt ?? ""),
+          channel: target.channel ?? null,
+          group: target.group ?? "",
+          thread,
+          at: writtenAt,
+        });
+        return { ok: true };
+      },
+      schedule: async (command) => {
+        const outcome = await this.scheduleJob(command);
+        this.appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+      "loop-list": () => ({
+        ok: true,
+        loops: Object.fromEntries(this.loopsRepo.list().map((loop) => [loop.id, loop])),
+      }),
+      "list-jobs": (command) => {
+        const scheduledOnly = command.scheduledOnly === true;
+        const rows = this.jobs
+          .list()
+          .filter((job) =>
+            scheduledOnly
+              ? job.status === "scheduled"
+              : job.status === "scheduled" || job.status === "running",
+          )
+          .filter((job) => !command.key || job.key === command.key)
+          .sort((a, b) => String(a.dueAt ?? "").localeCompare(String(b.dueAt ?? "")))
+          .map(
+            (job) =>
+              `${job.status}\t${job.id}\t${job.key}\t${job.inbound?.name ?? "-"}\t${job.dueAt ?? "-"}\t${
+                job.inbound?.promptFile ??
+                String(job.inbound?.text ?? "")
+                  .split("\n")[0]
+                  .slice(0, 60)
+              }`,
+          );
+        return { ok: true, rows };
+      },
+      "cancel-schedule": (command) => {
+        const outcome = this.cancelScheduled(command);
+        this.appendLog({
+          event: "command-cancel-schedule",
+          ...outcome,
+          name: String(command.name ?? ""),
+        });
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+      "cancel-job": async (command) => {
+        const outcome = await this.cancelJob(command);
+        this.appendLog({ event: "command-cancel-job", ...outcome, job: String(command.job ?? "") });
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+      "restart-job": async (command) => {
+        const outcome = await this.restartJob(command);
+        this.appendLog({
+          event: "command-restart-job",
+          ...outcome,
+          job: String(command.job ?? ""),
+        });
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+      restart: (command) => {
+        const outcome = this.requestRestart(command);
+        return { ok: true, ...outcome };
+      },
+      "restart-cancel": (command) => {
+        const outcome = this.cancelRestart(command);
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+      "restart-status": () => ({ ok: true, restart: this.restartRepo.get() }),
+      stop: () => ({ ok: true }),
+      redeliver: async (command) => {
+        const outcome = await this.redeliver(command);
+        this.appendLog({ event: "command-redeliver", ...outcome });
+        return outcome.rejected
+          ? { ok: false, refused: outcome.rejected }
+          : { ok: true, ...outcome };
+      },
+    };
+    this.prefixHandlers = {
+      "soul-": (command) => {
+        const outcome = this.applySoulCommand(command);
+        return outcome?.refused
+          ? { ok: false, refused: outcome.refused }
+          : { ok: true, ...outcome };
+      },
+      "conversation-": (command) => {
+        const outcome = this.applyConversationCommand(command);
+        return outcome?.refused
+          ? { ok: false, refused: outcome.refused }
+          : { ok: true, ...outcome };
+      },
+      "loop-": async (command) => {
+        const outcome = await this.applyLoopCommand(command);
+        this.appendLog({ event: command.op, ...outcome });
+        return outcome?.refused
+          ? { ok: false, refused: outcome.refused }
+          : { ok: true, ...outcome };
+      },
+    };
+  }
+  drainCommands = async () => {
     let names = [];
     try {
-      names = commandFiles.listCommandFiles(commandDir);
+      names = this.commandFiles.listCommandFiles(this.commandDir);
     } catch {
       return 0;
     }
     let handled = 0;
     for (const name of names) {
-      const file = commandFiles.commandFilePath(commandDir, name);
+      const file = this.commandFiles.commandFilePath(this.commandDir, name);
       let command = null;
       try {
-        command = commandFiles.readCommandJson(file);
+        command = this.commandFiles.readCommandJson(file);
       } catch {}
       try {
-        commandFiles.removeCommandFile(file);
+        this.commandFiles.removeCommandFile(file);
       } catch {}
       if (!command) continue;
       const writtenAt = Date.parse(command.at ?? "");
-      if (!Number.isFinite(writtenAt) || now() - writtenAt > COMMAND_TTL_MS) continue;
+      if (!Number.isFinite(writtenAt) || this.now() - writtenAt > COMMAND_TTL_MS) continue;
       let result: CommandOutcome;
       try {
         const op = String(command.op ?? "");
-        if (Object.prototype.hasOwnProperty.call(exactHandlers, op)) {
-          result = await exactHandlers[op as CommandExactOp](command, writtenAt);
+        if (Object.prototype.hasOwnProperty.call(this.exactHandlers, op)) {
+          result = await this.exactHandlers[op as CommandExactOp](command, writtenAt);
         } else {
           const prefix = `${op.split("-")[0]}-` as CommandPrefix;
-          if (Object.prototype.hasOwnProperty.call(prefixHandlers, prefix)) {
-            result = await prefixHandlers[prefix](command);
+          if (Object.prototype.hasOwnProperty.call(this.prefixHandlers, prefix)) {
+            result = await this.prefixHandlers[prefix](command);
           } else {
-            log("warn", "command-unknown", op, "ignored");
+            this.log("warn", "command-unknown", op, "ignored");
             result = { ok: false, refused: "unknown-command" };
           }
         }
         handled += 1;
       } catch (error) {
-        log("error", "command", errorMessage(error));
+        this.log("error", "command", errorMessage(error));
         result = { ok: false, refused: "failed" };
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
-        commandFiles.writeCommandResult(file, result);
+        this.commandFiles.writeCommandResult(file, result);
       } catch (error) {
-        log("warn", "command-result", errorMessage(error));
+        this.log("warn", "command-result", errorMessage(error));
       }
       if (command.op === "stop") {
         // `down` without a supervisor: the receipt is on disk and the state is
         // flushed, so the daemon leaves through the front door. Exit 0 — no
         // supervisor pulls a plain exit up, and nothing should.
-        exitProcess(0);
+        this.exitProcess(0);
       }
     }
     return handled;
-  }
-
+  };
   /**
    * Who is calling: in a round, look at this round's job author_type; in the terminal, only trust command.terminal (the CLI has
    * verified stdin is a TTY). No db, no session, or no running round in the session — none of these is a
    * legitimate write.
    */
-  function soulCaller(command: CommandInput) {
+  soulCaller = (command: CommandInput) => {
     const conversationId = Number(command.conversationId);
     if (Number.isFinite(conversationId) && conversationId > 0) {
-      const row = conversations.conversationById(conversationId);
+      const row = this.conversations.conversationById(conversationId);
       if (!row) return { refused: "not-in-turn" };
-      const job = conversations.latestJobSender(conversationId);
+      const job = this.conversations.latestJobSender(conversationId);
       if (!job) return { refused: "not-in-turn" };
       return {
         conversationId,
@@ -293,35 +346,40 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
     }
     if (command.terminal === true) return { conversationId: null, human: true, botId: "terminal" };
     return { refused: "human-only" };
-  }
-
+  };
   /**
    * soul's six actions. Write operations re-verify the human on the daemon side: the CLI's latch only proves "it is the terminal" or
    * "it carries some round's id", not that the round was human-triggered.
    */
-  function applySoulCommand(command: CommandInput) {
+  applySoulCommand = (command: CommandInput) => {
     const op = String(command.op ?? "");
-    const caller = soulCaller(command);
+    const caller = this.soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
     if (op === "soul-set") {
       if (!caller.human) return { op, refused: "human-only" };
       const name = String(command.name ?? "");
       const refused = validateSoulName(name) ?? validateSoulContent(command.content);
       if (refused) return { op, refused };
-      const soul = souls.upsertSoul({
+      const soul = this.souls.upsertSoul({
         name,
         content: String(command.content ?? ""),
         createdBy: caller.botId,
-        at: now(),
+        at: this.now(),
       });
-      const reload = soul.created || !soul.changed ? [] : souls.markSoulChanged(soul.id);
-      appendLog({ event: "soul-set", name, created: soul.created, changed: soul.changed, reload });
+      const reload = soul.created || !soul.changed ? [] : this.souls.markSoulChanged(soul.id);
+      this.appendLog({
+        event: "soul-set",
+        name,
+        created: soul.created,
+        changed: soul.changed,
+        reload,
+      });
       return { op, name, created: soul.created, reload };
     }
     if (op === "soul-list") {
       const activeId =
-        caller.conversationId == null ? null : souls.conversationSoulId(caller.conversationId);
-      const rows = souls.listSouls().map((row) => ({
+        caller.conversationId == null ? null : this.souls.conversationSoulId(caller.conversationId);
+      const rows = this.souls.listSouls().map((row) => ({
         name: row.name,
         bytes: Buffer.byteLength(row.content),
         edited: isoAt(row.updated_at),
@@ -330,29 +388,29 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
       return { op, rows };
     }
     if (op === "soul-show") {
-      const row = souls.soulByName(command.name);
+      const row = this.souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
       return { op, name: row.name, content: row.content };
     }
     if (op === "soul-delete") {
       if (!caller.human) return { op, refused: "human-only" };
-      const row = souls.soulByName(command.name);
+      const row = this.souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
-      const inUse = souls.conversationsUsingSoul(row.id);
+      const inUse = this.souls.conversationsUsingSoul(row.id);
       if (inUse.length)
         return { op, refused: "soul-in-use", conversations: inUse.map((item) => item.id) };
-      souls.deleteSoul(row.id);
-      appendLog({ event: "soul-delete", name: row.name });
+      this.souls.deleteSoul(row.id);
+      this.appendLog({ event: "soul-delete", name: row.name });
       return { op, name: row.name };
     }
     if (op === "soul-load") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      const row = souls.soulByName(command.name);
+      const row = this.souls.soulByName(command.name);
       if (!row) return { op, refused: "not-found" };
-      const current = souls.conversationSoulId(caller.conversationId);
+      const current = this.souls.conversationSoulId(caller.conversationId);
       if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
-      souls.setConversationSoul(caller.conversationId, row.id);
-      appendLog({
+      this.souls.setConversationSoul(caller.conversationId, row.id);
+      this.appendLog({
         event: "soul-load",
         name: row.name,
         conversation: caller.conversationId,
@@ -362,15 +420,14 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
     }
     if (op === "soul-unload") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      if (souls.conversationSoulId(caller.conversationId) == null)
+      if (this.souls.conversationSoulId(caller.conversationId) == null)
         return { op, refused: "no-soul" };
-      souls.setConversationSoul(caller.conversationId, null);
-      appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
+      this.souls.setConversationSoul(caller.conversationId, null);
+      this.appendLog({ event: "soul-unload", conversation: caller.conversationId, reset: true });
       return { op, reset: true };
     }
     return { op, refused: "unknown-command" };
-  }
-
+  };
   /**
    * `conversation reload` and `conversation status`. They act on exactly one session: the caller comes in with
    * its own round's conversation id, and the kernel does not guess another for it. No session means not-in-turn.
@@ -379,15 +436,15 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
    * message (prepareTurn). scheduled / loop rounds do not consume it; the mark stays on the session waiting for that ordinary message.
    * The identity (`soul_id`) does not move: a reload clears the context, not the person.
    */
-  function applyConversationCommand(command: CommandInput) {
+  applyConversationCommand = (command: CommandInput) => {
     const op = String(command.op ?? "");
-    const caller = soulCaller(command);
+    const caller = this.soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
-    const row = conversations.conversationById(caller.conversationId);
+    const row = this.conversations.conversationById(caller.conversationId);
     if (!row) return { op, refused: "not-in-turn" };
     const conversationId = row.id;
     if (op === "conversation-status") {
-      const soul = souls.soulForConversation(conversationId);
+      const soul = this.souls.soulForConversation(conversationId);
       return {
         op,
         conversation: conversationId,
@@ -400,19 +457,18 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
       if (!caller.human) return { op, refused: "human-only" };
       // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
       const session = row.agent_session_id ?? null;
-      souls.requestConversationReset(conversationId);
-      appendLog({ event: "conversation-reload", conversation: conversationId, session });
+      this.souls.requestConversationReset(conversationId);
+      this.appendLog({ event: "conversation-reload", conversation: conversationId, session });
       return { op, conversation: conversationId, session, takesEffect: "next-message" };
     }
     return { op, refused: "unknown-command" };
-  }
-
-  async function applyLoopCommand(command: CommandInput) {
+  };
+  applyLoopCommand = async (command: CommandInput) => {
     const op = String(command.op ?? "");
-    const loops = Object.fromEntries(loopsRepo.list().map((loop) => [loop.id, loop]));
+    const loops = Object.fromEntries(this.loopsRepo.list().map((loop) => [loop.id, loop]));
     /** The bots this slack daemon actually configured. No table (unit tests) means nothing to check. */
     const botTable = (() => {
-      const table = adapter.bots;
+      const table = this.adapter.bots;
       return table && typeof table === "object" && Object.keys(table).length ? table : null;
     })();
     const botProblem = (botId: unknown): string | null =>
@@ -424,7 +480,7 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
       const refused =
         validateSchedule({ cron: command.cron }) ??
         validateLoopTitle(command.title) ??
-        promptRepo.validateLoopPrompt({ id, configDir: config.configDir });
+        this.promptRepo.validateLoopPrompt({ id, configDir: this.config.configDir });
       if (refused) return { op, refused };
       if (loops[id]) return { op, refused: "duplicate", id };
       if (activeLoopCount(loops) >= 20) return { op, refused: "too-many-loops" };
@@ -432,31 +488,31 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
       const botRefused = botProblem(botId);
       if (botRefused) return { op, refused: botRefused };
       const created = createLoop({
-        promptFile: promptRepo.canonicalPromptPath(config.configDir, id),
+        promptFile: this.promptRepo.canonicalPromptPath(this.config.configDir, id),
         id,
-        configDir: config.configDir,
+        configDir: this.config.configDir,
         cron: command.cron ?? null,
         title: command.title ?? null,
         botId,
         createdBy: command.createdBy ?? null,
-        nowIso: isoNow(),
+        nowIso: this.isoNow(),
       });
-      loopsRepo.add(created);
+      this.loopsRepo.add(created);
       return { op, id };
     }
     if (op === "loop-run") {
       const loop = loops[String(command.id ?? "")];
       if (!loop) return { op, refused: "not-found" };
       if (loop.state === "deleted") return { op, refused: "deleted" };
-      if (openRoundJob(loop)) return { op, refused: "busy" };
-      const job = await runLoopRound(loop, { trigger: "manual" });
+      if (this.openRoundJob(loop)) return { op, refused: "busy" };
+      const job = await this.runLoopRound(loop, { trigger: "manual" });
       return { op, id: loop.id, job: job.id };
     }
     const loop = loops[String(command.id ?? "")];
     if (!loop) return { op, refused: "not-found" };
     if (op === "loop-delete") {
-      if (loopBusy(loop.id)) return { op, refused: "busy" };
-      purgeLoopEverywhere(loop.id);
+      if (this.loopBusy(loop.id)) return { op, refused: "busy" };
+      this.purgeLoopEverywhere(loop.id);
       return { op, id: loop.id, deleted: true };
     }
     if (op === "loop-state") {
@@ -464,7 +520,7 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
       if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
       loop.state = next as LoopState;
       if (next === "armed") loop.failStreak = 0;
-      loopsRepo.save(loop);
+      this.loopsRepo.save(loop);
       return { op, id: loop.id, state: loop.state };
     }
     if (op === "loop-update") {
@@ -488,40 +544,12 @@ function createCommandsImpl(deps: CommandHandlerDeps) {
         if (from !== botId) {
           loop.botId = botId;
           loop.failStreak = 0;
-          appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
+          this.appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }
-      loopsRepo.save(loop);
+      this.loopsRepo.save(loop);
       return { op, id: loop.id };
     }
     return { op, refused: "unknown-op" };
-  }
-
-  return {
-    drainCommands,
-    soulCaller,
-    applySoulCommand,
-    applyConversationCommand,
-    applyLoopCommand,
   };
-}
-
-export class CommandService {
-  private readonly impl: ReturnType<typeof createCommandsImpl>;
-  constructor(deps: CommandHandlerDeps) {
-    this.impl = createCommandsImpl(deps);
-  }
-  drainCommands = (...args: Parameters<ReturnType<typeof createCommandsImpl>["drainCommands"]>) =>
-    this.impl.drainCommands(...args);
-  soulCaller = (...args: Parameters<ReturnType<typeof createCommandsImpl>["soulCaller"]>) =>
-    this.impl.soulCaller(...args);
-  applySoulCommand = (
-    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applySoulCommand"]>
-  ) => this.impl.applySoulCommand(...args);
-  applyConversationCommand = (
-    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applyConversationCommand"]>
-  ) => this.impl.applyConversationCommand(...args);
-  applyLoopCommand = (
-    ...args: Parameters<ReturnType<typeof createCommandsImpl>["applyLoopCommand"]>
-  ) => this.impl.applyLoopCommand(...args);
 }

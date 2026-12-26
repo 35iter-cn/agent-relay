@@ -210,7 +210,3 @@ export class RestartService {
     return req;
   }
 }
-
-export function createRestart(deps: RestartDeps): RestartService {
-  return new RestartService(deps);
-}

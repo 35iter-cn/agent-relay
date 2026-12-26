@@ -53,45 +53,68 @@ export interface LoopRunnerDeps {
   prompts: PromptRepositoryPort;
 }
 
-function createLoopRunnerImpl(deps: LoopRunnerDeps) {
-  const { acceptJob, drainInbox } = deps;
-  const {
-    history,
-    loopService,
-    tracker,
-    prompts,
-    adapter,
-    notices,
-    log,
-    appendLog,
-    isoNow,
-    now,
-    config,
-    running,
-    loopHistoryDir,
-    jobs,
-    loops,
-    meta,
-  } = deps;
-
-  const { loopLastLine, loopOfRound, roundTargetOf, finishRound } = tracker;
-
-  function openRoundJob(loop: LoopRecord): JobRecord | null {
-    if (!loop?.lastRunId) return null;
-    const job = jobs.findByDedupe(loop.lastRunId);
-    return job && !isFinished(job) ? job : null;
+export class LoopRunner {
+  private acceptJob;
+  private drainInbox;
+  private history;
+  private loopService;
+  private tracker;
+  private prompts;
+  private adapter;
+  private notices;
+  private log;
+  private appendLog;
+  private isoNow;
+  private now;
+  private config;
+  private running;
+  private loopHistoryDir;
+  private jobs;
+  private loops;
+  private meta;
+  loopLastLine;
+  loopOfRound;
+  roundTargetOf;
+  finishRound;
+  constructor(private readonly deps: LoopRunnerDeps) {
+    this.acceptJob = this.deps.acceptJob;
+    this.drainInbox = this.deps.drainInbox;
+    this.history = this.deps.history;
+    this.loopService = this.deps.loopService;
+    this.tracker = this.deps.tracker;
+    this.prompts = this.deps.prompts;
+    this.adapter = this.deps.adapter;
+    this.notices = this.deps.notices;
+    this.log = this.deps.log;
+    this.appendLog = this.deps.appendLog;
+    this.isoNow = this.deps.isoNow;
+    this.now = this.deps.now;
+    this.config = this.deps.config;
+    this.running = this.deps.running;
+    this.loopHistoryDir = this.deps.loopHistoryDir;
+    this.jobs = this.deps.jobs;
+    this.loops = this.deps.loops;
+    this.meta = this.deps.meta;
+    const __tmp18 = this.tracker;
+    this.loopLastLine = __tmp18.loopLastLine;
+    this.loopOfRound = __tmp18.loopOfRound;
+    this.roundTargetOf = __tmp18.roundTargetOf;
+    this.finishRound = __tmp18.finishRound;
   }
-
-  function roundJobIdsOf(loopId: string): string[] {
+  openRoundJob = (loop: LoopRecord): JobRecord | null => {
+    if (!loop?.lastRunId) return null;
+    const job = this.jobs.findByDedupe(loop.lastRunId);
+    return job && !isFinished(job) ? job : null;
+  };
+  roundJobIdsOf = (loopId: string): string[] => {
     const pattern = new RegExp(`^${String(loopId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-r\\d+$`);
-    return jobs
+    return this.jobs
       .list()
       .filter((job) => pattern.test(String(job.key ?? "")))
       .map((job) => job.id);
-  }
-
-  function loopBusy(loopId: string): boolean {
-    return jobs
+  };
+  loopBusy = (loopId: string): boolean => {
+    return this.jobs
       .list()
       .filter(
         (job) =>
@@ -99,35 +122,33 @@ function createLoopRunnerImpl(deps: LoopRunnerDeps) {
           /^\d+$/.test(String(job.key ?? "").slice(String(loopId).length + 2)),
       )
       .some((job) => !isFinished(job));
-  }
-
-  function purgeLoopEverywhere(loopId: string): void {
-    const jobIds = roundJobIdsOf(loopId);
-    loops.purge(loopId, jobIds);
-    for (const id of jobIds) jobs.delete(id);
+  };
+  purgeLoopEverywhere = (loopId: string): void => {
+    const jobIds = this.roundJobIdsOf(loopId);
+    this.loops.purge(loopId, jobIds);
+    for (const id of jobIds) this.jobs.delete(id);
     try {
-      history.removeLoopHistory(loopHistoryDir, loopId);
+      this.history.removeLoopHistory(this.loopHistoryDir, loopId);
     } catch {}
-    appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
-  }
-
-  async function runLoopRound(
+    this.appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
+  };
+  runLoopRound = async (
     loop: LoopRecord,
     { trigger = "tick" }: { trigger?: string } = {},
-  ): Promise<JobRecord> {
-    const at = now();
+  ): Promise<JobRecord> => {
+    const at = this.now();
     const round = Number(loop.lastRound ?? 0) + 1;
     const runId = roundKeyFor(loop.id, round);
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, at);
-    const promptFile = prompts.canonicalPromptPath(config.configDir, loop.id);
-    const source = prompts.resolveLoopPrompt(promptFile);
+    const promptFile = this.prompts.canonicalPromptPath(this.config.configDir, loop.id);
+    const source = this.prompts.resolveLoopPrompt(promptFile);
     const ownerBot = loopBotId(loop);
-    loopService.ensure(loop, at);
-    const job = acceptJob(
+    this.loopService.ensure(loop, at);
+    const job = this.acceptJob(
       {
         key: runId,
-        session: adapter.sessionFor(runId, ownerBot),
+        session: this.adapter.sessionFor(runId, ownerBot),
         dedupeId: runId,
         text: header,
         rootText: header,
@@ -151,135 +172,87 @@ function createLoopRunnerImpl(deps: LoopRunnerDeps) {
       round,
       prompt: source.text ?? "",
       promptFile,
-      dir: prompts.loopDir(config.configDir, loop.id),
-      last: loopLastLine(loop),
+      dir: this.prompts.loopDir(this.config.configDir, loop.id),
+      last: this.loopLastLine(loop),
       trigger,
       lateMs,
       botId: ownerBot,
     };
-    loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
-    loopService.touch({ loopId: loop.id, round, runId, at });
+    this.loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
+    this.loopService.touch({ loopId: loop.id, round, runId, at });
     loop.lastRound = round;
     loop.lastRunId = runId;
     loop.lastRunAt = isoAt(at);
     loop.lastOutcome = null;
-    loopService.save(loop);
-    jobs.save(job);
-    appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
+    this.loopService.save(loop);
+    this.jobs.save(job);
+    this.appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
     if (source.error) {
       job.status = "failed";
       job.error = source.error;
       job.loopRoundStatus = "failed";
-      job.updatedAt = isoNow();
-      jobs.save(job);
-      appendLog({
+      job.updatedAt = this.isoNow();
+      this.jobs.save(job);
+      this.appendLog({
         event: "prompt-source",
         loop: loop.id,
         runId,
         error: source.error,
         path: promptFile,
       });
-      await finishRound(job);
+      await this.finishRound(job);
       return job;
     }
-    drainInbox();
+    this.drainInbox();
     return job;
-  }
-
-  function throttleNotice(loopId: string = ""): void {
-    const at = Date.parse(meta.get("loop_throttle_at") ?? "");
-    const throttleMs = Number.isFinite(deps.loopThrottleMs)
-      ? Number(deps.loopThrottleMs)
+  };
+  throttleNotice = (loopId: string = ""): void => {
+    const at = Date.parse(this.meta.get("loop_throttle_at") ?? "");
+    const throttleMs = Number.isFinite(this.deps.loopThrottleMs)
+      ? Number(this.deps.loopThrottleMs)
       : LOOP_THROTTLE_MS;
-    if (Number.isFinite(at) && now() - at < throttleMs) return;
-    const noticedAt = now();
-    meta.set("loop_throttle_at", isoAt(noticedAt));
-    notices
+    if (Number.isFinite(at) && this.now() - at < throttleMs) return;
+    const noticedAt = this.now();
+    this.meta.set("loop_throttle_at", isoAt(noticedAt));
+    this.notices
       .emit({
         head: messageText("N2002", noticedAt),
         text: String(loopId ?? ""),
         group: SYSTEM_GROUP,
         at: noticedAt,
       })
-      .catch((error) => log("warn", "loop-throttle-notice", errorMessage(error)));
-  }
-
-  async function startDueLoops() {
-    const at = now();
+      .catch((error) => this.log("warn", "loop-throttle-notice", errorMessage(error)));
+  };
+  startDueLoops = async () => {
+    const at = this.now();
     let started = 0;
-    for (const loop of loops.list()) {
+    for (const loop of this.loops.list()) {
       const reason = roundSkipReason({
         loop,
         nowMs: at,
-        openJob: openRoundJob(loop),
-        running: running.size,
-        maxWorkers: adapter.maxWorkers,
-        roundsLastHour: roundsInLastHour(meta.roundStamps(), at) + started,
+        openJob: this.openRoundJob(loop),
+        running: this.running.size,
+        maxWorkers: this.adapter.maxWorkers,
+        roundsLastHour: roundsInLastHour(this.meta.roundStamps(), at) + started,
         hourLimit: LOOP_ROUNDS_PER_HOUR,
       });
       if (reason === "throttled") {
-        throttleNotice(loop.id);
+        this.throttleNotice(loop.id);
         continue;
       }
       if (reason === "busy") {
         loop.lastSkipAt = isoAt(at);
-        loopService.save(loop);
-        appendLog({ event: "loop-skip", loop: loop.id, at: isoAt(at) });
+        this.loopService.save(loop);
+        this.appendLog({ event: "loop-skip", loop: loop.id, at: isoAt(at) });
         continue;
       }
       if (reason) continue;
-      await runLoopRound(loop, { trigger: "tick" });
+      await this.runLoopRound(loop, { trigger: "tick" });
       started += 1;
     }
     return started;
-  }
-
-  return {
-    loopLastLine,
-    loopOfRound,
-    roundTargetOf,
-    openRoundJob,
-    roundJobIdsOf,
-    loopBusy,
-    purgeLoopEverywhere,
-    runLoopRound,
-    throttleNotice,
-    startDueLoops,
-    finishRound,
   };
 }
-
-export class LoopRunner {
-  private readonly impl: ReturnType<typeof createLoopRunnerImpl>;
-  constructor(deps: LoopRunnerDeps) {
-    this.impl = createLoopRunnerImpl(deps);
-  }
-  loopLastLine = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopLastLine"]>) =>
-    this.impl.loopLastLine(...args);
-  loopOfRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopOfRound"]>) =>
-    this.impl.loopOfRound(...args);
-  roundTargetOf = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["roundTargetOf"]>) =>
-    this.impl.roundTargetOf(...args);
-  openRoundJob = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["openRoundJob"]>) =>
-    this.impl.openRoundJob(...args);
-  roundJobIdsOf = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["roundJobIdsOf"]>) =>
-    this.impl.roundJobIdsOf(...args);
-  loopBusy = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["loopBusy"]>) =>
-    this.impl.loopBusy(...args);
-  purgeLoopEverywhere = (
-    ...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["purgeLoopEverywhere"]>
-  ) => this.impl.purgeLoopEverywhere(...args);
-  runLoopRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["runLoopRound"]>) =>
-    this.impl.runLoopRound(...args);
-  throttleNotice = (
-    ...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["throttleNotice"]>
-  ) => this.impl.throttleNotice(...args);
-  startDueLoops = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["startDueLoops"]>) =>
-    this.impl.startDueLoops(...args);
-  finishRound = (...args: Parameters<ReturnType<typeof createLoopRunnerImpl>["finishRound"]>) =>
-    this.impl.finishRound(...args);
-}
-
 export type LoopSchedulerDeps = SchedulerDeps & LoopRunnerDeps;
 
 export class LoopScheduler extends LoopRunner {

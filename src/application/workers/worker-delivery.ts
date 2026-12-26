@@ -100,10 +100,3 @@ export class WorkerDelivery {
       .join("");
   };
 }
-
-export function createWorkerDelivery(
-  input: WorkersDeps,
-  hooks: { handleSessionOrphanEvent: (key: string, record: InteractionRecord) => Promise<void> },
-): WorkerDelivery {
-  return new WorkerDelivery(input, hooks);
-}

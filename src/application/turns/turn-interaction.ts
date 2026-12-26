@@ -148,7 +148,3 @@ export class TurnInteraction {
     drainInbox();
   };
 }
-
-export function createTurnInteraction(input: TurnWorkerDeps): TurnInteraction {
-  return new TurnInteraction(input);
-}

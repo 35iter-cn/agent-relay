@@ -20,54 +20,96 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 
 export type { DeliveryDeps } from "../contracts/delivery.ts";
 
-function createDeliveryImpl(deps: DeliveryDeps) {
-  const {
-    loops,
-    mediaPort,
-    adapter,
-    notices,
-    log,
-    appendLog,
-    isoNow,
-    now,
-    lastDeliveredText,
-    deliveryBackoff,
-    botIdOfJob,
-    clearProgress,
-    keyIsBusy,
-    jobs,
-    convs,
-  } = deps;
-
-  async function replyToJob(job: JobRecord | null, text: string) {
+export class DeliveryRuntime {
+  private loops;
+  private mediaPort;
+  private adapter;
+  private notices;
+  private log;
+  private appendLog;
+  private isoNow;
+  private now;
+  private lastDeliveredText;
+  private deliveryBackoff;
+  private botIdOfJob;
+  private clearProgress;
+  private keyIsBusy;
+  private jobs;
+  private convs;
+  redeliver;
+  dropQueued;
+  notRunningText;
+  describeDeliveryFailure;
+  mediaFor;
+  conversationTarget;
+  deliveryTarget;
+  sendContext;
+  uncertainPartOf;
+  missingParts;
+  retryPolicy;
+  deliveryRetryWindowLeft;
+  postUndelivered;
+  deliveryScope;
+  announceUndelivered;
+  replyNow;
+  constructor(private readonly deps: DeliveryDeps) {
+    this.loops = this.deps.loops;
+    this.mediaPort = this.deps.mediaPort;
+    this.adapter = this.deps.adapter;
+    this.notices = this.deps.notices;
+    this.log = this.deps.log;
+    this.appendLog = this.deps.appendLog;
+    this.isoNow = this.deps.isoNow;
+    this.now = this.deps.now;
+    this.lastDeliveredText = this.deps.lastDeliveredText;
+    this.deliveryBackoff = this.deps.deliveryBackoff;
+    this.botIdOfJob = this.deps.botIdOfJob;
+    this.clearProgress = this.deps.clearProgress;
+    this.keyIsBusy = this.deps.keyIsBusy;
+    this.jobs = this.deps.jobs;
+    this.convs = this.deps.convs;
+    const __tmp15 = createDeliveryControls(this.deps, { deliver: (job) => this.deliver(job) });
+    this.redeliver = __tmp15.redeliver;
+    this.dropQueued = __tmp15.dropQueued;
+    this.notRunningText = __tmp15.notRunningText;
+    this.describeDeliveryFailure = __tmp15.describeDeliveryFailure;
+    this.mediaFor = __tmp15.mediaFor;
+    this.conversationTarget = __tmp15.conversationTarget;
+    this.deliveryTarget = __tmp15.deliveryTarget;
+    this.sendContext = __tmp15.sendContext;
+    const __tmp24 = createDeliveryRetry(this.deps, {
+      mediaFor: this.mediaFor,
+      sendContext: this.sendContext,
+    });
+    this.uncertainPartOf = __tmp24.uncertainPartOf;
+    this.missingParts = __tmp24.missingParts;
+    this.retryPolicy = __tmp24.retryPolicy;
+    this.deliveryRetryWindowLeft = __tmp24.deliveryRetryWindowLeft;
+    this.postUndelivered = __tmp24.postUndelivered;
+    this.deliveryScope = __tmp24.deliveryScope;
+    this.announceUndelivered = __tmp24.announceUndelivered;
+    this.replyNow = __tmp24.replyNow;
+  }
+  isAnswerSegment = isAnswerSegment;
+  isQuietBody = isQuietBody;
+  isQuietAnswer = isQuietAnswer;
+  replyToJob = async (job: JobRecord | null, text: string) => {
     if (!job) return false;
     try {
-      await adapter.reply(sendContext(job), text);
+      await this.adapter.reply(this.sendContext(job), text);
       return true;
     } catch (error) {
-      log("error", "action-reply", errorMessage(error));
+      this.log("error", "action-reply", errorMessage(error));
       return false;
     }
-  }
-
-  const {
-    redeliver,
-    dropQueued,
-    notRunningText,
-    describeDeliveryFailure,
-    mediaFor,
-    conversationTarget,
-    deliveryTarget,
-    sendContext,
-  } = createDeliveryControls(deps, { deliver: (job) => deliver(job) });
-
-  async function deliverParts(job: JobRecord) {
-    const media = mediaFor(job);
+  };
+  deliverParts = async (job: JobRecord) => {
+    const media = this.mediaFor(job);
     if (job.answer == null && !media) return;
     const plan = planParts({
       answer: media ? media.text : (job.answer ?? ""),
       parts: job.parts,
-      chunkLimit: adapter.chunkLimit,
+      chunkLimit: this.adapter.chunkLimit,
       canEdit: true,
       media,
     });
@@ -77,7 +119,7 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       // after the previous part was recorded, that record is on disk too.
       try {
         if (step.action === "locate-or-send") {
-          const located = await adapter.locateReply(sendContext(job), {
+          const located = await this.adapter.locateReply(this.sendContext(job), {
             text: step.text,
             since: step.since,
           });
@@ -88,14 +130,14 @@ function createDeliveryImpl(deps: DeliveryDeps) {
                 i: step.i,
                 messageId: String(located),
                 hash: hashOf(step.text),
-                sentAt: isoNow(),
+                sentAt: this.isoNow(),
                 located: true,
               },
             ];
-            job.updatedAt = isoNow();
-            jobs.save(job);
-            jobs.save(job);
-            appendLog({
+            job.updatedAt = this.isoNow();
+            this.jobs.save(job);
+            this.jobs.save(job);
+            this.appendLog({
               event: "delivery-located",
               job: job.id,
               key: job.key,
@@ -104,19 +146,24 @@ function createDeliveryImpl(deps: DeliveryDeps) {
             });
             continue;
           }
-          appendLog({ event: "delivery-locate-missed", job: job.id, key: job.key, part: step.i });
+          this.appendLog({
+            event: "delivery-locate-missed",
+            job: job.id,
+            key: job.key,
+            part: step.i,
+          });
         }
         if (step.kind === "media") {
-          const posted = await adapter.postMedia(sendContext(job), step.files);
+          const posted = await this.adapter.postMedia(this.sendContext(job), step.files);
           job.parts = [
             ...job.parts.filter((part) => part.i !== step.i),
-            { i: step.i, kind: "media", messageId: null, hash: step.hash, sentAt: isoNow() },
+            { i: step.i, kind: "media", messageId: null, hash: step.hash, sentAt: this.isoNow() },
           ];
-          jobs.save(job);
+          this.jobs.save(job);
           if (posted?.degraded) {
             // The adapter already put the note in the thread; the log names what was lost.
             job.code = "E4001";
-            appendLog({
+            this.appendLog({
               event: "delivery-degraded",
               code: "E4001",
               job: job.id,
@@ -126,9 +173,13 @@ function createDeliveryImpl(deps: DeliveryDeps) {
             });
           }
         } else if (step.action === "edit") {
-          const ok = await adapter.edit(sendContext(job), step.messageId ?? null, step.text ?? "");
+          const ok = await this.adapter.edit(
+            this.sendContext(job),
+            step.messageId ?? null,
+            step.text ?? "",
+          );
           if (!ok) {
-            log("warn", "edit-skip", job.id, step.i);
+            this.log("warn", "edit-skip", job.id, step.i);
             continue;
           }
           job.parts = [
@@ -137,12 +188,12 @@ function createDeliveryImpl(deps: DeliveryDeps) {
               i: step.i,
               messageId: step.messageId ?? null,
               hash: hashOf(step.text),
-              sentAt: isoNow(),
+              sentAt: this.isoNow(),
             },
           ];
-          jobs.save(job);
+          this.jobs.save(job);
         } else {
-          const sent = await adapter.reply(sendContext(job), step.text ?? "");
+          const sent = await this.adapter.reply(this.sendContext(job), step.text ?? "");
           if (!sent?.messageId)
             throw deliveryError("reply returned no messageId", { code: "no-message-id" });
           job.parts = [
@@ -151,13 +202,13 @@ function createDeliveryImpl(deps: DeliveryDeps) {
               i: step.i,
               messageId: String(sent.messageId),
               hash: hashOf(step.text),
-              sentAt: isoNow(),
+              sentAt: this.isoNow(),
             },
           ];
-          jobs.save(job);
+          this.jobs.save(job);
         }
-        job.updatedAt = isoNow();
-        jobs.save(job);
+        job.updatedAt = this.isoNow();
+        this.jobs.save(job);
       } catch (error) {
         job.parts = [
           ...job.parts.filter((part) => part.i !== step.i),
@@ -165,26 +216,26 @@ function createDeliveryImpl(deps: DeliveryDeps) {
             i: step.i,
             messageId: null,
             hash: hashOf(step.text ?? ""),
-            sentAt: isoNow(),
-            uncertainSince: job.parts.find((part) => part.i === step.i)?.uncertainSince ?? now(),
+            sentAt: this.isoNow(),
+            uncertainSince:
+              job.parts.find((part) => part.i === step.i)?.uncertainSince ?? this.now(),
           },
         ];
-        jobs.save(job);
-        log("error", "reply", errorMessage(error));
+        this.jobs.save(job);
+        this.log("error", "reply", errorMessage(error));
         throw error;
       }
     }
     return true;
-  }
-
-  async function deliver(job: JobRecord): Promise<string> {
+  };
+  deliver = async (job: JobRecord): Promise<string> => {
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
-        await deliverParts(job);
+        await this.deliverParts(job);
         failure = null;
         if (attempt > 1)
-          appendLog({
+          this.appendLog({
             event: "delivery-retried",
             job: job.id,
             key: job.key,
@@ -194,17 +245,17 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       } catch (error) {
         failure = error;
         job.deliveryAttempts = (job.deliveryAttempts ?? 0) + 1;
-        job.deliveryFailedAt = job.deliveryFailedAt ?? isoNow();
-        job.deliveryError = describeDeliveryFailure(error);
-        jobs.save(job);
-        appendLog({
+        job.deliveryFailedAt = job.deliveryFailedAt ?? this.isoNow();
+        job.deliveryError = this.describeDeliveryFailure(error);
+        this.jobs.save(job);
+        this.appendLog({
           event: "delivery-failed",
           code: "E4001",
           job: job.id,
           key: job.key,
           attempt,
-          part: uncertainPartOf(job),
-          scope: deliveryScope(job),
+          part: this.uncertainPartOf(job),
+          scope: this.deliveryScope(job),
           retryable: isRetryable(error),
           error: errorMessage(error),
         });
@@ -213,7 +264,7 @@ function createDeliveryImpl(deps: DeliveryDeps) {
           await new Promise((resolve) =>
             setTimeout(
               resolve,
-              deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
+              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
             ),
           );
       }
@@ -224,15 +275,17 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       job.deliveryFailedAt = undefined;
       job.deliveryError = undefined;
       job.deliveryRetryAt = undefined;
-      jobs.save(job);
+      this.jobs.save(job);
     }
-    await clearProgress(job);
+    await this.clearProgress(job);
     if (failed && job.status === "answered") {
-      const windowLeft = deliveryRetryWindowLeft(job);
+      const windowLeft = this.deliveryRetryWindowLeft(job);
       if (isRetryable(failure) && windowLeft > 0) {
         job.status = "retrying";
-        job.deliveryRetryAt = isoAt(now() + Math.min(retryPolicy(job).intervalMs, windowLeft));
-        appendLog({
+        job.deliveryRetryAt = isoAt(
+          this.now() + Math.min(this.retryPolicy(job).intervalMs, windowLeft),
+        );
+        this.appendLog({
           event: "delivery-retry-scheduled",
           job: job.id,
           key: job.key,
@@ -241,34 +294,22 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       } else {
         job.status = "failed";
         job.error = "reply-failed";
-        await announceUndelivered(job);
+        await this.announceUndelivered(job);
       }
     } else if (!failed && job.status === "answered") {
       job.status = "done";
       job.answer = undefined;
     }
-    job.updatedAt = isoNow();
-    jobs.save(job);
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
     return job.status;
-  }
-
-  const {
-    uncertainPartOf,
-    missingParts,
-    retryPolicy,
-    deliveryRetryWindowLeft,
-    postUndelivered,
-    deliveryScope,
-    announceUndelivered,
-    replyNow,
-  } = createDeliveryRetry(deps, { mediaFor, sendContext });
-
-  async function sendAnswerSegment(job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) {
-    const media = mediaFor({ answer: segment.text });
+  };
+  sendAnswerSegment = async (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => {
+    const media = this.mediaFor({ answer: segment.text });
     const plan = planParts({
       answer: media ? media.text : segment.text,
       parts: [],
-      chunkLimit: adapter.chunkLimit,
+      chunkLimit: this.adapter.chunkLimit,
       canEdit: false,
       media,
     });
@@ -278,11 +319,11 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       // whatever state the turn already decided on is on disk before the first frame.
       for (const step of plan) {
         if (step.action === "skip") continue;
-        if (step.kind === "media") await adapter.postMedia(sendContext(job), step.files);
-        else await replyNow(job, step.text ?? "");
+        if (step.kind === "media") await this.adapter.postMedia(this.sendContext(job), step.files);
+        else await this.replyNow(job, step.text ?? "");
         sent += 1;
       }
-      appendLog({
+      this.appendLog({
         event: "answer-sent",
         job: job.id,
         key: job.key,
@@ -290,10 +331,10 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         chars: segment.text.length,
         parts: sent,
       });
-      lastDeliveredText.set(job.key, segment.text);
+      this.lastDeliveredText.set(job.key, segment.text);
     } catch (error) {
       run.undelivered.push(segment.text);
-      appendLog({
+      this.appendLog({
         event: "answer-failed",
         job: job.id,
         key: job.key,
@@ -301,19 +342,18 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         error: errorMessage(error),
       });
     }
-  }
-
-  async function deliverRoundMessage(
+  };
+  deliverRoundMessage = async (
     job: JobRecord,
     segment: DeliverySegment,
     run: TurnRunRecord,
     roundState: RoundState,
-  ) {
-    const media = mediaPort.extractMedia(segment.text);
+  ) => {
+    const media = this.mediaPort.extractMedia(segment.text);
     const text = media.text.trim();
     const files = media.files;
     if (isQuietBody(text) && !files.length) {
-      appendLog({
+      this.appendLog({
         event: "answer-quiet",
         job: job.id,
         key: job.key,
@@ -327,22 +367,22 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         key: job.key,
         channel: roundState.channel,
         replyTo: roundState.messageId,
-        botId: botIdOfJob(job),
+        botId: this.botIdOfJob(job),
       };
       try {
-        const sent = await adapter.reply(ctx, text);
+        const sent = await this.adapter.reply(ctx, text);
         roundState.sent = true;
-        if (files.length) await adapter.postMedia(ctx, files);
+        if (files.length) await this.adapter.postMedia(ctx, files);
         job.parts = [
           ...(job.parts ?? []),
           {
             i: (job.parts ?? []).length,
             messageId: sent?.messageId ?? null,
             hash: hashOf(text),
-            sentAt: isoNow(),
+            sentAt: this.isoNow(),
           },
         ];
-        appendLog({
+        this.appendLog({
           event: "answer-sent",
           job: job.id,
           key: job.key,
@@ -352,7 +392,7 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         });
       } catch (error) {
         run.undelivered.push(segment.text);
-        appendLog({
+        this.appendLog({
           event: "answer-failed",
           job: job.id,
           key: job.key,
@@ -366,32 +406,32 @@ function createDeliveryImpl(deps: DeliveryDeps) {
     let notice: Awaited<ReturnType<NoticePort["emit"]>> | null = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
-        notice = await notices.emit({
+        notice = await this.notices.emit({
           head: roundTitle(
             loop ? { id: loop.id, title: loop.title ?? null } : { id: "", title: null },
             loop?.round ?? 0,
           ),
           text,
           group: LOOP_GROUP,
-          botId: botIdOfJob(job),
+          botId: this.botIdOfJob(job),
         });
         break;
       } catch (error) {
-        log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
+        this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         job.deliveryAttempts = attempt;
-        job.deliveryFailedAt = isoNow();
+        job.deliveryFailedAt = this.isoNow();
         if (attempt < MAX_DELIVERY_ATTEMPTS)
           await new Promise((resolve) =>
             setTimeout(
               resolve,
-              deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
+              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
             ),
           );
       }
     }
     if (!notice) {
       run.undelivered.push(segment.text);
-      appendLog({
+      this.appendLog({
         event: "answer-failed",
         job: job.id,
         key: job.key,
@@ -406,21 +446,21 @@ function createDeliveryImpl(deps: DeliveryDeps) {
     roundState.channel = notice.channel ? String(notice.channel) : null;
     job.noticeId = notice.id;
     job.parts = [
-      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() },
+      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: this.isoNow() },
     ];
-    const entry = convs.get(job.key);
+    const entry = this.convs.get(job.key);
     if (entry) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
-      convs.save(entry);
+      this.convs.save(entry);
     }
     if (notice.messageId && loop) {
-      loops.attachRoundThread({
+      this.loops.attachRoundThread({
         loopId: loop.id,
         round: loop.round,
         messageTs: notice.messageId,
         channel: job.inbound?.channel ?? null,
-        at: now(),
+        at: this.now(),
       });
     }
     if (files.length) {
@@ -428,17 +468,17 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         key: job.key,
         channel: notice.channel ?? null,
         replyTo: notice.messageId ?? null,
-        botId: botIdOfJob(job),
+        botId: this.botIdOfJob(job),
       };
       try {
-        const posted = await adapter.postMedia(ctx, files);
+        const posted = await this.adapter.postMedia(ctx, files);
         job.parts = [
           ...job.parts,
-          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: isoNow() },
+          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: this.isoNow() },
         ];
         if (posted?.degraded) {
           job.code = "E4001";
-          appendLog({
+          this.appendLog({
             event: "delivery-degraded",
             code: "E4001",
             job: job.id,
@@ -448,9 +488,9 @@ function createDeliveryImpl(deps: DeliveryDeps) {
           });
         }
       } catch (error) {
-        log("warn", "round-media", job.id, errorMessage(error));
+        this.log("warn", "round-media", job.id, errorMessage(error));
         job.code = "E4001";
-        appendLog({
+        this.appendLog({
           event: "delivery-degraded",
           code: "E4001",
           job: job.id,
@@ -460,7 +500,7 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         });
       }
     }
-    appendLog({
+    this.appendLog({
       event: "answer-sent",
       job: job.id,
       key: job.key,
@@ -468,44 +508,43 @@ function createDeliveryImpl(deps: DeliveryDeps) {
       chars: text.length,
       parts: 1,
     });
-  }
-
-  async function settleRoundDelivery(job: JobRecord, delivered: unknown) {
+  };
+  settleRoundDelivery = async (job: JobRecord, delivered: unknown) => {
     if (delivered) {
       if (job.status !== "failed") job.status = "done";
       job.answer = undefined;
-      job.updatedAt = isoNow();
-      jobs.save(job);
+      job.updatedAt = this.isoNow();
+      this.jobs.save(job);
       return job.status;
     }
-    const entry = convs.get(job.key);
+    const entry = this.convs.get(job.key);
     const mainId = entry?.messageId ?? null;
-    if (!mainId) return deliverRound(job);
+    if (!mainId) return this.deliverRound(job);
     const answer = String(job.answer ?? "");
-    const media = mediaPort.extractMedia(answer);
+    const media = this.mediaPort.extractMedia(answer);
     const text = media.text.trim();
     const files = media.files;
-    if (!text && !files.length) return deliverRound(job);
+    if (!text && !files.length) return this.deliverRound(job);
     const ctx = {
       key: job.key,
       channel: entry?.channel ?? null,
       replyTo: mainId,
-      botId: botIdOfJob(job),
+      botId: this.botIdOfJob(job),
     };
     let sent = null;
     try {
-      if (text) sent = await adapter.reply(ctx, text);
-      if (files.length) await adapter.postMedia(ctx, files);
+      if (text) sent = await this.adapter.reply(ctx, text);
+      if (files.length) await this.adapter.postMedia(ctx, files);
       job.parts = [
         ...(job.parts ?? []),
         {
           i: (job.parts ?? []).length,
           messageId: sent?.messageId ?? null,
           hash: hashOf(text || ""),
-          sentAt: isoNow(),
+          sentAt: this.isoNow(),
         },
       ];
-      appendLog({
+      this.appendLog({
         event: "answer-sent",
         job: job.id,
         key: job.key,
@@ -514,9 +553,9 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         parts: 1,
       });
     } catch (error) {
-      log("warn", "round-thread", job.id, errorMessage(error));
+      this.log("warn", "round-thread", job.id, errorMessage(error));
       job.code = job.code ?? "E4001";
-      appendLog({
+      this.appendLog({
         event: "delivery-degraded",
         code: "E4001",
         job: job.id,
@@ -527,47 +566,51 @@ function createDeliveryImpl(deps: DeliveryDeps) {
     }
     if (job.status !== "failed") job.status = "done";
     job.answer = undefined;
-    job.updatedAt = isoNow();
-    jobs.save(job);
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
     return job.status;
-  }
-
-  async function deliverRound(job: JobRecord) {
+  };
+  deliverRound = async (job: JobRecord) => {
     const answer = String(job.answer ?? "");
-    const media = mediaPort.extractMedia(answer);
+    const media = this.mediaPort.extractMedia(answer);
     const text = media.text.trim();
     const files = media.files;
     if (isQuietBody(text) && !files.length) {
       job.status = "done";
       job.noop = true;
       job.answer = undefined;
-      job.updatedAt = isoNow();
-      jobs.save(job);
-      appendLog({ event: "round-noop", job: job.id, key: job.key, bytes: Buffer.byteLength(text) });
+      job.updatedAt = this.isoNow();
+      this.jobs.save(job);
+      this.appendLog({
+        event: "round-noop",
+        job: job.id,
+        key: job.key,
+        bytes: Buffer.byteLength(text),
+      });
       return job.status;
     }
     let notice: Awaited<ReturnType<NoticePort["emit"]>> | null = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
-        notice = await notices.emit({
+        notice = await this.notices.emit({
           head: roundTitle(
             job.loop ? { id: job.loop.id, title: job.loop.title ?? null } : { id: "", title: null },
             job.loop?.round ?? 0,
           ),
           text,
           group: LOOP_GROUP,
-          botId: botIdOfJob(job),
+          botId: this.botIdOfJob(job),
         });
         break;
       } catch (error) {
-        log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
+        this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         job.deliveryAttempts = attempt;
-        job.deliveryFailedAt = isoNow();
+        job.deliveryFailedAt = this.isoNow();
         if (attempt < MAX_DELIVERY_ATTEMPTS)
           await new Promise((resolve) =>
             setTimeout(
               resolve,
-              deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
+              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
             ),
           );
       }
@@ -575,27 +618,27 @@ function createDeliveryImpl(deps: DeliveryDeps) {
     if (!notice) {
       job.status = "failed";
       job.error = job.error ?? "reply-failed";
-      job.updatedAt = isoNow();
-      jobs.save(job);
+      job.updatedAt = this.isoNow();
+      this.jobs.save(job);
       return job.status;
     }
     job.noticeId = notice.id;
     job.parts = [
-      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: isoNow() },
+      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: this.isoNow() },
     ];
-    const entry = convs.get(job.key);
+    const entry = this.convs.get(job.key);
     if (entry) {
       if (notice.messageId) entry.messageId = String(notice.messageId);
       if (notice.channel) entry.channel = String(notice.channel);
-      convs.save(entry);
+      this.convs.save(entry);
     }
     if (notice.messageId && job.loop) {
-      loops.attachRoundThread({
+      this.loops.attachRoundThread({
         loopId: job.loop.id,
         round: job.loop.round,
         messageTs: notice.messageId,
         channel: job.inbound?.channel ?? null,
-        at: now(),
+        at: this.now(),
       });
     }
     if (files.length) {
@@ -603,17 +646,17 @@ function createDeliveryImpl(deps: DeliveryDeps) {
         key: job.key,
         channel: notice.channel ?? null,
         replyTo: notice.messageId ?? null,
-        botId: botIdOfJob(job),
+        botId: this.botIdOfJob(job),
       };
       try {
-        const posted = await adapter.postMedia(ctx, files);
+        const posted = await this.adapter.postMedia(ctx, files);
         job.parts = [
           ...job.parts,
-          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: isoNow() },
+          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: this.isoNow() },
         ];
         if (posted?.degraded) {
           job.code = "E4001";
-          appendLog({
+          this.appendLog({
             event: "delivery-degraded",
             code: "E4001",
             job: job.id,
@@ -623,9 +666,9 @@ function createDeliveryImpl(deps: DeliveryDeps) {
           });
         }
       } catch (error) {
-        log("warn", "round-media", job.id, errorMessage(error));
+        this.log("warn", "round-media", job.id, errorMessage(error));
         job.code = "E4001";
-        appendLog({
+        this.appendLog({
           event: "delivery-degraded",
           code: "E4001",
           job: job.id,
@@ -637,125 +680,22 @@ function createDeliveryImpl(deps: DeliveryDeps) {
     }
     job.status = "done";
     job.answer = undefined;
-    job.updatedAt = isoNow();
-    jobs.save(job);
+    job.updatedAt = this.isoNow();
+    this.jobs.save(job);
     return job.status;
-  }
-
-  async function startDueDeliveries() {
-    for (const job of jobs.list()) {
+  };
+  startDueDeliveries = async () => {
+    for (const job of this.jobs.list()) {
       if (job.status !== "retrying") continue;
       const due = Date.parse(job.deliveryRetryAt ?? "");
-      if (Number.isFinite(due) && due > now()) continue;
-      if (keyIsBusy(job.key, job)) continue;
+      if (Number.isFinite(due) && due > this.now()) continue;
+      if (this.keyIsBusy(job.key, job)) continue;
       job.status = "answered";
-      job.updatedAt = isoNow();
-      jobs.save(job);
-      await deliver(job);
+      job.updatedAt = this.isoNow();
+      this.jobs.save(job);
+      await this.deliver(job);
       return 1;
     }
     return 0;
-  }
-
-  return {
-    replyToJob,
-    redeliver,
-    dropQueued,
-    notRunningText,
-    describeDeliveryFailure,
-    mediaFor,
-    conversationTarget,
-    deliveryTarget,
-    sendContext,
-    deliverParts,
-    deliver,
-    uncertainPartOf,
-    missingParts,
-    retryPolicy,
-    deliveryRetryWindowLeft,
-    postUndelivered,
-    deliveryScope,
-    announceUndelivered,
-    replyNow,
-    sendAnswerSegment,
-    deliverRoundMessage,
-    isAnswerSegment,
-    isQuietBody,
-    isQuietAnswer,
-    settleRoundDelivery,
-    deliverRound,
-    startDueDeliveries,
   };
-}
-
-export class DeliveryRuntime {
-  private readonly impl: ReturnType<typeof createDeliveryImpl>;
-  constructor(deps: DeliveryDeps) {
-    this.impl = createDeliveryImpl(deps);
-  }
-  replyToJob = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["replyToJob"]>) =>
-    this.impl.replyToJob(...args);
-  redeliver = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["redeliver"]>) =>
-    this.impl.redeliver(...args);
-  dropQueued = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["dropQueued"]>) =>
-    this.impl.dropQueued(...args);
-  notRunningText = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["notRunningText"]>) =>
-    this.impl.notRunningText(...args);
-  describeDeliveryFailure = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["describeDeliveryFailure"]>
-  ) => this.impl.describeDeliveryFailure(...args);
-  mediaFor = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["mediaFor"]>) =>
-    this.impl.mediaFor(...args);
-  conversationTarget = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["conversationTarget"]>
-  ) => this.impl.conversationTarget(...args);
-  deliveryTarget = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryTarget"]>) =>
-    this.impl.deliveryTarget(...args);
-  sendContext = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["sendContext"]>) =>
-    this.impl.sendContext(...args);
-  deliverParts = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverParts"]>) =>
-    this.impl.deliverParts(...args);
-  deliver = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliver"]>) =>
-    this.impl.deliver(...args);
-  uncertainPartOf = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["uncertainPartOf"]>
-  ) => this.impl.uncertainPartOf(...args);
-  missingParts = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["missingParts"]>) =>
-    this.impl.missingParts(...args);
-  retryPolicy = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["retryPolicy"]>) =>
-    this.impl.retryPolicy(...args);
-  deliveryRetryWindowLeft = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryRetryWindowLeft"]>
-  ) => this.impl.deliveryRetryWindowLeft(...args);
-  postUndelivered = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["postUndelivered"]>
-  ) => this.impl.postUndelivered(...args);
-  deliveryScope = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliveryScope"]>) =>
-    this.impl.deliveryScope(...args);
-  announceUndelivered = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["announceUndelivered"]>
-  ) => this.impl.announceUndelivered(...args);
-  replyNow = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["replyNow"]>) =>
-    this.impl.replyNow(...args);
-  sendAnswerSegment = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["sendAnswerSegment"]>
-  ) => this.impl.sendAnswerSegment(...args);
-  deliverRoundMessage = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverRoundMessage"]>
-  ) => this.impl.deliverRoundMessage(...args);
-  isAnswerSegment = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["isAnswerSegment"]>
-  ) => this.impl.isAnswerSegment(...args);
-  isQuietBody = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["isQuietBody"]>) =>
-    this.impl.isQuietBody(...args);
-  isQuietAnswer = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["isQuietAnswer"]>) =>
-    this.impl.isQuietAnswer(...args);
-  settleRoundDelivery = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["settleRoundDelivery"]>
-  ) => this.impl.settleRoundDelivery(...args);
-  deliverRound = (...args: Parameters<ReturnType<typeof createDeliveryImpl>["deliverRound"]>) =>
-    this.impl.deliverRound(...args);
-  startDueDeliveries = (
-    ...args: Parameters<ReturnType<typeof createDeliveryImpl>["startDueDeliveries"]>
-  ) => this.impl.startDueDeliveries(...args);
 }
