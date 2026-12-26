@@ -128,13 +128,13 @@ export class DeliveryRetry {
     });
   };
 
-  replyNow = async (job: JobRecord, text: string): Promise<void> => {
+  replyNow = async (job: JobRecord, text: string): Promise<string | null> => {
     const { adapter, deliveryBackoff } = this.deps;
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
-        await adapter.reply(this.hooks.sendContext(job), text);
-        return;
+        const sent = await adapter.reply(this.hooks.sendContext(job), text);
+        return sent?.messageId ? String(sent.messageId) : null;
       } catch (error) {
         failure = error;
         if (!isRetryable(error)) break;

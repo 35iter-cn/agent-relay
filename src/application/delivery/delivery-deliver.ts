@@ -319,8 +319,22 @@ export class DeliveryRuntime {
       // whatever state the turn already decided on is on disk before the first frame.
       for (const step of plan) {
         if (step.action === "skip") continue;
+        let messageId: string | null = null;
         if (step.kind === "media") await this.adapter.postMedia(this.sendContext(job), step.files);
-        else await this.replyNow(job, step.text ?? "");
+        else messageId = await this.replyNow(job, step.text ?? "");
+        const nextIndex = (job.parts ?? []).length;
+        job.parts = [
+          ...(job.parts ?? []),
+          {
+            i: nextIndex,
+            messageId,
+            hash: step.hash ?? hashOf(step.text ?? ""),
+            sentAt: this.isoNow(),
+            kind: step.kind === "media" ? "media" : "stream",
+          },
+        ];
+        job.updatedAt = this.isoNow();
+        this.jobs.save(job);
         sent += 1;
       }
       this.appendLog({
