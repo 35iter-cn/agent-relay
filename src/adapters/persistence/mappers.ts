@@ -4,7 +4,7 @@ import type {
   LoopRecord,
   ToolActivity,
 } from "../../application/contracts/runtime.ts";
-import type { DbRow, SqliteDb, SqlValue } from "../../application/contracts/storage.ts";
+import type { DbRow, SqliteDb, SqlValue } from "../../storage.ts";
 import type { JobKind, JobPart, JobStatus } from "../../domain/jobs/types.ts";
 import type { LoopState } from "../../domain/loops/types.ts";
 

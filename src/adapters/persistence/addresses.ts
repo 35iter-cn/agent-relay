@@ -1,6 +1,6 @@
 import type { AddressRepository } from "../../application/contracts/persistence.ts";
 import type { RowAddress } from "../../application/contracts/services.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import { addressKey, addressOfJob } from "./address.ts";
 import { addressBusy, conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
 

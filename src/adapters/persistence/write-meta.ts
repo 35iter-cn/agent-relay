@@ -1,6 +1,6 @@
 import type { Notice } from "../../domain/notices/types.ts";
 import type { RestartRecord } from "../../application/contracts/runtime.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 
 export function saveNotice(db: SqliteDb, notice: Notice, sentAt: number): void {
   const rowNum = Number(String(notice.id).replace(/^ntc-/, ""));

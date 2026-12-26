@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 
 export const JOB_RETENTION_MS = 30 * 86_400_000;
 export const MAX_JOBS = 2000;

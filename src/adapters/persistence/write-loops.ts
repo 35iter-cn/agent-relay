@@ -1,5 +1,5 @@
 import { ensureThread } from "./write-threads.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import type { LoopRecord } from "../../application/contracts/runtime.ts";
 
 export function setRoundAgentSession(db: SqliteDb, roundId: unknown, sessionId: unknown): boolean {

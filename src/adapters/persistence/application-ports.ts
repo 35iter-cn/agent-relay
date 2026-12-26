@@ -5,7 +5,7 @@ import type {
   SoulRepositoryPort,
   SteerRepositoryPort,
 } from "../../application/contracts/persistence.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import { appendRound, pruneHistory, removeLoopHistory } from "./loop-history.ts";
 import {
   canonicalPromptPath,

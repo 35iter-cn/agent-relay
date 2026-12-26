@@ -6,7 +6,7 @@ import type {
   LoopRecord,
 } from "../../application/contracts/runtime.ts";
 import type { RoundRow } from "../../application/contracts/services.ts";
-import type { DbRow, SqliteDb } from "../../application/contracts/storage.ts";
+import type { DbRow, SqliteDb } from "../../storage.ts";
 import {
   ensureLoop,
   purgeLoop,

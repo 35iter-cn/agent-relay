@@ -1,7 +1,7 @@
 import type { WorkerSessionRepository } from "../../application/contracts/worker-runtime.ts";
 import type { ConversationStore, JobRecord } from "../../application/contracts/runtime.ts";
 import type { RowAddress } from "../../application/contracts/services.ts";
-import type { SqliteDb } from "../../application/contracts/storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import {
   agentSessionIdForConversation,
   conversationIdForKey,
