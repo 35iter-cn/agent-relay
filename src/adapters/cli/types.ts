@@ -1,5 +1,7 @@
 import type { Log, RelayConfig } from "../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
+import type { CommandResult } from "../../application/models/command.ts";
+import type { CommandFile } from "../../application/contracts/services.ts";
 import type { FetchLike } from "../slack/thread-reader.ts";
 import type { ServiceAdapter, ServiceDeps } from "../service/types.ts";
 import type { LockInfo, WaitLockDeps } from "../shared/instance-lock.ts";
@@ -13,13 +15,7 @@ export interface ParsedCommand {
   flags: CliFlags;
 }
 
-export interface CommandPayload {
-  [key: string]: unknown;
-  refused?: string;
-  ok?: boolean;
-  outcome?: unknown;
-  rows?: unknown[];
-}
+export type CommandPayload = Partial<CommandResult>;
 
 export interface DispatchResult {
   delivered: boolean;
@@ -29,7 +25,7 @@ export interface DispatchResult {
 
 export type SendCommandFn = (
   config: RelayConfig,
-  command: Record<string, unknown>,
+  command: CommandFile,
   options?: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> },
 ) => Promise<DispatchResult>;
 
@@ -40,7 +36,6 @@ export type DaemonStarter = (
 ) => unknown;
 
 export interface CommandDeps extends ServiceDeps {
-  [key: string]: unknown;
   io?: Partial<CliIo>;
   env?: NodeJS.ProcessEnv;
   sendCommand?: SendCommandFn;

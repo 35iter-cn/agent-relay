@@ -302,7 +302,7 @@ export function createScheduler(deps: SchedulerDeps) {
   }
 
   interface ScheduleInput {
-    key?: string;
+    key?: string | null;
     name?: string;
     prompt?: string;
     dueAt?: string | null;

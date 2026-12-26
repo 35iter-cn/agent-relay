@@ -9,7 +9,6 @@ import type {
 import type { WorkerListener } from "./types.ts";
 
 export class PiWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "rpc";
   readonly steerMode = "native";
   readonly pid: number | null;
@@ -46,11 +45,11 @@ export class PiWorker implements WorkerHandle {
     this.session = session;
   }
 
-  exited(): unknown {
+  exited(): boolean | WorkerExit | null {
     return this.worker.exited();
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.worker.kill(signal);
   }
 
@@ -94,7 +93,7 @@ export class PiWorker implements WorkerHandle {
     return this.worker.abort();
   }
 
-  close(): Promise<unknown> {
+  close(): Promise<void> {
     return this.worker.close();
   }
 }

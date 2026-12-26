@@ -110,3 +110,21 @@ test("legacy layer directories are gone", () => {
     assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);
   }
 });
+
+test("closed contracts: no open index signatures in src", () => {
+  const hits = [];
+  for (const file of walk(srcRoot)) {
+    const text = readFileSync(file, "utf8");
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      if (/\[key: string\]\s*:/.test(lines[i])) hits.push(`${relative(repoRoot, file)}:${i + 1}`);
+    }
+    if (/\bextends\s+Record<string,\s*unknown>/.test(text))
+      hits.push(`${relative(repoRoot, file)}: extends Record<string, unknown>`);
+  }
+  assert.deepEqual(
+    hits,
+    [],
+    `contracts must declare their members instead of open index signatures:\n${hits.join("\n")}`,
+  );
+});

@@ -18,14 +18,13 @@ import type { WorkerListener } from "./types.ts";
  * bridge cannot resume.
  */
 export class ClaudeWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "acp";
   readonly kind = "claude";
   readonly pid: number | null;
   readonly session: unknown;
   private readonly worker: AcpWorker;
 
-  get steerMode(): string {
+  get steerMode(): "native" | "none" {
     return this.worker.steerMode;
   }
 
@@ -80,11 +79,11 @@ export class ClaudeWorker implements WorkerHandle {
     });
   }
 
-  exited(): unknown {
+  exited(): boolean | WorkerExit | null {
     return this.worker.exited();
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.worker.kill(signal);
   }
 
@@ -124,7 +123,7 @@ export class ClaudeWorker implements WorkerHandle {
     return this.worker.abort();
   }
 
-  close(): Promise<unknown> {
+  close(): Promise<void> {
     return this.worker.close();
   }
 }

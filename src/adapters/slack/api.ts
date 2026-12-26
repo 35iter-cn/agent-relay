@@ -166,7 +166,7 @@ const MARKDOWN_REJECTED = new Set([
 export async function sendMarkdown(
   api: SlackApiFn,
   method: string,
-  { text, ...rest }: { text: string; [key: string]: unknown },
+  { text, ...rest }: { text: string } & Record<string, unknown>,
   log: Log = () => {},
 ): Promise<SlackApiResult> {
   const source = normalizeSlackMarkdown(unquoteMentions(text));

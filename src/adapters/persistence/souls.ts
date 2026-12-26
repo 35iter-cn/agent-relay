@@ -17,8 +17,8 @@ function toSoul(row: Record<string, unknown>): SoulRow {
     id: Number(row.id ?? 0),
     name: String(row.name ?? ""),
     content: String(row.content ?? ""),
-    created_by: row.created_by ?? null,
-    created_at: row.created_at ?? null,
+    created_by: row.created_by == null ? null : String(row.created_by),
+    created_at: row.created_at == null ? null : String(row.created_at),
     updated_at: Number(row.updated_at ?? 0),
   };
 }

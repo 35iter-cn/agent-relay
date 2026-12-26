@@ -47,19 +47,39 @@ export interface PromptReload {
   previous?: unknown;
 }
 
-export interface PromptValues {
-  [key: string]: unknown;
+export type PromptValues = {
+  platform?: string;
+  cli?: string;
+  config_dir?: string;
+  surface?: string;
+  self_username?: string;
+  self_user_id?: string;
+  username?: string;
+  user_id?: string;
+  user_type?: string;
+  channel?: string;
+  thread?: string;
+  workspace?: string;
+  notice_id?: string;
+  loop_label?: string;
+  loop_round?: string;
+  loop_last?: string;
+  loop_prompt_file?: string;
+  soul_name?: string;
   soul_content?: unknown;
+  reload_reason?: unknown;
+  prompts_dir?: string;
+  key?: string;
+  thread_read?: string;
   message_ts?: unknown;
   text?: unknown;
   attachments?: unknown;
-  reload_reason?: unknown;
   task_kind?: string;
   schedule_name?: string;
   schedule_at?: string;
   schedule_late_seconds?: string;
   brief?: string;
-}
+};
 
 export interface PromptArgs {
   adapter: PlatformAdapter;

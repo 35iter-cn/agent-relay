@@ -32,7 +32,6 @@ interface AcpPendingRequest {
 }
 
 export class AcpWorker implements WorkerHandle {
-  [key: string]: unknown;
   readonly mode = "acp";
   readonly kind: string;
   readonly pid: number | null;
@@ -385,7 +384,7 @@ export class AcpWorker implements WorkerHandle {
     this.handleMessage(msg);
   }
 
-  get steerMode(): string {
+  get steerMode(): "native" | "none" {
     return this.steering ? "native" : "none";
   }
 
@@ -393,7 +392,7 @@ export class AcpWorker implements WorkerHandle {
     return this.exitRecord;
   }
 
-  kill(signal: string): unknown {
+  kill(signal: string): boolean | void {
     return this.child.kill(signal as NodeJS.Signals);
   }
 
