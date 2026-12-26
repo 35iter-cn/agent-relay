@@ -57,7 +57,7 @@ import { loopBotId } from "./domain/loops/model.ts";
 import { createPrompts } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/shared/session-registry.ts";
-import { createRunHandles } from "./application/shared/runtime.ts";
+import { RunHandles } from "./application/shared/runtime.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
 import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
@@ -249,7 +249,7 @@ export function createCore({
   const mediaPort = { extractMedia };
 
   const registry = new SessionRegistry(addressesPort);
-  const handles = createRunHandles();
+  const handles = new RunHandles();
   const { workers, idleTimers, sessionDelivery, syntheticBuffers } = registry;
   const slotFor = registry.slotFor.bind(registry);
   const mapGet = registry.mapGet.bind(registry);

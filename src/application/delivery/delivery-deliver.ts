@@ -12,8 +12,8 @@ import { roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { LOOP_GROUP } from "../shared/consts.ts";
 import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
-import { createDeliveryControls } from "./delivery-controls.ts";
-import { createDeliveryRetry } from "./delivery-retry.ts";
+import { DeliveryControls } from "./delivery-controls.ts";
+import { DeliveryRetry } from "./delivery-retry.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;
@@ -68,7 +68,7 @@ export class DeliveryRuntime {
     this.keyIsBusy = this.deps.keyIsBusy;
     this.jobs = this.deps.jobs;
     this.convs = this.deps.convs;
-    const __tmp15 = createDeliveryControls(this.deps, { deliver: (job) => this.deliver(job) });
+    const __tmp15 = new DeliveryControls(this.deps, { deliver: (job) => this.deliver(job) });
     this.redeliver = __tmp15.redeliver;
     this.dropQueued = __tmp15.dropQueued;
     this.notRunningText = __tmp15.notRunningText;
@@ -77,7 +77,7 @@ export class DeliveryRuntime {
     this.conversationTarget = __tmp15.conversationTarget;
     this.deliveryTarget = __tmp15.deliveryTarget;
     this.sendContext = __tmp15.sendContext;
-    const __tmp24 = createDeliveryRetry(this.deps, {
+    const __tmp24 = new DeliveryRetry(this.deps, {
       mediaFor: this.mediaFor,
       sendContext: this.sendContext,
     });
