@@ -44,7 +44,7 @@ import { pruneHistory } from "./adapters/persistence/loop-history.ts";
 import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { pruneStateDb } from "./infra/sqlite/prune.ts";
 import { WorkerRuntime } from "./application/use-cases/worker-runtime.ts";
-import { createNoticeService } from "./application/use-cases/notice-emit.ts";
+import { NoticeService } from "./application/use-cases/notice-emit.ts";
 import { loopBotId } from "./domain/loops/model.ts";
 import { createPrompts } from "./application/prompts/assemble.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
@@ -53,7 +53,7 @@ import { createRunHandles } from "./application/shared/runtime.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
 import { createCommands } from "./application/use-cases/command-handle.ts";
 import { createDelivery } from "./application/use-cases/delivery-deliver.ts";
-import { createRestart } from "./application/use-cases/restart-handle.ts";
+import { RestartService } from "./application/use-cases/restart-handle.ts";
 import { createScheduler } from "./application/use-cases/schedule-job.ts";
 import { createLoopRunner } from "./application/use-cases/loop-run.ts";
 import { createStop } from "./application/use-cases/turn-stop.ts";
@@ -76,7 +76,6 @@ import type {
   RuntimeDeps,
   SpawnFn,
 } from "./application/contracts/runtime.ts";
-import type { NoticeService } from "./application/use-cases/notice-emit.ts";
 import type { PromptLibrary } from "./application/prompts/assemble.ts";
 import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
@@ -170,7 +169,7 @@ export function createCore({
   const repos = deps.repos ?? createRepositories(db);
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
-  const notices = deps.notices ?? createNoticeService({ store: noticeRepo, adapter, now, log });
+  const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now, log });
   const prompts =
     deps.prompts ??
     createPrompts({
@@ -256,7 +255,7 @@ export function createCore({
     lastDeliveredText,
   } = handles;
 
-  const restart: ReturnType<typeof createRestart> = createRestart({
+  const restart = new RestartService({
     jobs,
     restartRepo,
     notices,

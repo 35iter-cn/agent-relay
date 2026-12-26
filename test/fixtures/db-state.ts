@@ -3,7 +3,7 @@ import {
   createRepositories,
   type Repositories,
 } from "../../src/adapters/persistence/repositories.ts";
-import type { SqliteDb } from "../../src/application/contracts/storage.ts";
+import type { SqliteDb } from "../../src/storage.ts";
 import type { createCore } from "../../src/wire.ts";
 import type {
   BootNoticeRecord,
