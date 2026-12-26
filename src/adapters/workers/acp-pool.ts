@@ -106,12 +106,6 @@ export const ASK_METHODS = new Set(["_x.ai/ask_user_question", "x.ai/ask_user_qu
  */
 export const ASK_DECLINE_OUTCOME = "chat_about_this";
 
-/**
- * Worker→core event: the harness asked something the platform cannot render. The worker
- * has already answered the harness by the time this is emitted; the event is what lets the
- * kernel say so in its own voice and stop a round that keeps asking.
- */
-
 export class AcpPool {
   readonly id: string;
   readonly kind: string;
