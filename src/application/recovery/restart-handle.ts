@@ -1,9 +1,9 @@
 import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
-import type { NoticeService } from "./notice-emit.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type { Log } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
-import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../../application/shared/limits.ts";
+import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";

@@ -138,11 +138,11 @@ Run the smoke (S) rows plus the groups below for the touched area.
 | Changed area | Required cases |
 | --- | --- |
 | Slack routing, threads, mentions, membership (`src/adapters/slack/route.ts`, `threads.ts`, `mentions.ts`, `membership.ts`) | B1–B5, F1 |
-| Inbound, steering, turn lifecycle (`src/application/use-cases/inbound-*`, `turn-*`) | C1–C7, B4, F1 |
+| Inbound, steering, turn lifecycle (`src/application/turns/inbound-*`, `src/application/turns/turn-*`) | C1–C7, B4, F1 |
 | Worker adapters and pools (`src/adapters/workers/*`, `worker-*` use cases) | A1–A3, C1–C2, C5–C7, H2 |
-| Loop (`src/application/use-cases/loop-*`, loop delivery path) | D1–D4, F3 |
-| Schedule (`src/application/use-cases/schedule-*`) | E1–E2 |
-| Notices (`notice-emit.ts`, notice target/notify, `turn-watch.ts`, `boot-recover.ts`, `restart-handle.ts`) | F1–F4, D2 |
+| Loop (`src/application/schedule/loop-*`, loop delivery path) | D1–D4, F3 |
+| Schedule (`src/application/schedule/schedule-*`) | E1–E2 |
+| Notices (`services/notice.ts`, notice target/notify, `turns/turn-watch.ts`, `recovery/boot-recover.ts`, `recovery/restart-handle.ts`) | F1–F4, D2 |
 | Delivery, uploads, presenter, chunking | G1–G4 |
 | SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/adapters/persistence/*`) | H1–H2 and a real upgrade install |
 | CLI (`src/adapters/cli/*`, `src/main.ts`, `src/serve.ts` command path) | I1–I2 |

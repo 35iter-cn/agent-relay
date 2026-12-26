@@ -1,6 +1,6 @@
 import type { Log, RelayConfig } from "../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
-import type { CommandResult } from "../../application/models/command.ts";
+import type { CommandResult } from "../../application/contracts/command.ts";
 import type { CommandFile } from "../../application/contracts/services.ts";
 import type { FetchLike } from "../slack/thread-reader.ts";
 import type { ServiceAdapter, ServiceDeps } from "../service/types.ts";

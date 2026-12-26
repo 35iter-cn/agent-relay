@@ -1,6 +1,6 @@
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import { isConversationCategory, kindOf } from "../../domain/jobs/model.ts";
-import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
+import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { createTurnPrompt } from "./turn-prompt.ts";
 import { createTurnResult } from "./turn-result.ts";

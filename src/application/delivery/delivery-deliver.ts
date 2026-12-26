@@ -1,4 +1,4 @@
-import type { NoticeService } from "./notice-emit.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type { LoopRepositoryPort, MediaPort } from "../contracts/persistence.ts";
 import type {
   ConversationStore,

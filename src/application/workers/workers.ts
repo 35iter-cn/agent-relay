@@ -10,7 +10,7 @@ import type {
   WorkerHandle,
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
-import { NARRATION_MIN_CHARS } from "../../application/shared/limits.ts";
+import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";

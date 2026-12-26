@@ -6,18 +6,21 @@ import { isFinished } from "../../domain/jobs/model.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { roundStartedAt } from "../shared/job-labels.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
+import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 import { createTurnSteer } from "./inbound-steer.ts";
 import { createTurnWorker, type TurnWorkerDeps } from "./turn-run.ts";
 
 export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
   addresses: AddressRepository;
   interrupt: InterruptFn;
+  unitOfWork: UnitOfWork;
 }
 
 export function createTurn(input: TurnDeps) {
   const {
     addresses,
     attachments,
+    unitOfWork,
     adapter,
     now,
     isoNow,
@@ -179,19 +182,20 @@ export function createTurn(input: TurnDeps) {
     { notice = null }: { notice?: Notice | null } = {},
     overrides: Record<string, unknown> = {},
   ) {
-    const created = jobs.build(inbound, isoNow, overrides);
-    const job = jobs.add(created);
-    const entry = convs.get(job.key) ??
-      convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? {
-        key: job.key,
-        session: job.session ?? job.key,
-      };
-    {
-      entry.lastMsgTs = job.createdAt;
-      if (!entry.rootText) entry.rootText = job.inbound.rootText;
+    const job = unitOfWork.run(() => {
+      const created = jobs.build(inbound, isoNow, overrides);
+      const added = jobs.add(created);
+      const entry = convs.get(added.key) ??
+        convs.ensure(added.key, { session: added.session, rootText: added.inbound.rootText }) ?? {
+          key: added.key,
+          session: added.session ?? added.key,
+        };
+      entry.lastMsgTs = added.createdAt;
+      if (!entry.rootText) entry.rootText = added.inbound.rootText;
       if (notice) entry.noticeId = notice.id;
-    }
-    pruneSeen();
+      pruneSeen();
+      return added;
+    });
     appendLog({
       event: "accepted",
       job: job.id,

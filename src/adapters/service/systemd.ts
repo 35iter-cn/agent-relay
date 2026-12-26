@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { selfCommand } from "../../adapters/shared/self.ts";
+import { selfCommand } from "../shared/self.ts";
 import { runCommand } from "./exec.ts";
 import type {
   ServiceAdapter,

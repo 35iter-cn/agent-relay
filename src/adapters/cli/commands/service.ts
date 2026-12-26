@@ -4,9 +4,9 @@ import {
   readLock,
   waitLockGone,
   waitForLock,
-} from "../../../adapters/shared/instance-lock.ts";
+} from "../../shared/instance-lock.ts";
 import { serviceFor } from "../../service/index.ts";
-import { selfCommand } from "../../../adapters/shared/self.ts";
+import { selfCommand } from "../../shared/self.ts";
 import { ioOf, refuse } from "../io.ts";
 import { parseCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";

@@ -38,7 +38,7 @@ collaborators across that gap.
 | `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
 | `src/domain/shared/` | Chunking, time, mime, errors, hashing |
 | `src/application/contracts/` | Ports: messaging (`PlatformAdapter`), config, repos, workers, storage |
-| `src/application/use-cases/` | Turn lifecycle, delivery, loops, schedule, restart, stall, workers, commands, boot recover |
+| `src/application/services/` · `turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | Aggregate services, turn lifecycle, delivery, loops, schedule, restart, workers, commands, boot recovery |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
 | `src/adapters/slack/` | Sole platform: Socket Mode, routing, hops, API, uploads, threads |
@@ -91,7 +91,7 @@ one policy; loop rounds are the other.
 
 Kinds still differ in prompts, reload, and notices.
 
-`NOOP` is a loop-round rule only (`src/application/use-cases/delivery-rules.ts`):
+`NOOP` is a loop-round rule only (`src/application/delivery/delivery-rules.ts`):
 a round whose message is exactly `NOOP` after trimming (and light markdown strip)
 is dropped whole; the word anywhere else in a body is text. Conversation-category
 replies are never filtered on it.
@@ -142,7 +142,7 @@ wire.ts
     -> adapters/persistence/worker-sessions.ts (owns SqliteDb, queries, writes)
 ```
 
-`WorkerRuntime` (`src/application/use-cases/worker-runtime.ts`) knows neither
+`WorkerRuntime` (`src/application/workers/worker-runtime.ts`) knows neither
 `db` nor the query modules; `WorkerSessionRepository`
 (`src/application/contracts/worker-runtime.ts`) declares the two persistence
 methods it needs; and the adapter implementation
@@ -155,7 +155,7 @@ methods it needs; and the adapter implementation
   never through a platform name.
 - **What the relay says on its own initiative goes through the notice entry.** A
   notice posted at the channel top hands the thread to the bot that posted it.
-- **One prompt, one file.** `src/application/prompts/assemble.ts` only
+- **One prompt, one file.** `src/application/services/prompt-library.ts` only
   assembles; a template used by more than one prompt lives in its own file under
   `src/infra/prompts/`. Operators may override sections from
   `<configDir>/prompts/` without touching the repo.

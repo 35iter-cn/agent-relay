@@ -1,4 +1,4 @@
-import type { RestartRecord } from "../contracts/runtime.ts";
+import type { RestartRecord } from "./runtime.ts";
 
 export interface CommandEmit {
   op: "emit";

@@ -1,4 +1,4 @@
-import type { NoticeService } from "./notice-emit.ts";
+import type { NoticeService } from "../services/notice.ts";
 import type { JobCallback, JobRecord } from "../contracts/runtime.ts";
 import type { Log } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
