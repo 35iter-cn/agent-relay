@@ -13,7 +13,7 @@ export function relayBinDir(configDir: string): string {
   return join(configDir, "bin");
 }
 
-export function shimBody({
+function shimBody({
   execPath = process.execPath,
   cliPath,
   platform = process.platform,
