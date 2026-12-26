@@ -611,10 +611,7 @@ export class AcpPool {
       shouldJournalAcpWire(msg) &&
       msg.method !== "session/request_permission"
     ) {
-      const target =
-        parentHint && this.slotMap.has(parentHint)
-          ? parentHint
-          : ([...this.slotMap.keys()][0] ?? null);
+      const target = parentHint && this.slotMap.has(parentHint) ? parentHint : null;
       if (target) {
         this.emitFor(target, {
           type: "acp_wire",
