@@ -26,6 +26,11 @@ its own bots and workspace, never the local daemon serving the current session.
   screenshot for UI-visible surfaces.
 - UAT never edits code. A failure is reported, then fixed separately with a
   `TC-` regression test and an added or updated U case here.
+- Every bug fix observable in a real Slack/daemon flow adds or extends a case
+  in this file next to its `TC-` test; internal-only defects stay `TC-`-only.
+  Prefer extending an existing case; add a new `U-` id only for a new scenario.
+- Tier a new case S only when it guards a core flow or high-risk path that must
+  run before merge; otherwise use F.
 - Clean up artifacts created by the run: loops and their prompt directories,
   schedules, temporary threads and files.
 
