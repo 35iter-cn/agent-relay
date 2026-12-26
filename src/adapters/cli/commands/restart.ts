@@ -9,21 +9,35 @@ import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { RestartRecord } from "../../../application/contracts/runtime.ts";
-import type { CliFlags, CommandDeps, CommandDescriptor, DispatchResult, ParsedCommand } from "../types.ts";
+import type {
+  CliFlags,
+  CommandDeps,
+  CommandDescriptor,
+  DispatchResult,
+  ParsedCommand,
+} from "../types.ts";
 
 /**
  * One restart slot, rendered for `restart status`. The slot comes from the daemon;
  * a CLI that reads the state document sees a snapshot that stopped moving.
  */
-function formatRestartSlot(slot: RestartRecord | null | undefined, nowMs: number = Date.now()): string {
+function formatRestartSlot(
+  slot: RestartRecord | null | undefined,
+  nowMs: number = Date.now(),
+): string {
   if (!slot) return `${PLATFORM}: nothing pending`;
   const seq = slot.seq;
   if (slot.status === "pending") {
-    const waited = slot.requestedAt ? Math.max(0, Math.round((nowMs - Date.parse(slot.requestedAt)) / 60_000)) : 0;
-    const deadline = slot.deadlineAt ? `deadline ${localStamp(Date.parse(slot.deadlineAt))}` : "no deadline";
+    const waited = slot.requestedAt
+      ? Math.max(0, Math.round((nowMs - Date.parse(slot.requestedAt)) / 60_000))
+      : 0;
+    const deadline = slot.deadlineAt
+      ? `deadline ${localStamp(Date.parse(slot.deadlineAt))}`
+      : "no deadline";
     return `${PLATFORM}: request ${seq} pending, ${waited} min waited, ${deadline}`;
   }
-  if (slot.status === "stopping") return `${PLATFORM}: request ${seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`;
+  if (slot.status === "stopping")
+    return `${PLATFORM}: request ${seq} stopping, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited`;
   if (slot.status === "done") {
     return `${PLATFORM}: request ${seq} done, ${Math.round((Number(slot.waitedMs) || 0) / 60_000)} min waited, ${Number(slot.finishedJobs) || 0} round(s) finished`;
   }
@@ -57,14 +71,21 @@ async function requestRestartAll(config: RelayConfig, flags: CliFlags, deps: Com
       const line = "refused: no-supervisor — nothing would pull the daemon back after it exits 75";
       lines.push(`${PLATFORM}: ${line}`);
       io.stdout.write(`${lines.join("\n")}\n`);
-      io.stderr.write("run: agent-relay service install, or `agent-relay up` to start one without a trigger; --no-trigger when something else supervises this process\n");
+      io.stderr.write(
+        "run: agent-relay service install, or `agent-relay up` to start one without a trigger; --no-trigger when something else supervises this process\n",
+      );
       io.setExitCode(3);
       return { lines, refused: "no-supervisor" };
     }
   }
   let sent: DispatchResult | null = null;
   try {
-    sent = await dispatch(config, { op: "restart", waitMs: ask, reason: String(flags.reason ?? ""), by });
+    sent = await dispatch(config, {
+      op: "restart",
+      waitMs: ask,
+      reason: String(flags.reason ?? ""),
+      by,
+    });
   } catch {
     sent = { delivered: false, result: null, file: "" };
   }
@@ -87,7 +108,11 @@ async function requestRestartAll(config: RelayConfig, flags: CliFlags, deps: Com
     const result = sent.result ?? {};
     const request = result.request;
     const superseded = result.superseded;
-    lines.push(superseded ? `${PLATFORM}: superseded (request ${String(request)} replaced ${String(superseded)})` : `${PLATFORM}: queued (request ${String(request)})`);
+    lines.push(
+      superseded
+        ? `${PLATFORM}: superseded (request ${String(request)} replaced ${String(superseded)})`
+        : `${PLATFORM}: queued (request ${String(request)})`,
+    );
   }
   io.stdout.write(`${lines.join("\n")}\n`);
   io.setExitCode(code);
@@ -97,34 +122,57 @@ async function requestRestartAll(config: RelayConfig, flags: CliFlags, deps: Com
 // No daemon answered: nothing is running that we could wait for. Start the
 // supervisor's service when there is one; without one there is nothing to start,
 // and `up` is the command that detaches a serve of its own.
-async function startServiceOrSay(config: RelayConfig, deps: CommandDeps = {}, reason: string = "daemon not running"): Promise<string> {
+async function startServiceOrSay(
+  config: RelayConfig,
+  deps: CommandDeps = {},
+  reason: string = "daemon not running",
+): Promise<string> {
   const svc = deps.service ?? serviceFor(config);
   const status = await svc.status();
   if (!status.installed) return `${reason}; no service installed — run \`agent-relay up\``;
   const started = await svc.start();
-  return started.ok ? `${reason}; service started` : `${reason}; service start failed: ${started.error}`;
+  return started.ok
+    ? `${reason}; service started`
+    : `${reason}; service start failed: ${started.error}`;
 }
 
 // A daemon that answers but predates the verb is the one being upgraded: it cannot
 // drain, so the service is stopped and started — the forced restart the old unit
 // path performed, minus the transient unit and the health check.
-async function restartServiceOrSay(config: RelayConfig, deps: CommandDeps = {}, reason: string = "daemon too old for this verb"): Promise<string> {
+async function restartServiceOrSay(
+  config: RelayConfig,
+  deps: CommandDeps = {},
+  reason: string = "daemon too old for this verb",
+): Promise<string> {
   const svc = deps.service ?? serviceFor(config);
   const status = await svc.status();
-  if (!status.installed) return `${reason}; no service installed — upgrade the package, then \`agent-relay up\``;
+  if (!status.installed)
+    return `${reason}; no service installed — upgrade the package, then \`agent-relay up\``;
   const stopped = await svc.stop();
   if (!stopped.ok) return `${reason}; service stop failed: ${stopped.error}`;
   const started = await svc.start();
-  return started.ok ? `${reason}; service restarted` : `${reason}; service start failed: ${started.error}`;
+  return started.ok
+    ? `${reason}; service restarted`
+    : `${reason}; service start failed: ${started.error}`;
 }
 
-export async function handleRestartCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleRestartCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(restartDescriptor, rest, deps);
   if (!parsed) return;
   return restartCommand(parsed, config, log, deps);
 }
 
-async function restartCommand({ verb, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+async function restartCommand(
+  { verb, flags }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const action = verb || "restart";
   if (action === "status") {
@@ -147,7 +195,9 @@ async function restartCommand({ verb, flags }: ParsedCommand, config: RelayConfi
       io.setExitCode(1);
       return;
     }
-    io.stdout.write(`${formatRestartSlot((sent.result?.restart as RestartRecord | null | undefined) ?? null, deps.nowMs ?? Date.now())}\n`);
+    io.stdout.write(
+      `${formatRestartSlot((sent.result?.restart as RestartRecord | null | undefined) ?? null, deps.nowMs ?? Date.now())}\n`,
+    );
     io.setExitCode(0);
     return;
   }
@@ -157,7 +207,10 @@ async function restartCommand({ verb, flags }: ParsedCommand, config: RelayConfi
     let line = "";
     let sent: DispatchResult | null = null;
     try {
-      sent = await dispatch(config, { op: "restart-cancel", by: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "" });
+      sent = await dispatch(config, {
+        op: "restart-cancel",
+        by: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "",
+      });
     } catch {
       sent = { delivered: false, result: null, file: "" };
     }
@@ -203,10 +256,21 @@ const RESTART_VERBS = [
       "refuses no-supervisor: without a trigger the daemon exits 75 and nothing comes back",
       "--no-trigger sends the request anyway, for a process something else supervises",
     ],
-    example: "restart --wait 30m --reason \"after the release build\"",
+    example: 'restart --wait 30m --reason "after the release build"',
   },
-  { verb: "status", usage: "restart status", detail: ["the slot the running daemon holds: request, waited, deadline or finished rounds", "asks the daemon; with no daemon it says so instead of reporting an old slot"] },
-  { verb: "cancel", usage: "restart cancel", detail: ["drops a pending request on every platform; one already stopping is refused"] },
+  {
+    verb: "status",
+    usage: "restart status",
+    detail: [
+      "the slot the running daemon holds: request, waited, deadline or finished rounds",
+      "asks the daemon; with no daemon it says so instead of reporting an old slot",
+    ],
+  },
+  {
+    verb: "cancel",
+    usage: "restart cancel",
+    detail: ["drops a pending request on every platform; one already stopping is refused"],
+  },
 ];
 
 const RESTART_SECTIONS = [
@@ -218,7 +282,12 @@ const RESTART_SECTIONS = [
       "without a deadline the slot ends when idle, a newer request replaces it, or someone cancels",
     ],
   },
-  { heading: "exit", lines: ["0 queued on every platform | 1 no daemon was running: the service was started, or there is nothing to start | 3 a platform refused, or no-supervisor"] },
+  {
+    heading: "exit",
+    lines: [
+      "0 queued on every platform | 1 no daemon was running: the service was started, or there is nothing to start | 3 a platform refused, or no-supervisor",
+    ],
+  },
 ];
 
 const RESTART_SUMMARY = [
@@ -228,7 +297,12 @@ const RESTART_SUMMARY = [
 ];
 
 export function restartHelp() {
-  return renderHelp({ title: "agent-relay restart — a restart that waits for the rounds", summary: RESTART_SUMMARY, verbs: RESTART_VERBS, sections: RESTART_SECTIONS });
+  return renderHelp({
+    title: "agent-relay restart — a restart that waits for the rounds",
+    summary: RESTART_SUMMARY,
+    verbs: RESTART_VERBS,
+    sections: RESTART_SECTIONS,
+  });
 }
 
 export const restartDescriptor: CommandDescriptor = {
@@ -241,7 +315,10 @@ export const restartDescriptor: CommandDescriptor = {
   options: [
     ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
     ["--reason <text>", "the reason, carried into the notice"],
-    ["--no-trigger", "restart even without an installed trigger: something else must pull the daemon back"],
+    [
+      "--no-trigger",
+      "restart even without an installed trigger: something else must pull the daemon back",
+    ],
   ],
   run: restartCommand,
 };

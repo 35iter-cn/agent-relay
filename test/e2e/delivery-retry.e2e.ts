@@ -1,6 +1,14 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -20,7 +28,15 @@ const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  userPromptsDir,
+  join(configDir, "uploads"),
+])
+  mkdirSync(path, { recursive: true });
 
 seedPromptTree(promptsDir, {
   message: "CONV user={{text}}",
@@ -30,7 +46,8 @@ seedPromptTree(promptsDir, {
 for (const [name, body] of [
   ["20-platform-e2e.md", "REPLY"],
   ["20-platform-e2e-nt.md", "REPLY"],
-]) writeFileSync(join(promptsDir, name), `${body}\n`);
+])
+  writeFileSync(join(promptsDir, name), `${body}\n`);
 const messagesDir = join(promptsDir, "messages");
 mkdirSync(messagesDir, { recursive: true });
 for (const [name, body] of [
@@ -38,7 +55,8 @@ for (const [name, body] of [
   ["restart.md", "RESTART"],
   ["interrupt.md", "INTERRUPTED"],
   ["empty-prompt.md", "EMPTY {{prompts_dir}}"],
-]) writeFileSync(join(messagesDir, name), `${body}\n`);
+])
+  writeFileSync(join(messagesDir, name), `${body}\n`);
 
 const clock = { now: Date.parse("2026-11-13T10:00:00.000Z") };
 const repliesPath = join(dir, "replies.jsonl");
@@ -57,7 +75,11 @@ const adapter = {
   replyRules: "RULES",
   sessionFor: (key) => key ?? SESSION,
   reply: async (inbound, text) => {
-    if (mode === "permanent") throw Object.assign(new Error("invalid_thread_ts"), { retryable: false, code: "invalid_thread_ts" });
+    if (mode === "permanent")
+      throw Object.assign(new Error("invalid_thread_ts"), {
+        retryable: false,
+        code: "invalid_thread_ts",
+      });
     if (mode === "located") return null;
     if (mode === "outage") throw Object.assign(new Error("socket closed"), { code: "ECONNRESET" });
     if (mode === "transient" && !existsSync(failuresPath)) {
@@ -109,7 +131,14 @@ const core = wrapCoreWithState(rawCore, rawCore.repos.db);
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 const message = (payload) => `${JSON.stringify({ type: "message", ...payload })}\n`;
-writeFileSync(sessionFile, message({ id: "seed", timestamp: isoAt(Date.now()), message: { role: "assistant", content: [{ type: "text", text: "seed" }] } }));
+writeFileSync(
+  sessionFile,
+  message({
+    id: "seed",
+    timestamp: isoAt(Date.now()),
+    message: { role: "assistant", content: [{ type: "text", text: "seed" }] },
+  }),
+);
 
 const failures = [];
 const check = (name, ok, detail = "") => {
@@ -124,7 +153,11 @@ const readEvents = () =>
     .map((line) => JSON.parse(line));
 const readReplies = () =>
   existsSync(repliesPath)
-    ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    ? readFileSync(repliesPath, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
     : [];
 const tick = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
 const jobFor = (key) =>
@@ -132,31 +165,67 @@ const jobFor = (key) =>
     .filter((item) => item.key === key)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m1", authorId: "u-1", text: "e2e delivery", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m1",
+  authorId: "u-1",
+  text: "e2e delivery",
+  channel: "c1",
+});
 await tick(600);
 
 const transient = jobFor(KEY);
 const transientReplies = readReplies().filter((item) => item.key === KEY);
 const retriedEvents = readEvents().filter((event) => event.event === "delivery-retried");
 
-check("E-1 a dropped reply is retried and lands exactly once", transientReplies.length === 1 && transient?.status === "done", `replies=${transientReplies.length} status=${transient?.status}`);
-check("E-2 the retry is recorded as an event, not silently swallowed", retriedEvents.length === 1, JSON.stringify(retriedEvents));
-check("E-3 the delivered part carries the platform message id", Boolean(transient?.parts?.[0]?.messageId), JSON.stringify(transient?.parts));
+check(
+  "E-1 a dropped reply is retried and lands exactly once",
+  transientReplies.length === 1 && transient?.status === "done",
+  `replies=${transientReplies.length} status=${transient?.status}`,
+);
+check(
+  "E-2 the retry is recorded as an event, not silently swallowed",
+  retriedEvents.length === 1,
+  JSON.stringify(retriedEvents),
+);
+check(
+  "E-3 the delivered part carries the platform message id",
+  Boolean(transient?.parts?.[0]?.messageId),
+  JSON.stringify(transient?.parts),
+);
 
 mode = "permanent";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m2", authorId: "u-1", text: "e2e delivery permanent", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m2",
+  authorId: "u-1",
+  text: "e2e delivery permanent",
+  channel: "c1",
+});
 await tick(600);
 
 const failedJob = jobFor(KEY);
 check(
   "E-4 a permanent failure ends failed, keeps the answer and says why",
-  failedJob?.status === "failed" && failedJob?.error === "reply-failed" && failedJob?.answer === "answer body" && String(failedJob?.deliveryError).includes("invalid_thread_ts"),
-  JSON.stringify({ status: failedJob?.status, error: failedJob?.error, deliveryError: failedJob?.deliveryError }),
+  failedJob?.status === "failed" &&
+    failedJob?.error === "reply-failed" &&
+    failedJob?.answer === "answer body" &&
+    String(failedJob?.deliveryError).includes("invalid_thread_ts"),
+  JSON.stringify({
+    status: failedJob?.status,
+    error: failedJob?.error,
+    deliveryError: failedJob?.deliveryError,
+  }),
 );
 
 mode = "ok";
-writeFileSync(join(commandDir, `1-redeliver.json`), `${JSON.stringify({ op: "redeliver", job: failedJob?.id ?? null, key: KEY, at: isoAt(Date.now()) })}\n`);
+writeFileSync(
+  join(commandDir, `1-redeliver.json`),
+  `${JSON.stringify({ op: "redeliver", job: failedJob?.id ?? null, key: KEY, at: isoAt(Date.now()) })}\n`,
+);
 await core.drainCommands();
 await tick(400);
 
@@ -170,7 +239,14 @@ check(
 
 mode = "located";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m3", authorId: "u-1", text: "e2e delivery located", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m3",
+  authorId: "u-1",
+  text: "e2e delivery located",
+  channel: "c1",
+});
 await tick(600);
 
 const located = jobFor(KEY);
@@ -178,19 +254,35 @@ const locatedReplies = readReplies().filter((item) => item.key === KEY);
 const locatedEvents = readEvents().filter((event) => event.event === "delivery-located");
 check(
   "E-6 a reply that landed under an error is adopted instead of duplicated",
-  located?.status === "done" && located?.parts?.[0]?.messageId === "m-located" && locatedReplies.length === 2 && locatedEvents.length === 1,
-  JSON.stringify({ status: located?.status, replies: locatedReplies.length, located: locatedEvents.length }),
+  located?.status === "done" &&
+    located?.parts?.[0]?.messageId === "m-located" &&
+    locatedReplies.length === 2 &&
+    locatedEvents.length === 1,
+  JSON.stringify({
+    status: located?.status,
+    replies: locatedReplies.length,
+    located: locatedEvents.length,
+  }),
 );
 
 mode = "outage";
 clock.now += 1_000;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m4", authorId: "u-1", text: "e2e delivery outage", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m4",
+  authorId: "u-1",
+  text: "e2e delivery outage",
+  channel: "c1",
+});
 await tick(600);
 
 const queued = jobFor(KEY);
 check(
   "E-7 a retryable outage leaves the job in the retry queue with a due time",
-  queued?.status === "retrying" && Boolean(queued?.deliveryRetryAt) && queued?.answer === "answer body",
+  queued?.status === "retrying" &&
+    Boolean(queued?.deliveryRetryAt) &&
+    queued?.answer === "answer body",
   JSON.stringify({ status: queued?.status, at: queued?.deliveryRetryAt }),
 );
 
@@ -202,29 +294,51 @@ await tick(400);
 const recovered = jobFor(KEY);
 check(
   "E-8 the queued delivery lands once the platform is back, and the queue marker is cleared",
-  recovered?.status === "done" && recovered?.deliveryRetryAt === undefined && recovered?.answer === undefined,
+  recovered?.status === "done" &&
+    recovered?.deliveryRetryAt === undefined &&
+    recovered?.answer === undefined,
   JSON.stringify({ status: recovered?.status, retryAt: recovered?.deliveryRetryAt }),
 );
 
 mode = "outage";
 clock.now += 1_000;
 const toldBefore = readReplies().filter((item) => String(item.text).startsWith("E4001:")).length;
-await core.handle({ key: KEY, session: SESSION, dedupeId: "m5", authorId: "u-1", text: "e2e delivery gives up", channel: "c1" });
+await core.handle({
+  key: KEY,
+  session: SESSION,
+  dedupeId: "m5",
+  authorId: "u-1",
+  text: "e2e delivery gives up",
+  channel: "c1",
+});
 await tick(600);
 clock.now += 5 * 60_000 + 1;
 await core.startDueDeliveries();
 await tick(200);
 
 const gaveUp = jobFor(KEY);
-const told = readReplies().filter((item) => String(item.text).startsWith("E4001:")).slice(toldBefore);
+const told = readReplies()
+  .filter((item) => String(item.text).startsWith("E4001:"))
+  .slice(toldBefore);
 check(
   "E-9 past the five-minute window the job fails and says E4001 once",
-  gaveUp?.status === "failed" && gaveUp?.error === "reply-failed" && gaveUp?.code === "E4001" && told.length === 1 && told[0].text.includes("Content undelivered"),
-  JSON.stringify({ status: gaveUp?.status, error: gaveUp?.error, code: gaveUp?.code, told: told.length }),
+  gaveUp?.status === "failed" &&
+    gaveUp?.error === "reply-failed" &&
+    gaveUp?.code === "E4001" &&
+    told.length === 1 &&
+    told[0].text.includes("Content undelivered"),
+  JSON.stringify({
+    status: gaveUp?.status,
+    error: gaveUp?.error,
+    code: gaveUp?.code,
+    told: told.length,
+  }),
 );
 
 if (failures.length) {
-  process.stderr.write(`\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`);
+  process.stderr.write(
+    `\n${failures.length} failed:\n${failures.map((item) => `  ${item}`).join("\n")}\n`,
+  );
   process.exit(1);
 }
 process.stdout.write(`\nall e2e delivery checks passed in ${dir}\n`);

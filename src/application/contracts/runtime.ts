@@ -24,8 +24,17 @@ export interface MapOps {
   slotFor(key: unknown, job?: unknown): unknown;
 }
 export type InboundRecord = Job["inbound"];
-export type JobInboundRecord = InboundRecord & { key: string; session: string | null; noticeId: string | null; kind?: JobKind };
-export type JobInbound = InboundRecord & { key?: string | null; session?: string | null; noticeId?: string | null };
+export type JobInboundRecord = InboundRecord & {
+  key: string;
+  session: string | null;
+  noticeId: string | null;
+  kind?: JobKind;
+};
+export type JobInbound = InboundRecord & {
+  key?: string | null;
+  session?: string | null;
+  noticeId?: string | null;
+};
 
 export interface JobReceipt {
   channel: string | null;
@@ -167,7 +176,11 @@ export interface JobStore {
   list(): JobRecord[];
   add(job: JobRecord): JobRecord;
   save(job: JobRecord): number;
-  build(inbound: JobInboundInput, nowIso: () => string, overrides?: Record<string, unknown>): JobRecord;
+  build(
+    inbound: JobInboundInput,
+    nowIso: () => string,
+    overrides?: Record<string, unknown>,
+  ): JobRecord;
   queued(nowMs?: number): JobRecord[];
   queuedCount(): number;
   latestForKey(key: string): JobRecord | null;
@@ -302,7 +315,9 @@ export interface PoolHandle {
   exited(): boolean;
   slots: Map<string, unknown>;
   sessionWorker(sessionId: string, key?: unknown): WorkerHandle;
-  closeSession(sessionId: string): Promise<{ sessionId: string; closed: boolean; supported: boolean }>;
+  closeSession(
+    sessionId: string,
+  ): Promise<{ sessionId: string; closed: boolean; supported: boolean }>;
   close(): Promise<void>;
   busy(): boolean;
   recycle(): Promise<unknown>;
@@ -415,9 +430,21 @@ export interface KeyBusy {
 export interface JobDelivery {
   (job: JobRecord): Promise<unknown>;
 }
-export type TurnInbound = JobInboundInput & { key: string; replyIds?: string[]; relayed?: boolean; botId?: string | null };
-export type AcceptJobFn = (inbound: TurnInbound, opts?: { notice?: Notice | null }, overrides?: Record<string, unknown>) => JobRecord;
-export type InterruptFn = (job: JobRecord, opts?: { notice?: boolean }) => Promise<unknown> | unknown;
+export type TurnInbound = JobInboundInput & {
+  key: string;
+  replyIds?: string[];
+  relayed?: boolean;
+  botId?: string | null;
+};
+export type AcceptJobFn = (
+  inbound: TurnInbound,
+  opts?: { notice?: Notice | null },
+  overrides?: Record<string, unknown>,
+) => JobRecord;
+export type InterruptFn = (
+  job: JobRecord,
+  opts?: { notice?: boolean },
+) => Promise<unknown> | unknown;
 export type PruneSeenFn = () => void;
 export type RoundStartedAtFn = (job: JobRecord) => number;
 export type GuardBacklogFn = (job: JobRecord) => boolean;

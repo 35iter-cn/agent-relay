@@ -2,7 +2,20 @@ import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { ConversationStore, DropReceiptsFn, JobCallback, JobRecord, JobStore, JobVoidCallback, LatestJobLookup, MapOps, NoticeMap, RoundLoop, RunningSet, WorkerRegistry } from "../contracts/runtime.ts";
+import type {
+  ConversationStore,
+  DropReceiptsFn,
+  JobCallback,
+  JobRecord,
+  JobStore,
+  JobVoidCallback,
+  LatestJobLookup,
+  MapOps,
+  NoticeMap,
+  RoundLoop,
+  RunningSet,
+  WorkerRegistry,
+} from "../contracts/runtime.ts";
 import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
@@ -52,10 +65,43 @@ export interface StopDeps {
 }
 
 export function createStop(deps: StopDeps) {
-  const { clearProgress, clearSyntheticBuffer, clearTurnWaiting, drainInbox, dropQueued, dropReceipts, isScheduled, latestJobFor, loopOfRound, notRunningText, replyToJob, sendContext } = deps;
   const {
-    services, mapGet, mapHas, children, notes, kill, probeAlive, appendLog, log, isoNow, now, notices,
-    prompts, db, stallGraceMs, identifierLine, botIdOfJob, running, workers, adapter, jobs, convs,
+    clearProgress,
+    clearSyntheticBuffer,
+    clearTurnWaiting,
+    drainInbox,
+    dropQueued,
+    dropReceipts,
+    isScheduled,
+    latestJobFor,
+    loopOfRound,
+    notRunningText,
+    replyToJob,
+    sendContext,
+  } = deps;
+  const {
+    services,
+    mapGet,
+    mapHas,
+    children,
+    notes,
+    kill,
+    probeAlive,
+    appendLog,
+    log,
+    isoNow,
+    now,
+    notices,
+    prompts,
+    db,
+    stallGraceMs,
+    identifierLine,
+    botIdOfJob,
+    running,
+    workers,
+    adapter,
+    jobs,
+    convs,
   } = deps;
 
   function terminationCode(job: Pick<JobRecord, "kind"> | null | undefined): string {
@@ -66,7 +112,15 @@ export function createStop(deps: StopDeps) {
     return id ? jobs.get(id) : null;
   }
 
-  async function finishStalled({ key, action, text = "" }: { key: string; action: string; text?: string }): Promise<boolean> {
+  async function finishStalled({
+    key,
+    action,
+    text = "",
+  }: {
+    key: string;
+    action: string;
+    text?: string;
+  }): Promise<boolean> {
     const activeId = convs.get(key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     const runningNow = Boolean(active) && mapHas(children, key);
@@ -94,7 +148,7 @@ export function createStop(deps: StopDeps) {
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";
-      outcome = await terminate(key, terminationCode(job), job) as string;
+      outcome = (await terminate(key, terminationCode(job), job)) as string;
       job.updatedAt = isoNow();
       appendLog({ event: "action", action, key, job: job.id, outcome });
       if (action !== "restart") return true;
@@ -108,7 +162,9 @@ export function createStop(deps: StopDeps) {
   }
 
   function spawnSuccessor(base: JobRecord, key: string, text: string): JobRecord {
-    const prompt = [String(text ?? "").trim(), prompts.restartPrompt()].filter(Boolean).join("\n\n");
+    const prompt = [String(text ?? "").trim(), prompts.restartPrompt()]
+      .filter(Boolean)
+      .join("\n\n");
     const inbound: TurnInbound = {
       ...base.inbound,
       key,
@@ -125,7 +181,9 @@ export function createStop(deps: StopDeps) {
     if (loop) {
       created.kind = "loop";
       created.loop = { ...loop, resume: true };
-      created.targetRoundId = base.targetRoundId ?? (db ? services.roundFor(db, loop.id, loop.round)?.id ?? null : null);
+      created.targetRoundId =
+        base.targetRoundId ??
+        (db ? (services.roundFor(db, loop.id, loop.round)?.id ?? null) : null);
     }
     const next = jobs.add(created);
     appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
@@ -147,10 +205,15 @@ export function createStop(deps: StopDeps) {
     }
     if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
     const ok = await finishStalled({ key: job.key, action: "cancel" });
-    return ok ? { job: job.id, outcome: "cancelled" } : { rejected: "nothing-to-cancel", job: job.id };
+    return ok
+      ? { job: job.id, outcome: "cancelled" }
+      : { rejected: "nothing-to-cancel", job: job.id };
   }
 
-  async function restartJob({ job: jobId, text = "" }: { job?: string | null; text?: string } = {}) {
+  async function restartJob({
+    job: jobId,
+    text = "",
+  }: { job?: string | null; text?: string } = {}) {
     const job = jobById(jobId);
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
@@ -163,7 +226,12 @@ export function createStop(deps: StopDeps) {
     return ok ? { job: job.id, outcome: "restarted" } : { rejected: "not-running", job: job.id };
   }
 
-  function terminate(key: string, code: string, job: JobRecord | null, { graceMs = stallGraceMs }: { graceMs?: number } = {}): Promise<string> {
+  function terminate(
+    key: string,
+    code: string,
+    job: JobRecord | null,
+    { graceMs = stallGraceMs }: { graceMs?: number } = {},
+  ): Promise<string> {
     const child = mapGet(children, key);
     if (!child) return Promise.resolve("absent");
     if (job?.id) notes.set(job.id, code);
@@ -176,7 +244,9 @@ export function createStop(deps: StopDeps) {
         } catch (error) {
           log("warn", "pool-abort", errorMessage(error));
         }
-        const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(() => false);
+        const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(
+          () => false,
+        );
         if (settled) return "soft";
         if (child.hasOtherRunning?.()) {
           appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
@@ -231,7 +301,9 @@ export function createStop(deps: StopDeps) {
     if (!mapHas(children, key)) return false;
     const activeId = convs.get(key)?.activeJob;
     const job = activeId ? jobs.get(activeId) : latestJobFor(key);
-    terminate(key, terminationCode(job), job).catch((error) => log("warn", "cancel-stop", errorMessage(error)));
+    terminate(key, terminationCode(job), job).catch((error) =>
+      log("warn", "cancel-stop", errorMessage(error)),
+    );
     return true;
   }
 
@@ -244,7 +316,8 @@ export function createStop(deps: StopDeps) {
       return "absent";
     }
     const deadline = Date.now() + stallGraceMs;
-    while (probeAlive(target) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+    while (probeAlive(target) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
     if (!probeAlive(target)) return "soft";
     try {
       kill(-target, "SIGKILL");
@@ -252,7 +325,10 @@ export function createStop(deps: StopDeps) {
     return "hard";
   }
 
-  async function interrupt(job: JobRecord, { notice = true }: { notice?: boolean } = {}): Promise<void> {
+  async function interrupt(
+    job: JobRecord,
+    { notice = true }: { notice?: boolean } = {},
+  ): Promise<void> {
     if (!job.noticeSent && isScheduled(job)) {
       job.noticeSent = true;
     }
@@ -261,13 +337,23 @@ export function createStop(deps: StopDeps) {
       const code = terminationCode(job);
       try {
         if (kindOf(job) === "loop") {
-          await notices.emit({ head: messageText(code, at), text: identifierLine(job), group: SYSTEM_GROUP, botId: botIdOfJob(job), at });
+          await notices.emit({
+            head: messageText(code, at),
+            text: identifierLine(job),
+            group: SYSTEM_GROUP,
+            botId: botIdOfJob(job),
+            at,
+          });
         } else {
           await adapter.reply(sendContext(job), replyText(code, at));
         }
         job.code = code;
       } catch (error) {
-        log("error", kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply", errorMessage(error));
+        log(
+          "error",
+          kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply",
+          errorMessage(error),
+        );
       }
       job.noticeSent = true;
     }
@@ -290,5 +376,16 @@ export function createStop(deps: StopDeps) {
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   }
 
-  return { terminationCode, jobById, finishStalled, spawnSuccessor, cancelJob, restartJob, terminate, cancel, reapWorker, interrupt };
+  return {
+    terminationCode,
+    jobById,
+    finishStalled,
+    spawnSuccessor,
+    cancelJob,
+    restartJob,
+    terminate,
+    cancel,
+    reapWorker,
+    interrupt,
+  };
 }

@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleJobCommand, handleScheduleCommand, JOB_ACTIONS } from "../src/adapters/cli/commands/jobs.ts";
+import {
+  handleJobCommand,
+  handleScheduleCommand,
+  JOB_ACTIONS,
+} from "../src/adapters/cli/commands/jobs.ts";
 import { JOB_VERBS, jobHelp, scheduleHelp } from "../src/adapters/cli/commands/jobs.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
@@ -21,7 +25,10 @@ function makeConfig() {
 
 async function run(argv, config, sent = [], { result = null } = {}) {
   const cli = makeCliIo();
-  const dispatch = async (cfg, command) => (sent.push({ command }), result ? { delivered: true, result } : { delivered: true, result: { ok: true } });
+  const dispatch = async (cfg, command) => (
+    sent.push({ command }),
+    result ? { delivered: true, result } : { delivered: true, result: { ok: true } }
+  );
   await handleJobCommand(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
@@ -70,7 +77,11 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.doesNotMatch(overview, /--key /, "schedule has no conversation key flag");
   assert.doesNotMatch(overview, /--conversation/, "target comes from the environment, not a flag");
   assert.doesNotMatch(overview, /--loop-round/, "target comes from the environment, not a flag");
-  assert.doesNotMatch(overview, /--platform/, "the platform comes from the daemon, never from a flag");
+  assert.doesNotMatch(
+    overview,
+    /--platform/,
+    "the platform comes from the daemon, never from a flag",
+  );
   assert.doesNotMatch(overview, /do not exist/);
 });
 
@@ -96,7 +107,11 @@ test("TC-JH5 schedule takes --help as a question, not as a create", async () => 
   const cli = makeCliIo();
   const sent = [];
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  await handleScheduleCommand(["--help"], config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  await handleScheduleCommand(["--help"], config, () => {}, {
+    sendCommand: dispatch,
+    env: {},
+    io: cli.io,
+  });
   const code = cli.code();
   const out = [...cli.out, ...cli.err];
   assert.equal(code, 0);
@@ -120,7 +135,14 @@ function stateWith(_jobs) {
 
 test("TC-RD3 redeliver passes the target through and reports what the daemon did", async () => {
   const config = stateWith({
-    "job-9": { id: "job-9", key: "th-abc", status: "failed", error: "reply-failed", answer: "answer", updatedAt: "2026-11-08T12:36:14.000Z" },
+    "job-9": {
+      id: "job-9",
+      key: "th-abc",
+      status: "failed",
+      error: "reply-failed",
+      answer: "answer",
+      updatedAt: "2026-11-08T12:36:14.000Z",
+    },
   });
   const sent = [];
   const { code, out } = await run(["redeliver", "th-abc"], config, sent, {
@@ -128,12 +150,22 @@ test("TC-RD3 redeliver passes the target through and reports what the daemon did
   });
   assert.equal(code, 0);
   assert.match(out, /redelivered/);
-  assert.deepEqual(sent, [{ command: { op: "redeliver", job: "th-abc" } }], "the key goes to the daemon, which resolves it against the live jobs");
+  assert.deepEqual(
+    sent,
+    [{ command: { op: "redeliver", job: "th-abc" } }],
+    "the key goes to the daemon, which resolves it against the live jobs",
+  );
 });
 
 test("TC-RD3b a job id may be given instead of the conversation key", async () => {
   const config = stateWith({
-    "job-9": { id: "job-9", key: "th-abc", status: "failed", answer: "answer", updatedAt: "2026-11-08T12:36:14.000Z" },
+    "job-9": {
+      id: "job-9",
+      key: "th-abc",
+      status: "failed",
+      answer: "answer",
+      updatedAt: "2026-11-08T12:36:14.000Z",
+    },
   });
   const sent = [];
   const { code } = await run(["redeliver", "job-9"], config, sent, {
@@ -146,11 +178,15 @@ test("TC-RD3b a job id may be given instead of the conversation key", async () =
 test("TC-RD3c a redelivery the platform did not take is not printed as delivered", async () => {
   const config = makeConfig();
   const sent = [];
-  const retrying = await run(["redeliver", "th-abc"], config, sent, { result: { ok: true, job: "job-9", key: "th-abc", outcome: "retrying" } });
+  const retrying = await run(["redeliver", "th-abc"], config, sent, {
+    result: { ok: true, job: "job-9", key: "th-abc", outcome: "retrying" },
+  });
   assert.equal(retrying.code, 0);
   assert.match(retrying.out, /redelivery retrying/, "a retry scheduled is not a delivery");
 
-  const refused = await run(["redeliver", "th-abc"], config, sent, { result: { ok: false, refused: "delivery-failed" } });
+  const refused = await run(["redeliver", "th-abc"], config, sent, {
+    result: { ok: false, refused: "delivery-failed" },
+  });
   assert.equal(refused.code, 3);
   assert.match(refused.out, /refused: delivery-failed/);
 });
@@ -165,7 +201,11 @@ test("TC-RD4 nothing to resend is the daemon's refusal, not a local guess", asyn
   });
   assert.equal(code, 3);
   assert.match(out, /refused: nothing-to-redeliver/);
-  assert.equal(sent.length, 1, "the CLI asks the daemon; only the daemon knows whether the body is still there");
+  assert.equal(
+    sent.length,
+    1,
+    "the CLI asks the daemon; only the daemon knows whether the body is still there",
+  );
 });
 
 test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
@@ -183,7 +223,10 @@ test("TC-SJ21 schedule without a row id in the env is refused as missing-target"
   const config = makeConfig();
   const cli = makeCliIo();
   const sent = [];
-  const dispatch = async (_cfg, command) => (sent.push(command), { delivered: true, result: { ok: true } });
+  const dispatch = async (_cfg, command) => (
+    sent.push(command),
+    { delivered: true, result: { ok: true } }
+  );
   await handleScheduleCommand(["--name", "n1"], config, () => {}, {
     sendCommand: dispatch,
     env: { AGENT_RELAY_PLATFORM: "slack" },

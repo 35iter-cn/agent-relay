@@ -19,25 +19,42 @@ function fakeAcpChild({ holdPrompt = false } = {}) {
       const msg = child.written.at(-1);
       queueMicrotask(() => {
         if (msg.method === "initialize") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } })}\n`,
+          );
         } else if (msg.method === "session/new") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-claude-1" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-claude-1" } })}\n`,
+          );
         } else if (msg.method === "session/load") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params?.sessionId ?? "sess-loaded" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params?.sessionId ?? "sess-loaded" } })}\n`,
+          );
         } else if (msg.method === "session/prompt") {
           child.stdout.emit(
             "data",
             `${JSON.stringify({
               jsonrpc: "2.0",
               method: "session/update",
-              params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello from claude" } } },
+              params: {
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { type: "text", text: "hello from claude" },
+                },
+              },
             })}\n`,
           );
           if (holdPrompt) {
             child.heldPromptId = msg.id;
             return;
           }
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`,
+          );
         } else if (msg.method === "session/cancel") {
           // notification — no response
         }
@@ -99,7 +116,9 @@ test("TC-CW3 claude ACP resumes with session/load when resumeSessionId is set", 
   });
   const state = await worker.state();
   assert.equal(state.sessionId, "sess-prior");
-  assert.ok(child.written.some((m) => m.method === "session/load" && m.params?.sessionId === "sess-prior"));
+  assert.ok(
+    child.written.some((m) => m.method === "session/load" && m.params?.sessionId === "sess-prior"),
+  );
 });
 
 const USAGE_WITH_COST = {
@@ -117,10 +136,18 @@ function frame(update) {
 test("TC-CW4 a cost-bearing usage_update settles an auto-wake round with its text", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createClaudeWorker({
+    bin: "claude-agent-acp",
+    session: "slack-1-claude",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   worker.onEvent((record) => events.push(record));
   await worker.state();
-  child.stdout.emit("data", frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }));
+  child.stdout.emit(
+    "data",
+    frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }),
+  );
   child.stdout.emit("data", frame(USAGE_WITH_COST));
   const settled = events.filter((record) => record.type === "agent_settled");
   assert.equal(settled.length, 1);
@@ -132,10 +159,18 @@ test("TC-CW4 a cost-bearing usage_update settles an auto-wake round with its tex
 test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createClaudeWorker({
+    bin: "claude-agent-acp",
+    session: "slack-1-claude",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   worker.onEvent((record) => events.push(record));
   await worker.state();
-  child.stdout.emit("data", frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }));
+  child.stdout.emit(
+    "data",
+    frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }),
+  );
   child.stdout.emit("data", frame({ sessionUpdate: "usage_update", used: 12677, size: 262144 }));
   assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
 });
@@ -143,14 +178,22 @@ test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async
 test("TC-CW6 a cost frame does not double-settle while the relay awaits its own prompt result", async () => {
   const child = fakeAcpChild({ holdPrompt: true });
   const events = [];
-  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createClaudeWorker({
+    bin: "claude-agent-acp",
+    session: "slack-1-claude",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   worker.onEvent((record) => events.push(record));
   await worker.state();
   const pending = worker.prompt({ text: "hi" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   child.stdout.emit("data", frame(USAGE_WITH_COST));
   assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
-  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "end_turn" } })}\n`);
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "end_turn" } })}\n`,
+  );
   await pending;
   assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
 });
@@ -158,7 +201,12 @@ test("TC-CW6 a cost frame does not double-settle while the relay awaits its own 
 test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createClaudeWorker({
+    bin: "claude-agent-acp",
+    session: "slack-1-claude",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   worker.onEvent((record) => events.push(record));
   await worker.state();
   child.stdout.emit("data", frame(USAGE_WITH_COST));
@@ -168,12 +216,26 @@ test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
 test("TC-CW8 a round that ends after a tool call still settles on the cost frame", async () => {
   const child = fakeAcpChild();
   const events = [];
-  const worker = createClaudeWorker({ bin: "claude-agent-acp", session: "slack-1-claude", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createClaudeWorker({
+    bin: "claude-agent-acp",
+    session: "slack-1-claude",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   worker.onEvent((record) => events.push(record));
   await worker.state();
-  child.stdout.emit("data", frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "running it" } }));
-  child.stdout.emit("data", frame({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }));
-  child.stdout.emit("data", frame({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }));
+  child.stdout.emit(
+    "data",
+    frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "running it" } }),
+  );
+  child.stdout.emit(
+    "data",
+    frame({ sessionUpdate: "tool_call", toolCallId: "t1", status: "in_progress" }),
+  );
+  child.stdout.emit(
+    "data",
+    frame({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }),
+  );
   child.stdout.emit("data", frame(USAGE_WITH_COST));
   const settled = events.filter((record) => record.type === "agent_settled");
   assert.equal(settled.length, 1);

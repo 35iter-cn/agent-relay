@@ -31,7 +31,14 @@ export function mentionedUserIds(text: unknown): Set<string> {
  * workspace bot directory. `local` are local bot ids, `foreign` are other bots (or
  * non-local mention when the directory is unknown), `other` are verified non-bot users.
  */
-export function classifyMentions(event: SlackEvent | null | undefined, { bots, isBot = () => false, directoryKnown = true }: { bots?: SlackBotCatalog; isBot?: (id: string) => boolean; directoryKnown?: boolean } = {}): MentionClassification {
+export function classifyMentions(
+  event: SlackEvent | null | undefined,
+  {
+    bots,
+    isBot = () => false,
+    directoryKnown = true,
+  }: { bots?: SlackBotCatalog; isBot?: (id: string) => boolean; directoryKnown?: boolean } = {},
+): MentionClassification {
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
   const mentioned = [...mentionedUserIds(event?.text)];
   const local: string[] = [];
@@ -54,7 +61,10 @@ export function classifyMentions(event: SlackEvent | null | undefined, { bots, i
 }
 
 /** True when the text @-mentions this bot's user id (`U…`) or Slack bot id (`B…`). */
-export function mentionsBot(event: SlackEvent | null | undefined, bot: SlackBotIdentity | null | undefined): boolean {
+export function mentionsBot(
+  event: SlackEvent | null | undefined,
+  bot: SlackBotIdentity | null | undefined,
+): boolean {
   const ids = mentionedUserIds(event?.text);
   if (!ids.size) return false;
   if (bot?.botUser && ids.has(bot.botUser)) return true;
@@ -67,7 +77,11 @@ export function mentionsBot(event: SlackEvent | null | undefined, bot: SlackBotI
  * `threadOwner(thread, botId)` returns whether that bot is the exclusive
  * speaker for the thread (see `threadSpeak` in the slack adapter).
  */
-export function repliesToBotMessage(event: SlackEvent | null | undefined, botId: string, { threadOwner }: { threadOwner?: (thread: string, botId: string) => boolean } = {}): boolean {
+export function repliesToBotMessage(
+  event: SlackEvent | null | undefined,
+  botId: string,
+  { threadOwner }: { threadOwner?: (thread: string, botId: string) => boolean } = {},
+): boolean {
   const thread = event?.thread_ts;
   if (!thread || thread === event.ts) return false;
   if (typeof threadOwner !== "function") return false;
@@ -81,7 +95,10 @@ export function repliesToBotMessage(event: SlackEvent | null | undefined, botId:
  * `src/infra/shared/limits.ts`.
  */
 
-export function relayHopVerdict(held: RelayHop | null | undefined, { ts, max = MAX_RELAY_HOPS }: { ts?: string; max?: number } = {}) {
+export function relayHopVerdict(
+  held: RelayHop | null | undefined,
+  { ts, max = MAX_RELAY_HOPS }: { ts?: string; max?: number } = {},
+) {
   if (!ts) return { allowed: true, next: held ?? null, firstBlock: false };
   if (held?.ts === ts) return { allowed: true, next: held, firstBlock: false };
   const count = Number(held?.count ?? 0);
@@ -111,7 +128,26 @@ export function relayHopVerdict(held: RelayHop | null | undefined, { ts, max = M
  * A bot author may only use the first rule: it never inherits a speaker and never
  * gets the single-bot fallback, so two bots cannot keep a thread alive by chatting.
  */
-export function routeInbound(event: SlackEvent | null | undefined, { bots, members, threadOwner, relayed = false, otherBotsPresent = false, rosterKnown = true, foreignMention = false }: { bots?: SlackBotCatalog; members?: Set<string>; threadOwner?: (thread: string, botId: string) => boolean; relayed?: boolean; otherBotsPresent?: boolean; rosterKnown?: boolean; foreignMention?: boolean } = {}): RouteTarget[] {
+export function routeInbound(
+  event: SlackEvent | null | undefined,
+  {
+    bots,
+    members,
+    threadOwner,
+    relayed = false,
+    otherBotsPresent = false,
+    rosterKnown = true,
+    foreignMention = false,
+  }: {
+    bots?: SlackBotCatalog;
+    members?: Set<string>;
+    threadOwner?: (thread: string, botId: string) => boolean;
+    relayed?: boolean;
+    otherBotsPresent?: boolean;
+    rosterKnown?: boolean;
+    foreignMention?: boolean;
+  } = {},
+): RouteTarget[] {
   if (!event) return [];
 
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
@@ -120,7 +156,11 @@ export function routeInbound(event: SlackEvent | null | undefined, { bots, membe
 
   const thread = event.thread_ts ?? event.ts;
   const authorBot = relayed
-    ? ([...catalog.entries()].find(([, bot]) => (event.user && bot?.botUser === event.user) || (event.bot_id && bot?.botId === event.bot_id))?.[0] ?? null)
+    ? ([...catalog.entries()].find(
+        ([, bot]) =>
+          (event.user && bot?.botUser === event.user) ||
+          (event.bot_id && bot?.botId === event.bot_id),
+      )?.[0] ?? null)
     : null;
 
   if (relayed) {
@@ -134,14 +174,16 @@ export function routeInbound(event: SlackEvent | null | undefined, { bots, membe
   const aimed = [...catalog.entries()]
     .filter(([, bot]) => mentionsBot(event, bot))
     .map(([id]) => id);
-  if (aimed.length) return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
+  if (aimed.length)
+    return aimed.filter((id) => present.includes(id)).map((botId) => ({ botId, thread }));
 
   if (foreignMention) return [];
 
   const owned = present.filter((id) => repliesToBotMessage(event, id, { threadOwner }));
   if (owned.length) return owned.map((botId) => ({ botId, thread }));
 
-  if (rosterKnown && !otherBotsPresent && present.length === 1) return [{ botId: present[0], thread }];
+  if (rosterKnown && !otherBotsPresent && present.length === 1)
+    return [{ botId: present[0], thread }];
   return [];
 }
 
@@ -150,7 +192,11 @@ export function routeInbound(event: SlackEvent | null | undefined, { bots, membe
  * seed is one entry per delivered root; without this the map grows with every
  * notice for the life of the state file.
  */
-export function pruneThreadSpeak(threadSpeak: Record<string, string[]> | undefined | null, now: number = Date.now(), retentionMs: number = 30 * 86_400_000): Record<string, string[]> {
+export function pruneThreadSpeak(
+  threadSpeak: Record<string, string[]> | undefined | null,
+  now: number = Date.now(),
+  retentionMs: number = 30 * 86_400_000,
+): Record<string, string[]> {
   const kept: Record<string, string[]> = {};
   for (const [thread, ids] of Object.entries(threadSpeak ?? {})) {
     const seconds = Number(String(thread).split(".")[0]);

@@ -22,7 +22,13 @@ if (kind !== "grok") {
 const cwd = process.argv[3] ?? mkdtempSync(join(tmpdir(), "uat-acp-"));
 
 const log = (level, ...parts) => console.log(`  [${level}]`, ...parts);
-const worker = createGrokWorker({ bin: kind, session: `uat-${Date.now()}`, cwd, env: process.env, log });
+const worker = createGrokWorker({
+  bin: kind,
+  session: `uat-${Date.now()}`,
+  cwd,
+  env: process.env,
+  log,
+});
 
 const fails = [];
 function check(ok, label, detail = "") {
@@ -42,10 +48,15 @@ try {
   const mode = worker.steerMode;
   console.log(`harness steer mode: ${mode}`);
 
-  const first = worker.prompt({ text: "Describe in one sentence what you are doing now." }).catch((error) => `ERR ${error.message}`);
+  const first = worker
+    .prompt({ text: "Describe in one sentence what you are doing now." })
+    .catch((error) => `ERR ${error.message}`);
   await new Promise((resolve) => setTimeout(resolve, 1_000));
 
-  const steer = await Promise.race([worker.steer({ text: "One interjection: read only this message." }), timeout(35_000, "timeout")]);
+  const steer = await Promise.race([
+    worker.steer({ text: "One interjection: read only this message." }),
+    timeout(35_000, "timeout"),
+  ]);
   check(steer === null, "mid-turn steer is refused locally", String(steer));
 
   const abortedAt = Date.now();
@@ -59,7 +70,11 @@ try {
     timeout(60_000, "timeout"),
   ]);
   check(again !== "timeout", "a prompt right after abort is accepted", String(again));
-  check(!String(again).includes("already has an active"), "no concurrent-prompt refusal", String(again));
+  check(
+    !String(again).includes("already has an active"),
+    "no concurrent-prompt refusal",
+    String(again),
+  );
 
   await Promise.race([first, timeout(5_000, "pending")]);
   await worker.close();

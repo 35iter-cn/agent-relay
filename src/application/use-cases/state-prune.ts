@@ -30,11 +30,17 @@ export function createStatePrune(deps: StatePruneDeps) {
     const prunedJobs = services.pruneStateDb(db, now());
     const prunedConvs = convs.prune(now(), THREAD_RETENTION_MS);
     if (prunedConvs.dropped > 0 || prunedConvs.threads > 0) {
-      log("info", "convs-pruned", `dropped=${prunedConvs.dropped}`, `threadSpeak=${prunedConvs.threads}`);
+      log(
+        "info",
+        "convs-pruned",
+        `dropped=${prunedConvs.dropped}`,
+        `threadSpeak=${prunedConvs.threads}`,
+      );
     }
     try {
       const pruned = adapter.prune();
-      if (pruned && typeof pruned.catch === "function") pruned.catch((error) => log("warn", "prune", errorMessage(error)));
+      if (pruned && typeof pruned.catch === "function")
+        pruned.catch((error) => log("warn", "prune", errorMessage(error)));
     } catch (error) {
       log("warn", "prune", errorMessage(error));
     }

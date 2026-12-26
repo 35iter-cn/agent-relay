@@ -26,18 +26,27 @@ process.stdin.on("data", (chunk) => {
     } catch {
       continue;
     }
-    const ok = (data) => out({ id: record.id, type: "response", command: record.type, success: true, data });
+    const ok = (data) =>
+      out({ id: record.id, type: "response", command: record.type, success: true, data });
     if (record.type === "get_state") {
       ok({ sessionId: session, messageCount: 0, isStreaming: false, pendingMessageCount: 0 });
       continue;
     }
     if (record.type === "prompt") {
       ok({ disposition: "started" });
-      const text = typeof record.message === "string" ? record.message : String(record.message?.text ?? "");
+      const text =
+        typeof record.message === "string" ? record.message : String(record.message?.text ?? "");
       if (holdOn && text.includes(holdOn)) continue;
       if (!answer) continue;
       const emit = () => {
-        out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: answer }], stopReason: "final" } });
+        out({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: answer }],
+            stopReason: "final",
+          },
+        });
         out({ type: "agent_settled", aborted: false });
         if (exitCode) process.exit(exitCode);
       };

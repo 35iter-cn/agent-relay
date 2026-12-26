@@ -4,7 +4,13 @@ import { fileURLToPath } from "node:url";
 
 const FIXTURE = fileURLToPath(new URL("./rpc-hold.ts", import.meta.url));
 
-export function e2eWorker({ answer = "", exit = 0, delayMs = 0, holdOn = "", dispatched = null } = {}) {
+export function e2eWorker({
+  answer = "",
+  exit = 0,
+  delayMs = 0,
+  holdOn = "",
+  dispatched = null,
+} = {}) {
   return (options) => {
     const worker = createRpcWorker({
       ...options,

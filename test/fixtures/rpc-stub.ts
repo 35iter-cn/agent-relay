@@ -67,14 +67,24 @@ export function workerFromChild(child, { session = null } = {}) {
     // "final" is neither stop nor length, so nothing is streamed as a segment:
     // the answer is delivered once, exactly like a one-shot worker.
     const stopReason = closedCode === 0 ? "final" : "error";
-    if (text) emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason } });
+    if (text)
+      emit({
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text }], stopReason },
+      });
     // A killed worker exits without settling: the runtime treats that as an
     // interrupted run, exactly like a real child dying under SIGTERM.
     // `child.settleStopReason` lets a case say why the turn ended (the harness reports
     // `rate_limit` on the wire); without it the settle looks like every other one.
     const settleStop = child?.settleStopReason;
-    if (!signalled && (text || closedCode === 0)) emit({ type: "agent_settled", aborted: false, ...(settleStop ? { stopReason: settleStop } : {}) });
-    for (const listener of [...exitListeners]) listener({ code: closedCode, signal: signalled ? "SIGTERM" : null });
+    if (!signalled && (text || closedCode === 0))
+      emit({
+        type: "agent_settled",
+        aborted: false,
+        ...(settleStop ? { stopReason: settleStop } : {}),
+      });
+    for (const listener of [...exitListeners])
+      listener({ code: closedCode, signal: signalled ? "SIGTERM" : null });
   }
   child?.on?.("close", (code) => {
     exited = true;

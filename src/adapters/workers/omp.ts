@@ -1,7 +1,9 @@
 import { createRpcWorker, HANDSHAKE_MS } from "./worker-rpc.ts";
-import type { WorkerFactoryOptions, WorkerPromptInput } from "../../application/contracts/runtime.ts";
+import type {
+  WorkerFactoryOptions,
+  WorkerPromptInput,
+} from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
-
 
 /**
  * OMP RPC worker: Pi-shaped RPC.
@@ -19,9 +21,12 @@ export function createOmpWorker({
   args = null,
   resumeSessionId = null,
 }: WorkerFactoryOptions = {}) {
-  const launchArgs =
-    args ??
-    ["--mode", "rpc", "--auto-approve", ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : [])];
+  const launchArgs = args ?? [
+    "--mode",
+    "rpc",
+    "--auto-approve",
+    ...(resumeSessionId ? ["--session-id", String(resumeSessionId)] : []),
+  ];
   const worker = createRpcWorker({
     bin,
     session,
@@ -50,7 +55,11 @@ export function createOmpWorker({
   function onEvent(listener: WorkerListener) {
     return worker.onEvent((record: WorkerRecord) => {
       if (record.type === "session_settled") {
-        listener({ type: "agent_settled", aborted: Boolean(record.aborted), stopReason: record.stopReason ?? "stop" });
+        listener({
+          type: "agent_settled",
+          aborted: Boolean(record.aborted),
+          stopReason: record.stopReason ?? "stop",
+        });
         return;
       }
       listener(record);

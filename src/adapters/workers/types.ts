@@ -26,9 +26,19 @@ export function imageList(images: unknown): WorkerImage[] {
 
 export interface ChildProcessLike {
   pid?: number;
-  stdout?: { on(event: string, listener: (...args: unknown[]) => void): unknown; setEncoding?(encoding: string): unknown } | null;
-  stderr?: { on(event: string, listener: (...args: unknown[]) => void): unknown; setEncoding?(encoding: string): unknown } | null;
-  stdin?: { on?(event: string, listener: (...args: unknown[]) => void): unknown; write?(data: string): unknown; end?(): unknown } | null;
+  stdout?: {
+    on(event: string, listener: (...args: unknown[]) => void): unknown;
+    setEncoding?(encoding: string): unknown;
+  } | null;
+  stderr?: {
+    on(event: string, listener: (...args: unknown[]) => void): unknown;
+    setEncoding?(encoding: string): unknown;
+  } | null;
+  stdin?: {
+    on?(event: string, listener: (...args: unknown[]) => void): unknown;
+    write?(data: string): unknown;
+    end?(): unknown;
+  } | null;
   on(event: string, listener: (...args: unknown[]) => void): unknown;
   kill?(signal?: string | number): unknown;
 }

@@ -22,7 +22,10 @@ test("TC-M1 a lone reference line between paragraphs is removed without leaving 
   const png = make("a.png");
   const parsed = extractMedia(`first segment\n\n${ref(png)}\n\nsecond segment`);
   assert.equal(parsed.text, "first segment\n\nsecond segment");
-  assert.deepEqual(parsed.files.map((file) => file.path), [png]);
+  assert.deepEqual(
+    parsed.files.map((file) => file.path),
+    [png],
+  );
 });
 
 test("TC-M2 a reference on the first line leaves no leading newline", () => {
@@ -55,14 +58,26 @@ test("TC-M5 a reference sharing a line with prose is left byte-for-byte alone", 
 test("TC-M6 a remote reference becomes a link while a relative path is still dropped and counted", () => {
   const make = sandbox();
   const png = make("a.png");
-  const parsed = extractMedia(`conclusion\n![](./rel.png)\n![](https://example.com/x.png)\n${ref(png)}`);
-  assert.equal(parsed.text, `conclusion\n[https://example.com/x.png](https://example.com/x.png)\n(1 attachment references could not be read; not sent)`);
-  assert.deepEqual(parsed.files.map((file) => file.path), [png]);
+  const parsed = extractMedia(
+    `conclusion\n![](./rel.png)\n![](https://example.com/x.png)\n${ref(png)}`,
+  );
+  assert.equal(
+    parsed.text,
+    `conclusion\n[https://example.com/x.png](https://example.com/x.png)\n(1 attachment references could not be read; not sent)`,
+  );
+  assert.deepEqual(
+    parsed.files.map((file) => file.path),
+    [png],
+  );
 });
 
 test("TC-M13 a reply that only points at a remote image keeps the link and uploads nothing", () => {
   const parsed = extractMedia("look at the image ![a](https://example.com/x.png)");
-  assert.equal(parsed.text, "look at the image ![a](https://example.com/x.png)", "a mid-line reference is left alone");
+  assert.equal(
+    parsed.text,
+    "look at the image ![a](https://example.com/x.png)",
+    "a mid-line reference is left alone",
+  );
   const alone = extractMedia("conclusion\n![image](https://example.com/x.png)");
   assert.equal(alone.text, "conclusion\n[image](https://example.com/x.png)");
   assert.deepEqual(alone.files, []);
@@ -95,7 +110,10 @@ test("TC-M10 a reply with more than eight references keeps every attachment", ()
   const paths = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => make(`${name}.png`));
   const parsed = extractMedia(`nine images\n${paths.map(ref).join("\n")}`);
   assert.equal(parsed.files.length, 9);
-  assert.deepEqual(parsed.files.map((file) => file.path), paths);
+  assert.deepEqual(
+    parsed.files.map((file) => file.path),
+    paths,
+  );
   assert.equal(parsed.text, "nine images");
 });
 
@@ -128,11 +146,14 @@ test("TC-M14 video, audio and document references become attachments with their 
   const answer = `conclusion\n${ref(clip)}\n${ref(report)}\n${ref(sheet)}\n${ref(track)}`;
   const parsed = extractMedia(answer);
   assert.equal(parsed.text, "conclusion");
-  assert.deepEqual(parsed.files.map((file) => [file.name, file.mime]), [
-    ["clip.mp4", "video/mp4"],
-    ["report.PDF", "application/pdf"],
-    ["sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-    ["track.mp3", "audio/mpeg"],
-  ]);
+  assert.deepEqual(
+    parsed.files.map((file) => [file.name, file.mime]),
+    [
+      ["clip.mp4", "video/mp4"],
+      ["report.PDF", "application/pdf"],
+      ["sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+      ["track.mp3", "audio/mpeg"],
+    ],
+  );
   assert.deepEqual(parsed.invalid, []);
 });

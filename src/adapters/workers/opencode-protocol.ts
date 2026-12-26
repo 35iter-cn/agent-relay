@@ -18,7 +18,9 @@ export const STOP_GRACE_MS = 5_000;
  */
 export function filesOf(images?: WorkerPromptInput["images"]): Array<{ uri: string }> {
   return (images ?? []).map((image) => ({
-    uri: image.path ? pathToFileURL(image.path).href : `data:${image.mimeType};base64,${image.data}`,
+    uri: image.path
+      ? pathToFileURL(image.path).href
+      : `data:${image.mimeType};base64,${image.data}`,
   }));
 }
 
@@ -50,7 +52,14 @@ export function stepStopReason(finish: unknown): string {
   return STEP_FINISH_REASONS.get(value) ?? value;
 }
 
-export type TurnState = { started: boolean; settled: boolean; replayed: boolean; texts: Map<string, string>; messageId: string | null; seq: number };
+export type TurnState = {
+  started: boolean;
+  settled: boolean;
+  replayed: boolean;
+  texts: Map<string, string>;
+  messageId: string | null;
+  seq: number;
+};
 export type SessionState = {
   sessionId: string;
   key: unknown;
@@ -66,4 +75,3 @@ export type SessionState = {
   toolNames: Map<string, string | null>;
   lastActivityEmittedAt: number;
 };
-

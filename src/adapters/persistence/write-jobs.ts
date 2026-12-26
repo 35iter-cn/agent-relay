@@ -2,17 +2,79 @@ import type { JobRecord, JobReceipt, JobSteer } from "../../application/contract
 import type { SqlValue, SqliteDb } from "../../application/contracts/storage.ts";
 import type { JobPart } from "../../domain/jobs/types.ts";
 
-const DB_STATUSES = new Set(["scheduled", "queued", "running", "retrying", "answered", "done", "failed", "cancelled", "interrupted"]);
+const DB_STATUSES = new Set([
+  "scheduled",
+  "queued",
+  "running",
+  "retrying",
+  "answered",
+  "done",
+  "failed",
+  "cancelled",
+  "interrupted",
+]);
 
 const JOB_COLUMNS = [
-  "id", "conversation_id", "kind", "status", "chain", "created_at", "updated_at", "due_at", "expires_at",
-  "late_ms", "elapsed_ms", "channel", "thread", "reply_to", "message_id", "author_id", "author_username",
-  "author_type", "author_bot_id", "mentioned", "dedupe_id", "name", "bot_id", "text", "root_text", "answer",
-  "loop_output", "loop_round_status", "noop", "ephemeral", "auto", "notice_id", "notice_sent", "attempts",
-  "delivery_attempts", "empty_retry_at", "delivery_failed_at", "retry_at", "delivery_error", "delivery_retry_at", "error_code", "error_text",
-  "ask_declines", "ask_declined_at", "wait_for", "wait_logged_at",
-  "key", "raw", "cutoff_at", "cutoff_basis", "auto_terminated", "stall_cancelled", "merged_into",
-  "turn_started_at", "channel_post", "last_activity_at", "prompt_file", "bound_key", "session", "run_started_at",
+  "id",
+  "conversation_id",
+  "kind",
+  "status",
+  "chain",
+  "created_at",
+  "updated_at",
+  "due_at",
+  "expires_at",
+  "late_ms",
+  "elapsed_ms",
+  "channel",
+  "thread",
+  "reply_to",
+  "message_id",
+  "author_id",
+  "author_username",
+  "author_type",
+  "author_bot_id",
+  "mentioned",
+  "dedupe_id",
+  "name",
+  "bot_id",
+  "text",
+  "root_text",
+  "answer",
+  "loop_output",
+  "loop_round_status",
+  "noop",
+  "ephemeral",
+  "auto",
+  "notice_id",
+  "notice_sent",
+  "attempts",
+  "delivery_attempts",
+  "empty_retry_at",
+  "delivery_failed_at",
+  "retry_at",
+  "delivery_error",
+  "delivery_retry_at",
+  "error_code",
+  "error_text",
+  "ask_declines",
+  "ask_declined_at",
+  "wait_for",
+  "wait_logged_at",
+  "key",
+  "raw",
+  "cutoff_at",
+  "cutoff_basis",
+  "auto_terminated",
+  "stall_cancelled",
+  "merged_into",
+  "turn_started_at",
+  "channel_post",
+  "last_activity_at",
+  "prompt_file",
+  "bound_key",
+  "session",
+  "run_started_at",
 ];
 
 const ms = (value: unknown): number | null => {
@@ -26,11 +88,19 @@ const noticeSeq = (value: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 /** The Slack bot lives in the key suffix; split it out of the key when inbound carries no botId. */
-const botFromKey = (key: unknown): string | null => /^slack-\d+-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""))?.[1] ?? null;
+const botFromKey = (key: unknown): string | null =>
+  /^slack-\d+-([a-z][a-z0-9-]*)$/.exec(String(key ?? ""))?.[1] ?? null;
 
 /** In-memory job object → one row. Idempotent: repeated saves under the same id only update mutable columns. */
 
-export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, targetRoundId = null }: { conversationId?: number | null; targetRoundId?: number | null } = {}): number {
+export function saveJob(
+  db: SqliteDb,
+  job: JobRecord,
+  {
+    conversationId = null,
+    targetRoundId = null,
+  }: { conversationId?: number | null; targetRoundId?: number | null } = {},
+): number {
   const id = Number(String(job.id ?? "").replace(/^job-/, ""));
   if (!Number.isFinite(id)) throw new Error(`saveJob: bad id ${job?.id}`);
   // This round hasn't ended yet (retrying / answered): the row keeps its last legal status until a terminal state arrives
@@ -56,7 +126,10 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
     author_username: opt(inbound.authorUsername),
     author_type: opt(inbound.authorType),
     author_bot_id: opt(inbound.authorBotId),
-    mentioned: Array.isArray(inbound.mentioned) && inbound.mentioned.length ? JSON.stringify(inbound.mentioned) : null,
+    mentioned:
+      Array.isArray(inbound.mentioned) && inbound.mentioned.length
+        ? JSON.stringify(inbound.mentioned)
+        : null,
     dedupe_id: String(inbound.dedupeId ?? job.id),
     name: opt(inbound.name),
     bot_id: opt(inbound.botId ?? job.botId) ?? botFromKey(job.key),
@@ -90,7 +163,8 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
     auto_terminated: opt(job.autoTerminated),
     stall_cancelled: job.stallCancelled ? 1 : 0,
     merged_into: opt(job.mergedInto),
-    turn_started_at: typeof job.turnStartedAt === "number" ? job.turnStartedAt : ms(job.turnStartedAt),
+    turn_started_at:
+      typeof job.turnStartedAt === "number" ? job.turnStartedAt : ms(job.turnStartedAt),
     channel_post: opt(inbound.channelPost ?? job.channelPost),
     last_activity_at: ms(job.lastActivityAt),
     prompt_file: opt(inbound.promptFile ?? job.promptFile),
@@ -101,9 +175,14 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
   };
   // Foreign keys not passed this time keep the db's values. Must read before the INSERT: the CHECK
   // evaluates during the UPSERT's insert phase, so relying on COALESCE in DO UPDATE is too late.
-  const held = db.query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = ?").get(id);
-  row.conversation_id = conversationId ?? (held?.conversation_id == null ? null : Number(held.conversation_id));
-  row.target_loop_round_id = targetRoundId ?? (held?.target_loop_round_id == null ? null : Number(held.target_loop_round_id));
+  const held = db
+    .query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = ?")
+    .get(id);
+  row.conversation_id =
+    conversationId ?? (held?.conversation_id == null ? null : Number(held.conversation_id));
+  row.target_loop_round_id =
+    targetRoundId ??
+    (held?.target_loop_round_id == null ? null : Number(held.target_loop_round_id));
   const columns = JOB_COLUMNS.concat(["target_loop_round_id"]);
   const updates = columns
     .filter((name) => name !== "id")
@@ -114,29 +193,61 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
   ).run(...columns.map((name) => row[name] ?? null));
   if (Array.isArray(job.parts)) {
     db.query("DELETE FROM job_parts WHERE job_id = ?").run(id);
-    const insert = db.prepare("INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at,located,uncertain_since,kind) VALUES (?,?,?,?,?,?,?,?)");
+    const insert = db.prepare(
+      "INSERT INTO job_parts (job_id,seq,message_id,hash,sent_at,located,uncertain_since,kind) VALUES (?,?,?,?,?,?,?,?)",
+    );
     for (const item of job.parts as JobPart[]) {
-      insert.run(id, Number(item.i ?? 0), String(item.messageId ?? ""), item.hash ?? null, ms(item.sentAt), item.located ? 1 : 0, Number.isFinite(Number(item.uncertainSince)) ? Number(item.uncertainSince) : null, opt(item.kind));
+      insert.run(
+        id,
+        Number(item.i ?? 0),
+        String(item.messageId ?? ""),
+        item.hash ?? null,
+        ms(item.sentAt),
+        item.located ? 1 : 0,
+        Number.isFinite(Number(item.uncertainSince)) ? Number(item.uncertainSince) : null,
+        opt(item.kind),
+      );
     }
   }
   if (Array.isArray(job.receipts)) {
     db.query("DELETE FROM job_receipts WHERE job_id = ?").run(id);
-    const insertReceipt = db.prepare("INSERT INTO job_receipts (job_id,seq,channel,message_id,at,name,bot_id) VALUES (?,?,?,?,?,?,?)");
+    const insertReceipt = db.prepare(
+      "INSERT INTO job_receipts (job_id,seq,channel,message_id,at,name,bot_id) VALUES (?,?,?,?,?,?,?)",
+    );
     job.receipts.forEach((item: JobReceipt, seq: number) => {
-      insertReceipt.run(id, seq, opt(item.channel), opt(item.messageId), ms(item.at), opt(item.name), opt(item.botId));
+      insertReceipt.run(
+        id,
+        seq,
+        opt(item.channel),
+        opt(item.messageId),
+        ms(item.at),
+        opt(item.name),
+        opt(item.botId),
+      );
     });
   }
   saveJobRuntime(db, job);
   // Inbound attachments: rewritten wholesale, same shape as job_parts. mime is not stored (the table
   // has no such column) — kind=image plus the extension is enough to rebuild on read (expandAttachments infers it).
   db.query("DELETE FROM job_attachments WHERE job_id = ?").run(id);
-  const insertAttachment = db.prepare("INSERT INTO job_attachments (job_id,seq,kind,path,name,mime) VALUES (?,?,?,?,?,?)");
-  (Array.isArray(inbound.attachments) ? inbound.attachments : []).forEach((raw: unknown, seq: number) => {
-    if (!raw || typeof raw !== "object") return;
-    const file = raw as { path?: unknown; kind?: unknown; name?: unknown; mime?: unknown };
-    if (!file.path) return;
-    insertAttachment.run(id, seq, opt(file.kind), String(file.path), opt(file.name), opt(file.mime));
-  });
+  const insertAttachment = db.prepare(
+    "INSERT INTO job_attachments (job_id,seq,kind,path,name,mime) VALUES (?,?,?,?,?,?)",
+  );
+  (Array.isArray(inbound.attachments) ? inbound.attachments : []).forEach(
+    (raw: unknown, seq: number) => {
+      if (!raw || typeof raw !== "object") return;
+      const file = raw as { path?: unknown; kind?: unknown; name?: unknown; mime?: unknown };
+      if (!file.path) return;
+      insertAttachment.run(
+        id,
+        seq,
+        opt(file.kind),
+        String(file.path),
+        opt(file.name),
+        opt(file.mime),
+      );
+    },
+  );
   // Words inserted during a round: rewritten wholesale. A steer only has single-digit rows, so
   // DELETE + INSERT is simpler than diffing by seq and leaves no leftover rows from the previous
   // round. The `job-` prefix has already been stripped here.
@@ -147,8 +258,16 @@ export function saveJob(db: SqliteDb, job: JobRecord, { conversationId = null, t
   (job.steers ?? []).forEach((item: JobSteer, seq: number) => {
     const text = String(item.text ?? "");
     insertSteer.run(
-      id, seq, opt(item.ts), opt(item.messageId), ms(item.at), text,
-      Number(item.chars ?? text.length), opt(item.disposition), item.consumed ? 1 : 0, opt(item.kind),
+      id,
+      seq,
+      opt(item.ts),
+      opt(item.messageId),
+      ms(item.at),
+      text,
+      Number(item.chars ?? text.length),
+      opt(item.disposition),
+      item.consumed ? 1 : 0,
+      opt(item.kind),
     );
   });
   return id;
@@ -193,7 +312,11 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     pool_id: lease?.poolId ?? null,
     pool_session_id: lease?.sessionId ?? null,
     started_at: lease?.startedAt ?? null,
-    activity_at: activity ? (Number.isFinite(Number(activity.at)) ? Number(activity.at) : ms(activity.at)) : null,
+    activity_at: activity
+      ? Number.isFinite(Number(activity.at))
+        ? Number(activity.at)
+        : ms(activity.at)
+      : null,
     activity_open: activity?.open ? JSON.stringify(activity.open) : null,
     turn_waiting_at: Number.isFinite(Number(job.turnWaitingAt)) ? Number(job.turnWaitingAt) : null,
     waiting_first_frame: job.waitingFirstFrame ? 1 : 0,
@@ -201,21 +324,29 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     progress_message_id: opt(progress?.messageId),
     progress_name: opt(progress?.name),
     stall_at: ms(job.stallNotifiedAt),
-    stall_silence_ms: Number.isFinite(Number(job.stallSilenceMs)) ? Number(job.stallSilenceMs) : null,
+    stall_silence_ms: Number.isFinite(Number(job.stallSilenceMs))
+      ? Number(job.stallSilenceMs)
+      : null,
     stall_reason: opt(job.stallReason),
     stall_tool: opt(job.stallTool),
-    stall_running_ms: Number.isFinite(Number(job.stallRunningMs)) ? Number(job.stallRunningMs) : null,
+    stall_running_ms: Number.isFinite(Number(job.stallRunningMs))
+      ? Number(job.stallRunningMs)
+      : null,
     loop_notice_at: ms(job.loopNoticeAt),
     loop_notice_count: Number(job.loopNoticeCount ?? 0),
     ask_restart: job.askRestart ? 1 : 0,
     loop_parked_at: ms(job.loopParkedAt),
-    parked_round_minutes: Number.isFinite(Number(job.parkedRoundMinutes)) ? Number(job.parkedRoundMinutes) : null,
+    parked_round_minutes: Number.isFinite(Number(job.parkedRoundMinutes))
+      ? Number(job.parkedRoundMinutes)
+      : null,
     cutoff_at: ms(job.cutoffAt),
     cutoff_basis: opt(job.cutoffBasis),
     last_activity_at: ms(job.lastActivityAt),
   };
   const columns = Object.keys(runtime);
-  const updates = columns.filter((name) => name !== "job_id").map((name) => `${name} = excluded.${name}`);
+  const updates = columns
+    .filter((name) => name !== "job_id")
+    .map((name) => `${name} = excluded.${name}`);
   db.query(
     `INSERT INTO job_runtime (job_id,${columns.join(",")}) VALUES (?,${columns.map(() => "?").join(",")})
      ON CONFLICT(job_id) DO UPDATE SET ${updates.join(", ")}`,

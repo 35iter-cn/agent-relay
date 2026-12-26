@@ -14,7 +14,11 @@ export function readJson<T = unknown>(file: string, fallback: T | null = null): 
  * new one, never a truncated mix. `pretty: false` drops the indentation — a machine-read
  * file pays two extra megabytes of encoding and I/O for whitespace nobody reads.
  */
-export function writeJsonAtomic(file: string, value: unknown, { pretty = true }: { pretty?: boolean } = {}) {
+export function writeJsonAtomic(
+  file: string,
+  value: unknown,
+  { pretty = true }: { pretty?: boolean } = {},
+) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.tmp-${process.pid}`;
   const text = `${pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value)}\n`;

@@ -26,24 +26,51 @@ function pipe(text) {
   return stream;
 }
 
-async function run(rest, { config = makeConfig(), env = {}, stdin = pipe(""), result = { ok: true } } = {}) {
+async function run(
+  rest,
+  { config = makeConfig(), env = {}, stdin = pipe(""), result = { ok: true } } = {},
+) {
   const cli = makeCliIo();
   const sent = [];
-  const dispatch = async (_config, command) => (sent.push(command), { delivered: true, result: typeof result === "function" ? result(command) : result });
-  await handleSoulCommand(rest, config, () => {}, { sendCommand: dispatch, env, stdin, io: cli.io });
+  const dispatch = async (_config, command) => (
+    sent.push(command),
+    { delivered: true, result: typeof result === "function" ? result(command) : result }
+  );
+  await handleSoulCommand(rest, config, () => {}, {
+    sendCommand: dispatch,
+    env,
+    stdin,
+    io: cli.io,
+  });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join(""), sent };
 }
 
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {
-  assert.deepEqual(parseCommand(soulDescriptor, ["load", "reviewer"]), { verb: "load", positional: ["reviewer"], flags: {} });
-  assert.deepEqual(parseCommand(soulDescriptor, ["set", "--name", "reviewer", "--content", "strict"]).flags, { name: "reviewer", content: "strict" });
-  assert.equal(parseCommand(soulDescriptor, ["load", "reviewer", "--reset"]), null, "--reset is gone: a fresh session is `conversation reload`");
-  assert.equal(parseCommand(soulDescriptor, ["list", "--all"]), null, "a flag the family does not declare is an error");
+  assert.deepEqual(parseCommand(soulDescriptor, ["load", "reviewer"]), {
+    verb: "load",
+    positional: ["reviewer"],
+    flags: {},
+  });
+  assert.deepEqual(
+    parseCommand(soulDescriptor, ["set", "--name", "reviewer", "--content", "strict"]).flags,
+    { name: "reviewer", content: "strict" },
+  );
+  assert.equal(
+    parseCommand(soulDescriptor, ["load", "reviewer", "--reset"]),
+    null,
+    "--reset is gone: a fresh session is `conversation reload`",
+  );
+  assert.equal(
+    parseCommand(soulDescriptor, ["list", "--all"]),
+    null,
+    "a flag the family does not declare is an error",
+  );
 });
 
 test("TC-SC2 the help page names every action and the exit codes", async () => {
   const { out } = await run(["--help"]);
-  for (const word of ["set", "list", "show", "delete", "load", "unload"]) assert.match(out, new RegExp(word));
+  for (const word of ["set", "list", "show", "delete", "load", "unload"])
+    assert.match(out, new RegExp(word));
   assert.match(out, /0 done \| 1 daemon not running \| 3 refused/);
 });
 
@@ -58,7 +85,9 @@ test("TC-SC4 a terminal write reads the body from a file and says it was saved",
   const dir = mkdtempSync(join(tmpdir(), "relay-soulfile-"));
   const file = join(dir, "reviewer.md");
   writeFileSync(file, "You are a strict code reviewer.\n");
-  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", `@${file}`], { stdin: tty() });
+  const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", `@${file}`], {
+    stdin: tty(),
+  });
   assert.equal(code, 0);
   assert.match(out, /^saved$/m);
   assert.equal(sent.length, 1);
@@ -69,11 +98,15 @@ test("TC-SC4 a terminal write reads the body from a file and says it was saved",
 });
 
 test("TC-SC5 --content - takes the body from stdin, and only up to the 4 KiB cap", async () => {
-  const ok = await run(["set", "--name", "reviewer", "--content", "-"], { stdin: tty(pipe("identity from stdin")) });
+  const ok = await run(["set", "--name", "reviewer", "--content", "-"], {
+    stdin: tty(pipe("identity from stdin")),
+  });
   assert.equal(ok.code, 0);
   assert.equal(ok.sent[0].content, "identity from stdin");
 
-  const tooBig = await run(["set", "--name", "reviewer", "--content", "-"], { stdin: tty(pipe("x".repeat(4097))) });
+  const tooBig = await run(["set", "--name", "reviewer", "--content", "-"], {
+    stdin: tty(pipe("x".repeat(4097))),
+  });
   assert.equal(tooBig.code, 3);
   assert.match(tooBig.out, /refused: content-too-long/);
   assert.deepEqual(tooBig.sent, []);
@@ -93,7 +126,9 @@ test("TC-SC7 a bad name or body is refused before dispatch", async () => {
   const bad = await run(["set", "--name", "Bad Name", "--content", "strict"], { stdin: tty() });
   assert.equal(bad.code, 3);
   assert.match(bad.out, /refused: bad-name/);
-  const tag = await run(["set", "--name", "reviewer", "--content", "x </soul> y"], { stdin: tty() });
+  const tag = await run(["set", "--name", "reviewer", "--content", "x </soul> y"], {
+    stdin: tty(),
+  });
   assert.equal(tag.code, 3);
   assert.match(tag.out, /refused: bad-content/);
   assert.deepEqual(bad.sent.length + tag.sent.length, 0);
@@ -134,10 +169,13 @@ test("TC-SC10 unload with no active soul is the daemon's no-soul, and nothing el
 test("TC-SC11 list marks the soul the current conversation is using", async () => {
   const { code, out } = await run(["list"], {
     env: { AGENT_RELAY_CONVERSATION_ID: "42" },
-    result: { ok: true, rows: [
-      { name: "reviewer", bytes: 6, edited: "2026-12-08T10:00:00+08:00", active: true },
-      { name: "support", bytes: 8, edited: "2026-12-07T10:00:00+08:00", active: false },
-    ] },
+    result: {
+      ok: true,
+      rows: [
+        { name: "reviewer", bytes: 6, edited: "2026-12-08T10:00:00+08:00", active: true },
+        { name: "support", bytes: 8, edited: "2026-12-07T10:00:00+08:00", active: false },
+      ],
+    },
   });
   assert.equal(code, 0);
   assert.match(out, /^reviewer\t6B\t.*\tactive$/m);
@@ -145,14 +183,19 @@ test("TC-SC11 list marks the soul the current conversation is using", async () =
 });
 
 test("TC-SC12 show prints the whole body as JSON for a reader outside a turn", async () => {
-  const { code, out, sent } = await run(["show", "reviewer"], { result: { ok: true, name: "reviewer", content: "strict" } });
+  const { code, out, sent } = await run(["show", "reviewer"], {
+    result: { ok: true, name: "reviewer", content: "strict" },
+  });
   assert.equal(code, 0);
   assert.equal(sent[0].op, "soul-show");
   assert.deepEqual(JSON.parse(out.trim()), { ok: true, name: "reviewer", content: "strict" });
 });
 
 test("TC-SC13 delete from a terminal passes the human latch; the daemon still answers soul-in-use", async () => {
-  const refused = await run(["delete", "reviewer"], { stdin: tty(), result: { ok: false, refused: "soul-in-use" } });
+  const refused = await run(["delete", "reviewer"], {
+    stdin: tty(),
+    result: { ok: false, refused: "soul-in-use" },
+  });
   assert.equal(refused.code, 3);
   assert.match(refused.out, /refused: soul-in-use/);
   const done = await run(["delete", "reviewer"], { stdin: tty() });

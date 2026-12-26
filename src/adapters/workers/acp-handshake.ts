@@ -9,7 +9,14 @@ interface LoadOrNewDeps {
   sessionNewParams: (cwd: string) => Record<string, unknown>;
 }
 
-export async function acpLoadOrNewSession({ request, log, cwd, resumeSessionId, setSessionId, sessionNewParams }: LoadOrNewDeps): Promise<string> {
+export async function acpLoadOrNewSession({
+  request,
+  log,
+  cwd,
+  resumeSessionId,
+  setSessionId,
+  sessionNewParams,
+}: LoadOrNewDeps): Promise<string> {
   if (resumeSessionId) {
     const loaded = await request("session/load", {
       cwd,

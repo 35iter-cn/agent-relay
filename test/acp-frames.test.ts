@@ -58,7 +58,10 @@ test("TC-AP3e summarizeAcpWire keeps kind and sizes, not body text", () => {
   assert.equal(Object.hasOwn(chunk, "text"), false);
 
   const complete = summarizeAcpWire(
-    { method: "_x.ai/session/prompt_complete", params: { sessionId: "ses-1", stopReason: "end_turn" } },
+    {
+      method: "_x.ai/session/prompt_complete",
+      params: { sessionId: "ses-1", stopReason: "end_turn" },
+    },
     { completeMethods: new Set(["session/prompt_complete", "_x.ai/session/prompt_complete"]) },
   );
   assert.equal(complete.stopReason, "end_turn");
@@ -66,7 +69,10 @@ test("TC-AP3e summarizeAcpWire keeps kind and sizes, not body text", () => {
 
   const task = summarizeAcpWire({
     method: "_x.ai/task_completed",
-    params: { will_wake: true, task_snapshot: { task_id: "t1", exit_code: 0, output: "secret-log" } },
+    params: {
+      will_wake: true,
+      task_snapshot: { task_id: "t1", exit_code: 0, output: "secret-log" },
+    },
   });
   assert.equal(task.willWake, true);
   assert.equal(task["task.taskId"], "t1");
@@ -76,7 +82,9 @@ test("TC-AP3e summarizeAcpWire keeps kind and sizes, not body text", () => {
 
   const turn = summarizeAcpWire({
     method: "session/update",
-    params: { update: { sessionUpdate: "turn_completed", prompt_id: "p1", stop_reason: "end_turn" } },
+    params: {
+      update: { sessionUpdate: "turn_completed", prompt_id: "p1", stop_reason: "end_turn" },
+    },
   });
   assert.equal(turn.updateKind, "turn_completed");
   assert.equal(turn.promptId, "p1");
@@ -102,7 +110,10 @@ test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape
     stopReason: "end_turn",
     promptId: "task-completed-1#abc",
   });
-  assert.equal(turnCompletedFromWire({ method: "_x.ai/task_completed", params: { will_wake: true } }), null);
+  assert.equal(
+    turnCompletedFromWire({ method: "_x.ai/task_completed", params: { will_wake: true } }),
+    null,
+  );
   assert.equal(
     turnCompletedFromWire({
       method: "_x.ai/session_notification",
@@ -112,13 +123,25 @@ test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape
   );
   const viaUpdate = turnCompletedFromWire({
     method: "session/update",
-    params: { sessionId: "ses-2", update: { sessionUpdate: "turn_completed", stop_reason: "stop" } },
+    params: {
+      sessionId: "ses-2",
+      update: { sessionUpdate: "turn_completed", stop_reason: "stop" },
+    },
   });
   assert.equal(viaUpdate?.sessionId, "ses-2");
   assert.equal(viaUpdate?.stopReason, "stop");
 
-  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } }), false);
-  assert.equal(shouldJournalAcpWire({ method: "_x.ai/task_completed", params: { will_wake: true } }), true);
+  assert.equal(
+    shouldJournalAcpWire({
+      method: "session/update",
+      params: { update: { sessionUpdate: "agent_message_chunk" } },
+    }),
+    false,
+  );
+  assert.equal(
+    shouldJournalAcpWire({ method: "_x.ai/task_completed", params: { will_wake: true } }),
+    true,
+  );
   assert.equal(
     shouldJournalAcpWire({
       method: "_x.ai/session_notification",
@@ -129,10 +152,22 @@ test("TC-AP3f turnCompletedFromWire matches live Grok session_notification shape
 });
 
 const GROK_PERMISSION_OPTIONS = [
-  { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+  {
+    optionId: "always-allow",
+    name: "Yes, and don't ask again for bash commands",
+    kind: "allow_always",
+  },
   { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
-  { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
-  { optionId: "reject-always", name: "No, and don't ask again for this command", kind: "reject_always" },
+  {
+    optionId: "reject-once",
+    name: "No, and tell Grok what to do differently",
+    kind: "reject_once",
+  },
+  {
+    optionId: "reject-always",
+    name: "No, and don't ask again for this command",
+    kind: "reject_always",
+  },
 ];
 
 test("TC-AP3g choosePermissionOption picks an offered allow option by kind, never an invented id", () => {
@@ -190,7 +225,11 @@ test("TC-AP3h permission requests are journaled with offered options and the sel
   assert.equal(summary.selectedOptionId, "always-allow");
   assert.equal(summary.selectedOptionKind, "allow_always");
   assert.equal(summary.outcome, "selected");
-  assert.equal(Object.values(summary).includes("Yes, proceed"), false, "option labels are not copied into the journal");
+  assert.equal(
+    Object.values(summary).includes("Yes, proceed"),
+    false,
+    "option labels are not copied into the journal",
+  );
 
   const cancelled = summarizeAcpWire(msg);
   assert.equal(cancelled.selectedOptionId, null);
@@ -212,11 +251,41 @@ test("TC-AP3i turnResultFromWire matches a cost-bearing usage_update and journal
     },
   });
   assert.deepEqual(hit, { sessionId: "ses-1" });
-  assert.equal(turnResultFromWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update", used: 100 } } }), null);
-  assert.equal(turnResultFromWire({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } }), null);
-  assert.equal(turnResultFromWire({ method: "_x.ai/session_notification", params: { sessionUpdate: "turn_completed" } }), null);
-  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } } } }), true);
-  assert.equal(shouldJournalAcpWire({ method: "session/update", params: { update: { sessionUpdate: "usage_update" } } }), false);
+  assert.equal(
+    turnResultFromWire({
+      method: "session/update",
+      params: { update: { sessionUpdate: "usage_update", used: 100 } },
+    }),
+    null,
+  );
+  assert.equal(
+    turnResultFromWire({
+      method: "session/update",
+      params: { update: { sessionUpdate: "agent_message_chunk" } },
+    }),
+    null,
+  );
+  assert.equal(
+    turnResultFromWire({
+      method: "_x.ai/session_notification",
+      params: { sessionUpdate: "turn_completed" },
+    }),
+    null,
+  );
+  assert.equal(
+    shouldJournalAcpWire({
+      method: "session/update",
+      params: { update: { sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } } },
+    }),
+    true,
+  );
+  assert.equal(
+    shouldJournalAcpWire({
+      method: "session/update",
+      params: { update: { sessionUpdate: "usage_update" } },
+    }),
+    false,
+  );
   const summary = summarizeAcpWire({
     method: "session/update",
     params: {

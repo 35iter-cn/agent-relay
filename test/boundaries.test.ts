@@ -48,7 +48,8 @@ function specifiers(text: string): Array<{ spec: string; line: number }> {
   ];
   for (const re of patterns) {
     let m: RegExpExecArray | null;
-    while ((m = re.exec(text))) out.push({ spec: m[1], line: text.slice(0, m.index).split("\n").length });
+    while ((m = re.exec(text)))
+      out.push({ spec: m[1], line: text.slice(0, m.index).split("\n").length });
   }
   return out;
 }
@@ -67,16 +68,25 @@ function scan(): Violation[] {
     const text = readFileSync(file, "utf8");
     for (const { spec, line } of specifiers(text)) {
       if (purityLayers.has(layer) && (spec.startsWith("node:") || spec.startsWith("bun:"))) {
-        violations.push({ key: `${rel}::builtin`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden builtin)` });
+        violations.push({
+          key: `${rel}::builtin`,
+          detail: `${rel}:${line} -> ${spec} (${layer} forbidden builtin)`,
+        });
         continue;
       }
       if (purityLayers.has(layer) && !spec.startsWith(".")) {
-        violations.push({ key: `${rel}::package`, detail: `${rel}:${line} -> ${spec} (${layer} forbidden package)` });
+        violations.push({
+          key: `${rel}::package`,
+          detail: `${rel}:${line} -> ${spec} (${layer} forbidden package)`,
+        });
         continue;
       }
       const target = targetLayer(spec, file);
       if (target && forbidden[layer]?.includes(target)) {
-        violations.push({ key: `${rel}::${target}`, detail: `${rel}:${line} -> ${spec} (${layer} -> ${target})` });
+        violations.push({
+          key: `${rel}::${target}`,
+          detail: `${rel}:${line} -> ${spec} (${layer} -> ${target})`,
+        });
       }
     }
     if (layer === "domain" && /\bprocess\s*\./.test(text)) {

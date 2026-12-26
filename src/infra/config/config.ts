@@ -30,9 +30,13 @@ function cleanEmoji(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/^:|:$/g, "") : "";
 }
 
-export function normalizeConfig(raw: unknown, { defaultAgent = DEFAULT_WORKER_BIN }: { defaultAgent?: string } = {}): { bots: Record<string, BotConfig>; groups: GroupConfig[]; problems: string[] } {
+export function normalizeConfig(
+  raw: unknown,
+  { defaultAgent = DEFAULT_WORKER_BIN }: { defaultAgent?: string } = {},
+): { bots: Record<string, BotConfig>; groups: GroupConfig[]; problems: string[] } {
   const problems: string[] = [];
-  if (!isPlainObject(raw)) return { bots: {}, groups: [], problems: ["config: expected an object"] };
+  if (!isPlainObject(raw))
+    return { bots: {}, groups: [], problems: ["config: expected an object"] };
 
   for (const key of Object.keys(raw)) {
     if (!TOP_KEYS.has(key)) problems.push(`config.${key}: unknown key`);
@@ -67,7 +71,8 @@ export function normalizeConfig(raw: unknown, { defaultAgent = DEFAULT_WORKER_BI
       if (!botUser) problems.push(`${label}.botUser: required`);
       let agent = defaultAgent;
       if (entry.agent !== undefined) {
-        if (typeof entry.agent !== "string" || !entry.agent.trim()) problems.push(`${label}.agent: expected a non-empty string`);
+        if (typeof entry.agent !== "string" || !entry.agent.trim())
+          problems.push(`${label}.agent: expected a non-empty string`);
         else agent = entry.agent.trim();
       }
       let icon = "";
@@ -144,10 +149,13 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
   const cwd = env.AGENT_RELAY_WORKDIR ?? join(home, "code");
   const file = join(configDir, CONFIG_FILE);
   const loaded = readConfigFile(file);
-  const normalized = loaded.config ? normalizeConfig(loaded.config) : { bots: {}, groups: [], problems: [] };
+  const normalized = loaded.config
+    ? normalizeConfig(loaded.config)
+    : { bots: {}, groups: [], problems: [] };
   const problem = loaded.missing
     ? `missing-config: ${file}`
-    : loaded.problem ?? (normalized.problems.length ? `bad-config: ${normalized.problems.join("; ")}` : null);
+    : (loaded.problem ??
+      (normalized.problems.length ? `bad-config: ${normalized.problems.join("; ")}` : null));
   return {
     home,
     cwd,

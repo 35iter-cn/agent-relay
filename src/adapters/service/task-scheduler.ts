@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
 import { selfCommand } from "../../adapters/shared/self.ts";
 import { runCommand } from "./exec.ts";
-import type { RunCommand, ServiceAdapter, ServiceAction, ServiceConfig, ServiceDeps, ServiceStatus } from "./types.ts";
+import type {
+  RunCommand,
+  ServiceAdapter,
+  ServiceAction,
+  ServiceConfig,
+  ServiceDeps,
+  ServiceStatus,
+} from "./types.ts";
 
 export const TASK_NAME = "agent-relay";
 const DEFAULT_COMSPEC = "C:\\Windows\\System32\\cmd.exe";
@@ -14,7 +21,13 @@ function batchQuote(value: unknown): string {
   return `"${String(value ?? "").replace(/%/g, "%%")}"`;
 }
 
-export function wrapperScript({ execPath, cliPath }: { execPath: string; cliPath: string }): string {
+export function wrapperScript({
+  execPath,
+  cliPath,
+}: {
+  execPath: string;
+  cliPath: string;
+}): string {
   return [
     "@echo off",
     "chcp 65001 >nul",
@@ -39,24 +52,29 @@ export function wrapperScript({ execPath, cliPath }: { execPath: string; cliPath
  * tree first. The file is written UTF-16LE + BOM to match the declaration schtasks expects.
  */
 function xmlEscape(value: unknown): string {
-  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
-export function taskXml({ wrapperPath, comspec = DEFAULT_COMSPEC, user, boot = false }: { wrapperPath: string; comspec?: string; user?: unknown; boot?: boolean }): string {
+export function taskXml({
+  wrapperPath,
+  comspec = DEFAULT_COMSPEC,
+  user,
+  boot = false,
+}: {
+  wrapperPath: string;
+  comspec?: string;
+  user?: unknown;
+  boot?: boolean;
+}): string {
   const userXml = xmlEscape(user);
   const execXml = xmlEscape(comspec);
   const argsXml = xmlEscape(`/d /c "${wrapperPath}"`);
   const triggers = boot
-    ? [
-        "    <BootTrigger>",
-        "      <Enabled>true</Enabled>",
-        "    </BootTrigger>",
-      ]
-    : [
-        "    <LogonTrigger>",
-        `      <UserId>${userXml}</UserId>`,
-        "    </LogonTrigger>",
-      ];
+    ? ["    <BootTrigger>", "      <Enabled>true</Enabled>", "    </BootTrigger>"]
+    : ["    <LogonTrigger>", `      <UserId>${userXml}</UserId>`, "    </LogonTrigger>"];
   const principal = boot
     ? [
         '    <Principal id="Author">',
@@ -126,7 +144,10 @@ async function isElevated(run: RunCommand): Promise<boolean> {
   return res.code === 0 && /^\s*true\s*$/i.test(res.stdout);
 }
 
-export function taskSchedulerAdapter(config: ServiceConfig, deps: ServiceDeps = {}): ServiceAdapter {
+export function taskSchedulerAdapter(
+  config: ServiceConfig,
+  deps: ServiceDeps = {},
+): ServiceAdapter {
   const xmlPath = deps.xmlPath ?? join(config.configDir, "agent-relay-task.xml");
   const wrapperPath = deps.wrapperPath ?? join(config.configDir, WRAPPER_NAME);
   const env = deps.env ?? process.env;
@@ -147,14 +168,22 @@ export function taskSchedulerAdapter(config: ServiceConfig, deps: ServiceDeps = 
       const installed = res.code === 0;
       let active = false;
       if (installed) {
-        const sessionState = await run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`]);
+        const sessionState = await run([
+          "powershell",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `(Get-ScheduledTask -TaskName '${TASK_NAME}').State`,
+        ]);
         active = sessionState.code === 0 && /^Running$/i.test(sessionState.stdout.trim());
       }
       return { kind: "task-scheduler", installed, active };
     },
     async start(): Promise<ServiceAction> {
       const res = await schtasks("/Run", "/TN", TASK_NAME);
-      return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /Run: ${res.stderr.trim() || res.code}` };
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: `schtasks /Run: ${res.stderr.trim() || res.code}` };
     },
     async stop(): Promise<ServiceAction> {
       await run([
@@ -165,24 +194,35 @@ export function taskSchedulerAdapter(config: ServiceConfig, deps: ServiceDeps = 
         `Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*${WRAPPER_NAME}*' } | ForEach-Object { taskkill /F /T /PID $_.ProcessId }`,
       ]);
       const res = await schtasks("/End", "/TN", TASK_NAME);
-      return res.code === 0 ? { ok: true } : { ok: false, error: `schtasks /End: ${res.stderr.trim() || res.code}` };
+      return res.code === 0
+        ? { ok: true }
+        : { ok: false, error: `schtasks /End: ${res.stderr.trim() || res.code}` };
     },
     async install(): Promise<ServiceAction> {
       const [execPath, cliPath] = self();
-      const admin = typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
+      const admin =
+        typeof elevated === "function" ? await elevated() : (elevated ?? (await isElevated(run)));
       mkdir(config.configDir, { recursive: true });
       write(wrapperPath, wrapperScript({ execPath, cliPath }));
       write(xmlPath, taskXmlBytes(taskXml({ wrapperPath, comspec, user, boot: admin })));
       const res = await schtasks("/Create", "/TN", TASK_NAME, "/XML", xmlPath, "/F");
-      if (res.code !== 0) return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
-      return { ok: true, boot: Boolean(admin), user, startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}` };
+      if (res.code !== 0)
+        return { ok: false, error: `schtasks /Create: ${res.stderr.trim() || res.code}` };
+      return {
+        ok: true,
+        boot: Boolean(admin),
+        user,
+        startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}`,
+      };
     },
     async uninstall(): Promise<ServiceAction> {
       const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");
       remove(xmlPath, { force: true });
       remove(wrapperPath, { force: true });
       // /Delete on a task that was never registered is not an error worth reporting.
-      return res.code === 0 || /cannot find/i.test(res.stderr) ? { ok: true } : { ok: false, error: `schtasks /Delete: ${res.stderr.trim() || res.code}` };
+      return res.code === 0 || /cannot find/i.test(res.stderr)
+        ? { ok: true }
+        : { ok: false, error: `schtasks /Delete: ${res.stderr.trim() || res.code}` };
     },
   };
 }

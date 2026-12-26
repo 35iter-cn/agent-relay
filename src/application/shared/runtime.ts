@@ -30,5 +30,14 @@ export function createRunHandles(): RunHandles {
   const sessionJobHandlers: SessionJobHandlers = new Map();
   const progressPromises: ProgressPromises = new Map();
   const lastDeliveredText: StringMap = new Map();
-  return { running, notes, runtimeInbounds, children, stallTimers, sessionJobHandlers, progressPromises, lastDeliveredText };
+  return {
+    running,
+    notes,
+    runtimeInbounds,
+    children,
+    stallTimers,
+    sessionJobHandlers,
+    progressPromises,
+    lastDeliveredText,
+  };
 }

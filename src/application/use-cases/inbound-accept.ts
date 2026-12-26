@@ -13,8 +13,25 @@ export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" 
 
 export function createTurn(input: TurnDeps) {
   const {
-    services, adapter, now, isoNow, instanceId, log, appendLog, notices, running, runtimeInbounds,
-    workers, mapGet, backlogLimit, jobs, convs, seen, startProgress, pruneSeen, roundStartedAt,
+    services,
+    adapter,
+    now,
+    isoNow,
+    instanceId,
+    log,
+    appendLog,
+    notices,
+    running,
+    runtimeInbounds,
+    workers,
+    mapGet,
+    backlogLimit,
+    jobs,
+    convs,
+    seen,
+    startProgress,
+    pruneSeen,
+    roundStartedAt,
   } = input;
 
   let backlogNotified = false;
@@ -33,17 +50,31 @@ export function createTurn(input: TurnDeps) {
     if (!backlogNotified) {
       backlogNotified = true;
       const at = now();
-      void notices.emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at }).catch((error) =>
-        log("warn", "queue-backlog-notice", errorMessage(error)),
-      );
+      void notices
+        .emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at })
+        .catch((error) => log("warn", "queue-backlog-notice", errorMessage(error)));
     }
     return true;
   }
 
   const steer = createTurnSteer({
-    services, adapter, log, appendLog: input.appendLog, isoNow, prompts: input.prompts, jobs, convs, seen,
-    workers, mapGet, db: input.db, interrupt: input.interrupt, acceptJob, guardBacklog,
-    startProgress, drainInbox: () => drainInbox(),
+    services,
+    adapter,
+    log,
+    appendLog: input.appendLog,
+    isoNow,
+    prompts: input.prompts,
+    jobs,
+    convs,
+    seen,
+    workers,
+    mapGet,
+    db: input.db,
+    interrupt: input.interrupt,
+    acceptJob,
+    guardBacklog,
+    startProgress,
+    drainInbox: () => drainInbox(),
   });
 
   const worker = createTurnWorker({
@@ -54,7 +85,11 @@ export function createTurn(input: TurnDeps) {
   });
 
   function startJob(job: JobRecord) {
-    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? { key: job.key, session: job.session ?? job.key };
+    const entry = convs.get(job.key) ??
+      convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? {
+        key: job.key,
+        session: job.session ?? job.key,
+      };
     {
       entry.channel = job.inbound.channel ?? entry.channel ?? null;
       entry.activeJob = job.id;
@@ -65,7 +100,8 @@ export function createTurn(input: TurnDeps) {
     job.lease = { pid: null, startTicks: null, startedAt: now() };
     job.updatedAt = isoNow();
     running.add(job.id);
-    worker.execute(job, entry)
+    worker
+      .execute(job, entry)
       .catch((error) => {
         log("error", "execute", errorMessage(error));
         job.status = "failed";
@@ -135,17 +171,31 @@ export function createTurn(input: TurnDeps) {
     return "accepted";
   }
 
-  function acceptJob(inbound: TurnInbound, { notice = null }: { notice?: Notice | null } = {}, overrides: Record<string, unknown> = {}) {
+  function acceptJob(
+    inbound: TurnInbound,
+    { notice = null }: { notice?: Notice | null } = {},
+    overrides: Record<string, unknown> = {},
+  ) {
     const created = jobs.build(inbound, isoNow, overrides);
     const job = jobs.add(created);
-    const entry = convs.get(job.key) ?? convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? { key: job.key, session: job.session ?? job.key };
+    const entry = convs.get(job.key) ??
+      convs.ensure(job.key, { session: job.session, rootText: job.inbound.rootText }) ?? {
+        key: job.key,
+        session: job.session ?? job.key,
+      };
     {
       entry.lastMsgTs = job.createdAt;
       if (!entry.rootText) entry.rootText = job.inbound.rootText;
       if (notice) entry.noticeId = notice.id;
     }
     pruneSeen();
-    appendLog({ event: "accepted", job: job.id, key: job.key, session: job.session, notice: notice?.id ?? null });
+    appendLog({
+      event: "accepted",
+      job: job.id,
+      key: job.key,
+      session: job.session,
+      notice: notice?.id ?? null,
+    });
     return job;
   }
 

@@ -23,15 +23,32 @@ export interface PlatformHopsDeps {
 }
 
 export function createPlatformHops(ctx: PlatformHopsDeps) {
-  const { apiFor, botIds, bots, log, botDirectory, runtimeFor, crossHostNotices, repos, defaultChannel, seenEvents, DUP_EVENT_TTL_MS } = ctx;
+  const {
+    apiFor,
+    botIds,
+    bots,
+    log,
+    botDirectory,
+    runtimeFor,
+    crossHostNotices,
+    repos,
+    defaultChannel,
+    seenEvents,
+    DUP_EVENT_TTL_MS,
+  } = ctx;
 
-  async function notifyCrossHostHandoff(ctx: SlackContext, text: string, sent: { messageId?: string | null } | null | undefined): Promise<void> {
+  async function notifyCrossHostHandoff(
+    ctx: SlackContext,
+    text: string,
+    sent: { messageId?: string | null } | null | undefined,
+  ): Promise<void> {
     const mentioned = [...mentionedUserIds(text)];
     if (!mentioned.length) return;
     await botDirectory.ensure();
     if (!botDirectory.known()) return;
     const foreign = mentioned.filter((id) => {
-      if (botIds.some((botId) => bots[botId]?.botUser === id || bots[botId]?.botId === id)) return false;
+      if (botIds.some((botId) => bots[botId]?.botUser === id || bots[botId]?.botId === id))
+        return false;
       return botDirectory.isBot(id) || /^B[A-Z0-9]+$/.test(id);
     });
     if (!foreign.length) return;
@@ -45,14 +62,22 @@ export function createPlatformHops(ctx: PlatformHopsDeps) {
     if (repos) repos.meta.setCrossHost(notices);
     log("warn", "cross-host-handoff", String(thread ?? ""), foreign.join(","));
     try {
-      await runtimeFor(ctx).reply({ ...ctx, channel, replyTo: thread }, replyText("N5001", Date.now()));
+      await runtimeFor(ctx).reply(
+        { ...ctx, channel, replyTo: thread },
+        replyText("N5001", Date.now()),
+      );
     } catch (error) {
       log("warn", "cross-host-handoff-notice", errorMessage(error));
     }
   }
 
   /** Tell the thread once that the bots stopped talking to each other. */
-  async function postHopNotice(botId: string, channel: string, thread: string, ts: string): Promise<void> {
+  async function postHopNotice(
+    botId: string,
+    channel: string,
+    thread: string,
+    ts: string,
+  ): Promise<void> {
     const max = MAX_RELAY_HOPS;
     try {
       await runtimeFor({ botId }).reply(
@@ -77,7 +102,8 @@ export function createPlatformHops(ctx: PlatformHopsDeps) {
     if (held !== undefined && at - held < DUP_EVENT_TTL_MS) return false;
     seenEvents.set(key, at);
     if (seenEvents.size > 1_000) {
-      for (const [id, stamp] of seenEvents) if (at - stamp >= DUP_EVENT_TTL_MS) seenEvents.delete(id);
+      for (const [id, stamp] of seenEvents)
+        if (at - stamp >= DUP_EVENT_TTL_MS) seenEvents.delete(id);
     }
     return true;
   }
@@ -104,8 +130,6 @@ export function createPlatformHops(ctx: PlatformHopsDeps) {
       }
     }
   }
-
-
 
   return { notifyCrossHostHandoff, postHopNotice, firstDelivery, resolveSlackBotIds };
 }

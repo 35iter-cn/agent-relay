@@ -19,23 +19,43 @@ function fakeAcpChild() {
       const msg = child.written.at(-1);
       queueMicrotask(() => {
         if (msg.method === "initialize") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, authMethods: [{ id: "cached_token" }] } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, authMethods: [{ id: "cached_token" }] } })}\n`,
+          );
         } else if (msg.method === "authenticate") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`,
+          );
         } else if (msg.method === "session/new") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-grok-1" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-grok-1" } })}\n`,
+          );
         } else if (msg.method === "session/load") {
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params?.sessionId ?? "sess-loaded" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params?.sessionId ?? "sess-loaded" } })}\n`,
+          );
         } else if (msg.method === "session/prompt") {
           child.stdout.emit(
             "data",
             `${JSON.stringify({
               jsonrpc: "2.0",
               method: "session/update",
-              params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "hello from grok" } } },
+              params: {
+                update: {
+                  sessionUpdate: "agent_message_chunk",
+                  content: { text: "hello from grok" },
+                },
+              },
             })}\n`,
           );
-          child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+          child.stdout.emit(
+            "data",
+            `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`,
+          );
         } else if (msg.method === "session/cancel") {
           // notification — no response
         }
@@ -98,10 +118,14 @@ test("TC-MB53 an ACP prompt carries image content blocks", async () => {
   const images = [{ type: "image", data: "aGk=", mimeType: "image/png", path: "/tmp/relay/a.png" }];
   await worker.prompt({ text: "look at the image", images });
   const prompt = child.written.find((m) => m.method === "session/prompt");
-  assert.deepEqual(prompt.params.prompt, [
-    { type: "text", text: "look at the image" },
-    { type: "image", data: "aGk=", mimeType: "image/png" },
-  ], "the image block reaches the wire; the carrier path stays behind");
+  assert.deepEqual(
+    prompt.params.prompt,
+    [
+      { type: "text", text: "look at the image" },
+      { type: "image", data: "aGk=", mimeType: "image/png" },
+    ],
+    "the image block reaches the wire; the carrier path stays behind",
+  );
 });
 
 test("TC-MB13c grok ACP resumes with session/load when resumeSessionId is set", async () => {
@@ -115,14 +139,15 @@ test("TC-MB13c grok ACP resumes with session/load when resumeSessionId is set", 
   });
   const state = await worker.state();
   assert.equal(state.sessionId, "sess-prior");
-  assert.ok(child.written.some((m) => m.method === "session/load" && m.params?.sessionId === "sess-prior"));
+  assert.ok(
+    child.written.some((m) => m.method === "session/load" && m.params?.sessionId === "sess-prior"),
+  );
   assert.equal(
     child.written.some((m) => m.method === "session/new"),
     false,
     "must not open a fresh ACP session when resume succeeds",
   );
   await worker.close();
-
 });
 
 function fakeAcpChildWithFrames(frames) {
@@ -134,9 +159,15 @@ function fakeAcpChildWithFrames(frames) {
     child.written.push(msg);
     queueMicrotask(() => {
       for (const frame of frames) {
-        child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: frame } })}\n`);
+        child.stdout.emit(
+          "data",
+          `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { update: frame } })}\n`,
+        );
       }
-      child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`);
+      child.stdout.emit(
+        "data",
+        `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } })}\n`,
+      );
     });
     return true;
   };
@@ -146,12 +177,20 @@ function fakeAcpChildWithFrames(frames) {
 test("TC-MB13d text before a tool call closes as toolUse, so only the closing message reaches Slack", async () => {
   const child = fakeAcpChildWithFrames([
     { sessionUpdate: "agent_thought_chunk", content: { text: "let me think first" } },
-    { sessionUpdate: "agent_message_chunk", content: { text: "let me check the local time first." } },
+    {
+      sessionUpdate: "agent_message_chunk",
+      content: { text: "let me check the local time first." },
+    },
     { sessionUpdate: "tool_call", toolCallId: "c1", title: "date" },
     { sessionUpdate: "tool_call_update", toolCallId: "c1" },
     { sessionUpdate: "agent_message_chunk", content: { text: "It's 3:09 PM now." } },
   ]);
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   const ends = [];
   worker.onEvent((record) => {
     if (record.type === "message_end") ends.push(record.message);
@@ -163,7 +202,10 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
   assert.equal(ends[0].content[0].text, "let me check the local time first.");
   assert.equal(ends[1].stopReason, "stop");
   assert.equal(ends[1].content[0].text, "It's 3:09 PM now.");
-  assert.ok(!JSON.stringify(ends).includes("let me think first"), "thought chunks never become messages");
+  assert.ok(
+    !JSON.stringify(ends).includes("let me think first"),
+    "thought chunks never become messages",
+  );
 });
 
 function fakeAcpHeldChild() {
@@ -185,7 +227,10 @@ function fakeAcpHeldChild() {
     if (msg.method === "session/cancel") {
       child.written.push(msg);
       queueMicrotask(() => {
-        child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`);
+        child.stdout.emit(
+          "data",
+          `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "cancelled" } })}\n`,
+        );
         child.heldPromptId = null;
       });
       return true;
@@ -197,7 +242,12 @@ function fakeAcpHeldChild() {
 
 test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer", async () => {
   const child = fakeAcpHeldChild();
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   const settled = [];
   worker.onEvent((record) => {
     if (record.type === "agent_settled") settled.push(record);
@@ -210,7 +260,11 @@ test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer"
 
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "aborted", "ACP's cancelled turn keeps its own word for it");
-  assert.equal(settled[0].aborted, true, "core reads this flag instead of guessing the round lost its answer");
+  assert.equal(
+    settled[0].aborted,
+    true,
+    "core reads this flag instead of guessing the round lost its answer",
+  );
 });
 
 /** The frame grok really sends for AskQuestion: a request, with its own id (0 or 1). */
@@ -240,7 +294,12 @@ function askRequest({ id = 1, sessionId = "sess-grok-1", toolCallId = "toolu_ask
 
 test("TC-MB14 a grok ask is answered in the protocol and reported, instead of hanging the round", async () => {
   const child = fakeAcpChild();
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   const asks = [];
   worker.onEvent((record) => {
     if (record.type === "interaction_request") asks.push(record);
@@ -249,7 +308,11 @@ test("TC-MB14 a grok ask is answered in the protocol and reported, instead of ha
   child.stdout.emit("data", `${JSON.stringify(askRequest())}\n`);
 
   const answer = child.written.find((m) => m.id === 1 && !m.method);
-  assert.deepEqual(answer?.result, { outcome: "chat_about_this" }, "the ask must be closed with a terminal outcome, or the round waits forever");
+  assert.deepEqual(
+    answer?.result,
+    { outcome: "chat_about_this" },
+    "the ask must be closed with a terminal outcome, or the round waits forever",
+  );
   assert.equal(asks.length, 1);
   assert.equal(asks[0].declinedWith, "chat_about_this");
   assert.equal(asks[0].toolCallId, "toolu_ask_1");
@@ -259,9 +322,17 @@ test("TC-MB14 a grok ask is answered in the protocol and reported, instead of ha
 
 test("TC-MB15 an unknown server request is refused by name instead of being dropped", async () => {
   const child = fakeAcpChild();
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   await worker.state();
-  child.stdout.emit("data", `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "x.ai/something_new", params: {} })}\n`);
+  child.stdout.emit(
+    "data",
+    `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "x.ai/something_new", params: {} })}\n`,
+  );
 
   const refusal = child.written.find((m) => m.id === 7 && !m.method);
   assert.equal(refusal?.error?.code, -32601, "an unanswered request is a round that never ends");
@@ -281,7 +352,12 @@ test("TC-MB16 a server request id that collides with ours does not resolve our o
     }
     return result;
   };
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
 
   // The old reader matched by id alone and resolved session/new with the ask payload.
   const state = await worker.state();
@@ -295,7 +371,12 @@ test("TC-MB16 a server request id that collides with ours does not resolve our o
 
 test("TC-MB17 a permission request is answered with the offered option and journaled", async () => {
   const child = fakeAcpChild();
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   const events = [];
   worker.onEvent((record) => events.push(record));
   await worker.state();
@@ -309,16 +390,26 @@ test("TC-MB17 a permission request is answered with the offered option and journ
         sessionId: "sess-grok-1",
         toolCall: { toolCallId: "call-1", kind: "execute" },
         options: [
-          { optionId: "always-allow", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+          {
+            optionId: "always-allow",
+            name: "Yes, and don't ask again for bash commands",
+            kind: "allow_always",
+          },
           { optionId: "allow-once", name: "Yes, proceed", kind: "allow_once" },
-          { optionId: "reject-once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+          {
+            optionId: "reject-once",
+            name: "No, and tell Grok what to do differently",
+            kind: "reject_once",
+          },
         ],
       },
     })}\n`,
   );
   const answer = child.written.find((m) => m.id === 1 && !m.method);
   assert.deepEqual(answer?.result, { outcome: { outcome: "selected", optionId: "always-allow" } });
-  const wire = events.find((record) => record.type === "acp_wire" && record.method === "session/request_permission");
+  const wire = events.find(
+    (record) => record.type === "acp_wire" && record.method === "session/request_permission",
+  );
   assert.equal(wire?.selectedOptionId, "always-allow");
   assert.equal(wire?.options.length, 3);
   await worker.close();
@@ -336,7 +427,12 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
     resolvePrompt(msg.id);
     return true;
   };
-  const worker = createGrokWorker({ bin: "grok", session: "slack-1-grok", cwd: "/tmp", deps: { spawn: () => child } });
+  const worker = createGrokWorker({
+    bin: "grok",
+    session: "slack-1-grok",
+    cwd: "/tmp",
+    deps: { spawn: () => child },
+  });
   const events = [];
   worker.onEvent((record) => events.push(record));
   await worker.state();
@@ -392,7 +488,15 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
   );
   await second;
   const settled = events.filter((record) => record.type === "agent_settled");
-  assert.deepEqual(settled.map((record) => record.stopReason), ["aborted", "stop"]);
-  assert.ok(events.some((record) => record.type === "message_end" && record.message?.content?.[0]?.text === "new answer"));
+  assert.deepEqual(
+    settled.map((record) => record.stopReason),
+    ["aborted", "stop"],
+  );
+  assert.ok(
+    events.some(
+      (record) =>
+        record.type === "message_end" && record.message?.content?.[0]?.text === "new answer",
+    ),
+  );
   await worker.close();
 });

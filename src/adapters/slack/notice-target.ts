@@ -10,7 +10,9 @@ export function looksLikeChannelId(value: unknown): boolean {
 }
 
 /** The configured groups as a name → channel table. */
-export function noticeGroups(config: Pick<RelayConfig, "groups"> | null | undefined): Record<string, string> {
+export function noticeGroups(
+  config: Pick<RelayConfig, "groups"> | null | undefined,
+): Record<string, string> {
   const groups = Array.isArray(config?.groups) ? config.groups : [];
   return Object.fromEntries(groups.map((group) => [group.name, group.channel]));
 }
@@ -25,7 +27,10 @@ export interface ConvStateLike {
  * (`<configDir>/threads/<channel>__<ts>.json`). Slack has no ts→channel API, so an
  * unknown thread has no answer — the caller must say so instead of guessing a channel.
  */
-export function channelForThread({ state = null, configDir = "" }: { state?: ConvStateLike | null; configDir?: string } = {}, thread: unknown): string | null {
+export function channelForThread(
+  { state = null, configDir = "" }: { state?: ConvStateLike | null; configDir?: string } = {},
+  thread: unknown,
+): string | null {
   const ts = String(thread ?? "").trim();
   if (!ts) return null;
   const digits = ts.replace(".", "");
@@ -42,7 +47,9 @@ export function channelForThread({ state = null, configDir = "" }: { state?: Con
   for (const name of names) {
     let channel: string | null = null;
     try {
-      channel = (JSON.parse(readFileSync(join(dir, name), "utf8")) as { channel?: string | null } | null)?.channel ?? null;
+      channel =
+        (JSON.parse(readFileSync(join(dir, name), "utf8")) as { channel?: string | null } | null)
+          ?.channel ?? null;
     } catch {}
     if (!channel) channel = name.slice(0, name.indexOf("__"));
     if (channel) return String(channel);
@@ -57,7 +64,14 @@ export function channelForThread({ state = null, configDir = "" }: { state?: Con
  * - only `--thread` → the channel that owns the thread, or a refusal;
  * - nothing → the default group.
  */
-export function resolveNoticeTarget(config: Pick<RelayConfig, "groups" | "configDir"> | null | undefined, { channel = "", thread = "", state = null }: { channel?: unknown; thread?: unknown; state?: ConvStateLike | null } = {}) {
+export function resolveNoticeTarget(
+  config: Pick<RelayConfig, "groups" | "configDir"> | null | undefined,
+  {
+    channel = "",
+    thread = "",
+    state = null,
+  }: { channel?: unknown; thread?: unknown; state?: ConvStateLike | null } = {},
+) {
   const name = String(channel ?? "").trim();
   const ts = String(thread ?? "").trim();
   if (name) {

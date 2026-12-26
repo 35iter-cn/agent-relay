@@ -65,7 +65,10 @@ test("TC-CR4 month, year and leap-day boundaries are skipped correctly", () => {
 });
 
 test("TC-CR5 an expression that never matches answers POSITIVE_INFINITY", () => {
-  assert.equal(cronNext(parseCron("0 0 30 2 *"), at("2026-11-07T00:00:00+08:00")), Number.POSITIVE_INFINITY);
+  assert.equal(
+    cronNext(parseCron("0 0 30 2 *"), at("2026-11-07T00:00:00+08:00")),
+    Number.POSITIVE_INFINITY,
+  );
   assert.equal(cronNext(null, at("2026-11-07T00:00:00+08:00")), Number.POSITIVE_INFINITY);
   assert.equal(cronNext(parseCron("0 13 * * *"), Number.NaN), Number.POSITIVE_INFINITY);
 });

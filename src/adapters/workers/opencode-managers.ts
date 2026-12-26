@@ -5,7 +5,15 @@ import type { WorkerFactoryOptions } from "../../application/contracts/runtime.t
 /** `bin + cwd + bot` → one server. A daemon may run several bots on one binary. */
 const managers = new Map<string, OpencodeManagerApi>();
 
-function managerKey({ bin, cwd, env = {} }: { bin: string; cwd?: string; env?: Record<string, string> }): string {
+function managerKey({
+  bin,
+  cwd,
+  env = {},
+}: {
+  bin: string;
+  cwd?: string;
+  env?: Record<string, string>;
+}): string {
   return [bin, cwd ?? "", env.AGENT_RELAY_BOT ?? ""].join("\u0000");
 }
 
@@ -25,4 +33,3 @@ export async function resetOpencodeServerManagers() {
   managers.clear();
   await Promise.all(live.map((manager) => manager.close().catch(() => {})));
 }
-

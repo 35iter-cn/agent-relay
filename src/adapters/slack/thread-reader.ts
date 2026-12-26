@@ -28,14 +28,26 @@ export async function fetchThreadReplies({
   limit = 200,
   fetchFn = fetch,
   maxPages = MAX_PAGES,
-}: { channel?: string; thread?: string; botToken?: string; oldest?: string | number | null; limit?: number; fetchFn?: FetchLike; maxPages?: number } = {}) {
+}: {
+  channel?: string;
+  thread?: string;
+  botToken?: string;
+  oldest?: string | number | null;
+  limit?: number;
+  fetchFn?: FetchLike;
+  maxPages?: number;
+} = {}) {
   if (!botToken) throw new Error("no-bot-token");
   if (!channel) throw new Error("no-channel");
   if (!thread) throw new Error("no-thread");
   const seen = new Map<string, ThreadMessage>();
   let cursor = "";
   for (let page = 0; page < maxPages; page += 1) {
-    const params = new URLSearchParams({ channel: String(channel), ts: String(thread), limit: String(limit) });
+    const params = new URLSearchParams({
+      channel: String(channel),
+      ts: String(thread),
+      limit: String(limit),
+    });
     if (oldest) {
       params.set("oldest", String(oldest));
       params.set("inclusive", "false");
@@ -63,7 +75,12 @@ export async function fetchThreadReplies({
 }
 
 /** Channel members for a thread's channel; first page plus `more` for the rest. */
-export async function fetchConversationMembers({ channel, botToken, limit = 200, fetchFn = fetch }: { channel?: string; botToken?: string; limit?: number; fetchFn?: FetchLike } = {}) {
+export async function fetchConversationMembers({
+  channel,
+  botToken,
+  limit = 200,
+  fetchFn = fetch,
+}: { channel?: string; botToken?: string; limit?: number; fetchFn?: FetchLike } = {}) {
   if (!botToken) throw new Error("no-bot-token");
   if (!channel) throw new Error("no-channel");
   const params = new URLSearchParams({ channel: String(channel), limit: String(limit) });

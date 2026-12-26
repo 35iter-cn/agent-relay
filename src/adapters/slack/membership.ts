@@ -27,20 +27,38 @@ interface SlackUser {
 
 function isBotUser(user: unknown): boolean {
   const value = user as SlackUser | null | undefined;
-  return Boolean(value && value.deleted !== true && (value.is_bot === true || value.is_app_user === true));
+  return Boolean(
+    value && value.deleted !== true && (value.is_bot === true || value.is_app_user === true),
+  );
 }
 
 function botName(user: unknown): string {
   const value = user as SlackUser | null | undefined;
-  return String(value?.profile?.display_name || value?.profile?.real_name || value?.name || value?.id || "");
+  return String(
+    value?.profile?.display_name || value?.profile?.real_name || value?.name || value?.id || "",
+  );
 }
 
 /**
  * Workspace-wide bot users, cached. Multi-host routing needs to know that another bot
  * (possibly relay or not) is in a channel before applying the single-bot fallback.
  */
-type BotDirectoryEntry = { bots: Map<string, { id: string; name: string }>; status: "ok" | "unknown"; at: number };
-export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRECTORY_TTL_MS, now = () => Date.now() }: { listUsers: () => Promise<unknown[]>; log?: Log; ttlMs?: number; now?: () => number }) {
+type BotDirectoryEntry = {
+  bots: Map<string, { id: string; name: string }>;
+  status: "ok" | "unknown";
+  at: number;
+};
+export function createBotDirectory({
+  listUsers,
+  log = () => {},
+  ttlMs = BOT_DIRECTORY_TTL_MS,
+  now = () => Date.now(),
+}: {
+  listUsers: () => Promise<unknown[]>;
+  log?: Log;
+  ttlMs?: number;
+  now?: () => number;
+}) {
   let entry: BotDirectoryEntry | null = null;
 
   async function refresh() {
@@ -70,8 +88,10 @@ export function createBotDirectory({ listUsers, log = () => {}, ttlMs = BOT_DIRE
     ensure,
     refresh,
     known: () => entry?.status === "ok",
-    isBot: (userId: unknown): boolean => entry?.status === "ok" && entry.bots.has(String(userId ?? "")),
-    nameOf: (userId: unknown): string => entry?.bots.get(String(userId ?? ""))?.name ?? String(userId ?? ""),
+    isBot: (userId: unknown): boolean =>
+      entry?.status === "ok" && entry.bots.has(String(userId ?? "")),
+    nameOf: (userId: unknown): string =>
+      entry?.bots.get(String(userId ?? ""))?.name ?? String(userId ?? ""),
   };
 }
 
@@ -95,8 +115,27 @@ export async function listWorkspaceUsers(api: SlackApiFn): Promise<unknown[]> {
  * `unknown` and treats every local configured bot as present; routing treats that as
  * unverified so bare fallback does not fire.
  */
-type MemberEntry = { botIds: Set<string>; otherBotIds: Set<string>; status: "ok" | "unknown"; at: number };
-export function createMemberCache({ bots, listMembers, directory = null, log = () => {}, ttlMs = MEMBER_TTL_MS, now = () => Date.now() }: { bots?: Record<string, BotConfig>; listMembers: (channel: string) => Promise<Iterable<string>>; directory?: { isBot?: (userId: string) => boolean } | null; log?: Log; ttlMs?: number; now?: () => number }) {
+type MemberEntry = {
+  botIds: Set<string>;
+  otherBotIds: Set<string>;
+  status: "ok" | "unknown";
+  at: number;
+};
+export function createMemberCache({
+  bots,
+  listMembers,
+  directory = null,
+  log = () => {},
+  ttlMs = MEMBER_TTL_MS,
+  now = () => Date.now(),
+}: {
+  bots?: Record<string, BotConfig>;
+  listMembers: (channel: string) => Promise<Iterable<string>>;
+  directory?: { isBot?: (userId: string) => boolean } | null;
+  log?: Log;
+  ttlMs?: number;
+  now?: () => number;
+}) {
   const botIds = Object.keys(bots ?? {});
   const userToBot = new Map<string, string>();
   for (const [id, bot] of Object.entries(bots ?? {})) {
@@ -120,27 +159,52 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
     return { local, other };
   }
 
-  function write(channel: string, memberUsers: Iterable<string>, status: "ok" | "unknown" = "ok"): Set<string> {
+  function write(
+    channel: string,
+    memberUsers: Iterable<string>,
+    status: "ok" | "unknown" = "ok",
+  ): Set<string> {
     const { local, other } = classify(memberUsers);
     byChannel.set(channel, { botIds: local, otherBotIds: other, status, at: now() });
     return local;
   }
 
-  function rosterOf(entry: MemberEntry | undefined): { local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null {
-    return entry ? { local: new Set(entry.botIds), other: new Set(entry.otherBotIds ?? []), status: entry.status } : null;
+  function rosterOf(
+    entry: MemberEntry | undefined,
+  ): { local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null {
+    return entry
+      ? {
+          local: new Set(entry.botIds),
+          other: new Set(entry.otherBotIds ?? []),
+          status: entry.status,
+        }
+      : null;
   }
 
-  async function refreshRoster(channel: string): Promise<{ local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null> {
+  async function refreshRoster(
+    channel: string,
+  ): Promise<{ local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null> {
     if (!channel) return rosterOf(byChannel.get(channel));
     try {
       const users = await listMembers(channel);
       write(channel, users, "ok");
       const entry = byChannel.get(channel)!;
-      log("info", "members", channel, `bots=${[...entry.botIds].join(",") || "-"}`, `other=${[...entry.otherBotIds].join(",") || "-"}`);
+      log(
+        "info",
+        "members",
+        channel,
+        `bots=${[...entry.botIds].join(",") || "-"}`,
+        `other=${[...entry.otherBotIds].join(",") || "-"}`,
+      );
       return rosterOf(entry);
     } catch (error) {
       log("warn", "members-failed", channel, errorMessage(error));
-      byChannel.set(channel, { botIds: allBots(), otherBotIds: new Set(), status: "unknown", at: now() });
+      byChannel.set(channel, {
+        botIds: allBots(),
+        otherBotIds: new Set(),
+        status: "unknown",
+        at: now(),
+      });
       return rosterOf(byChannel.get(channel));
     }
   }
@@ -168,7 +232,9 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
     },
 
     /** @returns {{local: Set<string>, other: Set<string>, status: "ok" | "unknown"}} */
-    async rosterOrRefresh(channel: string): Promise<{ local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null> {
+    async rosterOrRefresh(
+      channel: string,
+    ): Promise<{ local: Set<string>; other: Set<string>; status: "ok" | "unknown" } | null> {
       const held = byChannel.get(channel);
       if (held && now() - held.at < ttlMs) return rosterOf(held);
       return refreshRoster(channel);
@@ -213,7 +279,10 @@ export function createMemberCache({ bots, listMembers, directory = null, log = (
   };
 }
 
-export async function listConversationMembers(api: SlackApiFn, channel: string): Promise<Set<string>> {
+export async function listConversationMembers(
+  api: SlackApiFn,
+  channel: string,
+): Promise<Set<string>> {
   const users = new Set<string>();
   let cursor: string | undefined;
   do {

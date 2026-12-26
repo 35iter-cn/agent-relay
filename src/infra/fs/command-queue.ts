@@ -3,7 +3,9 @@ import { join } from "node:path";
 import type { CommandFile } from "../../application/contracts/services.ts";
 
 export function listCommandFiles(dir: string): string[] {
-  return readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .sort();
 }
 
 export function commandFilePath(dir: string, name: string): string {

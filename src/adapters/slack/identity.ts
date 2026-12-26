@@ -31,7 +31,17 @@ interface UsersInfoResponse {
   };
 }
 
-export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = fetch, log = () => {} }: { bots?: Record<string, BotConfig>; configDir?: string | null; fetchFn?: FetchLike; log?: Log } = {}) {
+export function createIdentityResolver({
+  bots = {},
+  configDir = null,
+  fetchFn = fetch,
+  log = () => {},
+}: {
+  bots?: Record<string, BotConfig>;
+  configDir?: string | null;
+  fetchFn?: FetchLike;
+  log?: Log;
+} = {}) {
   const byUser = new Map<string, string>();
   for (const [botId, bot] of Object.entries(bots)) {
     if (bot?.botUser) byUser.set(String(bot.botUser), String(bot.botId ?? botId));
@@ -71,12 +81,16 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
       const params = new URLSearchParams({ user: id });
       const res = await fetchFn("https://slack.com/api/users.info", {
         method: "POST",
-        headers: { Authorization: `Bearer ${botToken}`, "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" },
+        headers: {
+          Authorization: `Bearer ${botToken}`,
+          "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
+        },
         body: params.toString(),
       });
       const body = (await res.json().catch(() => null)) as UsersInfoResponse | null;
       if (!body?.ok) return null;
-      const name = body.user?.profile?.display_name || body.user?.real_name || body.user?.name || null;
+      const name =
+        body.user?.profile?.display_name || body.user?.real_name || body.user?.name || null;
       if (name) {
         readCache()[id] = { name, at: new Date().toISOString() };
         writeCache();
@@ -90,7 +104,10 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
 
   return {
     /** `name:id` for a Slack user or bot id, resolved from config, cache, then users.info. */
-    async for(id: unknown, { botToken = null }: { botToken?: string | null } = {}): Promise<string> {
+    async for(
+      id: unknown,
+      { botToken = null }: { botToken?: string | null } = {},
+    ): Promise<string> {
       const key = String(id ?? "").trim();
       if (!key) return "unknown:";
       const botId = byUser.get(key);
@@ -99,7 +116,10 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
       return label(name, key);
     },
     /** Rewrite `<@U…>` / `<@U…|label>` into `@name:id`; everything else in the body is untouched. */
-    async clean(text: unknown, { botToken = null }: { botToken?: string | null } = {}): Promise<string> {
+    async clean(
+      text: unknown,
+      { botToken = null }: { botToken?: string | null } = {},
+    ): Promise<string> {
       const body = String(text ?? "");
       if (!body.includes("@")) return body;
       const ids = new Set([...body.matchAll(MENTION)].map((match) => match[1]));
@@ -109,7 +129,10 @@ export function createIdentityResolver({ bots = {}, configDir = null, fetchFn = 
       for (const id of ids) names.set(id, await this.for(id, { botToken }));
       return body
         .replace(MENTION, (_all: string, id: string) => `@${names.get(id) ?? `unknown:${id}`}`)
-        .replace(BARE, (_all: string, lead: string, id: string) => `${lead}@${names.get(id) ?? `unknown:${id}`}`);
+        .replace(
+          BARE,
+          (_all: string, lead: string, id: string) => `${lead}@${names.get(id) ?? `unknown:${id}`}`,
+        );
     },
   };
 }

@@ -1,6 +1,18 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { AcceptJobFn, ConversationStore, GuardBacklogFn, InterruptFn, JobRecord, JobStore, JobVoidCallback, MapOps, SeenStore, TurnInbound, WorkerRegistry } from "../contracts/runtime.ts";
+import type {
+  AcceptJobFn,
+  ConversationStore,
+  GuardBacklogFn,
+  InterruptFn,
+  JobRecord,
+  JobStore,
+  JobVoidCallback,
+  MapOps,
+  SeenStore,
+  TurnInbound,
+  WorkerRegistry,
+} from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -31,7 +43,25 @@ export interface TurnSteerDeps {
 }
 
 export function createTurnSteer(input: TurnSteerDeps) {
-  const { services, adapter, log, appendLog, isoNow, prompts, jobs, convs, seen, workers, mapGet, db, interrupt, acceptJob, guardBacklog, startProgress, drainInbox } = input;
+  const {
+    services,
+    adapter,
+    log,
+    appendLog,
+    isoNow,
+    prompts,
+    jobs,
+    convs,
+    seen,
+    workers,
+    mapGet,
+    db,
+    interrupt,
+    acceptJob,
+    guardBacklog,
+    startProgress,
+    drainInbox,
+  } = input;
 
   async function probe(key: string) {
     const worker = mapGet(workers, key);
@@ -71,14 +101,18 @@ export function createTurnSteer(input: TurnSteerDeps) {
     // waiting on itself, and counting itself as busy would mean the retry never happens.
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     if (db) {
-      const address = services.addressOfJob(job) ?? (job?.key || key ? services.addressOfJob({
-        conversationId: services.conversationIdForKey(db, job?.key ?? key),
-        targetRoundId: (() => {
-          const parsed = services.parseRoundKey(job?.key ?? key);
-          const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
-          return round?.id ?? null;
-        })(),
-      }) : null);
+      const address =
+        services.addressOfJob(job) ??
+        (job?.key || key
+          ? services.addressOfJob({
+              conversationId: services.conversationIdForKey(db, job?.key ?? key),
+              targetRoundId: (() => {
+                const parsed = services.parseRoundKey(job?.key ?? key);
+                const round = parsed ? services.roundFor(db, parsed.loopId, parsed.round) : null;
+                return round?.id ?? null;
+              })(),
+            })
+          : null);
       if (address) return services.addressBusy(db, address, { excludeJobId });
     }
     const activeId = convs.get(key)?.activeJob;
@@ -102,7 +136,12 @@ export function createTurnSteer(input: TurnSteerDeps) {
     // A reply in a notice's thread is still a word to the turn that thread belongs to:
     // while that turn runs it interjects, instead of queueing a second job behind it.
     if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
-      appendLog({ event: "notice-steer", job: seen.get(inbound.dedupeId) ?? null, key, notice: notice.id });
+      appendLog({
+        event: "notice-steer",
+        job: seen.get(inbound.dedupeId) ?? null,
+        key,
+        notice: notice.id,
+      });
       return "steered";
     }
     const job = acceptJob(keyed, { notice });
@@ -131,8 +170,15 @@ export function createTurnSteer(input: TurnSteerDeps) {
 
   async function addReceipt(inbound: TurnInbound, key: string = inbound.key ?? "") {
     try {
-      const receipt = await adapter.addReceipt({ messageId: inbound.messageId ?? null, channel: inbound.channel ?? null, thread: inbound.thread ?? null, key });
-      return receipt ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null } : null;
+      const receipt = await adapter.addReceipt({
+        messageId: inbound.messageId ?? null,
+        channel: inbound.channel ?? null,
+        thread: inbound.thread ?? null,
+        key,
+      });
+      return receipt
+        ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null }
+        : null;
     } catch (error) {
       log("warn", "receipt-add", errorMessage(error));
       return null;
@@ -165,7 +211,10 @@ export function createTurnSteer(input: TurnSteerDeps) {
   async function steerIntoRunning(inbound: TurnInbound, kind: JobKind) {
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
-    const payload = services.expandAttachments({ prompt: inbound.text, attachments: inbound.attachments });
+    const payload = services.expandAttachments({
+      prompt: inbound.text,
+      attachments: inbound.attachments,
+    });
     let disposition = null;
     try {
       disposition = await target.worker.steer(payload);
@@ -173,9 +222,28 @@ export function createTurnSteer(input: TurnSteerDeps) {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return null;
-    target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false, kind }];
+    target.job.steers = [
+      ...(target.job.steers ?? []),
+      {
+        ts: inbound.dedupeId,
+        messageId: null,
+        at: isoNow(),
+        text: inbound.text,
+        chars: String(inbound.text ?? "").length,
+        disposition,
+        consumed: false,
+        kind,
+      },
+    ];
     target.job.updatedAt = isoNow();
-    appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition, kind });
+    appendLog({
+      event: "steer",
+      job: target.job.id,
+      key: inbound.key,
+      chars: String(inbound.text ?? "").length,
+      disposition,
+      kind,
+    });
     return { job: target.job.id, outcome: "steered" };
   }
 
@@ -224,19 +292,45 @@ export function createTurnSteer(input: TurnSteerDeps) {
       return false;
     }
     const receipt = await addReceipt(inbound, target.job.key);
-    target.job.steers = [...(target.job.steers ?? []), { ts: inbound.dedupeId, messageId: inbound.messageId ?? null, at: isoNow(), text: inbound.text, chars: String(inbound.text ?? "").length, disposition, consumed: false }];
+    target.job.steers = [
+      ...(target.job.steers ?? []),
+      {
+        ts: inbound.dedupeId,
+        messageId: inbound.messageId ?? null,
+        at: isoNow(),
+        text: inbound.text,
+        chars: String(inbound.text ?? "").length,
+        disposition,
+        consumed: false,
+      },
+    ];
     if (receipt) {
       target.job.receipts = [...(target.job.receipts ?? []), receipt];
       if (isFinished(target.job)) await dropReceipts(target.job);
     }
     target.job.updatedAt = isoNow();
     // The row is the record: a restart must still know the words that were interjected.
-    appendLog({ event: "steer", job: target.job.id, key: inbound.key, chars: String(inbound.text ?? "").length, disposition });
+    appendLog({
+      event: "steer",
+      job: target.job.id,
+      key: inbound.key,
+      chars: String(inbound.text ?? "").length,
+      disposition,
+    });
     return true;
   }
 
   return {
-    probe, releaseWaiter, allowsJoin, keyIsBusy, handleNoticeReply, steerTarget, addReceipt,
-    dropReceipts, steerIntoRunning, replaceRunningTurn, deliveredAsSteer,
+    probe,
+    releaseWaiter,
+    allowsJoin,
+    keyIsBusy,
+    handleNoticeReply,
+    steerTarget,
+    addReceipt,
+    dropReceipts,
+    steerIntoRunning,
+    replaceRunningTurn,
+    deliveredAsSteer,
   };
 }

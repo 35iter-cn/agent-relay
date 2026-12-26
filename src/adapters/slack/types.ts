@@ -49,7 +49,10 @@ export interface SlackApiResult {
   response_metadata?: { next_cursor?: string };
 }
 
-export type SlackApiFn = (method: string, params: Record<string, unknown>) => Promise<SlackApiResult>;
+export type SlackApiFn = (
+  method: string,
+  params: Record<string, unknown>,
+) => Promise<SlackApiResult>;
 
 export interface SlackResponseLike {
   ok?: boolean;

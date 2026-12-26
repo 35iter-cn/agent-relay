@@ -6,7 +6,10 @@ export interface SseResponse {
   } | null;
 }
 
-export async function pumpSse(response: SseResponse, onBlock: (block: string) => void): Promise<void> {
+export async function pumpSse(
+  response: SseResponse,
+  onBlock: (block: string) => void,
+): Promise<void> {
   if (!response.body?.getReader) throw new Error("sse response has no body");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

@@ -1,4 +1,4 @@
-import type { JobStore, RestartRepoOps} from "../contracts/runtime.ts";
+import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { Log } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
@@ -21,7 +21,8 @@ export interface RestartDeps {
 }
 
 export function createRestart(deps: RestartDeps) {
-  const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } = deps;
+  const { jobs, restartRepo, notices, log, appendLog, now, isoNow, exitProcess, restartOpts } =
+    deps;
 
   function busyCounts() {
     let running = 0;
@@ -42,10 +43,16 @@ export function createRestart(deps: RestartDeps) {
   function finishedSince(requestedAt: unknown): number {
     const since = Date.parse(String(requestedAt ?? ""));
     if (!Number.isFinite(since)) return 0;
-    return jobs.list().filter((job) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
+    return jobs
+      .list()
+      .filter((job) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
   }
 
-  async function noticeRestart(code: string, event: string, fields: Record<string, unknown> = {}): Promise<void> {
+  async function noticeRestart(
+    code: string,
+    event: string,
+    fields: Record<string, unknown> = {},
+  ): Promise<void> {
     appendLog({ event, ...fields });
     try {
       const at = now();
@@ -58,7 +65,11 @@ export function createRestart(deps: RestartDeps) {
   // A restart is a request the platform records, not a shell command: the daemon
   // knows when its own rounds are done, and the new instance closes the loop.
   // One slot, seq always grows: a newer request replaces the older one outright.
-  function requestRestart({ waitMs = restartOpts.waitMs, reason = "", by = "" }: { waitMs?: number; reason?: string; by?: string } = {}) {
+  function requestRestart({
+    waitMs = restartOpts.waitMs,
+    reason = "",
+    by = "",
+  }: { waitMs?: number; reason?: string; by?: string } = {}) {
     const previous = restartRepo.get();
     const seq = Number(previous?.seq ?? 0) + 1;
     const at = now();
@@ -81,8 +92,23 @@ export function createRestart(deps: RestartDeps) {
     });
     const busy = busyCounts();
     const replaced = previous?.seq ?? null;
-    appendLog({ event: "restart-request", request: seq, replaced, waitMs: wait, active: busy.active, queued: busy.queued, deadlineAt });
-    return { request: seq, status: "pending", active: busy.active, queued: busy.queued, superseded: replaced, deadlineAt };
+    appendLog({
+      event: "restart-request",
+      request: seq,
+      replaced,
+      waitMs: wait,
+      active: busy.active,
+      queued: busy.queued,
+      deadlineAt,
+    });
+    return {
+      request: seq,
+      status: "pending",
+      active: busy.active,
+      queued: busy.queued,
+      superseded: replaced,
+      deadlineAt,
+    };
   }
 
   function cancelRestart({ by = "" }: { by?: string } = {}) {
@@ -116,7 +142,12 @@ export function createRestart(deps: RestartDeps) {
     req.startedAt = isoAt(at);
     req.waitedMs = at - Date.parse(req.requestedAt);
     req.finishedJobs = finishedSince(req.requestedAt);
-    appendLog({ event: "restart-stopping", request: req.seq, waitedMs: req.waitedMs, finished: req.finishedJobs });
+    appendLog({
+      event: "restart-stopping",
+      request: req.seq,
+      waitedMs: req.waitedMs,
+      finished: req.finishedJobs,
+    });
     // 75 is the one cross-platform contract: systemd's Restart=always, launchd's
     // KeepAlive and the Windows task's wrapper loop all pull the daemon back up.
     // Without a supervisor nobody does — that is what `up` is for.
@@ -140,15 +171,32 @@ export function createRestart(deps: RestartDeps) {
     const finished = Number(req.finishedJobs ?? 0);
     appendLog({ event: "restart-done", request: req.seq, waitedMs, finished });
     const at = now();
-    const parts = [`request ${req.seq}`, `waited ${Math.round(waitedMs / 1000)}s`, `finished ${finished}`];
+    const parts = [
+      `request ${req.seq}`,
+      `waited ${Math.round(waitedMs / 1000)}s`,
+      `finished ${finished}`,
+    ];
     if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);
     try {
-      await notices.emit({ head: messageText("N1002", at), text: parts.join(" · "), group: SYSTEM_GROUP, at });
+      await notices.emit({
+        head: messageText("N1002", at),
+        text: parts.join(" · "),
+        group: SYSTEM_GROUP,
+        at,
+      });
     } catch (error) {
       log("warn", "restart-done-notice", errorMessage(error));
     }
     return req;
   }
 
-  return { busyCounts, finishedSince, noticeRestart, requestRestart, cancelRestart, checkRestart, closeRestartSlot };
+  return {
+    busyCounts,
+    finishedSince,
+    noticeRestart,
+    requestRestart,
+    cancelRestart,
+    checkRestart,
+    closeRestartSlot,
+  };
 }

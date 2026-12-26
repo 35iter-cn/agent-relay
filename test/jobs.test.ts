@@ -45,12 +45,20 @@ test("createJob allocates a monotonic sequence and serializable inbound", () => 
 });
 
 test("TC-18 nextAction settles every status", () => {
-  const opts = { chunkLimit: 10, canEdit: false, readStartTicks: () => "9", probeAlive: () => false };
+  const opts = {
+    chunkLimit: 10,
+    canEdit: false,
+    readStartTicks: () => "9",
+    probeAlive: () => false,
+  };
 
   assert.deepEqual(nextAction(job({ status: "queued" }), opts), { type: "rerun" });
 
   const aliveLease = { pid: 42, startTicks: "9" };
-  assert.deepEqual(nextAction(job({ status: "running", lease: aliveLease }), opts), { type: "reap-then-interrupt", pid: 42 });
+  assert.deepEqual(nextAction(job({ status: "running", lease: aliveLease }), opts), {
+    type: "reap-then-interrupt",
+    pid: 42,
+  });
 
   const pooledLease = { pid: 42, startTicks: "9", poolId: "pool-1", sessionId: "sess-1" };
   assert.deepEqual(nextAction(job({ status: "running", lease: pooledLease }), opts), {
@@ -62,12 +70,18 @@ test("TC-18 nextAction settles every status", () => {
 
   const goneLease = { pid: 42, startTicks: "9" };
   const goneOpts = { ...opts, probeAlive: () => false, readStartTicks: () => null };
-  assert.deepEqual(nextAction(job({ status: "running", lease: goneLease }), goneOpts), { type: "interrupt" });
+  assert.deepEqual(nextAction(job({ status: "running", lease: goneLease }), goneOpts), {
+    type: "interrupt",
+  });
 
   const wrongTicks = { pid: 42, startTicks: "8" };
-  assert.deepEqual(nextAction(job({ status: "running", lease: wrongTicks }), opts), { type: "interrupt" });
+  assert.deepEqual(nextAction(job({ status: "running", lease: wrongTicks }), opts), {
+    type: "interrupt",
+  });
 
-  assert.deepEqual(nextAction(job({ status: "running", lease: null }), opts), { type: "interrupt" });
+  assert.deepEqual(nextAction(job({ status: "running", lease: null }), opts), {
+    type: "interrupt",
+  });
 
   const resend = nextAction(job({ status: "answered", answer: "abcdefghijkl" }), opts);
   assert.equal(resend.type, "resend");
@@ -89,20 +103,33 @@ test("TC-18 a lease lives or dies on pid identity alone, never on elapsed time",
   assert.equal(isLeaseAlive(lease, { readStartTicks: () => null, probeAlive: () => true }), true);
   assert.equal(isLeaseAlive(lease, { readStartTicks: () => null, probeAlive: () => false }), false);
   assert.equal(isLeaseAlive({ ...lease, pid: null }, { readStartTicks: () => "9" }), false);
-  assert.equal(isLeaseAlive({ pid: 42, startTicks: null }, { readStartTicks: () => "9", probeAlive: () => true }), true);
+  assert.equal(
+    isLeaseAlive(
+      { pid: 42, startTicks: null },
+      { readStartTicks: () => "9", probeAlive: () => true },
+    ),
+    true,
+  );
 });
 
-test("readProcStartTicks survives a comm containing spaces and parens", { skip: process.platform !== "linux" }, () => {
-  const ticks = readProcStartTicks(process.pid);
-  assert.match(String(ticks), /^\d+$/);
-});
+test(
+  "readProcStartTicks survives a comm containing spaces and parens",
+  { skip: process.platform !== "linux" },
+  () => {
+    const ticks = readProcStartTicks(process.pid);
+    assert.match(String(ticks), /^\d+$/);
+  },
+);
 
 test("TC-19 planParts resends only what is missing", () => {
   const answer = "abcdefghij" + "klmnopqrst";
   assert.equal(chunkText(answer, 10).length, 2);
 
   const fresh = planParts({ answer, parts: [], chunkLimit: 10, canEdit: true });
-  assert.deepEqual(fresh.map((part) => part.action), ["send", "send"]);
+  assert.deepEqual(
+    fresh.map((part) => part.action),
+    ["send", "send"],
+  );
 
   const allSent = planParts({
     answer,
@@ -113,7 +140,10 @@ test("TC-19 planParts resends only what is missing", () => {
     chunkLimit: 10,
     canEdit: true,
   });
-  assert.deepEqual(allSent.map((part) => part.action), ["skip", "skip"]);
+  assert.deepEqual(
+    allSent.map((part) => part.action),
+    ["skip", "skip"],
+  );
 
   const partial = planParts({
     answer,
@@ -145,18 +175,39 @@ test("TC-19 planParts resends only what is missing", () => {
   assert.deepEqual(planParts({ answer: null, parts: [], chunkLimit: 10 }), []);
 });
 
-const shot = (name, size = 10, mtimeMs = 1_000) => ({ path: `/tmp/${name}`, name: `${name}.png`, mime: "image/png", size, mtimeMs });
+const shot = (name, size = 10, mtimeMs = 1_000) => ({
+  path: `/tmp/${name}`,
+  name: `${name}.png`,
+  mime: "image/png",
+  size,
+  mtimeMs,
+});
 
 test("TC-20 without media the plan is byte-for-byte the old plan, whitespace included", () => {
-  assert.deepEqual(planParts({ answer: "  ", parts: [], chunkLimit: 10 }), [{ i: 0, text: "  ", action: "send" }]);
-  assert.deepEqual(planParts({ answer: "", parts: [], chunkLimit: 10 }), [{ i: 0, text: "", action: "send" }]);
+  assert.deepEqual(planParts({ answer: "  ", parts: [], chunkLimit: 10 }), [
+    { i: 0, text: "  ", action: "send" },
+  ]);
+  assert.deepEqual(planParts({ answer: "", parts: [], chunkLimit: 10 }), [
+    { i: 0, text: "", action: "send" },
+  ]);
 });
 
 test("TC-21 the media step lands after every text chunk and carries its own hash", () => {
   const files = [shot("a")];
-  const plan = planParts({ answer: "abcdefghij" + "klmnopqrst", parts: [], chunkLimit: 10, media: { files } });
-  assert.deepEqual(plan.map((step) => step.kind ?? "text"), ["text", "text", "media"]);
-  assert.deepEqual(plan.map((step) => step.i), [0, 1, 2]);
+  const plan = planParts({
+    answer: "abcdefghij" + "klmnopqrst",
+    parts: [],
+    chunkLimit: 10,
+    media: { files },
+  });
+  assert.deepEqual(
+    plan.map((step) => step.kind ?? "text"),
+    ["text", "text", "media"],
+  );
+  assert.deepEqual(
+    plan.map((step) => step.i),
+    [0, 1, 2],
+  );
   assert.deepEqual(plan[2].files, files);
   assert.equal(plan[2].action, "send");
   assert.equal(plan[2].hash, mediaHash(files));
@@ -174,7 +225,9 @@ test("TC-22 an image-only answer produces a single media step, never an empty te
 test("TC-23 a delivered media step is skipped until the file changes", () => {
   const files = [shot("a")];
   const parts = [{ i: 0, kind: "media", hash: mediaHash(files), sentAt: "" }];
-  assert.deepEqual(planParts({ answer: "", parts, chunkLimit: 10, media: { files } }), [{ i: 0, kind: "media", files, hash: mediaHash(files), action: "skip" }]);
+  assert.deepEqual(planParts({ answer: "", parts, chunkLimit: 10, media: { files } }), [
+    { i: 0, kind: "media", files, hash: mediaHash(files), action: "skip" },
+  ]);
 
   const changed = [shot("a", 11)];
   const plan = planParts({ answer: "", parts, chunkLimit: 10, media: { files: changed } });
@@ -190,7 +243,10 @@ test("TC-24 sent text plus unsent media resends only the images", () => {
     chunkLimit: 10,
     media: { files },
   });
-  assert.deepEqual(plan.map((step) => step.action), ["skip", "send"]);
+  assert.deepEqual(
+    plan.map((step) => step.action),
+    ["skip", "send"],
+  );
   assert.equal(plan[1].i, 1);
   assert.equal(plan[1].kind, "media");
 });
@@ -203,7 +259,10 @@ test("ctxOf carries every field the adapter needs and stays serializable", () =>
 
   const sent = { ...base, parts: [{ i: 0, messageId: "m-out", hash: "h", sentAt: "t" }] };
   assert.equal(ctxOf(sent).replyTo, "m-out");
-  assert.equal(ctxOf({ ...sent, inbound: { ...sent.inbound, replyTo: "explicit" } }).replyTo, "explicit");
+  assert.equal(
+    ctxOf({ ...sent, inbound: { ...sent.inbound, replyTo: "explicit" } }).replyTo,
+    "explicit",
+  );
 });
 
 test("createJob keeps attachments and defaults to an empty list", () => {

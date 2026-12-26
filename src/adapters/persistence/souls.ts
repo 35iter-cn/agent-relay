@@ -44,17 +44,38 @@ export function soulById(db: SqliteDb, id: unknown): SoulRow | null {
  * Same name means update: id and created_by stay put, only content and updated_at change.
  * @returns {{ id: number, created: boolean }}
  */
-export function upsertSoul(db: SqliteDb, { name, content, createdBy = null, at = Date.now() }: { name: string; content: string; createdBy?: unknown; at?: number }): { id: number; created: boolean; changed: boolean } {
+export function upsertSoul(
+  db: SqliteDb,
+  {
+    name,
+    content,
+    createdBy = null,
+    at = Date.now(),
+  }: { name: string; content: string; createdBy?: unknown; at?: number },
+): { id: number; created: boolean; changed: boolean } {
   const existing = soulByName(db, name);
   if (existing) {
     // The same body is not a change: no need to reopen the session for it.
-    if (existing.content === String(content)) return { id: existing.id, created: false, changed: false };
-    db.query("UPDATE souls SET content = ?, updated_at = ? WHERE id = ?").run(String(content), Number(at), existing.id);
+    if (existing.content === String(content))
+      return { id: existing.id, created: false, changed: false };
+    db.query("UPDATE souls SET content = ?, updated_at = ? WHERE id = ?").run(
+      String(content),
+      Number(at),
+      existing.id,
+    );
     return { id: existing.id, created: false, changed: true };
   }
   const row = db
-    .query("INSERT INTO souls (name, content, created_by, created_at, updated_at) VALUES (?,?,?,?,?)")
-    .run(String(name), String(content), createdBy == null ? null : String(createdBy), Number(at), Number(at));
+    .query(
+      "INSERT INTO souls (name, content, created_by, created_at, updated_at) VALUES (?,?,?,?,?)",
+    )
+    .run(
+      String(name),
+      String(content),
+      createdBy == null ? null : String(createdBy),
+      Number(at),
+      Number(at),
+    );
   return { id: Number(row.lastInsertRowid), created: true, changed: true };
 }
 
@@ -83,12 +104,18 @@ export function soulForConversation(db: SqliteDb, conversationId: unknown): Soul
 }
 
 export function conversationSoulId(db: SqliteDb, conversationId: unknown): number | null {
-  const value = db.query("SELECT soul_id FROM conversations WHERE id = ?").get(Number(conversationId))?.soul_id;
+  const value = db
+    .query("SELECT soul_id FROM conversations WHERE id = ?")
+    .get(Number(conversationId))?.soul_id;
   return value == null ? null : Number(value);
 }
 
 /** Change identity: bind the new one and make the next round swap the harness session first. */
-export function setConversationSoul(db: SqliteDb, conversationId: unknown, soulId: unknown): boolean {
+export function setConversationSoul(
+  db: SqliteDb,
+  conversationId: unknown,
+  soulId: unknown,
+): boolean {
   return (
     db
       .query("UPDATE conversations SET soul_id = ?, reset_pending = 1 WHERE id = ?")
@@ -97,12 +124,19 @@ export function setConversationSoul(db: SqliteDb, conversationId: unknown, soulI
 }
 
 export function conversationNeedsReset(db: SqliteDb, conversationId: unknown): boolean {
-  return Boolean(db.query("SELECT 1 FROM conversations WHERE id = ? AND reset_pending = 1").get(Number(conversationId)));
+  return Boolean(
+    db
+      .query("SELECT 1 FROM conversations WHERE id = ? AND reset_pending = 1")
+      .get(Number(conversationId)),
+  );
 }
 
 /** Make the next round cold-start. Whoever sets it is the same: identity change, edited identity content, `conversation reload`. */
 export function requestConversationReset(db: SqliteDb, conversationId: unknown): boolean {
-  return db.query("UPDATE conversations SET reset_pending = 1 WHERE id = ?").run(Number(conversationId)).changes === 1;
+  return (
+    db.query("UPDATE conversations SET reset_pending = 1 WHERE id = ?").run(Number(conversationId))
+      .changes === 1
+  );
 }
 
 /** The reset is done: the session id was already cleared in the same transaction; here we only drop the flag. */

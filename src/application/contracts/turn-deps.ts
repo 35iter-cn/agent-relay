@@ -1,12 +1,47 @@
 import type { PromptLibrary } from "../prompts/assemble.ts";
 import type { NoticeService } from "../use-cases/notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
-import type { BoolCallback, ConversationStore, JobStore, JobCallback, JobVoidCallback, MapOps, PoolRegistry, IdleTimerMap, StringMap, NoticeMap, SyntheticBufferMap, SessionDeliveryMap, SessionJobHandlers, ProgressPromises, PoolByKey, RuntimeInboundMap, WorkerHandle, RunningSet, SeenStore, WorkerRegistry, JobRecord, JobInboundRecord, DeliverySegment, TurnRunRecord, RoundState, RoundLoop, ProbeResult, RuntimeDeps } from "../contracts/runtime.ts";
+import type {
+  BoolCallback,
+  ConversationStore,
+  JobStore,
+  JobCallback,
+  JobVoidCallback,
+  MapOps,
+  PoolRegistry,
+  IdleTimerMap,
+  StringMap,
+  NoticeMap,
+  SyntheticBufferMap,
+  SessionDeliveryMap,
+  SessionJobHandlers,
+  ProgressPromises,
+  PoolByKey,
+  RuntimeInboundMap,
+  WorkerHandle,
+  RunningSet,
+  SeenStore,
+  WorkerRegistry,
+  JobRecord,
+  JobInboundRecord,
+  DeliverySegment,
+  TurnRunRecord,
+  RoundState,
+  RoundLoop,
+  ProbeResult,
+  RuntimeDeps,
+} from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 
 export interface TurnWorkerDeps {
-  acquireWorker: (key: string, session: string, chain: number, inbound: JobInboundRecord, job?: JobRecord) => Promise<WorkerHandle>;
+  acquireWorker: (
+    key: string,
+    session: string,
+    chain: number,
+    inbound: JobInboundRecord,
+    job?: JobRecord,
+  ) => Promise<WorkerHandle>;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   armStallTimer: (job: JobRecord, key: string) => void;
@@ -21,7 +56,12 @@ export interface TurnWorkerDeps {
   db: unknown;
   deliver: (job: JobRecord) => Promise<string | undefined>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
-  deliverRoundMessage: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord, state: RoundState) => Promise<void>;
+  deliverRoundMessage: (
+    job: JobRecord,
+    segment: DeliverySegment,
+    run: TurnRunRecord,
+    state: RoundState,
+  ) => Promise<void>;
   deps: RuntimeDeps;
   disarmStallTimer: (key: string) => void;
   drainInbox: () => void;
@@ -63,7 +103,11 @@ export interface TurnWorkerDeps {
   scheduledBrief: (job: JobRecord) => string;
   scheduledFields: (job: JobRecord) => Record<string, string>;
   seen: SeenStore;
-  sendAnswerSegment: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => Promise<void>;
+  sendAnswerSegment: (
+    job: JobRecord,
+    segment: DeliverySegment,
+    run: TurnRunRecord,
+  ) => Promise<void>;
   services: ApplicationServices;
   sessionBound: BoolCallback;
   sessionDelivery: SessionDeliveryMap;

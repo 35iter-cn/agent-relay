@@ -67,7 +67,13 @@ export interface CommandRedeliver {
   id?: string;
 }
 
-export type SoulCommandOp = "soul-set" | "soul-list" | "soul-show" | "soul-delete" | "soul-load" | "soul-unload";
+export type SoulCommandOp =
+  | "soul-set"
+  | "soul-list"
+  | "soul-show"
+  | "soul-delete"
+  | "soul-load"
+  | "soul-unload";
 
 export interface CommandSoul {
   op: SoulCommandOp;
@@ -82,7 +88,12 @@ export interface CommandConversation {
   id?: string;
 }
 
-export type LoopCommandOp = "loop-create" | "loop-run" | "loop-delete" | "loop-state" | "loop-update";
+export type LoopCommandOp =
+  | "loop-create"
+  | "loop-run"
+  | "loop-delete"
+  | "loop-state"
+  | "loop-update";
 
 export interface CommandLoop {
   op: LoopCommandOp;
@@ -113,11 +124,7 @@ export type CommandExactOp = CommandExact["op"];
 
 export type CommandPrefix = "soul-" | "conversation-" | "loop-";
 
-export type Command =
-  | CommandExact
-  | CommandSoul
-  | CommandConversation
-  | CommandLoop;
+export type Command = CommandExact | CommandSoul | CommandConversation | CommandLoop;
 
 export interface CommandResult {
   ok: boolean;

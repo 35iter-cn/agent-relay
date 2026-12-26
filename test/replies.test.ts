@@ -46,7 +46,11 @@ test("TC-REPLY2 every head is code, local time with an offset, and one short sen
   for (const code of Object.keys(MESSAGES)) {
     const text = messageText(code, AT);
     assert.match(text, HEAD, `${code} head`);
-    assert.match(text, new RegExp(`^${code}:2026-12-04T09:12:33\\+08:00 `), `${code} uses the relay zone`);
+    assert.match(
+      text,
+      new RegExp(`^${code}:2026-12-04T09:12:33\\+08:00 `),
+      `${code} uses the relay zone`,
+    );
     assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, `${code} carries no emoji`);
     assert.doesNotMatch(text, /📣/, `${code} carries no horn`);
   }
@@ -55,16 +59,25 @@ test("TC-REPLY2 every head is code, local time with an offset, and one short sen
 test("TC-REPLY3 a body is one short sentence without variables, paths, commands or ids", () => {
   for (const [code, body] of Object.entries(MESSAGES)) {
     const text = body();
-    assert.ok(Array.from(text).length <= 20, `${code} body is ${Array.from(text).length} chars: ${text}`);
+    assert.ok(
+      Array.from(text).length <= 20,
+      `${code} body is ${Array.from(text).length} chars: ${text}`,
+    );
     assert.doesNotMatch(text, /[{}`/\\]/, `${code} has no template, backtick, slash or path`);
-    assert.doesNotMatch(text, /job-|th-|slack-|--|agent-relay|http/i, `${code} names no id or command`);
+    assert.doesNotMatch(
+      text,
+      /job-|th-|slack-|--|agent-relay|http/i,
+      `${code} names no id or command`,
+    );
   }
 });
 
 test("TC-REPLY4 every code in the table is used by a caller", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/application/use-cases")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/application/use-cases/${name}`)),
+    ...readdirSync(join(ROOT, "src/application/use-cases"))
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => read(`src/application/use-cases/${name}`)),
     read("src/adapters/slack/platform.ts"),
     read("src/adapters/slack/platform-hops.ts"),
     read("src/adapters/cli/commands/notices.ts"),
@@ -77,7 +90,9 @@ test("TC-REPLY4 every code in the table is used by a caller", () => {
 test("TC-REPLY5 no code leaks the old marker or a second time", () => {
   const read = (name) => readFileSync(join(ROOT, name), "utf8");
   const sources = [
-    ...readdirSync(join(ROOT, "src/application/use-cases")).filter((name) => name.endsWith(".ts")).map((name) => read(`src/application/use-cases/${name}`)),
+    ...readdirSync(join(ROOT, "src/application/use-cases"))
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => read(`src/application/use-cases/${name}`)),
     read("src/adapters/cli/commands/notices.ts"),
     read("src/application/use-cases/notice-emit.ts"),
     read("src/domain/notices/title.ts"),

@@ -30,7 +30,12 @@ interface AcpEntry {
 
 export function headOfArgs(args: unknown): string {
   const value = (args ?? {}) as { command?: unknown; path?: unknown };
-  const raw = typeof value.command === "string" ? value.command.split("\n").find((line) => line.trim()) ?? "" : typeof value.path === "string" ? value.path : JSON.stringify(value);
+  const raw =
+    typeof value.command === "string"
+      ? (value.command.split("\n").find((line) => line.trim()) ?? "")
+      : typeof value.path === "string"
+        ? value.path
+        : JSON.stringify(value);
   const head = String(raw).trim();
   return head.length > HEAD_CHARS ? `${head.slice(0, HEAD_CHARS)}…` : head;
 }
@@ -39,8 +44,12 @@ export function assertHead(toolCall: { arguments?: unknown } | null | undefined)
   return headOfArgs(toolCall?.arguments);
 }
 
-export function declaredTimeoutMs(open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined): number | null {
-  const declared = (open?.tools ?? []).map((tool) => tool.declaredMs).filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms) && ms > 0);
+export function declaredTimeoutMs(
+  open: { tools?: Array<{ declaredMs?: unknown }> } | null | undefined,
+): number | null {
+  const declared = (open?.tools ?? [])
+    .map((tool) => tool.declaredMs)
+    .filter((ms): ms is number => typeof ms === "number" && Number.isFinite(ms) && ms > 0);
   return declared.length ? Math.max(...declared) : null;
 }
 
@@ -78,7 +87,9 @@ function scanChunk(text: string, start: number) {
       continue;
     }
     if (message.role !== "assistant") continue;
-    const calls = Array.isArray(message.content) ? message.content.filter((block) => block && block.type === "toolCall") : [];
+    const calls = Array.isArray(message.content)
+      ? message.content.filter((block) => block && block.type === "toolCall")
+      : [];
     const open = calls.filter((call) => !closed.has(call.id));
     const at = Date.parse(entry.timestamp ?? "");
     if (!open.length) return { found: true, lastEntryAt, open: null };
@@ -90,14 +101,25 @@ function scanChunk(text: string, start: number) {
         startedAt: Number.isFinite(at) ? at : null,
         callIds: open.map((call) => call.id).filter(Boolean),
         head: assertHead(open[0]),
-        tools: open.map((call) => ({ id: call.id ?? null, name: call.name ?? null, declaredMs: null, head: assertHead(call) })),
+        tools: open.map((call) => ({
+          id: call.id ?? null,
+          name: call.name ?? null,
+          declaredMs: null,
+          head: assertHead(call),
+        })),
       },
     };
   }
   return { found: false, lastEntryAt };
 }
 
-export function readSessionSignal(file: string, { tailBytes = TAIL_BYTES, maxBytes = TAIL_MAX_BYTES }: { tailBytes?: number; maxBytes?: number } = {}) {
+export function readSessionSignal(
+  file: string,
+  {
+    tailBytes = TAIL_BYTES,
+    maxBytes = TAIL_MAX_BYTES,
+  }: { tailBytes?: number; maxBytes?: number } = {},
+) {
   if (!file) return FAILED("no-file");
   let fd: number;
   try {

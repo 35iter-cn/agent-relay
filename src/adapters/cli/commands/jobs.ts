@@ -22,7 +22,10 @@ export const JOB_VERBS = [
   {
     verb: "list",
     usage: "job list [--key <k>]",
-    detail: ["rounds running now and just finished: status, job id, key, name, deadline, prompt file", "a round that has not started yet is `agent-relay schedule list`"],
+    detail: [
+      "rounds running now and just finished: status, job id, key, name, deadline, prompt file",
+      "a round that has not started yet is `agent-relay schedule list`",
+    ],
   },
   {
     verb: "cancel",
@@ -45,7 +48,10 @@ export const JOB_VERBS = [
   {
     verb: "redeliver",
     usage: "job redeliver <job-id|key>",
-    detail: ["re-sends a reply whose delivery failed while its body is still in state", "a body already reclaimed is refused: nothing-to-redeliver"],
+    detail: [
+      "re-sends a reply whose delivery failed while its body is still in state",
+      "a body already reclaimed is refused: nothing-to-redeliver",
+    ],
   },
 ];
 
@@ -53,7 +59,7 @@ const JOB_SECTIONS = [
   {
     heading: "stall notices",
     lines: [
-      "handle the notice, don't carry on with the task: \"kill\" → job cancel, \"continue <what to change>\" → job restart",
+      'handle the notice, don\'t carry on with the task: "kill" → job cancel, "continue <what to change>" → job restart',
       "the job id is in the notice body; copy it, don't guess",
       "never kill the process yourself and never edit the ledger: relay then loses the stop time and the record",
     ],
@@ -96,18 +102,34 @@ const SCHEDULE_VERBS = [
 why this round exists, what to check, what done looks like, where the evidence goes
 EOF`,
   },
-  { verb: "list", usage: "schedule list", detail: ["the rounds that have not started yet"], example: "schedule list" },
+  {
+    verb: "list",
+    usage: "schedule list",
+    detail: ["the rounds that have not started yet"],
+    example: "schedule list",
+  },
   {
     verb: "cancel",
     usage: "schedule cancel <name>",
-    detail: ["drops a round that has not started; one already running is a job, so job cancel <id>"],
+    detail: [
+      "drops a round that has not started; one already running is a job, so job cancel <id>",
+    ],
     example: "schedule cancel vps-renew-20261201",
   },
 ];
 
 const SCHEDULE_SECTIONS = [
-  { heading: "limits", lines: ["12 self-started rounds per key per hour", "one job per conversation at a time; a due round waits for the thread to go idle"] },
-  { heading: "exit", lines: ["0 accepted (scheduled / cancelled) | 1 daemon not running | 3 refused:<reason>"] },
+  {
+    heading: "limits",
+    lines: [
+      "12 self-started rounds per key per hour",
+      "one job per conversation at a time; a due round waits for the thread to go idle",
+    ],
+  },
+  {
+    heading: "exit",
+    lines: ["0 accepted (scheduled / cancelled) | 1 daemon not running | 3 refused:<reason>"],
+  },
 ];
 
 const SCHEDULE_SUMMARY = [
@@ -116,11 +138,21 @@ const SCHEDULE_SUMMARY = [
 ];
 
 export function jobHelp() {
-  return renderHelp({ title: "agent-relay job — running and just-finished rounds", summary: JOB_SUMMARY, verbs: JOB_VERBS, sections: JOB_SECTIONS });
+  return renderHelp({
+    title: "agent-relay job — running and just-finished rounds",
+    summary: JOB_SUMMARY,
+    verbs: JOB_VERBS,
+    sections: JOB_SECTIONS,
+  });
 }
 
 export function scheduleHelp() {
-  return renderHelp({ title: "agent-relay schedule — one round, queued for a later moment", summary: SCHEDULE_SUMMARY, verbs: SCHEDULE_VERBS, sections: SCHEDULE_SECTIONS });
+  return renderHelp({
+    title: "agent-relay schedule — one round, queued for a later moment",
+    summary: SCHEDULE_SUMMARY,
+    verbs: SCHEDULE_VERBS,
+    sections: SCHEDULE_SECTIONS,
+  });
 }
 
 const STALL_PAGE = [
@@ -133,28 +165,48 @@ const STALL_PAGE = [
   "",
 ].join("\n");
 
-export async function handleJobCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleJobCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(jobDescriptor, rest, deps);
   if (!parsed) return;
   return jobCommand(parsed, config, log, deps);
 }
 
-async function jobCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+async function jobCommand(
+  { verb, positional, flags }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   if (!verb) return refuse("action-required", { io });
   if (!JOB_ACTIONS.has(verb)) return refuse("unknown-verb", { io });
   if (verb === "list") {
-    const sent = await dispatch(config, { op: "list-jobs", key: typeof flags.key === "string" ? flags.key : null });
+    const sent = await dispatch(config, {
+      op: "list-jobs",
+      key: typeof flags.key === "string" ? flags.key : null,
+    });
     reportRows(sent, io);
     return;
   }
   if (verb === "redeliver") {
-    const target = typeof flags.key === "string" ? flags.key : positional[0] ?? "";
+    const target = typeof flags.key === "string" ? flags.key : (positional[0] ?? "");
     if (!target) return refuse("target-required", { io });
     // hand the target to the daemon as-is: it can resolve by job id or key, and the snapshot in the CLI's hand is only staler.
     const sent = await dispatch(config, { op: "redeliver", job: target });
-    reportSent(sent, (payload: CommandPayload | null) => (payload?.outcome === "done" || payload?.outcome === "delivered" ? "redelivered" : `redelivery ${String(payload?.outcome ?? "scheduled")}`), io);
+    reportSent(
+      sent,
+      (payload: CommandPayload | null) =>
+        payload?.outcome === "done" || payload?.outcome === "delivered"
+          ? "redelivered"
+          : `redelivery ${String(payload?.outcome ?? "scheduled")}`,
+      io,
+    );
     return;
   }
   const id = positional[0] ?? (typeof flags.job === "string" ? flags.job : "");
@@ -169,13 +221,23 @@ async function jobCommand({ verb, positional, flags }: ParsedCommand, config: Re
   reportSent(sent, "restarted", io);
 }
 
-export async function handleScheduleCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleScheduleCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(scheduleDescriptor, rest, deps);
   if (!parsed) return;
   return scheduleCommand(parsed, config, log, deps);
 }
 
-async function scheduleCommand({ verb, positional, flags }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+async function scheduleCommand(
+  { verb, positional, flags }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
   const env = deps.env ?? process.env;
@@ -197,8 +259,12 @@ async function scheduleCommand({ verb, positional, flags }: ParsedCommand, confi
   }
   if (action !== "create") return refuse("unknown-verb", { io });
   // the target comes only from the env this round's spawn injected: schedule only schedules for the current session/round, it does not accept another id from the CLI
-  const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID)) ? Number(env.AGENT_RELAY_CONVERSATION_ID) : null;
-  const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID)) ? Number(env.AGENT_RELAY_LOOP_ROUND_ID) : null;
+  const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID))
+    ? Number(env.AGENT_RELAY_CONVERSATION_ID)
+    : null;
+  const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID))
+    ? Number(env.AGENT_RELAY_LOOP_ROUND_ID)
+    : null;
   const name = jobCancelName(flags, []);
   if (!active) return refuse("bad-platform", { io });
   if (!conversationId && !targetRoundId) return refuse("missing-target", { io });
@@ -211,7 +277,8 @@ async function scheduleCommand({ verb, positional, flags }: ParsedCommand, confi
     return;
   }
   const dueAt = dueFrom(flags);
-  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt) return refuse("bad-time", { io });
+  if ((flags.at !== undefined || flags.in !== undefined) && !dueAt)
+    return refuse("bad-time", { io });
   const graceMs = flags.grace === undefined ? DEFAULT_GRACE_MS : parseDurationMs(flags.grace);
   if (graceMs === null) return refuse("bad-grace", { io });
   const read = await readStdinText(PROMPT_MAX_BYTES, stdin);
@@ -237,10 +304,17 @@ async function scheduleCommand({ verb, positional, flags }: ParsedCommand, confi
 
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
 // wrong command should point at the right one.
-function stallCommand(_parsed: ParsedCommand, _config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+function stallCommand(
+  _parsed: ParsedCommand,
+  _config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   io.stderr.write("refused: unknown-command\n");
-  io.stderr.write("use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n");
+  io.stderr.write(
+    "use `agent-relay job cancel <id>` to stop, `agent-relay job restart <id>` to restart\n",
+  );
   io.setExitCode(3);
 }
 

@@ -1,6 +1,11 @@
 import type { spawn as spawnProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Log } from "../../application/contracts/config.ts";
-import type { PoolByKey, WorkerExit, WorkerFactoryOptions, WorkerPromptInput } from "../../application/contracts/runtime.ts";
+import type {
+  PoolByKey,
+  WorkerExit,
+  WorkerFactoryOptions,
+  WorkerPromptInput,
+} from "../../application/contracts/runtime.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
 import type { AcpContentBlock, AcpPoolContentFn } from "./acp-pool-content.ts";
 
@@ -29,7 +34,11 @@ export interface PendingEntry {
 }
 
 export interface PoolHandshakeApi {
-  request: (method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown> | null>;
+  request: (
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => Promise<Record<string, unknown> | null>;
   notify: (method: string, params?: Record<string, unknown>) => boolean;
   log: Log;
   cwd: string;
@@ -51,12 +60,18 @@ export interface AcpPoolState {
 
 export type AcpPoolHandshake = (api: PoolHandshakeApi) => Promise<Record<string, unknown> | null>;
 
-export type AcpPoolOptions = Omit<WorkerFactoryOptions, "handshake" | "deps" | "log" | "bin" | "kind" | "defaultArgs" | "byKey" | "promptCompleteMethods"> & {
+export type AcpPoolOptions = Omit<
+  WorkerFactoryOptions,
+  "handshake" | "deps" | "log" | "bin" | "kind" | "defaultArgs" | "byKey" | "promptCompleteMethods"
+> & {
   kind: string;
   bin: string;
   defaultArgs: string[];
   handshake: AcpPoolHandshake;
-  deps?: { spawn?: typeof spawnProcess; maxSessions?: number; maxAgeMs?: number } & Record<string, unknown>;
+  deps?: { spawn?: typeof spawnProcess; maxSessions?: number; maxAgeMs?: number } & Record<
+    string,
+    unknown
+  >;
   log?: Log;
   promptCompleteMethods?: string[];
   byKey?: PoolByKey | null;
@@ -79,13 +94,24 @@ export interface AcpPoolApiContext {
   pool: AcpPoolState;
   byKey: PoolByKey | null;
   CLAIM_TTL_MS: number;
-  open: (opts?: { resumeSessionId?: string | null; key?: unknown }) => Promise<{ sessionId: string; poolId: string }>;
+  open: (opts?: {
+    resumeSessionId?: string | null;
+    key?: unknown;
+  }) => Promise<{ sessionId: string; poolId: string }>;
   ensureProcess: () => Promise<boolean>;
-  request: (method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown> | null>;
+  request: (
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => Promise<Record<string, unknown> | null>;
   notify: (method: string, params?: Record<string, unknown>) => boolean;
   log: Log;
   emitFor: (sessionId: string | null | undefined, record: WorkerRecord) => void;
-  settleTurn: (sessionId: string | null | undefined, stopReason?: string, detail?: { via?: unknown; promptId?: unknown }) => void;
+  settleTurn: (
+    sessionId: string | null | undefined,
+    stopReason?: string,
+    detail?: { via?: unknown; promptId?: unknown },
+  ) => void;
   contentOf: AcpPoolContentFn;
   ensureSlot: (sessionId: string, key?: unknown) => PoolSlot;
   exitListeners: Set<(exited: WorkerExit) => void>;

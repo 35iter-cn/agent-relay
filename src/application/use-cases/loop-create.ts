@@ -1,7 +1,25 @@
 import { loopBotId, normalizeLoopTitle } from "../../domain/loops/model.ts";
 import type { LoopRecord } from "../contracts/runtime.ts";
 
-export function createLoop({ id, configDir, promptFile, cron = null, title = null, botId = "pi", createdBy = null, nowIso }: { id: string; configDir?: unknown; promptFile?: string; cron?: unknown; title?: unknown; botId?: string; createdBy?: unknown; nowIso: string }): LoopRecord {
+export function createLoop({
+  id,
+  configDir,
+  promptFile,
+  cron = null,
+  title = null,
+  botId = "pi",
+  createdBy = null,
+  nowIso,
+}: {
+  id: string;
+  configDir?: unknown;
+  promptFile?: string;
+  cron?: unknown;
+  title?: unknown;
+  botId?: string;
+  createdBy?: unknown;
+  nowIso: string;
+}): LoopRecord {
   return {
     id,
     title: normalizeLoopTitle(title),

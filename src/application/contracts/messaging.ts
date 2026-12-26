@@ -85,7 +85,15 @@ export interface PlatformAdapter {
   prune(): Promise<void> | void;
   postNotice(
     text: string,
-    opts?: { channel?: string | null; group?: string; botId?: string | null; thread?: string | null },
+    opts?: {
+      channel?: string | null;
+      group?: string;
+      botId?: string | null;
+      thread?: string | null;
+    },
   ): Promise<NoticeResult>;
-  start(handlers: { onMessage: (msg: InboundDelivery) => Promise<void>; onReady?: () => void }): Promise<void>;
+  start(handlers: {
+    onMessage: (msg: InboundDelivery) => Promise<void>;
+    onReady?: () => void;
+  }): Promise<void>;
 }

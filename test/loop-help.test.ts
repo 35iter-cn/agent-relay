@@ -32,12 +32,17 @@ test("TC-LH1 the page lists every action plus flow, schedule, prompt, limits and
   for (const argv of [[], ["--help"], ["-h"]]) {
     const { code, out } = await run(argv, config);
     assert.equal(code, 0, `${argv.join(" ") || "(bare)"} is a success`);
-    assert.equal(out.split("\n").filter((line) => line.startsWith("usage:")).length, 1, "one usage label");
+    assert.equal(
+      out.split("\n").filter((line) => line.startsWith("usage:")).length,
+      1,
+      "one usage label",
+    );
     for (const { usage } of LOOP_VERBS) {
       const first = `  ${usage.split("\n")[0]}`;
       assert.ok(out.includes(first), `missing usage: ${first}`);
     }
-    for (const heading of ["flow:", "schedule:", "prompt:", "limits:", "exit:"]) assert.ok(out.includes(heading), heading);
+    for (const heading of ["flow:", "schedule:", "prompt:", "limits:", "exit:"])
+      assert.ok(out.includes(heading), heading);
     assert.match(out, /min hour dom mon dow/);
     assert.match(out, /skipped points are not caught up/);
     assert.match(out, /20 loops per platform/);
@@ -47,7 +52,10 @@ test("TC-LH1 the page lists every action plus flow, schedule, prompt, limits and
     assert.doesNotMatch(out, /--at </);
     assert.doesNotMatch(out, /job start/);
     assert.doesNotMatch(out, /--to </);
-    assert.doesNotMatch(out, /refused:stdin-is-tty|refused:name-taken|refused:too-many-loops|refused:prompt-file-not-canonical/);
+    assert.doesNotMatch(
+      out,
+      /refused:stdin-is-tty|refused:name-taken|refused:too-many-loops|refused:prompt-file-not-canonical/,
+    );
   }
 });
 
@@ -102,7 +110,6 @@ test("TC-LH5 the page and the dispatch table hold the same verbs, each with an e
   assert.equal(page.split("example:").length - 1, helpVerbs.length, "one example per action");
 });
 
-
 test("TC-LH9 the prompt section points at the shipped loop doc and says whether local rules exist", async () => {
   const config = makeConfig();
   const env = process.env.AGENT_RELAY_CONFIG_DIR;
@@ -117,7 +124,10 @@ test("TC-LH9 the prompt section points at the shipped loop doc and says whether 
     mkdirSync(join(config.configDir, "prompts", "loops"), { recursive: true });
     writeFileSync(join(config.configDir, "prompts", "loops", "README.md"), "local rules\n");
     const present = await run(["--help"], config);
-    assert.match(present.out, /local rules: \S+\/prompts\/loops\/README\.md \(present, read it too\)/);
+    assert.match(
+      present.out,
+      /local rules: \S+\/prompts\/loops\/README\.md \(present, read it too\)/,
+    );
   } finally {
     if (env === undefined) delete process.env.AGENT_RELAY_CONFIG_DIR;
     else process.env.AGENT_RELAY_CONFIG_DIR = env;

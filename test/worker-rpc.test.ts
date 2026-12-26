@@ -41,7 +41,13 @@ test("TC-RPC1 the handshake sends a get_state command and resolves with its data
   await Bun.sleep(1);
   expect(child.command().type).toBe("get_state");
   expect(child.command().id).toBeString();
-  child.emitRecord({ id: child.command().id, type: "response", command: "get_state", success: true, data: { sessionId: "slack-key-1", messageCount: 3 } });
+  child.emitRecord({
+    id: child.command().id,
+    type: "response",
+    command: "get_state",
+    success: true,
+    data: { sessionId: "slack-key-1", messageCount: 3 },
+  });
   expect(await waiting).toEqual({ sessionId: "slack-key-1", messageCount: 3 });
 });
 
@@ -89,14 +95,33 @@ test("TC-RPC4 prompt and steer carry the text, add images only when present, and
   const promptRecord = child.command(0);
   expect(promptRecord).toMatchObject({ type: "prompt", message: "hello" });
   expect("images" in promptRecord).toBe(false);
-  child.emitRecord({ id: promptRecord.id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
+  child.emitRecord({
+    id: promptRecord.id,
+    type: "response",
+    command: "prompt",
+    success: true,
+    data: { disposition: "started" },
+  });
   expect(await prompting).toBe("started");
 
-  const steering = worker.steer({ text: "wait", images: [{ type: "image", data: "AAA", mimeType: "image/png" }] });
+  const steering = worker.steer({
+    text: "wait",
+    images: [{ type: "image", data: "AAA", mimeType: "image/png" }],
+  });
   await Bun.sleep(1);
   const steerRecord = child.command(1);
-  expect(steerRecord).toMatchObject({ type: "steer", message: "wait", images: [{ type: "image", data: "AAA", mimeType: "image/png" }] });
-  child.emitRecord({ id: steerRecord.id, type: "response", command: "steer", success: true, data: { disposition: "queued" } });
+  expect(steerRecord).toMatchObject({
+    type: "steer",
+    message: "wait",
+    images: [{ type: "image", data: "AAA", mimeType: "image/png" }],
+  });
+  child.emitRecord({
+    id: steerRecord.id,
+    type: "response",
+    command: "steer",
+    success: true,
+    data: { disposition: "queued" },
+  });
   expect(await steering).toBe("queued");
 });
 
@@ -118,7 +143,14 @@ test("TC-RPC6 only a recorded session id is passed; otherwise the harness create
   const seen = [];
   const make = (extra) => {
     const child = fakeRpc();
-    createRpcWorker({ bin: "pi", session: "slack-key-1", ...extra, cwd: "/tmp", env: {}, deps: { spawn: (bin, args) => (seen.push(args), child) } });
+    createRpcWorker({
+      bin: "pi",
+      session: "slack-key-1",
+      ...extra,
+      cwd: "/tmp",
+      env: {},
+      deps: { spawn: (bin, args) => (seen.push(args), child) },
+    });
   };
   make({});
   make({ resumeSessionId: "01a24ed7-recorded" });

@@ -1,4 +1,15 @@
-import type { DeliveryOps, JobRecord, JobStore, LoopRecord, LoopStore, MetaStore, RestartOps, ScheduleOps, StopOps, TurnOps } from "../contracts/runtime.ts";
+import type {
+  DeliveryOps,
+  JobRecord,
+  JobStore,
+  LoopRecord,
+  LoopStore,
+  MetaStore,
+  RestartOps,
+  ScheduleOps,
+  StopOps,
+  TurnOps,
+} from "../contracts/runtime.ts";
 import type { NoticeService } from "./notice-emit.ts";
 import type { ApplicationServices } from "../contracts/services.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -34,10 +45,32 @@ export interface BootRecoveryDeps {
 }
 
 export function createBootRecovery(deps: BootRecoveryDeps) {
-  const { services, schedule, turn, stop, delivery, restart, jobs, loops, meta, notices, adapter, log, appendLog, now, instanceId, readStartTicks, probeAlive, kill, readBootIdImpl } = deps;
+  const {
+    services,
+    schedule,
+    turn,
+    stop,
+    delivery,
+    restart,
+    jobs,
+    loops,
+    meta,
+    notices,
+    adapter,
+    log,
+    appendLog,
+    now,
+    instanceId,
+    readStartTicks,
+    probeAlive,
+    kill,
+    readBootIdImpl,
+  } = deps;
 
   function pauseLegacySchedules() {
-    const legacy: LoopRecord[] = loops.list().filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
+    const legacy: LoopRecord[] = loops
+      .list()
+      .filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
     if (!legacy.length) return 0;
     for (const loop of legacy) {
       loop.state = "paused";
@@ -77,7 +110,13 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
           continue;
         }
         if (job.instanceId === instanceId) continue;
-        const action = nextAction(job, { canEdit: true, chunkLimit: adapter.chunkLimit, media: delivery.mediaFor(job), readStartTicks, probeAlive });
+        const action = nextAction(job, {
+          canEdit: true,
+          chunkLimit: adapter.chunkLimit,
+          media: delivery.mediaFor(job),
+          readStartTicks,
+          probeAlive,
+        });
         if (action.type === "none") continue;
         if (action.type === "rerun") {
           job.status = "queued";
@@ -162,7 +201,11 @@ export function createBootRecovery(deps: BootRecoveryDeps) {
     if (!services.shouldAnnounceBoot(meta.bootNotice()?.bootId ?? null, bootId)) return false;
     const at = now();
     try {
-      const notice = await notices.emit({ head: messageText("N1001", at), group: SYSTEM_GROUP, at });
+      const notice = await notices.emit({
+        head: messageText("N1001", at),
+        group: SYSTEM_GROUP,
+        at,
+      });
       meta.setBootNotice({ bootId, at: isoAt(at), noticeId: notice.id });
       log("info", "boot-notice", bootId, notice.id);
       return true;

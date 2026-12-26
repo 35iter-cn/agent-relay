@@ -7,7 +7,10 @@ export const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 const LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
 const REMOTE = /^https?:\/\//;
 
-export function extractMedia(answer: unknown, { maxBytes = MAX_MEDIA_BYTES }: { maxBytes?: number } = {}) {
+export function extractMedia(
+  answer: unknown,
+  { maxBytes = MAX_MEDIA_BYTES }: { maxBytes?: number } = {},
+) {
   const source = String(answer ?? "");
   const files: MediaFile[] = [];
   const invalid: string[] = [];
@@ -33,11 +36,14 @@ export function extractMedia(answer: unknown, { maxBytes = MAX_MEDIA_BYTES }: { 
   }
   if (!stripped && !linked) return { text: source, files: [], invalid: [] };
   const notes: string[] = [];
-  if (invalid.length) notes.push(`(${invalid.length} attachment references could not be read; not sent)`);
-  const text = [...kept, ...notes].join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (invalid.length)
+    notes.push(`(${invalid.length} attachment references could not be read; not sent)`);
+  const text = [...kept, ...notes]
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { text, files, invalid };
 }
-
 
 function acceptMedia(ref: string, maxBytes: number): MediaFile | null {
   if (!isAbsolute(ref)) return null;

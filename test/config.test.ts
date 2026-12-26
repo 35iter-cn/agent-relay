@@ -9,7 +9,12 @@ import { createConfig, groupChannel, normalizeConfig } from "../src/infra/config
 function configDirWith(body) {
   const dir = join(mkdtempSync(join(tmpdir(), "relay-config-")), "agent-relay");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (body !== undefined) writeFileSync(join(dir, "config.json"), typeof body === "string" ? body : JSON.stringify(body), { mode: 0o600 });
+  if (body !== undefined)
+    writeFileSync(
+      join(dir, "config.json"),
+      typeof body === "string" ? body : JSON.stringify(body),
+      { mode: 0o600 },
+    );
   return dir;
 }
 
@@ -60,12 +65,25 @@ test("TC-CFG9 bots are an array with name, icon, agent and credentials", () => {
   const { bots, groups, problems } = normalizeConfig({
     bots: [
       { name: "pi", icon: ":pi:", appToken: "xapp-1", botToken: "xoxb-1", botUser: "UBOT" },
-      { name: "grok", appToken: "xapp-2", botToken: "xoxb-2", botUser: "UGROK", agent: "/opt/grok/bin/grok" },
+      {
+        name: "grok",
+        appToken: "xapp-2",
+        botToken: "xoxb-2",
+        botUser: "UGROK",
+        agent: "/opt/grok/bin/grok",
+      },
     ],
     groups: [{ name: "system", channel: "C0SYSTEM1" }],
   });
   assert.deepEqual(problems, []);
-  assert.deepEqual(bots.pi, { name: "pi", appToken: "xapp-1", botToken: "xoxb-1", botUser: "UBOT", agent: "pi", icon: "pi" });
+  assert.deepEqual(bots.pi, {
+    name: "pi",
+    appToken: "xapp-1",
+    botToken: "xoxb-1",
+    botUser: "UBOT",
+    agent: "pi",
+    icon: "pi",
+  });
   assert.equal(bots.grok.agent, "/opt/grok/bin/grok");
   assert.equal("icon" in bots.grok, false);
   assert.deepEqual(groups, [{ name: "system", channel: "C0SYSTEM1" }]);
@@ -79,13 +97,19 @@ test("TC-CFG10 unknown keys and old config shapes are refused", () => {
     [{ allowedUser: "U1" }, /config\.allowedUser: unknown key/],
     [{ defaultGroup: "system" }, /config\.defaultGroup: unknown key/],
     [{ listen: { deny: [] } }, /config\.listen: unknown key/],
-    [{ ...base, bots: [{ ...base.bots[0], worker: { bin: "pi" } }] }, /bots\.pi\.worker: unknown key/],
+    [
+      { ...base, bots: [{ ...base.bots[0], worker: { bin: "pi" } }] },
+      /bots\.pi\.worker: unknown key/,
+    ],
     [{ ...base, bots: [{ ...base.bots[0], emoji: "pi" }] }, /bots\.pi\.emoji: unknown key/],
     [{ ...base, bots: [{ ...base.bots[0], image: "pi" }] }, /bots\.pi\.image: unknown key/],
   ];
   for (const [input, pattern] of cases) {
     const { problems } = normalizeConfig(input);
-    assert.ok(problems.some((problem) => pattern.test(problem)), JSON.stringify(input) + " => " + problems.join("; "));
+    assert.ok(
+      problems.some((problem) => pattern.test(problem)),
+      JSON.stringify(input) + " => " + problems.join("; "),
+    );
   }
 });
 
@@ -98,18 +122,30 @@ test("TC-CFG11 bad bot and group entries are refused with their path", () => {
     [{ ...base, bots: [{ ...base.bots[0], appToken: "" }] }, /bots\.pi\.appToken: required/],
     [{ ...base, bots: [{ ...base.bots[0], botToken: 1 }] }, /bots\.pi\.botToken: required/],
     [{ ...base, bots: [{ ...base.bots[0], botUser: "" }] }, /bots\.pi\.botUser: required/],
-    [{ ...base, bots: [{ ...base.bots[0], agent: "  " }] }, /bots\.pi\.agent: expected a non-empty string/],
+    [
+      { ...base, bots: [{ ...base.bots[0], agent: "  " }] },
+      /bots\.pi\.agent: expected a non-empty string/,
+    ],
     [{ ...base, bots: [{ ...base.bots[0], icon: 42 }] }, /bots\.pi\.icon: expected a string/],
     [{ ...base, groups: {} }, /groups: expected an array/],
     [{ ...base, groups: [] }, /at least one group required/],
     [{ ...base, groups: [{ name: "System", channel: "C0SYSTEM1" }] }, /invalid group name/],
-    [{ ...base, groups: [{ name: "system", channel: "nope" }] }, /groups\.system\.channel: not a channel id/],
-    [{ ...base, groups: [{ name: "system", channel: "C0SYSTEM1", extra: 1 }] }, /groups\.system\.extra: unknown key/],
+    [
+      { ...base, groups: [{ name: "system", channel: "nope" }] },
+      /groups\.system\.channel: not a channel id/,
+    ],
+    [
+      { ...base, groups: [{ name: "system", channel: "C0SYSTEM1", extra: 1 }] },
+      /groups\.system\.extra: unknown key/,
+    ],
     [{ ...base, groups: [base.groups[0], base.groups[0]] }, /duplicate group name/],
   ];
   for (const [input, pattern] of cases) {
     const { problems } = normalizeConfig(input);
-    assert.ok(problems.some((problem) => pattern.test(problem)), JSON.stringify(input) + " => " + problems.join("; "));
+    assert.ok(
+      problems.some((problem) => pattern.test(problem)),
+      JSON.stringify(input) + " => " + problems.join("; "),
+    );
   }
 });
 
@@ -122,16 +158,24 @@ test("TC-CFG12 groupChannel: the first group is the default, named groups match,
   };
   assert.deepEqual(groupChannel(cfg, ""), { channel: "C0SYSTEM1", group: "system" });
   assert.deepEqual(groupChannel(cfg, "loop"), { channel: "C0LOOP1", group: "loop" });
-  assert.deepEqual(groupChannel(cfg, "hours"), { channel: "C0SYSTEM1", group: "system", unmapped: "hours" });
+  assert.deepEqual(groupChannel(cfg, "hours"), {
+    channel: "C0SYSTEM1",
+    group: "system",
+    unmapped: "hours",
+  });
   assert.deepEqual(groupChannel(cfg, "Bad Group"), { refused: "bad-group" });
   assert.deepEqual(groupChannel(cfg, "system"), { channel: "C0SYSTEM1", group: "system" });
 });
 
 test("TC-CFG13 a missing or broken config.json is reported, not guessed at", () => {
-  const empty = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith() } });
+  const empty = createConfig({
+    env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith() },
+  });
   assert.match(empty.configProblem, /missing-config/);
   assert.equal(empty.config, null);
-  const broken = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith("{oops") } });
+  const broken = createConfig({
+    env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith("{oops") },
+  });
   assert.match(broken.configProblem, /bad-config/);
 });
 
@@ -143,7 +187,9 @@ test("TC-CFG14 a valid config resolves bots and groups; bad schema is a configPr
   assert.equal(custom.groups[0].channel, "C0SYSTEM1");
   assert.equal(custom.configFile, join(dir, "config.json"));
 
-  const old = configDirWith({ slack: { bots: { pi: { appToken: "x", botToken: "y", botUser: "U" } } } });
+  const old = configDirWith({
+    slack: { bots: { pi: { appToken: "x", botToken: "y", botUser: "U" } } },
+  });
   const stale = createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: old } });
   assert.match(stale.configProblem, /^bad-config: config\.slack: unknown key/);
 });

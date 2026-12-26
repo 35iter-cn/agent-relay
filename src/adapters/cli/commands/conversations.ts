@@ -49,10 +49,20 @@ const CONVERSATION_SUMMARY = [
 ];
 
 function conversationHelp() {
-  return renderHelp({ title: "agent-relay conversation — this conversation's context", summary: CONVERSATION_SUMMARY, verbs: CONVERSATION_VERBS, sections: CONVERSATION_SECTIONS });
+  return renderHelp({
+    title: "agent-relay conversation — this conversation's context",
+    summary: CONVERSATION_SUMMARY,
+    verbs: CONVERSATION_VERBS,
+    sections: CONVERSATION_SECTIONS,
+  });
 }
 
-export async function handleConversationCommand(rest: string[], config: RelayConfig, log: Log, deps: CommandDeps = {}) {
+export async function handleConversationCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+) {
   const parsed = parseCommand(conversationDescriptor, rest, deps);
   if (!parsed) return;
   return conversationCommand(parsed, config, log, deps);
@@ -63,7 +73,12 @@ export async function handleConversationCommand(rest: string[], config: RelayCon
  * terminal mode here: without a session there is nothing to reload and no row to read. Who may reload is verified again on the daemon side
  * (whether this round is human-triggered); the CLI's latch only proves "it carries some round's id".
  */
-async function conversationCommand({ verb }: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps = {}) {
+async function conversationCommand(
+  { verb }: ParsedCommand,
+  config: RelayConfig,
+  _log: Log,
+  deps: CommandDeps = {},
+) {
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
@@ -72,7 +87,10 @@ async function conversationCommand({ verb }: ParsedCommand, config: RelayConfig,
   if (!CONVERSATION_ACTIONS.has(verb)) return reject("unknown-verb");
   const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
   if (!Number.isFinite(conversationId) || conversationId <= 0) return reject("not-in-turn");
-  const sent = await dispatch(config, { op: verb === "reload" ? "conversation-reload" : "conversation-status", conversationId });
+  const sent = await dispatch(config, {
+    op: verb === "reload" ? "conversation-reload" : "conversation-status",
+    conversationId,
+  });
   const payload = sent?.result ?? null;
   if (payload?.refused) return reject(payload.refused);
   if (!sent?.delivered) {

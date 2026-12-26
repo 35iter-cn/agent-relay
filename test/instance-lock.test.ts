@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { acquireInstanceLock, isLockHolderAlive, isProcessAlive, lockFileFor, parseLock, readLock } from "../src/adapters/shared/instance-lock.ts";
+import {
+  acquireInstanceLock,
+  isLockHolderAlive,
+  isProcessAlive,
+  lockFileFor,
+  parseLock,
+  readLock,
+} from "../src/adapters/shared/instance-lock.ts";
 
 function dir() {
   return mkdtempSync(join(tmpdir(), "relay-lock-"));
@@ -54,12 +61,25 @@ test("a stale pid file is reclaimed", () => {
 test("TC-IL1 a recycled pid no longer counts as the lock holder", () => {
   const base = dir();
   writeFileSync(lockFileFor(base), "515 100\n");
-  assert.equal(isLockHolderAlive({ pid: 515, startTicks: "100" }, { probe: () => true, readStartTicks: () => "900" }), false);
-  assert.equal(isLockHolderAlive({ pid: 515, startTicks: "100" }, { probe: () => true, readStartTicks: () => "100" }), true);
+  assert.equal(
+    isLockHolderAlive(
+      { pid: 515, startTicks: "100" },
+      { probe: () => true, readStartTicks: () => "900" },
+    ),
+    false,
+  );
+  assert.equal(
+    isLockHolderAlive(
+      { pid: 515, startTicks: "100" },
+      { probe: () => true, readStartTicks: () => "100" },
+    ),
+    true,
+  );
   const lock = acquireInstanceLock({
     dir: base,
     pid: 7777,
-    alive: (holder) => isLockHolderAlive(holder, { probe: () => true, readStartTicks: () => "900" }),
+    alive: (holder) =>
+      isLockHolderAlive(holder, { probe: () => true, readStartTicks: () => "900" }),
     readStartTicks: () => "1200",
   });
   assert.ok(lock);
@@ -70,12 +90,27 @@ test("TC-IL2 a dead holder is never a live holder", () => {
   const probe = () => {
     throw Object.assign(new Error("gone"), { code: "ESRCH" });
   };
-  assert.equal(isLockHolderAlive({ pid: 515, startTicks: "100" }, { probe, readStartTicks: () => "100" }), false);
+  assert.equal(
+    isLockHolderAlive({ pid: 515, startTicks: "100" }, { probe, readStartTicks: () => "100" }),
+    false,
+  );
 });
 
 test("TC-IL3 a lock without a start time falls back to the pid probe", () => {
-  assert.equal(isLockHolderAlive({ pid: 515, startTicks: null }, { probe: () => true, readStartTicks: () => "900" }), true);
-  assert.equal(isLockHolderAlive({ pid: 515, startTicks: "100" }, { probe: () => true, readStartTicks: () => null }), true);
+  assert.equal(
+    isLockHolderAlive(
+      { pid: 515, startTicks: null },
+      { probe: () => true, readStartTicks: () => "900" },
+    ),
+    true,
+  );
+  assert.equal(
+    isLockHolderAlive(
+      { pid: 515, startTicks: "100" },
+      { probe: () => true, readStartTicks: () => null },
+    ),
+    true,
+  );
 });
 
 test("the lock is released cleanly", () => {
@@ -90,7 +125,12 @@ test("the lock is released cleanly", () => {
 test("TC-IL4 reentering with the same pid keeps the lock", () => {
   const base = dir();
   assert.ok(acquireInstanceLock({ dir: base, pid: 4242, readStartTicks: () => "100" }));
-  const again = acquireInstanceLock({ dir: base, pid: 4242, alive: () => false, readStartTicks: () => "100" });
+  const again = acquireInstanceLock({
+    dir: base,
+    pid: 4242,
+    alive: () => false,
+    readStartTicks: () => "100",
+  });
   assert.ok(again);
 });
 

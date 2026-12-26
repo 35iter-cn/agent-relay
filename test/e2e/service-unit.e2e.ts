@@ -31,12 +31,26 @@ if (process.platform === "linux" && existsSync("/run/systemd/system")) {
   const unit = join(dir, "agent-relay.service");
   writeFileSync(unit, systemdUnit({ execPath: process.execPath, cliPath: CLI }));
   const real = parse(unit, ["systemd-analyze", "verify"]);
-  check("systemd accepts the generated unit", real.code === 0 && !/Failed to/.test(real.out), real.out.trim());
+  check(
+    "systemd accepts the generated unit",
+    real.code === 0 && !/Failed to/.test(real.out),
+    real.out.trim(),
+  );
 
   const broken = join(dir, "agent-relay-broken.service");
-  writeFileSync(broken, systemdUnit({ execPath: process.execPath, cliPath: CLI }).replace("Restart=always", "Restart=alwayz"));
+  writeFileSync(
+    broken,
+    systemdUnit({ execPath: process.execPath, cliPath: CLI }).replace(
+      "Restart=always",
+      "Restart=alwayz",
+    ),
+  );
   const wrong = parse(broken, ["systemd-analyze", "verify"]);
-  check("the same check rejects a unit with a bad directive value", /Failed to/.test(wrong.out), wrong.out.trim());
+  check(
+    "the same check rejects a unit with a bad directive value",
+    /Failed to/.test(wrong.out),
+    wrong.out.trim(),
+  );
 } else {
   process.stdout.write("skip systemd unit: no systemd on this machine\n");
 }
@@ -45,7 +59,11 @@ if (process.platform === "darwin") {
   const plist = join(dir, "agent-relay.plist");
   writeFileSync(plist, launchdPlist({ execPath: "/opt/homebrew/bin/bun", cliPath: CLI }));
   const lint = parse(plist, ["plutil", "-lint"]);
-  check("launchd accepts the generated plist", lint.code === 0 && /OK/.test(lint.out), lint.out.trim());
+  check(
+    "launchd accepts the generated plist",
+    lint.code === 0 && /OK/.test(lint.out),
+    lint.out.trim(),
+  );
 } else {
   process.stdout.write("skip launchd plist: not macOS\n");
 }

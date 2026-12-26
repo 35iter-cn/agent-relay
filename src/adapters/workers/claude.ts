@@ -1,7 +1,6 @@
 import { HANDSHAKE_MS, createAcpWorker, acpLoadOrNewSession } from "./acp.ts";
 import type { WorkerFactoryOptions } from "../../application/contracts/runtime.ts";
 
-
 /**
  * Claude ACP worker via `@agentclientprotocol/claude-agent-acp` (bin `claude-agent-acp`).
  * The bridge wraps @anthropic-ai/claude-agent-sdk; auth comes from the claude CLI env

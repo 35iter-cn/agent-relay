@@ -4,7 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { stripMentions, acceptsEvent, createPlatform } from "../src/adapters/slack/platform.ts";
-import { decideProgressMode, createRuntime, createAttachmentDownloader, createMediaUploader, composeText, shouldAlertFiles, createReplyLocator, FILES_ALERT, MEDIA_ALERT } from "../src/adapters/slack/api.ts";
+import {
+  decideProgressMode,
+  createRuntime,
+  createAttachmentDownloader,
+  createMediaUploader,
+  composeText,
+  shouldAlertFiles,
+  createReplyLocator,
+  FILES_ALERT,
+  MEDIA_ALERT,
+} from "../src/adapters/slack/api.ts";
 import { heartbeatVerdict, refreshDelayMs } from "../src/adapters/slack/socket.ts";
 import { alertAllowed } from "../src/adapters/slack/notify.ts";
 import { sessionFor, pruneThreads } from "../src/adapters/slack/threads.ts";
@@ -17,7 +27,12 @@ const testCore = () => ({ repos: createRepositories(openStateDb(":memory:")) });
 
 const TEST_SCOPE = { botUser: "UBOT" };
 
-const base = { channel: "CTEST", ts: "1792558469.808939", text: "scan this <@UTEST>", user: "UTEST" };
+const base = {
+  channel: "CTEST",
+  ts: "1792558469.808939",
+  text: "scan this <@UTEST>",
+  user: "UTEST",
+};
 
 test("mentions are stripped together with their surrounding space", () => {
   assert.equal(stripMentions("<@U1> take a look"), "take a look");
@@ -45,8 +60,14 @@ test("TC-MB3b sibling bot user ids are ignored as bots", () => {
 });
 
 test("TC-10 the bot's own messages and unconfigured bots are ignored", () => {
-  assert.deepEqual(acceptsEvent({ ...base, user: "U-other-bot", bot_id: "B123" }, TEST_SCOPE), { ok: false, why: "bot" });
-  assert.deepEqual(acceptsEvent({ ...base, user: TEST_SCOPE.botUser }, TEST_SCOPE), { ok: false, why: "bot" });
+  assert.deepEqual(acceptsEvent({ ...base, user: "U-other-bot", bot_id: "B123" }, TEST_SCOPE), {
+    ok: false,
+    why: "bot",
+  });
+  assert.deepEqual(acceptsEvent({ ...base, user: TEST_SCOPE.botUser }, TEST_SCOPE), {
+    ok: false,
+    why: "bot",
+  });
 });
 
 test("TC-10 every human author is accepted; refusals carry their own reason", () => {
@@ -60,9 +81,17 @@ test("TC-10 every human author is accepted; refusals carry their own reason", ()
     assert.deepEqual(acceptsEvent(event, scope), { ok: false, why }, `expected ${why}`);
   }
   for (const user of ["UTEST", "U-other-human"]) {
-    assert.deepEqual(acceptsEvent({ ...base, user }, TEST_SCOPE), { ok: true, thread: base.ts, channel: "CTEST" });
+    assert.deepEqual(acceptsEvent({ ...base, user }, TEST_SCOPE), {
+      ok: true,
+      thread: base.ts,
+      channel: "CTEST",
+    });
   }
-  assert.deepEqual(acceptsEvent({ ...base, channel: "CNEVERSEEN" }, TEST_SCOPE), { ok: true, thread: base.ts, channel: "CNEVERSEEN" });
+  assert.deepEqual(acceptsEvent({ ...base, channel: "CNEVERSEEN" }, TEST_SCOPE), {
+    ok: true,
+    thread: base.ts,
+    channel: "CNEVERSEEN",
+  });
 });
 
 test("thread replies join the parent thread, top-level messages start one", () => {
@@ -84,19 +113,31 @@ test("TC-10e the verdict carries the message's own channel, whichever it is", ()
 test("subtypes that carry real content are accepted, others ignored", () => {
   assert.equal(acceptsEvent({ ...base, subtype: "thread_broadcast" }, TEST_SCOPE).ok, true);
   assert.equal(acceptsEvent({ ...base, subtype: "file_share" }, TEST_SCOPE).ok, true);
-  assert.deepEqual(acceptsEvent({ ...base, subtype: "channel_join" }, TEST_SCOPE), { ok: false, why: "subtype" });
+  assert.deepEqual(acceptsEvent({ ...base, subtype: "channel_join" }, TEST_SCOPE), {
+    ok: false,
+    why: "subtype",
+  });
 });
 
 test("TC-11 a missing server ping terminates the connection", () => {
   const now = 1_000_000;
-  assert.equal(heartbeatVerdict({ lastServerPingAt: now - 31_000, lastPongAt: now }, now), "no-server-ping");
+  assert.equal(
+    heartbeatVerdict({ lastServerPingAt: now - 31_000, lastPongAt: now }, now),
+    "no-server-ping",
+  );
   assert.equal(heartbeatVerdict({ lastServerPingAt: now - 5_000, lastPongAt: now }, now), null);
 });
 
 test("TC-11 a missing pong terminates the connection", () => {
   const now = 1_000_000;
-  assert.equal(heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 11_000 }, now), "no-pong");
-  assert.equal(heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 2_000 }, now), null);
+  assert.equal(
+    heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 11_000 }, now),
+    "no-pong",
+  );
+  assert.equal(
+    heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 2_000 }, now),
+    null,
+  );
   assert.equal(heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: null }, now), null);
 });
 
@@ -108,8 +149,14 @@ test("TC-11 the connection rotates at 80% of its announced lifetime", () => {
 
 test("alerts respect the cooldown window", () => {
   assert.equal(alertAllowed({}, "stale", 1_000_000), true);
-  assert.equal(alertAllowed({ stale: new Date(1_000_000).toISOString() }, "stale", 1_060_000), false);
-  assert.equal(alertAllowed({ stale: new Date(1_000_000).toISOString() }, "stale", 1_000_000 + 31 * 60_000), true);
+  assert.equal(
+    alertAllowed({ stale: new Date(1_000_000).toISOString() }, "stale", 1_060_000),
+    false,
+  );
+  assert.equal(
+    alertAllowed({ stale: new Date(1_000_000).toISOString() }, "stale", 1_000_000 + 31 * 60_000),
+    true,
+  );
 });
 
 test("threads older than the retention window are pruned", () => {
@@ -125,13 +172,21 @@ test("threads older than the retention window are pruned", () => {
   assert.deepEqual(Object.keys(pruned), ["fresh", "unknown"]);
 });
 
-test("stop words cancel only the exact match", () => {
-});
+test("stop words cancel only the exact match", () => {});
 
 test("slack announces readiness once and only from the start scope", () => {
-  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
-  const socketSource = readFileSync(new URL("../src/adapters/slack/socket.ts", import.meta.url), "utf8");
-  const helloBlock = socketSource.slice(socketSource.indexOf('if (envelope.type === "hello")'), socketSource.indexOf('if (envelope.type === "disconnect")'));
+  const source = readFileSync(
+    new URL("../src/adapters/slack/platform.ts", import.meta.url),
+    "utf8",
+  );
+  const socketSource = readFileSync(
+    new URL("../src/adapters/slack/socket.ts", import.meta.url),
+    "utf8",
+  );
+  const helloBlock = socketSource.slice(
+    socketSource.indexOf('if (envelope.type === "hello")'),
+    socketSource.indexOf('if (envelope.type === "disconnect")'),
+  );
   assert.doesNotMatch(helloBlock, /onReady/);
   assert.match(source, /let readyAnnounced = false;/);
   assert.match(source, /const announceReady = \(\)(: void)? => \{/);
@@ -180,8 +235,15 @@ function progressCtx(over = {}) {
 test("AC-1 a reaction marks the user message while the job runs", async () => {
   const { runtime, calls } = harness({ handlers: { "reactions.add": { ok: true } } });
   const entry = await runtime.onProgress(progressCtx());
-  assert.deepEqual(entry, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
-  assert.deepEqual(calls[0], ["reactions.add", { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
+  assert.deepEqual(entry, {
+    mode: "reaction",
+    messageId: "1792558469.808939",
+    name: "thinking_face",
+  });
+  assert.deepEqual(calls[0], [
+    "reactions.add",
+    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+  ]);
 });
 
 test("AC-1 without a message id nothing is marked", async () => {
@@ -194,88 +256,144 @@ test("AC-2 the reaction is removed after the job ends", async () => {
   const { runtime, calls, logs } = harness({ handlers: { "reactions.remove": { ok: true } } });
   const progress = { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" };
   await runtime.onProgressDone(progressCtx({ progress }));
-  assert.deepEqual(calls[0], ["reactions.remove", { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
+  assert.deepEqual(calls[0], [
+    "reactions.remove",
+    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+  ]);
   assert.deepEqual(logs, []);
 });
 
 test("AC-2 an already removed reaction is not an error", async () => {
-  const { runtime, logs } = harness({ handlers: { "reactions.remove": { ok: false, error: "no_reaction" } } });
+  const { runtime, logs } = harness({
+    handlers: { "reactions.remove": { ok: false, error: "no_reaction" } },
+  });
   const progress = { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" };
   await runtime.onProgressDone(progressCtx({ progress }));
   assert.deepEqual(logs, []);
 });
 
 test("TC-RC1 a receipt remembers the channel it was put in, and is removed there", async () => {
-  const { runtime, calls } = harness({ handlers: { "reactions.add": { ok: true }, "reactions.remove": { ok: true } } });
-  const receipt = await runtime.addReceipt({ messageId: "1792558469.808939", channel: "COWNCHANNEL", thread: null });
+  const { runtime, calls } = harness({
+    handlers: { "reactions.add": { ok: true }, "reactions.remove": { ok: true } },
+  });
+  const receipt = await runtime.addReceipt({
+    messageId: "1792558469.808939",
+    channel: "COWNCHANNEL",
+    thread: null,
+  });
   assert.equal(receipt.channel, "COWNCHANNEL");
   await runtime.removeReceipt({ messageId: receipt.messageId, receipt });
-  assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
+  assert.deepEqual(calls.at(-1), [
+    "reactions.remove",
+    { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+  ]);
 });
 
 test("AC-6 an unknown emoji falls back to thinking_face and still marks the message", async () => {
   const { runtime, calls, logs } = harness({
     emoji: "not_a_real_emoji",
     handlers: {
-      "reactions.add": (params) => (params.name === "not_a_real_emoji" ? { ok: false, error: "invalid_name" } : { ok: true }),
+      "reactions.add": (params) =>
+        params.name === "not_a_real_emoji" ? { ok: false, error: "invalid_name" } : { ok: true },
     },
   });
   const entry = await runtime.onProgress(progressCtx());
-  assert.deepEqual(entry, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
-  assert.deepEqual(calls.map(([method, params]) => [method, params.name]), [
-    ["reactions.add", "not_a_real_emoji"],
-    ["reactions.add", "thinking_face"],
-  ]);
+  assert.deepEqual(entry, {
+    mode: "reaction",
+    messageId: "1792558469.808939",
+    name: "thinking_face",
+  });
+  assert.deepEqual(
+    calls.map(([method, params]) => [method, params.name]),
+    [
+      ["reactions.add", "not_a_real_emoji"],
+      ["reactions.add", "thinking_face"],
+    ],
+  );
   assert.deepEqual(logs, [["warn", "emoji-fallback", "not_a_real_emoji", "thinking_face"]]);
 
   const second = await runtime.onProgress(progressCtx());
-  assert.deepEqual(second, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
+  assert.deepEqual(second, {
+    mode: "reaction",
+    messageId: "1792558469.808939",
+    name: "thinking_face",
+  });
   assert.equal(calls.at(-1)[1].name, "thinking_face");
 });
 
 test("AC-12 a missing scope logs once and posts no message", async () => {
-  const { runtime, calls, logs } = harness({ handlers: { "reactions.add": { ok: false, error: "missing_scope" } } });
+  const { runtime, calls, logs } = harness({
+    handlers: { "reactions.add": { ok: false, error: "missing_scope" } },
+  });
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.equal(calls.length, 2);
   assert.ok(calls.every(([method]) => method === "reactions.add"));
-  assert.deepEqual(logs, [["warn", "reactions-missing-scope", "missing_scope", "reinstall the app with reactions:write to get progress reactions"]]);
+  assert.deepEqual(logs, [
+    [
+      "warn",
+      "reactions-missing-scope",
+      "missing_scope",
+      "reinstall the app with reactions:write to get progress reactions",
+    ],
+  ]);
 });
 
 test("AC-12 an auth failure logs progress-denied, not a scope hint", async () => {
-  const { runtime, logs } = harness({ handlers: { "reactions.add": { ok: false, error: "invalid_auth" } } });
+  const { runtime, logs } = harness({
+    handlers: { "reactions.add": { ok: false, error: "invalid_auth" } },
+  });
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.deepEqual(logs, [["warn", "progress-denied", "invalid_auth"]]);
 });
 
 test("AC-13 already_reacted still returns a reaction so it can be removed later", async () => {
   const { runtime, calls, logs } = harness({
-    handlers: { "reactions.add": { ok: false, error: "already_reacted" }, "reactions.remove": { ok: true } },
+    handlers: {
+      "reactions.add": { ok: false, error: "already_reacted" },
+      "reactions.remove": { ok: true },
+    },
   });
   const entry = await runtime.onProgress(progressCtx());
-  assert.deepEqual(entry, { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" });
+  assert.deepEqual(entry, {
+    mode: "reaction",
+    messageId: "1792558469.808939",
+    name: "thinking_face",
+  });
   await runtime.onProgressDone(progressCtx({ progress: entry }));
-  assert.deepEqual(calls.at(-1), ["reactions.remove", { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" }]);
+  assert.deepEqual(calls.at(-1), [
+    "reactions.remove",
+    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+  ]);
   assert.deepEqual(logs, []);
 });
 
 test("an unrelated progress error leaves the message unmarked", async () => {
-  const { runtime, calls, logs } = harness({ handlers: { "reactions.add": { ok: false, error: "ratelimited" } } });
+  const { runtime, calls, logs } = harness({
+    handlers: { "reactions.add": { ok: false, error: "ratelimited" } },
+  });
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.equal(calls.length, 1);
   assert.deepEqual(logs, [["warn", "progress-unavailable", "ratelimited"]]);
 });
 
 test("AC-4 replies carry the thread and return the ts", async () => {
-  const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000002" } } });
+  const { runtime, calls } = harness({
+    handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000002" } },
+  });
   const sent = await runtime.reply(progressCtx(), "answer");
   assert.deepEqual(sent, { messageId: "1792559000.000002" });
-  assert.deepEqual(calls[0], ["chat.postMessage", { channel: "CTESTCHANNEL", thread_ts: "1792558469.808939", markdown_text: "answer" }]);
+  assert.deepEqual(calls[0], [
+    "chat.postMessage",
+    { channel: "CTESTCHANNEL", thread_ts: "1792558469.808939", markdown_text: "answer" },
+  ]);
 });
 
 test("TC-13 a reply hands the model markdown straight to markdown_text", async () => {
-  const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000003" } } });
-  const answer = "```json\n{\"a\":1}\n```\n\n**bold** and | a | b |";
+  const { runtime, calls } = harness({
+    handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000003" } },
+  });
+  const answer = '```json\n{"a":1}\n```\n\n**bold** and | a | b |';
   await runtime.reply(progressCtx(), answer);
   assert.equal(calls[0][1].markdown_text, answer);
   assert.equal(calls[0][1].text, undefined, "markdown_text and text are mutually exclusive");
@@ -285,7 +403,10 @@ test("TC-13 a reply hands the model markdown straight to markdown_text", async (
 test("TC-14 a rejected markdown body is resent as plain text instead of failing the reply", async () => {
   const { runtime, calls, logs } = harness({
     handlers: {
-      "chat.postMessage": (params) => (params.markdown_text ? { ok: false, error: "invalid_arguments" } : { ok: true, ts: "1792559000.000004" }),
+      "chat.postMessage": (params) =>
+        params.markdown_text
+          ? { ok: false, error: "invalid_arguments" }
+          : { ok: true, ts: "1792559000.000004" },
     },
   });
   const sent = await runtime.reply(progressCtx(), "answer");
@@ -299,7 +420,8 @@ test("TC-14 a rejected markdown body is resent as plain text instead of failing 
 test("TC-15 an oversized markdown body is resent as plain text too", async () => {
   const { runtime, calls, logs } = harness({
     handlers: {
-      "chat.update": (params) => (params.markdown_text ? { ok: false, error: "msg_too_long" } : { ok: true }),
+      "chat.update": (params) =>
+        params.markdown_text ? { ok: false, error: "msg_too_long" } : { ok: true },
     },
   });
   assert.equal(await runtime.edit(progressCtx(), "1792559000.000005", "a very longanswer"), true);
@@ -309,7 +431,9 @@ test("TC-15 an oversized markdown body is resent as plain text too", async () =>
 });
 
 test("TC-15 a non-block rejection surfaces as a retryable failure", async () => {
-  const { runtime, calls, logs } = harness({ handlers: { "chat.postMessage": { ok: false, error: "ratelimited" } } });
+  const { runtime, calls, logs } = harness({
+    handlers: { "chat.postMessage": { ok: false, error: "ratelimited" } },
+  });
   const error = await runtime.reply(progressCtx(), "answer").catch((thrown) => thrown);
   assert.equal(error.retryable, true, "Rate limiting is a transient error, worth retrying");
   assert.equal(error.code, "ratelimited");
@@ -318,7 +442,9 @@ test("TC-15 a non-block rejection surfaces as a retryable failure", async () => 
 });
 
 test("TC-15 an error that cannot succeed on a retry is marked permanent", async () => {
-  const { runtime } = harness({ handlers: { "chat.postMessage": { ok: false, error: "invalid_thread_ts" } } });
+  const { runtime } = harness({
+    handlers: { "chat.postMessage": { ok: false, error: "invalid_thread_ts" } },
+  });
   const error = await runtime.reply(progressCtx(), "answer").catch((thrown) => thrown);
   assert.equal(error.retryable, false);
   assert.equal(error.code, "invalid_thread_ts");
@@ -327,11 +453,16 @@ test("TC-15 an error that cannot succeed on a retry is marked permanent", async 
 test("AC-4 editing updates the existing message", async () => {
   const { runtime, calls } = harness({ handlers: { "chat.update": { ok: true } } });
   assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "the editedanswer"), true);
-  assert.deepEqual(calls[0], ["chat.update", { channel: "CTESTCHANNEL", ts: "1792559000.000002", markdown_text: "the editedanswer" }]);
+  assert.deepEqual(calls[0], [
+    "chat.update",
+    { channel: "CTESTCHANNEL", ts: "1792559000.000002", markdown_text: "the editedanswer" },
+  ]);
 });
 
 test("AC-4 a failed edit reports false instead of throwing", async () => {
-  const { runtime, logs } = harness({ handlers: { "chat.update": { ok: false, error: "message_not_found" } } });
+  const { runtime, logs } = harness({
+    handlers: { "chat.update": { ok: false, error: "message_not_found" } },
+  });
   assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "the editedanswer"), false);
   assert.deepEqual(logs, [["warn", "edit", "message_not_found"]]);
 });
@@ -348,7 +479,9 @@ test("AC-5 without a bot token a reply fails instead of disappearing", async () 
 });
 
 test("AC-5 a failing postMessage is thrown so the delivery layer can retry it", async () => {
-  const { runtime, calls, logs } = harness({ handlers: { "chat.postMessage": { ok: false, error: "not_in_channel" } } });
+  const { runtime, calls, logs } = harness({
+    handlers: { "chat.postMessage": { ok: false, error: "not_in_channel" } },
+  });
   await assert.rejects(() => runtime.reply(progressCtx(), "answer"), /postMessage not_in_channel/);
   assert.deepEqual(logs, [["warn", "postMessage", "postMessage not_in_channel"]]);
   assert.equal(calls.filter(([method]) => method === "chat.postMessage").length, 1);
@@ -357,7 +490,11 @@ test("AC-5 a failing postMessage is thrown so the delivery layer can retry it", 
 test("TC-18 a reply that already landed is found in the thread instead of being posted twice", async () => {
   const thread = [
     { ts: "1792558469.808939", user: "UTEST", text: "question" },
-    { ts: "1792559000.000001", bot_id: "BBOT", text: "• Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`" },
+    {
+      ts: "1792559000.000001",
+      bot_id: "BBOT",
+      text: "• Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`",
+    },
   ];
   const fetches = [];
   const locateReply = createReplyLocator({
@@ -368,12 +505,26 @@ test("TC-18 a reply that already landed is found in the thread instead of being 
       return { json: async () => ({ ok: true, messages: thread }) };
     },
   });
-  const found = await locateReply({ replyTo: "1792558469.808939" }, { text: "- Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`", since: 1792559000000 });
+  const found = await locateReply(
+    { replyTo: "1792558469.808939" },
+    {
+      text: "- Conclusion first: get the local environment running in WSL, artifacts landing directly on NTFS\n\nthe result is in `code`",
+      since: 1792559000000,
+    },
+  );
   assert.equal(found, "1792559000.000001");
   const body = new URLSearchParams(fetches[0][1].body);
   assert.equal(body.get("ts"), "1792558469.808939");
-  assert.equal(body.get("oldest"), "1792558995", "five seconds of clock skew back from the recorded attempt");
-  assert.equal(fetches[0][1].headers.Authorization, "Bearer xoxb-test", "the lookup reads with the bot token, not a web session");
+  assert.equal(
+    body.get("oldest"),
+    "1792558995",
+    "five seconds of clock skew back from the recorded attempt",
+  );
+  assert.equal(
+    fetches[0][1].headers.Authorization,
+    "Bearer xoxb-test",
+    "the lookup reads with the bot token, not a web session",
+  );
 });
 
 test("TC-19 the locator never claims a message it cannot match exactly", async () => {
@@ -383,9 +534,14 @@ test("TC-19 the locator never claims a message it cannot match exactly", async (
     tokenFor: () => "xoxb-test",
     fetchFn: async () => ({ json: async () => ({ ok: true, messages: thread }) }),
   });
-  const long = "a long sentence that wasn't sent, long enough to take part in comparison and resend decisions";
+  const long =
+    "a long sentence that wasn't sent, long enough to take part in comparison and resend decisions";
   assert.equal(await locateReply({ replyTo: "1" }, { text: long, since: 0 }), null);
-  assert.equal(await locateReply({ replyTo: "1" }, { text: "short", since: 0 }), null, "Too-short bodies aren't compared; better to resend");
+  assert.equal(
+    await locateReply({ replyTo: "1" }, { text: "short", since: 0 }),
+    null,
+    "Too-short bodies aren't compared; better to resend",
+  );
   assert.equal(await locateReply({ replyTo: null }, { text: long, since: 0 }), null);
 });
 
@@ -396,12 +552,24 @@ test("TC-19 a bot with no token means no dedupe, not a failed reply", async () =
     tokenFor: () => null,
     log: (level, ...rest) => logs.push([level, ...rest].join(" ")),
   });
-  assert.equal(await locateReply({ replyTo: "1", botId: "pi" }, { text: "a long sentence that wasn't sentanswer，long enough to take part in comparison and resend decisions", since: 0 }), null);
+  assert.equal(
+    await locateReply(
+      { replyTo: "1", botId: "pi" },
+      {
+        text: "a long sentence that wasn't sentanswer，long enough to take part in comparison and resend decisions",
+        since: 0,
+      },
+    ),
+    null,
+  );
   assert.deepEqual(logs, ["warn locate-reply no bot token for pi"]);
 });
 
 test("the progress emoji is configurable", async () => {
-  const { runtime, calls } = harness({ handlers: { "reactions.add": { ok: true } }, emoji: "hourglass_flowing_sand" });
+  const { runtime, calls } = harness({
+    handlers: { "reactions.add": { ok: true } },
+    emoji: "hourglass_flowing_sand",
+  });
   assert.equal((await runtime.onProgress(progressCtx())).name, "hourglass_flowing_sand");
   assert.equal(calls[0][1].name, "hourglass_flowing_sand");
 });
@@ -498,14 +666,21 @@ test("TC-MEDIA5 a saved attachment carries its mime so the worker side can recog
   assert.equal(parsed.saved[0].mime, "image/jpeg", "the mimetype rides with the attachment");
   const headerOnly = attachmentHarness();
   const bare = await headerOnly.download([slackFile({ mimetype: "" })]);
-  assert.equal(bare.saved[0].mime, "image/jpeg", "without a mimetype the content-type header fills in");
+  assert.equal(
+    bare.saved[0].mime,
+    "image/jpeg",
+    "without a mimetype the content-type header fills in",
+  );
 });
 
 test("AC-2 an image without text is accepted and says how many files arrived", async () => {
   const { download } = attachmentHarness();
   const parsed = await download([slackFile()]);
   assert.equal(composeText("", parsed), "(sent 1 attachments, no text)");
-  assert.equal(acceptsEvent({ ...base, text: "", subtype: "file_share", files: [slackFile()] }, TEST_SCOPE).ok, true);
+  assert.equal(
+    acceptsEvent({ ...base, text: "", subtype: "file_share", files: [slackFile()] }, TEST_SCOPE).ok,
+    true,
+  );
 });
 
 test("AC-3 more than four files downloads four and reports the rest", async () => {
@@ -515,7 +690,10 @@ test("AC-3 more than four files downloads four and reports the rest", async () =
   assert.equal(fetches.length, 4);
   assert.equal(parsed.saved.length, 4);
   assert.equal(parsed.truncated, 1);
-  assert.match(composeText("look at these", parsed), /(1 more attachments were not processed; the per-message limit is 4)/);
+  assert.match(
+    composeText("look at these", parsed),
+    /(1 more attachments were not processed; the per-message limit is 4)/,
+  );
 });
 
 test("AC-4 a file over the byte limit is not written and counts as failed", async () => {
@@ -523,7 +701,10 @@ test("AC-4 a file over the byte limit is not written and counts as failed", asyn
   const parsed = await download([slackFile({ size: 21 * 1024 * 1024 })]);
   assert.equal(parsed.saved.length, 0);
   assert.equal(parsed.failed.length, 1);
-  assert.match(composeText("look at the image", parsed), /(1 attachments failed to download and could not be viewed)/);
+  assert.match(
+    composeText("look at the image", parsed),
+    /(1 attachments failed to download and could not be viewed)/,
+  );
   assert.ok(logs.some(([level, event]) => level === "error" && event === "attachment"));
 });
 
@@ -532,17 +713,29 @@ test("AC-5 an HTML body means the bot lacks files:read and is never saved", asyn
   const parsed = await download([slackFile()]);
   assert.equal(parsed.saved.length, 0);
   assert.equal(parsed.failed.length, 1);
-  assert.ok(logs.some(([, event, , message]) => event === "attachment" && message.includes("files:read")));
+  assert.ok(
+    logs.some(([, event, , message]) => event === "attachment" && message.includes("files:read")),
+  );
 });
 
 test("AC-6 every download failing raises one alert naming the missing scope", async () => {
-  const { download } = attachmentHarness({ response: { ok: false, status: 403, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(0) } });
+  const { download } = attachmentHarness({
+    response: {
+      ok: false,
+      status: 403,
+      headers: new Map(),
+      arrayBuffer: async () => new ArrayBuffer(0),
+    },
+  });
   const parsed = await download([slackFile()]);
   assert.equal(parsed.saved.length, 0);
   assert.equal(shouldAlertFiles(parsed), true);
   assert.equal(shouldAlertFiles({ saved: [{}], failed: [{}], truncated: 0 }), false);
   assert.match(FILES_ALERT, /files:read/);
-  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
+  const source = readFileSync(
+    new URL("../src/adapters/slack/platform.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(source, /if \(shouldAlertFiles\(parsed\)\) alertOnce\("files", FILES_ALERT\)/);
 });
 
@@ -552,40 +745,69 @@ test("AC-7 an unknown mimetype keeps the name suffix, a suffixed file keeps its 
   assert.match(parsed.saved[0].path, /\.pdf$/);
   assert.equal(parsed.saved[0].kind, "file");
   const bare = attachmentHarness({ response: okDownload("application/octet-stream") });
-  const other = await bare.download([slackFile({ name: "no-suffix", mimetype: "application/octet-stream" })]);
+  const other = await bare.download([
+    slackFile({ name: "no-suffix", mimetype: "application/octet-stream" }),
+  ]);
   assert.match(other.saved[0].path, /\.bin$/);
 });
 
 test("AC-8 a file without a download url is resolved through files.info", async () => {
   const { download, infos } = attachmentHarness({ info: { ok: true, file: slackFile() } });
-  const parsed = await download([slackFile({ url_private_download: undefined, url_private: undefined })]);
+  const parsed = await download([
+    slackFile({ url_private_download: undefined, url_private: undefined }),
+  ]);
   assert.equal(infos.length, 1);
   assert.equal(infos[0][0], "files.info");
   assert.equal(parsed.saved.length, 1);
 
   const denied = attachmentHarness({ info: { ok: false, error: "missing_scope" } });
-  const failed = await denied.download([slackFile({ url_private_download: undefined, url_private: undefined })]);
+  const failed = await denied.download([
+    slackFile({ url_private_download: undefined, url_private: undefined }),
+  ]);
   assert.equal(failed.saved.length, 0);
   assert.equal(failed.failed.length, 1);
 });
 
 test("AC-9 messages without files never download anything", () => {
-  const source = readFileSync(new URL("../src/adapters/slack/platform.ts", import.meta.url), "utf8");
-  assert.match(source, /event\.files\?\.length \? await downloadAttachments\(event\.files, verdict\.channel\)/);
+  const source = readFileSync(
+    new URL("../src/adapters/slack/platform.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /event\.files\?\.length\s*\?\s*await downloadAttachments\(event\.files, verdict\.channel\)/,
+  );
   assert.match(source, /downloadAttachmentsFor\(botId\)/);
   assert.equal(acceptsEvent({ ...base, text: "   " }, TEST_SCOPE).ok, false);
-  assert.equal(acceptsEvent({ ...base, user: "U-stranger", files: [slackFile()] }, TEST_SCOPE).ok, true, "any human author is accepted");
-  assert.equal(acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE).ok, false);
+  assert.equal(
+    acceptsEvent({ ...base, user: "U-stranger", files: [slackFile()] }, TEST_SCOPE).ok,
+    true,
+    "any human author is accepted",
+  );
+  assert.equal(
+    acceptsEvent({ ...base, user: "U-stranger", bot_id: "B1", files: [slackFile()] }, TEST_SCOPE)
+      .ok,
+    false,
+  );
 });
 
 test("TC-12 the slack reply rules in developer blocks ask for a labelled link and leave the rest to the renderer", () => {
-  const delivery = readFileSync(new URL("../src/infra/prompts/developer-delivery.md", import.meta.url), "utf8");
-  const conversation = readFileSync(new URL("../src/infra/prompts/developer-conversation.md", import.meta.url), "utf8");
+  const delivery = readFileSync(
+    new URL("../src/infra/prompts/developer-delivery.md", import.meta.url),
+    "utf8",
+  );
+  const conversation = readFileSync(
+    new URL("../src/infra/prompts/developer-conversation.md", import.meta.url),
+    "utf8",
+  );
   const rules = delivery + conversation;
   assert.match(rules, /\[text\]\(https:\/\/…\)/);
   assert.doesNotMatch(rules, /mrkdwn/);
   assert.doesNotMatch(rules, /table/);
-  assert.match(rules, /Put attachments \(images \/ video \/ PDF \/ Office etc\.\) at the end of the reply, one per line/);
+  assert.match(
+    rules,
+    /Put attachments \(images \/ video \/ PDF \/ Office etc\.\) at the end of the reply, one per line/,
+  );
   assert.match(rules, /`!\[caption\]\(\/absolute\/path\.ext\)`/);
   assert.match(rules, /<@U…>/);
   assert.doesNotMatch(rules, /use `@` for whoever/);
@@ -594,9 +816,7 @@ test("TC-12 the slack reply rules in developer blocks ask for a labelled link an
 
 export function slackConfig(overrides = {}) {
   const raw = {
-    bots: overrides.bots ?? [
-      { name: "pi", appToken: "xapp", botToken: "xoxb", botUser: "UBOT" },
-    ],
+    bots: overrides.bots ?? [{ name: "pi", appToken: "xapp", botToken: "xoxb", botUser: "UBOT" }],
     groups: overrides.groups ?? [{ name: "system", channel: "CTESTCHANNEL" }],
   };
   const normalized = normalizeConfig(raw);
@@ -604,7 +824,9 @@ export function slackConfig(overrides = {}) {
     configDir: "/tmp",
     configFile: "/tmp/config.json",
     config: raw,
-    configProblem: normalized.problems.length ? `bad-config: ${normalized.problems.join("; ")}` : null,
+    configProblem: normalized.problems.length
+      ? `bad-config: ${normalized.problems.join("; ")}`
+      : null,
     bots: normalized.bots,
     groups: normalized.groups,
     uploadsDir: "/tmp/uploads",
@@ -623,7 +845,8 @@ test("TC-16 the adapter chunks a long answer into 8000 character messages and ev
   const steps = planParts({ answer, parts: [], chunkLimit: adapter.chunkLimit });
   assert.ok(answer.length > 16_000, `answer is ${answer.length} characters`);
   assert.equal(steps.length, 3);
-  for (const step of steps) assert.ok(step.text.length <= 8_000, `chunk ${step.i} is ${step.text.length}`);
+  for (const step of steps)
+    assert.ok(step.text.length <= 8_000, `chunk ${step.i} is ${step.text.length}`);
 });
 
 function shotFile(bytes = "png-bytes", name = "shot.png") {
@@ -633,7 +856,12 @@ function shotFile(bytes = "png-bytes", name = "shot.png") {
   return { path, name, mime: "image/png" };
 }
 
-function mediaRig({ fetchFn, alertOnce = () => {}, reply = async () => {}, token = "xoxb-TEST" } = {}) {
+function mediaRig({
+  fetchFn,
+  alertOnce = () => {},
+  reply = async () => {},
+  token = "xoxb-TEST",
+} = {}) {
   const posts = [];
   let tickets = 0;
   const defaultFetch = async (url) => {
@@ -711,7 +939,10 @@ test("TC-MEDIA6 video and PDF files use the same upload flow with their own name
 test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one alert", async () => {
   const alerts = [];
   const replies = [];
-  const fetchFn = async (url) => (url.endsWith("files.getUploadURLExternal") ? { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) } : { ok: true, status: 200 });
+  const fetchFn = async (url) =>
+    url.endsWith("files.getUploadURLExternal")
+      ? { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) }
+      : { ok: true, status: 200 };
   const { postMedia, posts } = mediaRig({
     fetchFn,
     alertOnce: (kind) => alerts.push(kind),
@@ -723,7 +954,10 @@ test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one a
   assert.deepEqual(alerts, ["media"]);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].replyTo, "1792.0001");
-  assert.match(replies[0].text, /^E4001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Content undelivered$/);
+  assert.match(
+    replies[0].text,
+    /^E4001:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} Content undelivered$/,
+  );
   assert.equal(MEDIA_ALERT.includes("files:write"), true);
   assert.equal(posts.length, 1, "only the rejected ticket request is attempted");
 });
@@ -731,7 +965,13 @@ test("TC-MEDIA2 a missing files:write scope degrades to one text note plus one a
 test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
   const replies = [];
   const alerts = [];
-  const postMedia = createMediaUploader({ defaultChannel: "CTEST", token: null, log: () => {}, reply: async (ctx, text) => replies.push(text), alertOnce: (kind) => alerts.push(kind) });
+  const postMedia = createMediaUploader({
+    defaultChannel: "CTEST",
+    token: null,
+    log: () => {},
+    reply: async (ctx, text) => replies.push(text),
+    alertOnce: (kind) => alerts.push(kind),
+  });
   const result = await postMedia({ replyTo: "1" }, [shotFile()]);
   assert.deepEqual(result, { messageId: null, degraded: true });
   assert.deepEqual(alerts, ["media"]);
@@ -741,20 +981,42 @@ test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
 
 test("TC-MEDIA4 a transient upload failure is rethrown so the job retries it", async () => {
   const fetchFn = async (url) => {
-    if (url.endsWith("files.getUploadURLExternal")) return { ok: true, json: async () => ({ ok: true, file_id: "F1", upload_url: "https://files.slack.test/1" }) };
-    if (url.endsWith("completeUploadExternal")) return { ok: true, json: async () => ({ ok: false, error: "internal_error" }) };
+    if (url.endsWith("files.getUploadURLExternal"))
+      return {
+        ok: true,
+        json: async () => ({ ok: true, file_id: "F1", upload_url: "https://files.slack.test/1" }),
+      };
+    if (url.endsWith("completeUploadExternal"))
+      return { ok: true, json: async () => ({ ok: false, error: "internal_error" }) };
     return { ok: true, status: 200 };
   };
   const { postMedia, posts } = mediaRig({ fetchFn });
-  await assert.rejects(() => postMedia({ replyTo: "1" }, [shotFile()]), /completeUploadExternal internal_error/);
+  await assert.rejects(
+    () => postMedia({ replyTo: "1" }, [shotFile()]),
+    /completeUploadExternal internal_error/,
+  );
   assert.equal(posts.length, 3, "the ticket, the bytes and the failing complete are all attempted");
 });
 
 test("TC-17 a markdown table travels untouched inside the one markdown_text string", async () => {
-  const { runtime, calls } = harness({ handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000006" } } });
-  const answer = ["before", "", "| field | value |", "| --- | --- |", "| **protocol** | UDP |", "", "after"].join("\n");
+  const { runtime, calls } = harness({
+    handlers: { "chat.postMessage": { ok: true, ts: "1792559000.000006" } },
+  });
+  const answer = [
+    "before",
+    "",
+    "| field | value |",
+    "| --- | --- |",
+    "| **protocol** | UDP |",
+    "",
+    "after",
+  ].join("\n");
   await runtime.reply(progressCtx(), answer);
-  assert.equal(calls[0][1].markdown_text, answer, "The table isn't split, and in-cell bold isn't flattened");
+  assert.equal(
+    calls[0][1].markdown_text,
+    answer,
+    "The table isn't split, and in-cell bold isn't flattened",
+  );
   assert.equal(calls[0][1].blocks, undefined);
 });
 
@@ -818,7 +1080,12 @@ test("TC-MB5 one process opens one Socket Mode connection per bot", async () => 
     log: (level, event, ...rest) => {
       if (event === "socket-hello") hellos.push(String(rest[0]));
     },
-    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: FakeSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({
     onMessage: async () => {},
@@ -873,7 +1140,11 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
   section.bots[0].icon = ":pi:";
   section.bots[1].icon = "grok";
   section.bots.push({ name: "omp", appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" });
-  const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
+  const adapter = createPlatform({
+    config: slackConfig(section),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
 
   const pi = await adapter.onProgress({ botId: "pi", channel: "CTEST", messageId: "1.1" });
   const grok = await adapter.onProgress({ botId: "grok", channel: "CTEST", messageId: "1.2" });
@@ -881,7 +1152,10 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
   assert.deepEqual(pi, { mode: "reaction", messageId: "1.1", name: "pi" });
   assert.deepEqual(grok, { mode: "reaction", messageId: "1.2", name: "grok" });
   assert.deepEqual(omp, { mode: "reaction", messageId: "1.3", name: "thinking_face" });
-  assert.deepEqual(calls.map((c) => c.body.name), ["pi", "grok", "thinking_face"]);
+  assert.deepEqual(
+    calls.map((c) => c.body.name),
+    ["pi", "grok", "thinking_face"],
+  );
   assert.ok(calls[0].auth.includes("xoxb-pi"));
   assert.ok(calls[1].auth.includes("xoxb-grok"));
   assert.ok(calls[2].auth.includes("xoxb-omp"));
@@ -891,20 +1165,44 @@ test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
   const calls = [];
   const fetchFn = async (url, init) => {
     if (String(url).includes("reactions.add") || String(url).includes("reactions.remove")) {
-      calls.push({ method: String(url).split("/").pop(), auth: init.headers.Authorization, body: JSON.parse(init.body) });
+      calls.push({
+        method: String(url).split("/").pop(),
+        auth: init.headers.Authorization,
+        body: JSON.parse(init.body),
+      });
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const section = dualBotSection();
   section.bots[1].icon = "grok";
-  const adapter = createPlatform({ config: slackConfig(section), log: () => {}, deps: { fetch: fetchFn } });
+  const adapter = createPlatform({
+    config: slackConfig(section),
+    log: () => {},
+    deps: { fetch: fetchFn },
+  });
 
-  const receipt = await adapter.addReceipt({ key: "slack-123-grok", messageId: "1.1", channel: "CTEST" });
+  const receipt = await adapter.addReceipt({
+    key: "slack-123-grok",
+    messageId: "1.1",
+    channel: "CTEST",
+  });
   assert.equal(receipt.botId, "grok");
   assert.equal(receipt.name, "grok");
-  await adapter.removeReceipt({ botId: receipt.botId, key: "slack-123-grok", messageId: receipt.messageId, channel: receipt.channel, receipt });
+  await adapter.removeReceipt({
+    botId: receipt.botId,
+    key: "slack-123-grok",
+    messageId: receipt.messageId,
+    channel: receipt.channel,
+    receipt,
+  });
 
-  assert.deepEqual(calls.map((c) => [c.method, c.body.name]), [["reactions.add", "grok"], ["reactions.remove", "grok"]]);
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.body.name]),
+    [
+      ["reactions.add", "grok"],
+      ["reactions.remove", "grok"],
+    ],
+  );
   assert.ok(calls[0].auth.includes("xoxb-grok"));
   assert.ok(calls[1].auth.includes("xoxb-grok"));
 });
@@ -977,7 +1275,12 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: EventSocket, abortSignal: controller.signal },
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: EventSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
@@ -1009,7 +1312,11 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
       queueMicrotask(() => {
         this.#emit("open");
         this.#emit("message", {
-          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
         });
         if (bot === "pi") {
           this.#emit("message", {
@@ -1017,7 +1324,13 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
               envelope_id: "e-bot",
               type: "events_api",
               payload: {
-                event: { type: "message", channel: "CTEST", ts: "1792558471.808939", text: "<@UPI> hi", user: "UGROK" },
+                event: {
+                  type: "message",
+                  channel: "CTEST",
+                  ts: "1792558471.808939",
+                  text: "<@UPI> hi",
+                  user: "UGROK",
+                },
               },
             }),
           });
@@ -1031,8 +1344,12 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
     }
     send() {}
     ping() {}
-    close() { this.#emit("close"); }
-    terminate() { this.#emit("close"); }
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
     #emit(type, event) {
       for (const fn of this.listeners.get(type) ?? []) fn(event);
     }
@@ -1051,7 +1368,12 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: BotEventSocket, abortSignal: controller.signal },
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: BotEventSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
@@ -1081,7 +1403,11 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
       queueMicrotask(() => {
         this.#emit("open");
         this.#emit("message", {
-          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
         });
         if (dm) {
           this.#emit("message", {
@@ -1089,7 +1415,14 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
               envelope_id: "e-dm",
               type: "events_api",
               payload: {
-                event: { type: "message", channel: "DTEST", channel_type: "im", ts: "1792558472.808939", text: "hello", user: "UTEST" },
+                event: {
+                  type: "message",
+                  channel: "DTEST",
+                  channel_type: "im",
+                  ts: "1792558472.808939",
+                  text: "hello",
+                  user: "UTEST",
+                },
               },
             }),
           });
@@ -1103,8 +1436,12 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
     }
     send() {}
     ping() {}
-    close() { this.#emit("close"); }
-    terminate() { this.#emit("close"); }
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
     #emit(type, event) {
       for (const fn of this.listeners.get(type) ?? []) fn(event);
     }
@@ -1123,7 +1460,12 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: DmSocket, abortSignal: controller.signal },
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: DmSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
@@ -1132,7 +1474,11 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
   while (messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
   controller.abort();
   await started;
-  assert.equal(messages.length, 1, "a bare DM wakes the bot it is with even though the roster call fails");
+  assert.equal(
+    messages.length,
+    1,
+    "a bare DM wakes the bot it is with even though the roster call fails",
+  );
   assert.equal(messages[0].botId, "pi");
   assert.equal(messages[0].channel, "DTEST");
   assert.equal(messages[0].authorType, "human");
@@ -1155,14 +1501,23 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { repos: core.repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: {
+      repos: core.repos,
+      fetch: fetchFn,
+      WebSocket: FakeSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
     const notice = await adapter.postNotice("x".repeat(9_000), { botId: "grok" });
     assert.equal(posted, 2, "the body is split at the chunk limit");
     assert.equal(notice.messageId, "1792559000.000102");
-    assert.deepEqual(core.repos.meta.threadSpeak("1792559000.000101"), ["UGROK"], "each root message belongs to the poster");
+    assert.deepEqual(
+      core.repos.meta.threadSpeak("1792559000.000101"),
+      ["UGROK"],
+      "each root message belongs to the poster",
+    );
     assert.deepEqual(core.repos.meta.threadSpeak("1792559000.000102"), ["UGROK"]);
   } finally {
     controller.abort();
@@ -1182,9 +1537,18 @@ test("TC-MB41 acceptsEvent lets a configured bot hand off only by naming this bo
     acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT> take a look at this" }, scope),
     { ok: true, thread: base.ts, channel: "CTEST", relayed: true },
   );
-  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "I finished the edit" }, scope), { ok: false, why: "bot" });
-  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT>" }, scope), { ok: false, why: "empty-text" });
-  assert.deepEqual(acceptsEvent({ ...base, user: "USTRANGERBOT", bot_id: "BX999" }, scope), { ok: false, why: "bot" });
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "I finished the edit" }, scope), {
+    ok: false,
+    why: "bot",
+  });
+  assert.deepEqual(acceptsEvent({ ...base, user: "UGROK", text: "<@UBOT>" }, scope), {
+    ok: false,
+    why: "empty-text",
+  });
+  assert.deepEqual(acceptsEvent({ ...base, user: "USTRANGERBOT", bot_id: "BX999" }, scope), {
+    ok: false,
+    why: "bot",
+  });
 });
 
 test("TC-MB46 a notice posted into an existing thread neither threads itself nor takes the thread over", async () => {
@@ -1204,14 +1568,23 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
     log: () => {},
-    deps: { repos: core.repos, fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
+    deps: {
+      repos: core.repos,
+      fetch: fetchFn,
+      WebSocket: FakeSocket,
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
     await adapter.postNotice("thread notice", { botId: "grok", thread: "1792558000.000100" });
     assert.equal(posts.length, 1);
     assert.equal(posts[0].thread_ts, "1792558000.000100", "the notice is posted inside the thread");
-    assert.deepEqual(core.repos.meta.threadSpeakMap(), {}, "a threaded notice does not become the thread owner");
+    assert.deepEqual(
+      core.repos.meta.threadSpeakMap(),
+      {},
+      "a threaded notice does not become the thread owner",
+    );
   } finally {
     controller.abort();
     await started;
@@ -1226,11 +1599,19 @@ function dupSocketFactory(events) {
       queueMicrotask(() => {
         this.#emit("open");
         this.#emit("message", {
-          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
         });
         for (const [index, event] of events.entries()) {
           this.#emit("message", {
-            data: JSON.stringify({ type: "events_api", envelope_id: `e-${index}`, payload: { event } }),
+            data: JSON.stringify({
+              type: "events_api",
+              envelope_id: `e-${index}`,
+              payload: { event },
+            }),
           });
         }
       });
@@ -1258,9 +1639,17 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
   const messages = [];
   const controller = new AbortController();
   const adapter = createPlatform({
-    config: slackConfig({ ...dualBotSection(), bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] }),
+    config: slackConfig({
+      ...dualBotSection(),
+      bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }],
+    }),
     log: () => {},
-    deps: { repos: testCore().repos, fetch: fetchFn, WebSocket: dupSocketFactory(events), abortSignal: controller.signal },
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: dupSocketFactory(events),
+      abortSignal: controller.signal,
+    },
   });
   const started = adapter.start({
     onMessage: async (msg) => messages.push(msg),
@@ -1274,11 +1663,20 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
 }
 
 test("TC-MB47 a retried Socket Mode event reaches onMessage once per bot", async () => {
-  const event = { type: "message", event_id: "Ev-DUP-1", channel: "CTEST", ts: "1792558469.808939", text: "hi", user: "UTEST" };
+  const event = {
+    type: "message",
+    event_id: "Ev-DUP-1",
+    channel: "CTEST",
+    ts: "1792558469.808939",
+    text: "hi",
+    user: "UTEST",
+  };
   const fetchFn = async (url, init) => {
     void init;
-    if (String(url).includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
-    if (String(url).includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
+    if (String(url).includes("apps.connections.open"))
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    if (String(url).includes("conversations.members"))
+      return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const messages = await runSocketTest([event, event], fetchFn);
@@ -1289,19 +1687,33 @@ test("TC-MB47 a retried Socket Mode event reaches onMessage once per bot", async
 test("TC-MB48 conversations.members is called with a form-encoded body", async () => {
   const memberCalls = [];
   const fetchFn = async (url, init) => {
-    if (String(url).includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    if (String(url).includes("apps.connections.open"))
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
     if (String(url).includes("conversations.members")) {
       memberCalls.push(init);
       return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UTEST"] }) };
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
-  const messages = await runSocketTest([
-    { type: "message", event_id: "Ev-MEM-1", channel: "CTEST", ts: "1792558469.808939", text: "hi", user: "UTEST" },
-  ], fetchFn);
+  const messages = await runSocketTest(
+    [
+      {
+        type: "message",
+        event_id: "Ev-MEM-1",
+        channel: "CTEST",
+        ts: "1792558469.808939",
+        text: "hi",
+        user: "UTEST",
+      },
+    ],
+    fetchFn,
+  );
   assert.equal(messages.length, 1);
   assert.equal(memberCalls.length, 1);
-  assert.match(String(memberCalls[0].headers["Content-Type"]), /application\/x-www-form-urlencoded/);
+  assert.match(
+    String(memberCalls[0].headers["Content-Type"]),
+    /application\/x-www-form-urlencoded/,
+  );
   assert.match(String(memberCalls[0].body), /channel=CTEST/);
 });
 
@@ -1319,18 +1731,32 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const adapter = createPlatform({
-    config: slackConfig({ ...dualBotSection(), groups: [{ name: "system", channel: "CCHANSYS" }, { name: "hours", channel: "CCHANHOURS" }] }),
+    config: slackConfig({
+      ...dualBotSection(),
+      groups: [
+        { name: "system", channel: "CCHANSYS" },
+        { name: "hours", channel: "CCHANHOURS" },
+      ],
+    }),
     log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
   try {
-    const sent = await adapter.postNotice("thread notice", { channel: "CCHANCONV", group: "system", thread: "1792558000.000100" });
+    const sent = await adapter.postNotice("thread notice", {
+      channel: "CCHANCONV",
+      group: "system",
+      thread: "1792558000.000100",
+    });
     assert.equal(posts[0].channel, "CCHANCONV", "channel wins over the group's channel CCHANSYS");
     assert.equal(posts[0].thread_ts, "1792558000.000100");
     assert.equal(sent.channel, "CCHANCONV");
     await adapter.postNotice("hours notice", { group: "hours" });
-    assert.equal(posts[1].channel, "CCHANHOURS", "a configured group name lands in that group's channel");
+    assert.equal(
+      posts[1].channel,
+      "CCHANHOURS",
+      "a configured group name lands in that group's channel",
+    );
     assert.equal(posts[1].thread_ts, undefined);
   } finally {
     controller.abort();
@@ -1341,9 +1767,11 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
 function crossHostFetch({ usersFailure = false } = {}) {
   return async (url) => {
     const target = String(url);
-    if (target.includes("apps.connections.open")) return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/host" }) };
+    if (target.includes("apps.connections.open"))
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/host" }) };
     if (target.includes("users.list")) {
-      if (usersFailure) return { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) };
+      if (usersFailure)
+        return { ok: true, json: async () => ({ ok: false, error: "missing_scope" }) };
       return {
         ok: true,
         json: async () => ({
@@ -1356,7 +1784,8 @@ function crossHostFetch({ usersFailure = false } = {}) {
         }),
       };
     }
-    if (target.includes("conversations.members")) return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UREMOTE", "UTEST"] }) };
+    if (target.includes("conversations.members"))
+      return { ok: true, json: async () => ({ ok: true, members: ["UPI", "UREMOTE", "UTEST"] }) };
     return { ok: true, json: async () => ({ ok: true }) };
   };
 }
@@ -1371,12 +1800,20 @@ async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap 
       queueMicrotask(() => {
         this.#emit("open");
         this.#emit("message", {
-          data: JSON.stringify({ type: "hello", num_connections: 1, debug_info: { approximate_connection_time: 3_600 } }),
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
         });
         events.forEach((event, index) => {
           setTimeout(() => {
             this.#emit("message", {
-              data: JSON.stringify({ envelope_id: `e-${index}`, type: "events_api", payload: { event } }),
+              data: JSON.stringify({
+                envelope_id: `e-${index}`,
+                type: "events_api",
+                payload: { event },
+              }),
             });
           }, index * gap);
         });
@@ -1389,8 +1826,12 @@ async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap 
     }
     send() {}
     ping() {}
-    close() { this.#emit("close"); }
-    terminate() { this.#emit("close"); }
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
     #emit(type, event) {
       for (const fn of this.listeners.get(type) ?? []) fn(event);
     }
@@ -1398,20 +1839,38 @@ async function runHostEvents({ section, events, fetchFn = crossHostFetch(), gap 
   const adapter = createPlatform({
     config: slackConfig(section),
     log: () => {},
-    deps: { repos: core.repos, fetch: fetchFn, WebSocket: HostSocket, abortSignal: controller.signal },
+    deps: {
+      repos: core.repos,
+      fetch: fetchFn,
+      WebSocket: HostSocket,
+      abortSignal: controller.signal,
+    },
   });
-  const started = adapter.start({ onMessage: async (msg) => messages.push(msg), onReady: () => {} });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    onReady: () => {},
+  });
   await new Promise((resolve) => setTimeout(resolve, 200 + events.length * gap + 100));
   controller.abort();
   await started;
   return { messages, repos: core.repos };
 }
 
-const HOST_PI = { bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }] };
-const HOST_REMOTE = { bots: [{ name: "remote", appToken: "xapp-remote", botToken: "xoxb-remote", botUser: "UREMOTE" }] };
+const HOST_PI = {
+  bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }],
+};
+const HOST_REMOTE = {
+  bots: [{ name: "remote", appToken: "xapp-remote", botToken: "xoxb-remote", botUser: "UREMOTE" }],
+};
 
 test("TC-MB57 cross-host bare channel message wakes neither host", async () => {
-  const event = { type: "message", channel: "CTEST", ts: "1792559000.100001", text: "hello", user: "UTEST" };
+  const event = {
+    type: "message",
+    channel: "CTEST",
+    ts: "1792559000.100001",
+    text: "hello",
+    user: "UTEST",
+  };
   const pi = await runHostEvents({ section: HOST_PI, events: [event] });
   const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
   assert.equal(pi.messages.length, 0);
@@ -1420,32 +1879,78 @@ test("TC-MB57 cross-host bare channel message wakes neither host", async () => {
 
 test("TC-MB58 cross-host @mention wakes only the addressed host", async () => {
   const events = [
-    { type: "message", channel: "CTEST", ts: "1792559000.110001", text: "<@UPI> pi take a look", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.110002", text: "<@UREMOTE> remote take a look", user: "UTEST" },
+    {
+      type: "message",
+      channel: "CTEST",
+      ts: "1792559000.110001",
+      text: "<@UPI> pi take a look",
+      user: "UTEST",
+    },
+    {
+      type: "message",
+      channel: "CTEST",
+      ts: "1792559000.110002",
+      text: "<@UREMOTE> remote take a look",
+      user: "UTEST",
+    },
   ];
   const pi = await runHostEvents({ section: HOST_PI, events });
   const remote = await runHostEvents({ section: HOST_REMOTE, events });
-  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.110001"]);
-  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.110002"]);
+  assert.deepEqual(
+    pi.messages.map((m) => m.messageId),
+    ["1792559000.110001"],
+  );
+  assert.deepEqual(
+    remote.messages.map((m) => m.messageId),
+    ["1792559000.110002"],
+  );
 });
 
 test("TC-MB61 cross-host thread bare reply follows the mentioned speaker and switches on @remote", async () => {
   const root = "1792559000.200001";
   const events = [
     { type: "message", channel: "CTEST", ts: root, text: "<@UPI> start", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.200002", thread_ts: root, text: "<@UREMOTE> your turn", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.200003", thread_ts: root, text: "continue", user: "UTEST" },
+    {
+      type: "message",
+      channel: "CTEST",
+      ts: "1792559000.200002",
+      thread_ts: root,
+      text: "<@UREMOTE> your turn",
+      user: "UTEST",
+    },
+    {
+      type: "message",
+      channel: "CTEST",
+      ts: "1792559000.200003",
+      thread_ts: root,
+      text: "continue",
+      user: "UTEST",
+    },
   ];
   const pi = await runHostEvents({ section: HOST_PI, events });
   const remote = await runHostEvents({ section: HOST_REMOTE, events });
-  assert.deepEqual(pi.messages.map((m) => m.messageId), [root], "pi must stop after @remote takes over");
-  assert.deepEqual(remote.messages.map((m) => m.messageId), ["1792559000.200002", "1792559000.200003"]);
+  assert.deepEqual(
+    pi.messages.map((m) => m.messageId),
+    [root],
+    "pi must stop after @remote takes over",
+  );
+  assert.deepEqual(
+    remote.messages.map((m) => m.messageId),
+    ["1792559000.200002", "1792559000.200003"],
+  );
   assert.deepEqual(pi.repos.meta.threadSpeak(root), ["UREMOTE"]);
   assert.deepEqual(remote.repos.meta.threadSpeak(root), ["UREMOTE"]);
 });
 
 test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot", async () => {
-  const event = { type: "message", channel: "CTEST", ts: "1792559000.210001", text: "<@UPI> keep going", user: "UREMOTE", bot_id: "BREMO" };
+  const event = {
+    type: "message",
+    channel: "CTEST",
+    ts: "1792559000.210001",
+    text: "<@UPI> keep going",
+    user: "UREMOTE",
+    bot_id: "BREMO",
+  };
   const pi = await runHostEvents({ section: HOST_PI, events: [event] });
   const remote = await runHostEvents({ section: HOST_REMOTE, events: [event] });
   assert.equal(pi.messages.length, 0);
@@ -1455,10 +1960,23 @@ test("TC-MB62 cross-host bot handoff is ignored and does not wake the remote bot
 test("TC-MB63 directory failure requires an explicit @ and still allows it", async () => {
   const events = [
     { type: "message", channel: "CTEST", ts: "1792559000.220001", text: "hello", user: "UTEST" },
-    { type: "message", channel: "CTEST", ts: "1792559000.220002", text: "<@UPI> hello", user: "UTEST" },
+    {
+      type: "message",
+      channel: "CTEST",
+      ts: "1792559000.220002",
+      text: "<@UPI> hello",
+      user: "UTEST",
+    },
   ];
-  const pi = await runHostEvents({ section: HOST_PI, events, fetchFn: crossHostFetch({ usersFailure: true }) });
-  assert.deepEqual(pi.messages.map((m) => m.messageId), ["1792559000.220002"]);
+  const pi = await runHostEvents({
+    section: HOST_PI,
+    events,
+    fetchFn: crossHostFetch({ usersFailure: true }),
+  });
+  assert.deepEqual(
+    pi.messages.map((m) => m.messageId),
+    ["1792559000.220002"],
+  );
 });
 
 test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echoes the mention", async () => {
@@ -1487,13 +2005,22 @@ test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echo
     log: () => {},
     deps: { fetch: fetchFn },
   });
-  const ctx = { botId: "pi", channel: "CTEST", replyTo: "1792559000.300001", messageId: "1792559000.300001" };
+  const ctx = {
+    botId: "pi",
+    channel: "CTEST",
+    replyTo: "1792559000.300001",
+    messageId: "1792559000.300001",
+  };
   await adapter.reply(ctx, "please <@UREMOTE> take a look");
   assert.equal(posts.length, 2);
   const notice = posts[1];
   assert.equal(notice.thread_ts, "1792559000.300001");
   assert.match(notice.markdown_text, /^N5001:.* Handoff unsupported$/);
-  assert.equal(JSON.stringify(notice).includes("<@UREMOTE>"), false, "the notice carries no active mention");
+  assert.equal(
+    JSON.stringify(notice).includes("<@UREMOTE>"),
+    false,
+    "the notice carries no active mention",
+  );
 
   await adapter.reply(ctx, "hand off once more <@UREMOTE>");
   assert.equal(posts.length, 3, "the notice is posted once per thread episode");
@@ -1525,6 +2052,9 @@ test("TC-MB65 mentioning another local bot does not post N5001", async () => {
     log: () => {},
     deps: { fetch: fetchFn },
   });
-  await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" }, "please <@UGROK> continue");
+  await adapter.reply(
+    { botId: "pi", channel: "CTEST", replyTo: "1792559000.400001" },
+    "please <@UGROK> continue",
+  );
   assert.equal(posts.length, 1);
 });

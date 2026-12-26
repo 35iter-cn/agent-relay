@@ -21,7 +21,10 @@ export function truncatePrompt(prompt: unknown, limit: number = MAX_PROMPT_BYTES
   return { prompt: text.slice(0, length), truncated: true };
 }
 
-export function matchNotice(notices: NoticeMap | null | undefined, replyIds: unknown[] = []): Notice | null {
+export function matchNotice(
+  notices: NoticeMap | null | undefined,
+  replyIds: unknown[] = [],
+): Notice | null {
   const ids = new Set((replyIds ?? []).filter(Boolean).map(String));
   if (!ids.size) return null;
   let best: Notice | null = null;
@@ -53,8 +56,22 @@ export interface NoticeService {
   match(replyIds: unknown): Notice | null;
 }
 
-export function createNoticeService({ store, adapter, now = () => Date.now(), log = () => {} }: NoticeServiceDeps): NoticeService {
-  async function emit({ head = "", text = "", prompt = "", channel = null, group = "", botId = null, thread = null, at = null }: NoticeEmitInput = {}) {
+export function createNoticeService({
+  store,
+  adapter,
+  now = () => Date.now(),
+  log = () => {},
+}: NoticeServiceDeps): NoticeService {
+  async function emit({
+    head = "",
+    text = "",
+    prompt = "",
+    channel = null,
+    group = "",
+    botId = null,
+    thread = null,
+    at = null,
+  }: NoticeEmitInput = {}) {
     const body = String(text ?? "").trim();
     if (!String(head ?? "").trim() && !body) throw new Error("notice needs head or text");
     const sentAtMs = at ?? now();
@@ -62,7 +79,12 @@ export function createNoticeService({ store, adapter, now = () => Date.now(), lo
     const kept = truncatePrompt(prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
-    const sent = await adapter.postNotice(shown, { ...(channel ? { channel } : {}), group, thread, ...(owner ? { botId: owner } : {}) });
+    const sent = await adapter.postNotice(shown, {
+      ...(channel ? { channel } : {}),
+      group,
+      thread,
+      ...(owner ? { botId: owner } : {}),
+    });
     const seq = store.nextSeq();
     const code = headCode(head);
     const notice: Notice = {
@@ -76,7 +98,14 @@ export function createNoticeService({ store, adapter, now = () => Date.now(), lo
       prompt: kept.prompt,
     };
     store.insert(notice, sentAtMs);
-    log("info", "notice", notice.id, notice.messageId ?? "-", `${shown.length} chars`, group || "-");
+    log(
+      "info",
+      "notice",
+      notice.id,
+      notice.messageId ?? "-",
+      `${shown.length} chars`,
+      group || "-",
+    );
     return { ...notice, channel: sent?.channel ? String(sent.channel) : null };
   }
 

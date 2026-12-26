@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addressKey, addressOf, addressOfJob, parseAddressKey } from "../src/adapters/persistence/address.ts";
+import {
+  addressKey,
+  addressOf,
+  addressOfJob,
+  parseAddressKey,
+} from "../src/adapters/persistence/address.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { addressBusy, conversationBusy, roundBusy } from "../src/adapters/persistence/queries.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
@@ -26,10 +31,16 @@ test("TC-ADDR2 addressOfJob reads memory fields", () => {
 
 test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () => {
   const db = openStateDb(":memory:");
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
-    .run("1796633842.660939", "C0", "user", "hi", now, now);
+  db.query(
+    "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)",
+  ).run("1796633842.660939", "C0", "user", "hi", now, now);
   db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run("pi", now);
-  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake", "0 9 * * *", "armed", now);
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run(
+    "intake",
+    "0 9 * * *",
+    "armed",
+    now,
+  );
 
   const insertJob = (fields) => {
     const row = {
@@ -45,7 +56,9 @@ test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () =
       ...fields,
     };
     const keys = Object.keys(row);
-    db.query(`INSERT INTO jobs (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...keys.map((k) => row[k]));
+    db.query(`INSERT INTO jobs (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(
+      ...keys.map((k) => row[k]),
+    );
     return db.query("SELECT last_insert_rowid() AS id").get().id;
   };
 
@@ -61,15 +74,27 @@ test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () =
   assert.equal(conversationBusy(db, 1), false);
 
   const loopJob = insertJob({ kind: "loop", status: "running", conversation_id: null });
-  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJob, "intake", 1, now);
-  const roundId = db.query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = 1").get("intake").id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(
+    loopJob,
+    "intake",
+    1,
+    now,
+  );
+  const roundId = db
+    .query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = 1")
+    .get("intake").id;
   assert.equal(roundBusy(db, roundId), true);
   assert.equal(addressBusy(db, { loopRoundId: roundId }), true);
 
   db.query("UPDATE jobs SET status = 'done' WHERE id = ?").run(loopJob);
   assert.equal(roundBusy(db, roundId), false);
 
-  const follow = insertJob({ kind: "scheduled", status: "running", target_loop_round_id: roundId, conversation_id: null });
+  const follow = insertJob({
+    kind: "scheduled",
+    status: "running",
+    target_loop_round_id: roundId,
+    conversation_id: null,
+  });
   assert.equal(roundBusy(db, roundId), true, "follow-up targeting the round also keeps it busy");
   db.query("UPDATE jobs SET status = 'cancelled' WHERE id = ?").run(follow);
   assert.equal(roundBusy(db, roundId), false);
@@ -77,10 +102,16 @@ test("TC-ADDR3 conversationBusy and roundBusy are the address busy checks", () =
 
 test("TC-ADDR4 repositories project conversationId and targetRoundId onto jobs", () => {
   const db = openStateDb(":memory:");
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
-    .run("1796633842.660939", "C0", "user", "hi", now, now);
+  db.query(
+    "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)",
+  ).run("1796633842.660939", "C0", "user", "hi", now, now);
   db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run("pi", now);
-  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run("intake", "0 9 * * *", "armed", now);
+  db.query("INSERT INTO loops (id,cron,state,created_at) VALUES (?,?,?,?)").run(
+    "intake",
+    "0 9 * * *",
+    "armed",
+    now,
+  );
   db.query(
     `INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text)
      VALUES (1,'conversation','done',?,?,?,'t','r')`,
@@ -91,8 +122,15 @@ test("TC-ADDR4 repositories project conversationId and targetRoundId onto jobs",
      VALUES ('loop','done',?,?,?,'t','r')`,
   ).run(now, now, "d-loop");
   const loopJobId = db.query("SELECT last_insert_rowid() AS id").get().id;
-  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(loopJobId, "intake", 2, now);
-  const roundId = db.query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = 2").get("intake").id;
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(
+    loopJobId,
+    "intake",
+    2,
+    now,
+  );
+  const roundId = db
+    .query("SELECT id FROM loop_rounds WHERE loop_id = ? AND round = 2")
+    .get("intake").id;
   db.query(
     `INSERT INTO jobs (target_loop_round_id,kind,status,created_at,updated_at,dedupe_id,text,root_text)
      VALUES (?,'scheduled','done',?,?,?,'t','r')`,
@@ -110,23 +148,36 @@ test("TC-ADDR4 repositories project conversationId and targetRoundId onto jobs",
 
 test("TC-ADDR5 the row asking about its own address is not busy on itself", () => {
   const db = openStateDb(":memory:");
-  db.query("INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)")
-    .run("1796633842.660939", "C0", "user", "hi", now, now);
+  db.query(
+    "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)",
+  ).run("1796633842.660939", "C0", "user", "hi", now, now);
   db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run("pi", now);
-  db.query("INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','retrying',?,?,'d-1','t','r')")
-    .run(now, now);
+  db.query(
+    "INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','retrying',?,?,'d-1','t','r')",
+  ).run(now, now);
   const id = db.query("SELECT id FROM jobs WHERE dedupe_id = 'd-1'").get().id;
 
   assert.equal(conversationBusy(db, 1), true);
-  assert.equal(conversationBusy(db, 1, { excludeJobId: id }), false, "the retrying row must not block its own delivery");
+  assert.equal(
+    conversationBusy(db, 1, { excludeJobId: id }),
+    false,
+    "the retrying row must not block its own delivery",
+  );
   assert.equal(addressBusy(db, { conversationId: 1 }, { excludeJobId: id }), false);
   assert.equal(conversationBusy(db, 1, { excludeJobId: 0 }), true);
-  assert.equal(conversationBusy(db, 1, { excludeJobId: "nonsense" }), true, "an unusable id excludes nothing instead of dropping the guard");
+  assert.equal(
+    conversationBusy(db, 1, { excludeJobId: "nonsense" }),
+    true,
+    "an unusable id excludes nothing instead of dropping the guard",
+  );
 
   // The DB itself only allows one non-terminal row: this constraint stacked with "retry asks itself" forms a deadlock ring.
   assert.throws(
     () =>
-      db.query("INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','running',?,?,'d-2','t','r')")
+      db
+        .query(
+          "INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (1,'conversation','running',?,?,'d-2','t','r')",
+        )
         .run(now, now),
     /UNIQUE constraint failed: jobs.conversation_id/,
   );

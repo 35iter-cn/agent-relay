@@ -1,6 +1,14 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -18,12 +26,21 @@ const logDir = join(configDir, "logs");
 const sessionsDir = join(dir, "sessions");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
-for (const path of [configDir, logDir, sessionsDir, promptsDir, userPromptsDir, join(configDir, "uploads")]) mkdirSync(path, { recursive: true });
+for (const path of [
+  configDir,
+  logDir,
+  sessionsDir,
+  promptsDir,
+  userPromptsDir,
+  join(configDir, "uploads"),
+])
+  mkdirSync(path, { recursive: true });
 writeFileSync(join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`), "{}\n");
 seedPromptTree(promptsDir, {
   message: "CONV {{text}}",
   identity: "COMMON",
-  scheduled: "<message kind=\"{{task_kind}}\">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>",
+  scheduled:
+    '<message kind="{{task_kind}}">\n<name>{{schedule_name}}</name>\n<at>{{schedule_at}}</at>\n<late>{{schedule_late_seconds}}s</late>\n\n{{brief}}\n</message>',
 });
 
 const repliesPath = join(dir, "replies.jsonl");
@@ -39,7 +56,10 @@ const adapter = {
   worker: "pi",
   piBin: "bash",
   sessionFor: (key) => key ?? SESSION,
-  reply: async (inbound, text) => (appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`), { messageId: `reply-${Date.now()}` }),
+  reply: async (inbound, text) => (
+    appendFileSync(repliesPath, `${JSON.stringify({ key: inbound.key, text })}\n`),
+    { messageId: `reply-${Date.now()}` }
+  ),
   postNotice: async (text) => {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
@@ -79,7 +99,8 @@ const makeCore = () => {
   });
   return wrapCoreWithState(raw, raw.repos.db);
 };
-const jobNamed = (core, name) => Object.values(core.state.jobs).find((job) => job.inbound?.name === name);
+const jobNamed = (core, name) =>
+  Object.values(core.state.jobs).find((job) => job.inbound?.name === name);
 
 const failures = [];
 const check = (name, ok, detail = "") => {
@@ -88,7 +109,11 @@ const check = (name, ok, detail = "") => {
 };
 const readReplies = () =>
   existsSync(repliesPath)
-    ? readFileSync(repliesPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    ? readFileSync(repliesPath, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
     : [];
 const readEvents = () =>
   readdirSync(join(logDir, adapter.name))
@@ -99,8 +124,18 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 const seedSession = (core) => {
-  const held = core.state.convs[KEY] ?? { session: SESSION, rootText: "", lastMsgTs: null, activeJob: null };
-  core.state.convs[KEY] = { ...held, session: SESSION, harnessSessionFile: sessionFile, harnessSessionId: SESSION };
+  const held = core.state.convs[KEY] ?? {
+    session: SESSION,
+    rootText: "",
+    lastMsgTs: null,
+    activeJob: null,
+  };
+  core.state.convs[KEY] = {
+    ...held,
+    session: SESSION,
+    harnessSessionFile: sessionFile,
+    harnessSessionId: SESSION,
+  };
 };
 const core1 = makeCore();
 seedSession(core1);
@@ -114,32 +149,72 @@ const drain = async (core) => {
   await wait(150);
 };
 
-command({ op: "schedule", key: KEY, name: "d-late", prompt: "read progress", dueAt: new Date(Date.now() + 30_000).toISOString(), graceMs: 6 * 3_600_000 });
+command({
+  op: "schedule",
+  key: KEY,
+  name: "d-late",
+  prompt: "read progress",
+  dueAt: new Date(Date.now() + 30_000).toISOString(),
+  graceMs: 6 * 3_600_000,
+});
 await drain(core1);
 const scheduled = jobNamed(core1, "d-late");
-check("schedule lands as scheduled without spawning", scheduled?.status === "scheduled" && dispatched.length === 0, scheduled?.status);
+check(
+  "schedule lands as scheduled without spawning",
+  scheduled?.status === "scheduled" && dispatched.length === 0,
+  scheduled?.status,
+);
 
 skew = 31_000;
 const core2 = makeCore();
 seedSession(core2);
 await core2.recover();
 const afterRecover = jobNamed(core2, "d-late");
-check("recover leaves a scheduled job alone instead of interrupting it", afterRecover?.status === "scheduled", afterRecover?.status);
+check(
+  "recover leaves a scheduled job alone instead of interrupting it",
+  afterRecover?.status === "scheduled",
+  afterRecover?.status,
+);
 
 core2.startDueJobs();
 await wait(400);
 const delivered = jobNamed(core2, "d-late");
-check("a missed due time still starts the turn once", dispatched.length === 1, `dispatched=${dispatched.length}`);
-check("the late delay is recorded", (delivered?.lateMs ?? 0) >= 1000 && (delivered?.lateMs ?? 0) < 60_000, `${delivered?.lateMs}`);
-check("the scheduled prompt carries the origin tags and the brief", /<message kind="scheduled">\n<name>d-late<\/name>/.test(dispatched[0] ?? "") && /read progress/.test(dispatched[0] ?? ""));
+check(
+  "a missed due time still starts the turn once",
+  dispatched.length === 1,
+  `dispatched=${dispatched.length}`,
+);
+check(
+  "the late delay is recorded",
+  (delivered?.lateMs ?? 0) >= 1000 && (delivered?.lateMs ?? 0) < 60_000,
+  `${delivered?.lateMs}`,
+);
+check(
+  "the scheduled prompt carries the origin tags and the brief",
+  /<message kind="scheduled">\n<name>d-late<\/name>/.test(dispatched[0] ?? "") &&
+    /read progress/.test(dispatched[0] ?? ""),
+);
 check("the turn replies once", readReplies().filter((item) => item.key === KEY).length === 1);
-check("the event log records job-due", readEvents().some((event) => event.event === "job-due"));
+check(
+  "the event log records job-due",
+  readEvents().some((event) => event.event === "job-due"),
+);
 skew = 31_000;
 core2.startDueJobs();
 await wait(300);
-check("a second sweep starts nothing new", dispatched.length === 1, `dispatched=${dispatched.length}`);
+check(
+  "a second sweep starts nothing new",
+  dispatched.length === 1,
+  `dispatched=${dispatched.length}`,
+);
 
-command({ op: "schedule", key: KEY, name: "d-slow", prompt: "SLOW this round will run for a long time", dueAt: null });
+command({
+  op: "schedule",
+  key: KEY,
+  name: "d-slow",
+  prompt: "SLOW this round will run for a long time",
+  dueAt: null,
+});
 await drain(core2);
 await wait(400);
 const running = jobNamed(core2, "d-slow");
@@ -151,13 +226,24 @@ seedSession(core3);
 await core3.recover();
 await wait(600);
 const interrupted = jobNamed(core3, "d-slow");
-check("a restart cancels the scheduled turn without interrupting it visibly", interrupted?.status === "cancelled", interrupted?.status);
-check("no interrupt notice is posted for a scheduled turn", readReplies().filter((item) => item.key === "notice").length === noticesBefore);
-const resumed = readEvents().find((event) => event.event === "boot-resume" && event.from === interrupted?.id && event.key === KEY);
+check(
+  "a restart cancels the scheduled turn without interrupting it visibly",
+  interrupted?.status === "cancelled",
+  interrupted?.status,
+);
+check(
+  "no interrupt notice is posted for a scheduled turn",
+  readReplies().filter((item) => item.key === "notice").length === noticesBefore,
+);
+const resumed = readEvents().find(
+  (event) => event.event === "boot-resume" && event.from === interrupted?.id && event.key === KEY,
+);
 check("a restart resumes the scheduled turn on its thread", Boolean(resumed));
 
 if (failures.length) {
-  process.stderr.write(`\n${failures.length} failure(s):\n${failures.map((item) => ` - ${item}`).join("\n")}\n`);
+  process.stderr.write(
+    `\n${failures.length} failure(s):\n${failures.map((item) => ` - ${item}`).join("\n")}\n`,
+  );
   process.exit(1);
 }
 process.stdout.write("ok\n");

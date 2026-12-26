@@ -3,18 +3,34 @@ import type { BootNoticeRecord, RestartRecord } from "../../application/contract
 import type { SqliteDb } from "../../application/contracts/storage.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import { iso } from "./mappers.ts";
-import { appendLoopRoundStamp, deleteThreadRelayHop, saveNotice, saveRestartRow, saveThreadRelayHop, setAlertMute, setThreadSpeakers } from "./write.ts";
+import {
+  appendLoopRoundStamp,
+  deleteThreadRelayHop,
+  saveNotice,
+  saveRestartRow,
+  saveThreadRelayHop,
+  setAlertMute,
+  setThreadSpeakers,
+} from "./write.ts";
 
 const text = (value: unknown): string => (value == null ? "" : String(value));
 const textOrNull = (value: unknown): string | null => (value == null ? null : String(value));
 const num = (value: unknown): number => Number(value ?? 0);
 
-export function createNoticeRepository(db: SqliteDb, metaGet: (key: string) => string | null, metaSet: (key: string, value: unknown) => void) {
+export function createNoticeRepository(
+  db: SqliteDb,
+  metaGet: (key: string) => string | null,
+  metaSet: (key: string, value: unknown) => void,
+) {
   const notices = {
     get(id: unknown): Notice | null {
       if (!id) return null;
-      const n = String(id).startsWith("ntc-") ? String(id) : `ntc-${String(id).replace(/^notice-/, "")}`;
-      const row = db.query("SELECT * FROM notices WHERE id = ?").get(Number(String(n).replace(/^ntc-/, "")));
+      const n = String(id).startsWith("ntc-")
+        ? String(id)
+        : `ntc-${String(id).replace(/^notice-/, "")}`;
+      const row = db
+        .query("SELECT * FROM notices WHERE id = ?")
+        .get(Number(String(n).replace(/^ntc-/, "")));
       if (!row) return null;
       return {
         id: `ntc-${row.id}`,
@@ -36,7 +52,9 @@ export function createNoticeRepository(db: SqliteDb, metaGet: (key: string) => s
       return out;
     },
     byMessageId(messageId: unknown): Notice | null {
-      const row = db.query("SELECT * FROM notices WHERE message_id = ? ORDER BY sent_at DESC, id DESC LIMIT 1").get(String(messageId ?? ""));
+      const row = db
+        .query("SELECT * FROM notices WHERE message_id = ? ORDER BY sent_at DESC, id DESC LIMIT 1")
+        .get(String(messageId ?? ""));
       return row ? notices.get(row.id) : null;
     },
     match(replyIds: unknown): Notice | null {
@@ -46,7 +64,9 @@ export function createNoticeRepository(db: SqliteDb, metaGet: (key: string) => s
       saveNotice(db, notice, sentAtMs);
     },
     nextSeq(): number {
-      const maxRow = Number(db.query("SELECT COALESCE(MAX(id), 0) AS id FROM notices").get()?.id ?? 0);
+      const maxRow = Number(
+        db.query("SELECT COALESCE(MAX(id), 0) AS id FROM notices").get()?.id ?? 0,
+      );
       const seq = Math.max(Number(metaGet("notice_seq") ?? 0), maxRow) + 1;
       metaSet("notice_seq", seq);
       return seq;
@@ -61,16 +81,25 @@ export function createSeenRepository(db: SqliteDb) {
     get(key: unknown): string | null {
       const text = String(key ?? "");
       if (!text) return null;
-      const row = db.query("SELECT id FROM jobs WHERE dedupe_id = ? OR name = ? ORDER BY id DESC LIMIT 1").get(text, text);
+      const row = db
+        .query("SELECT id FROM jobs WHERE dedupe_id = ? OR name = ? ORDER BY id DESC LIMIT 1")
+        .get(text, text);
       if (row) return `job-${row.id}`;
-      const steer = db.query("SELECT job_id FROM job_steers WHERE ts = ? ORDER BY job_id DESC LIMIT 1").get(text);
+      const steer = db
+        .query("SELECT job_id FROM job_steers WHERE ts = ? ORDER BY job_id DESC LIMIT 1")
+        .get(text);
       return steer ? `job-${steer.job_id}` : null;
     },
     has(key: unknown): boolean {
       return seen.get(key) != null;
     },
-    set(_key: unknown, _id: unknown): void { void _key; void _id; },
-    delete(_key: unknown): void { void _key; },
+    set(_key: unknown, _id: unknown): void {
+      void _key;
+      void _id;
+    },
+    delete(_key: unknown): void {
+      void _key;
+    },
     prune(): void {},
   };
 
@@ -83,7 +112,11 @@ export interface RelayHopRow {
   noticed?: boolean;
 }
 
-export function createMetaRepository(db: SqliteDb, metaGet: (key: string) => string | null, metaSet: (key: string, value: unknown) => void) {
+export function createMetaRepository(
+  db: SqliteDb,
+  metaGet: (key: string) => string | null,
+  metaSet: (key: string, value: unknown) => void,
+) {
   const meta = {
     get: metaGet,
     set: (key: string, value: unknown) => metaSet(key, value),
@@ -125,9 +158,15 @@ export function createMetaRepository(db: SqliteDb, metaGet: (key: string) => str
       appendLoopRoundStamp(db, atMs);
     },
     hop(thread: unknown): RelayHopRow | undefined {
-      const row = db.query("SELECT count, ts, ts_text, noticed FROM thread_relay_hops WHERE thread_ts = ?").get(String(thread ?? ""));
+      const row = db
+        .query("SELECT count, ts, ts_text, noticed FROM thread_relay_hops WHERE thread_ts = ?")
+        .get(String(thread ?? ""));
       if (!row) return undefined;
-      return { count: num(row.count), ...(row.ts_text != null ? { ts: String(row.ts_text) } : {}), ...(row.noticed ? { noticed: true } : {}) };
+      return {
+        count: num(row.count),
+        ...(row.ts_text != null ? { ts: String(row.ts_text) } : {}),
+        ...(row.noticed ? { noticed: true } : {}),
+      };
     },
     setHop(thread: unknown, hop: { count?: unknown; ts?: unknown; noticed?: unknown }): void {
       saveThreadRelayHop(db, thread, hop);
@@ -152,7 +191,9 @@ export function createMetaRepository(db: SqliteDb, metaGet: (key: string) => str
     },
     threadSpeakMap(): Record<string, string[]> {
       const out: Record<string, string[]> = {};
-      for (const row of db.query("SELECT thread_ts, bot_id FROM thread_speakers ORDER BY rowid").all()) {
+      for (const row of db
+        .query("SELECT thread_ts, bot_id FROM thread_speakers ORDER BY rowid")
+        .all()) {
         const key = text(row.thread_ts);
         (out[key] ??= []).push(text(row.bot_id));
       }
@@ -212,7 +253,9 @@ export function createRestartRepository(
   function saveRestartRowFull(db: SqliteDb, value: RestartRecord): void {
     saveRestartRow(db, value);
     const at = (key: keyof RestartRecord) => Date.parse(String(value?.[key] ?? "")) || null;
-    db.query("UPDATE restart SET by = ?, wait_ms = ?, started_at = ?, completed_at = ?, cancelled_at = ?, cancelled_by = ? WHERE id = 1").run(
+    db.query(
+      "UPDATE restart SET by = ?, wait_ms = ?, started_at = ?, completed_at = ?, cancelled_at = ?, cancelled_by = ? WHERE id = 1",
+    ).run(
       value?.by ?? null,
       Number.isFinite(Number(value?.waitMs)) ? Number(value.waitMs) : 0,
       at("startedAt"),

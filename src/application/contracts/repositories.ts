@@ -35,9 +35,22 @@ export interface ConversationRow {
 }
 
 export interface ConversationRepository {
-  ensureThread(input: { threadTs?: string | null; channel?: string | null; origin?: string; rootText?: string | null; at?: number }): number;
-  ensureConversation(input: { threadId?: number | null; botId?: string | null; at?: number }): number;
-  remember(job: Job, opts?: { origin?: string }): { threadId: number; conversationId: number } | null;
+  ensureThread(input: {
+    threadTs?: string | null;
+    channel?: string | null;
+    origin?: string;
+    rootText?: string | null;
+    at?: number;
+  }): number;
+  ensureConversation(input: {
+    threadId?: number | null;
+    botId?: string | null;
+    at?: number;
+  }): number;
+  remember(
+    job: Job,
+    opts?: { origin?: string },
+  ): { threadId: number; conversationId: number } | null;
   setAgentSession(conversationId: number, sessionId: string): boolean;
   byId(id: number): ConversationRow | null;
   forThread(threadTs: string, botId: string): ConversationRow | null;
@@ -55,8 +68,20 @@ export interface LoopRepository {
   purge(loopId: string, jobIds?: string[]): void;
   roundFor(loopId: string, round: number): LoopRound | null;
   roundById(id: number): LoopRound | null;
-  rememberRound(input: { loopId: string; round: number; jobId?: string | null; sessionId?: string | null; startedAt?: number }): number;
-  attachRoundThread(input: { loopId: string; round: number; messageTs: string; channel?: string | null; at?: number }): number | null;
+  rememberRound(input: {
+    loopId: string;
+    round: number;
+    jobId?: string | null;
+    sessionId?: string | null;
+    startedAt?: number;
+  }): number;
+  attachRoundThread(input: {
+    loopId: string;
+    round: number;
+    messageTs: string;
+    channel?: string | null;
+    at?: number;
+  }): number | null;
 }
 
 export interface NoticeRepository {
