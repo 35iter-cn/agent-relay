@@ -1,13 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-
-export function readJson<T = unknown>(file: string, fallback: T | null = null): T | null {
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as T;
-  } catch {
-    return fallback;
-  }
-}
 
 /**
  * Write one file atomically: a reader either sees the previous complete document or the

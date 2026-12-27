@@ -35,11 +35,6 @@ export function soulByName(db: SqliteDb, name: unknown): SoulRow | null {
   return row ? toSoul(row) : null;
 }
 
-export function soulById(db: SqliteDb, id: unknown): SoulRow | null {
-  const row = db.query("SELECT * FROM souls WHERE id = ?").get(Number(id));
-  return row ? toSoul(row) : null;
-}
-
 /**
  * Same name means update: id and created_by stay put, only content and updated_at change.
  * @returns {{ id: number, created: boolean }}

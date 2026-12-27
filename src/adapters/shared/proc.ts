@@ -9,13 +9,3 @@ export function readProcStartTicks(pid: unknown): string | null {
     return null;
   }
 }
-
-export function pidExists(pid: unknown): boolean {
-  if (!pid) return false;
-  try {
-    process.kill(Number(pid), 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException)?.code === "EPERM";
-  }
-}

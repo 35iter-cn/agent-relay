@@ -151,13 +151,6 @@ export function roundById(db: SqliteDb, id: unknown): RoundRow | null {
   return (row as unknown as RoundRow | null) ?? null;
 }
 
-/** The notice row by its message id, or null when nothing matches. */
-export function noticeByMessageId(db: SqliteDb, messageId: unknown): DbRow | null {
-  return (
-    db.query("SELECT * FROM notices WHERE message_id = ?").get(String(messageId ?? "")) ?? null
-  );
-}
-
 export function jobById(db: SqliteDb, id: unknown): DbRow | null {
   return db.query("SELECT * FROM jobs WHERE id = ?").get(Number(id)) ?? null;
 }
