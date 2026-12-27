@@ -45,37 +45,53 @@ const COMMAND_TTL_MS = 10 * 60_000;
 
 type CommandInput = CommandFile;
 type CommandOutcome = Omit<CommandResult, "ok"> & { ok?: boolean; rejected?: string };
-export interface CommandHandlerDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  cancelJob: (command: CommandInput) => Promise<CommandOutcome>;
-  cancelRestart: (command: CommandInput) => CommandOutcome;
-  cancelScheduled: (command: CommandInput) => CommandOutcome;
-  commandDir: string;
-  config: RelayConfig;
-  convs: ConversationStore;
-  exitProcess: (code: number) => void;
-  isoNow: () => string;
-  jobs: JobStore;
-  log: Log;
-  loopBusy: (id: string) => boolean;
-  loops: LoopStore;
-  notices: NoticePort;
+export interface CommandHandlerDepsClock {
   now: () => number;
-  openRoundJob: (loop: LoopRecord) => JobRecord | null;
-  purgeLoopEverywhere: (id: string) => void;
-  redeliver: (command: CommandInput) => Promise<CommandOutcome>;
-  requestRestart: (command: CommandInput) => CommandOutcome;
-  restartJob: (command: CommandInput) => Promise<CommandOutcome>;
+  isoNow: () => string;
+}
+
+export interface CommandHandlerDepsStores {
+  jobs: JobStore;
+  convs: ConversationStore;
+  loops: LoopStore;
   restartRepo: RestartRepoOps;
-  runLoopRound: (loop: LoopRecord, opts?: { trigger?: string }) => Promise<JobRecord>;
-  scheduleJob: (command: CommandInput) => Promise<CommandOutcome>;
   commandFiles: CommandFilePort;
   conversations: ConversationRepositoryPort;
   noticeTargets: NoticeTargetRepositoryPort;
   prompts: PromptRepositoryPort;
   souls: SoulRepositoryPort;
 }
+
+export interface CommandHandlerDepsOps {
+  cancelJob: (command: CommandInput) => Promise<CommandOutcome>;
+  cancelRestart: (command: CommandInput) => CommandOutcome;
+  cancelScheduled: (command: CommandInput) => CommandOutcome;
+  loopBusy: (id: string) => boolean;
+  openRoundJob: (loop: LoopRecord) => JobRecord | null;
+  purgeLoopEverywhere: (id: string) => void;
+  redeliver: (command: CommandInput) => Promise<CommandOutcome>;
+  requestRestart: (command: CommandInput) => CommandOutcome;
+  restartJob: (command: CommandInput) => Promise<CommandOutcome>;
+  runLoopRound: (loop: LoopRecord, opts?: { trigger?: string }) => Promise<JobRecord>;
+  scheduleJob: (command: CommandInput) => Promise<CommandOutcome>;
+  exitProcess: (code: number) => void;
+}
+
+export interface CommandHandlerDepsPlatform {
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  config: RelayConfig;
+  log: Log;
+  notices: NoticePort;
+  commandDir: string;
+}
+
+export interface CommandHandlerDeps
+  extends
+    CommandHandlerDepsClock,
+    CommandHandlerDepsStores,
+    CommandHandlerDepsOps,
+    CommandHandlerDepsPlatform {}
 
 type Handler = (
   command: CommandInput,

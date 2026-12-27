@@ -17,34 +17,46 @@ import type { WorkerRuntimePort } from "./worker-runtime.ts";
 
 import type { Timers } from "./clock.ts";
 
-export interface WorkersDeps {
+export interface WorkersDepsClock {
   timers: Timers;
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: JobCallback;
-  config: RelayConfig;
+  timings: Record<string, number>;
+  now: () => number;
+  isoNow: () => string;
+  instanceId: string;
+  syntheticSettleMs: number;
+  workerIdleMs: number;
+}
+
+export interface WorkersDepsStores {
+  jobs: JobStore;
   convs: ConversationStore;
+  runtime: RuntimeState;
   db: unknown;
   deps: RuntimeDeps;
+}
+
+export interface WorkersDepsOps {
   drainInbox: () => void;
-  instanceId: string;
-  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
-  isoNow: () => string;
-  jobs: JobStore;
-  keyIsBusy: KeyBusy;
-  log: Log;
-  now: () => number;
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   releaseWaiter: (key: string) => boolean;
-  runtime: RuntimeState;
   sendAnswerSegment: (
     job: JobRecord,
     segment: DeliverySegment,
     run: TurnRunRecord,
   ) => Promise<void>;
-  workerRuntime: WorkerRuntimePort;
   spawn: SpawnFn;
-  syntheticSettleMs: number;
-  timings: Record<string, number>;
-  workerIdleMs: number;
+  workerRuntime: WorkerRuntimePort;
+  keyIsBusy: KeyBusy;
 }
+
+export interface WorkersDepsPlatform {
+  adapter: PlatformAdapter;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: JobCallback;
+  config: RelayConfig;
+  log: Log;
+  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
+}
+
+export interface WorkersDeps
+  extends WorkersDepsClock, WorkersDepsStores, WorkersDepsOps, WorkersDepsPlatform {}

@@ -21,21 +21,30 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { messageText } from "../../domain/replies.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-export interface LoopTrackerDeps {
-  appendLog: (record: Record<string, unknown>) => void;
-  config: RelayConfig;
+export interface LoopTrackerDepsClock {
+  now: () => number;
+  isoNow: () => string;
+}
+
+export interface LoopTrackerDepsStores {
+  jobs: JobStore;
   convs: ConversationStore;
   history: LoopHistoryPort;
-  isoNow: () => string;
-  jobs: JobStore;
-  log: Log;
-  loopHistoryDir: string;
   loopService: LoopService;
   loops: LoopStore;
+}
+
+export interface LoopTrackerDepsPlatform {
+  appendLog: (record: Record<string, unknown>) => void;
+  config: RelayConfig;
+  log: Log;
+  loopHistoryDir: string;
   notices: NoticePort;
-  now: () => number;
   prompts: PromptRepositoryPort;
 }
+
+export interface LoopTrackerDeps
+  extends LoopTrackerDepsClock, LoopTrackerDepsStores, LoopTrackerDepsPlatform {}
 
 export class LoopRoundTracker {
   constructor(private readonly deps: LoopTrackerDeps) {}

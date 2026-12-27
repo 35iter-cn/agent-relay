@@ -29,35 +29,46 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 
 const REAP_POLL_MS = 50;
 
-export interface StopDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  botIdOfJob: JobCallback;
+export interface StopDepsClock {
+  now: () => number;
+  isoNow: () => string;
+  timers: Timers;
+}
+
+export interface StopDepsStores {
+  jobs: JobStore;
+  convs: ConversationStore;
+  runtime: RuntimeState;
+}
+
+export interface StopDepsOps {
   clearProgress: JobVoidCallback;
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
-  convs: ConversationStore;
   dropQueued: (key: string) => string[];
   dropReceipts: DropReceiptsFn;
   isScheduled: (job: JobRecord) => boolean;
-  isoNow: () => string;
-  jobs: JobStore;
-  kill: (pid: number, signal?: NodeJS.Signals) => void;
   latestJobFor: LatestJobLookup;
-  log: Log;
-  loopOfRound: (job: JobRecord) => RoundLoop | null;
   notRunningText: () => string;
-  notices: NoticePort;
-  now: () => number;
-  timers: Timers;
-  probeAlive: (pid: unknown) => boolean;
-  prompts: PromptLibrary;
-  replyToJob: (job: JobRecord | null, text: string) => Promise<boolean>;
-  runtime: RuntimeState;
-  sendContext: (job: JobRecord) => ReplyTarget;
-  addresses: AddressRepository;
+  loopOfRound: (job: JobRecord) => RoundLoop | null;
   stallGraceMs: number;
 }
+
+export interface StopDepsPlatform {
+  adapter: PlatformAdapter;
+  kill: (pid: number, signal?: NodeJS.Signals) => void;
+  log: Log;
+  appendLog: (record: Record<string, unknown>) => void;
+  notices: NoticePort;
+  prompts: PromptLibrary;
+  replyToJob: (job: JobRecord | null, text: string) => Promise<boolean>;
+  sendContext: (job: JobRecord) => ReplyTarget;
+  addresses: AddressRepository;
+  botIdOfJob: JobCallback;
+  probeAlive: (pid: unknown) => boolean;
+}
+
+export interface StopDeps extends StopDepsClock, StopDepsStores, StopDepsOps, StopDepsPlatform {}
 
 export interface TurnStopOps {
   terminationCode(job: Pick<JobRecord, "kind"> | null | undefined): string;

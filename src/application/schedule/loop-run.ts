@@ -34,28 +34,40 @@ import { roundKeyFor, roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
-export interface LoopRunnerDeps {
+export interface LoopRunnerDepsClock {
+  now: () => number;
+  isoNow: () => string;
+}
+
+export interface LoopRunnerDepsStores {
+  jobs: JobStore;
+  convs: ConversationStore;
+  runtime: RuntimeState;
+  loops: LoopStore;
+  meta: MetaStore;
+  history: LoopHistoryPort;
+  loopService: LoopService;
+}
+
+export interface LoopRunnerDepsFns {
   acceptJob: AcceptJobFn;
   route: (job: JobRecord, event: TurnEvent) => Promise<void>;
+  tracker: LoopRoundTracker;
+}
+
+export interface LoopRunnerDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  convs: ConversationStore;
-  isoNow: () => string;
-  jobs: JobStore;
   log: Log;
   loopHistoryDir: string;
   loopThrottleMs?: number;
-  loops: LoopStore;
-  meta: MetaStore;
   notices: NoticePort;
-  now: () => number;
-  runtime: RuntimeState;
-  history: LoopHistoryPort;
-  loopService: LoopService;
-  tracker: LoopRoundTracker;
   prompts: PromptRepositoryPort;
 }
+
+export interface LoopRunnerDeps
+  extends LoopRunnerDepsClock, LoopRunnerDepsStores, LoopRunnerDepsFns, LoopRunnerDepsPlatform {}
 
 export class LoopRunner {
   private acceptJob;

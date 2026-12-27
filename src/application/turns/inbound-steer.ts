@@ -24,24 +24,36 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
-export interface TurnSteerDeps {
-  acceptJob: AcceptJobFn;
-  adapter: PlatformAdapter;
-  addresses: AddressRepository;
-  appendLog: (record: Record<string, unknown>) => void;
-  attachments: AttachmentPort;
+export interface TurnSteerDepsClock {
+  isoNow: () => string;
+}
+
+export interface TurnSteerDepsStores {
+  jobs: JobStore;
   convs: ConversationStore;
-  drainInbox: () => void;
+  seen: SeenStore;
+  runtime: RuntimeState;
+}
+
+export interface TurnSteerDepsFns {
+  acceptJob: AcceptJobFn;
   guardBacklog: GuardBacklogFn;
   interrupt: InterruptFn;
-  isoNow: () => string;
-  jobs: JobStore;
-  log: Log;
-  prompts: PromptLibrary;
-  runtime: RuntimeState;
-  seen: SeenStore;
+  drainInbox: () => void;
   startProgress: JobVoidCallback;
 }
+
+export interface TurnSteerDepsPlatform {
+  adapter: PlatformAdapter;
+  addresses: AddressRepository;
+  attachments: AttachmentPort;
+  prompts: PromptLibrary;
+  log: Log;
+  appendLog: (record: Record<string, unknown>) => void;
+}
+
+export interface TurnSteerDeps
+  extends TurnSteerDepsClock, TurnSteerDepsStores, TurnSteerDepsFns, TurnSteerDepsPlatform {}
 
 export interface TurnSteerOps {
   probe(key: string): Promise<{ kind: string; pending: number }>;

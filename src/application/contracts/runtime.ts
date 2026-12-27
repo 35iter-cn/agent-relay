@@ -312,11 +312,7 @@ export interface RunningSetView {
 }
 
 export interface RuntimeState
-  extends RuntimeWorkers,
-    RuntimeIdleTimers,
-    RuntimeBuffers,
-    RuntimeRecords,
-    RunningSetView {}
+  extends RuntimeWorkers, RuntimeIdleTimers, RuntimeBuffers, RuntimeRecords, RunningSetView {}
 export type LatestJobLookup = (key: string) => JobRecord | null;
 export interface KeyBusy {
   (key: string, job?: JobRecord | null): boolean;

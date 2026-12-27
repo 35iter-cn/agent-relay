@@ -24,28 +24,44 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { shouldAnnounceBoot } from "../shared/boot.ts";
 
-export interface BootRecoveryDeps {
-  adapter: PlatformAdapter;
-  appendLog: (record: Record<string, unknown>) => void;
-  delivery: DeliveryOps;
-  instanceId: string;
+export interface BootRecoveryDepsClock {
+  now: () => number;
   isoNow: () => string;
+}
+
+export interface BootRecoveryDepsStores {
   jobs: JobStore;
-  kill: (pid: number, signal?: NodeJS.Signals) => void;
-  log: Log;
   loops: LoopStore;
   meta: MetaStore;
-  notices: NoticePort;
-  now: () => number;
-  probeAlive: (pid: unknown) => boolean;
-  readBootIdImpl: () => string | null;
-  readStartTicks: (pid: unknown) => string | null;
+}
+
+export interface BootRecoveryDepsOps {
+  delivery: DeliveryOps;
   restart: RestartOps;
   schedule: ScheduleOps;
   stop: StopOps;
   turn: TurnOps;
   route: (job: JobRecord, event: TurnEvent) => Promise<void>;
 }
+
+export interface BootRecoveryDepsPlatform {
+  adapter: PlatformAdapter;
+  kill: (pid: number, signal?: NodeJS.Signals) => void;
+  log: Log;
+  appendLog: (record: Record<string, unknown>) => void;
+  notices: NoticePort;
+  probeAlive: (pid: unknown) => boolean;
+  readBootIdImpl: () => string | null;
+  readStartTicks: (pid: unknown) => string | null;
+  instanceId: string;
+}
+
+export interface BootRecoveryDeps
+  extends
+    BootRecoveryDepsClock,
+    BootRecoveryDepsStores,
+    BootRecoveryDepsOps,
+    BootRecoveryDepsPlatform {}
 
 export class BootRecovery {
   constructor(private readonly deps: BootRecoveryDeps) {}

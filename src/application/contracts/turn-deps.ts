@@ -88,7 +88,11 @@ export interface TurnDeliveryDeps {
     state: RoundState,
   ) => Promise<void>;
   settleRoundDelivery: (job: JobRecord, delivered: unknown) => Promise<unknown>;
-  sendAnswerSegment: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => Promise<void>;
+  sendAnswerSegment: (
+    job: JobRecord,
+    segment: DeliverySegment,
+    run: TurnRunRecord,
+  ) => Promise<void>;
   rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
   finishRound: (job: JobRecord) => Promise<void>;
   loopOfRound: (job: JobRecord) => RoundLoop | null;

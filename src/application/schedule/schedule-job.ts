@@ -37,30 +37,43 @@ const DEFAULT_GRACE_MS = 6 * 3_600_000;
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-export interface SchedulerDeps {
+export interface SchedulerDepsClock {
+  now: () => number;
+  isoNow: () => string;
+}
+
+export interface SchedulerDepsStores {
+  jobs: JobStore;
+  convs: ConversationStore;
+  seen: SeenStore;
+  noticeRepo: NoticeRepositoryPort;
+  conversations: ConversationRepositoryPort;
+  loops: LoopRepositoryPort;
+  support: ScheduleSupport;
+}
+
+export interface SchedulerDepsFns {
   acceptJob: AcceptJobFn;
+  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
+  keyIsBusy: KeyBusy;
+  steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
+
+  selfChain: () => string | undefined;
+}
+
+export interface SchedulerDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   config: RelayConfig;
-  convs: ConversationStore;
-  isoNow: () => string;
-  jobs: JobStore;
-  keyIsBusy: KeyBusy;
   log: Log;
-  noticeRepo: NoticeRepositoryPort;
   notices: NoticePort;
-  now: () => number;
-  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
-  seen: SeenStore;
-  conversations: ConversationRepositoryPort;
-  loops: LoopRepositoryPort;
   prompts: PromptRepositoryPort;
-  selfChain: () => string | undefined;
-  support: ScheduleSupport;
   sessionBound: BoolCallback;
-  steerIntoRunning: (inbound: TurnInbound, kind: JobKind) => Promise<{ job: string } | null>;
 }
+
+export interface SchedulerDeps
+  extends SchedulerDepsClock, SchedulerDepsStores, SchedulerDepsFns, SchedulerDepsPlatform {}
 
 // A scheduled job carries a round key. At fire time that key says where the round
 // belongs: the same conversation when it is that conversation's own session, otherwise

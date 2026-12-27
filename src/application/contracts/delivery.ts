@@ -16,24 +16,36 @@ import type {
 } from "./runtime.ts";
 import type { NoticePort } from "./notice.ts";
 
-export interface DeliveryDeps {
-  adapter: PlatformAdapter;
+export interface DeliveryDepsClock {
+  now: () => number;
+  isoNow: () => string;
   timers: Timers;
+}
+
+export interface DeliveryDepsStores {
+  jobs: JobStore;
+  convs: ConversationStore;
+  runtime: RuntimeState;
+  loops: LoopRepositoryPort;
+  noticeRepo: NoticeRepositoryPort;
+}
+
+export interface DeliveryDepsOps {
   route: (job: JobRecord, event: TurnEvent) => Promise<void>;
+  clearProgress: JobVoidCallback;
+  keyIsBusy: KeyBusy;
+  latestJobFor: LatestJobLookup;
+  deliveryBackoff: number[];
+}
+
+export interface DeliveryDepsPlatform {
+  adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
-  clearProgress: JobVoidCallback;
-  convs: ConversationStore;
-  deliveryBackoff: number[];
-  isoNow: () => string;
-  jobs: JobStore;
-  keyIsBusy: KeyBusy;
-  runtime: RuntimeState;
-  latestJobFor: LatestJobLookup;
   log: Log;
-  noticeRepo: NoticeRepositoryPort;
   notices: NoticePort;
-  now: () => number;
-  loops: LoopRepositoryPort;
   mediaPort: MediaPort;
 }
+
+export interface DeliveryDeps
+  extends DeliveryDepsClock, DeliveryDepsStores, DeliveryDepsOps, DeliveryDepsPlatform {}
