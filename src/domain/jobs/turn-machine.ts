@@ -26,7 +26,6 @@ export type TurnEffect =
   | { type: "clear-progress"; jobId: string }
   | { type: "emit-notice"; code: string; subject: string }
   | { type: "finish-loop-round"; jobId: string }
-  | { type: "wake-at"; jobId: string; at: number }
   | { type: "close-session"; key: string };
 
 export type TurnEvent =

@@ -251,7 +251,6 @@ test("AC-10 recover replays one event per unfinished job and reports the count",
 
 test("AC-11 turn effects map every machine effect onto its port call", async () => {
   const calls: string[] = [];
-  const wakes: [string, number][] = [];
   const ports: TurnEffectPorts = {
     spawnWorker: async (job) => void calls.push(`spawn:${job.id}`),
     promptWorker: async (job, prompt) => void calls.push(`prompt:${job.id}:${prompt}`),
@@ -262,7 +261,6 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     emitNotice: async (code, subject) => void calls.push(`notice:${code}:${subject}`),
     finishLoopRound: async (job) => void calls.push(`round:${job.id}`),
     closeSession: async (key) => void calls.push(`close:${key}`),
-    scheduleWake: (jobId, at) => void wakes.push([jobId, at]),
   };
   const executor = new ActorEffects(turnEffects(ports));
   const job = { id: "j1", key: "k1", status: "running" } as never;
@@ -274,7 +272,6 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     { type: "clear-progress", jobId: "j1" },
     { type: "emit-notice", code: "E1", subject: "k1" },
     { type: "finish-loop-round", jobId: "j1" },
-    { type: "wake-at", jobId: "j1", at: 42 },
     { type: "close-session", key: "k1" },
   ]);
   assert.deepEqual(calls, [
@@ -287,7 +284,6 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     "round:j1",
     "close:k1",
   ]);
-  assert.deepEqual(wakes, [["j1", 42]]);
 });
 
 test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () => {

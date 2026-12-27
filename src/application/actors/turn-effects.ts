@@ -12,7 +12,6 @@ export interface TurnEffectPorts {
   emitNotice(code: string, subject: string): Promise<void>;
   finishLoopRound(job: JobAggregateShape): Promise<void>;
   closeSession(key: string): Promise<void>;
-  scheduleWake(jobId: string, at: number): void;
 }
 
 export function turnEffects(ports: TurnEffectPorts): EffectHandlerMap {
@@ -26,9 +25,6 @@ export function turnEffects(ports: TurnEffectPorts): EffectHandlerMap {
     "clear-progress": (job) => ports.clearProgress(job),
     "emit-notice": (_job, effect) => ports.emitNotice(effect.code, effect.subject),
     "finish-loop-round": (job) => ports.finishLoopRound(job),
-    "wake-at": (job, effect) => {
-      ports.scheduleWake(String(job.id), effect.at);
-    },
     "close-session": (_job, effect) => ports.closeSession(effect.key),
   };
 }
