@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Loop } from "../../domain/loops/entity.ts";
@@ -44,8 +45,8 @@ export class LoopRoundTracker {
     lastOutcome?: string | null;
     lastRunId?: string | null;
   }): string => {
-    const at = Date.parse(loop.lastRunAt ?? "");
-    if (!Number.isFinite(at)) return "This is the first round.";
+    const at = parseAt(loop.lastRunAt);
+    if (at == null) return "This is the first round.";
     return `${localStamp(at)} ${loop.lastOutcome ?? "-"} (${loop.lastRunId ?? "-"})`;
   };
 

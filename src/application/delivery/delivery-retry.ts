@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import {
   DELIVERY_RETRY_INTERVAL_MS,
   DELIVERY_RETRY_WINDOW_MS,
@@ -58,8 +59,8 @@ export class DeliveryRetry {
   };
 
   deliveryRetryWindowLeft = (job: JobRecord): number => {
-    const firstFailedAt = Date.parse(job.deliveryFailedAt ?? "");
-    if (!Number.isFinite(firstFailedAt)) return 0;
+    const firstFailedAt = parseAt(job.deliveryFailedAt);
+    if (firstFailedAt == null) return 0;
     return this.retryPolicy(job).windowMs - (this.deps.now() - firstFailedAt);
   };
 

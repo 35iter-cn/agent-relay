@@ -5,6 +5,7 @@ import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import type { Timers } from "../contracts/clock.ts";
+import { parseAt } from "../../domain/shared/time.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
@@ -117,10 +118,11 @@ export class TurnStop {
     const job = runningNow ? active : null;
     let outcome = "dequeued";
     if (job) {
-      const lastAt = Date.parse(job.lastActivityAt ?? "");
-      const notifiedAt = Date.parse(job.stallNotifiedAt ?? "");
-      const stalled = [lastAt, notifiedAt].some(Number.isFinite);
-      const at = stalled ? ([lastAt, notifiedAt].find(Number.isFinite) ?? now()) : now();
+      const lastAt = parseAt(job.lastActivityAt);
+      const notifiedAt = parseAt(job.stallNotifiedAt);
+      const stamps = [lastAt, notifiedAt].filter((value): value is number => value != null);
+      const stalled = stamps.length > 0;
+      const at = stalled ? (stamps[0] ?? now()) : now();
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";

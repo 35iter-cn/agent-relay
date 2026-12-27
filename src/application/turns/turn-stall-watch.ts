@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
@@ -40,7 +41,9 @@ export class StallWatch {
     const activity = activityReader.progress(job, job.key);
     if (job.waitingFirstFrame && activity.kind === "fallback") {
       const waitingAt =
-        Number(job.turnWaitingAt) || Number(job.lease?.startedAt) || Date.parse(job.createdAt);
+        Number(job.turnWaitingAt) ||
+        Number(job.lease?.startedAt) ||
+        (parseAt(job.createdAt) ?? Number.NaN);
       const silenceMs = now() - waitingAt;
       if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
       job.stallNotifiedAt = isoNow();

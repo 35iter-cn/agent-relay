@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type {
   ConversationRepositoryPort,
@@ -194,7 +195,7 @@ export class ScheduleRuntime {
         (job) =>
           job.key === key &&
           kindOf(job) !== "conversation" &&
-          Date.parse(job.createdAt ?? "") > since,
+          (parseAt(job.createdAt) ?? Number.NEGATIVE_INFINITY) > since,
       ).length;
   };
   callerChain = () => {
@@ -304,13 +305,13 @@ export class ScheduleRuntime {
           event: "job-waiting-key",
           job: job.id,
           key: job.key,
-          lateMs: this.now() - Date.parse(job.dueAt ?? ""),
+          lateMs: this.now() - (parseAt(job.dueAt) ?? Number.NaN),
         });
       }
       return "waiting";
     }
     new Job(job).markQueued(this.isoNow());
-    job.lateMs = this.now() - Date.parse(job.dueAt ?? "");
+    job.lateMs = this.now() - (parseAt(job.dueAt) ?? Number.NaN);
     job.waitLoggedAt = undefined;
     this.jobs.save(job);
     this.appendLog({
@@ -354,8 +355,8 @@ export class ScheduleRuntime {
     )
       return { rejected: "name-taken" };
     if (this.recentlyScheduled(scheduleKey) >= RUNAWAY_PER_HOUR) return { rejected: "runaway" };
-    const parsed = Date.parse(dueAt ?? "");
-    const at = Number.isFinite(parsed) ? parsed : this.now();
+    const parsed = parseAt(dueAt);
+    const at = parsed ?? this.now();
     const context = this.adapter.selfContext(scheduleKey);
     let promptFile;
     try {
@@ -437,9 +438,9 @@ export class ScheduleRuntime {
     let touched = 0;
     for (const job of this.jobs.list()) {
       if (job.status !== "scheduled") continue;
-      const due = Date.parse(job.dueAt ?? "");
-      if (!Number.isFinite(due) || due > this.now()) continue;
-      if (Date.parse(job.expiresAt ?? "") < this.now()) {
+      const due = parseAt(job.dueAt);
+      if (due == null || due > this.now()) continue;
+      if ((parseAt(job.expiresAt) ?? Number.POSITIVE_INFINITY) < this.now()) {
         new Job(job).cancel({ error: "expired", at: this.isoNow() });
         this.jobs.save(job);
         this.appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });

@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
@@ -687,8 +688,8 @@ export class DeliveryRuntime implements DeliveryPort {
   startDueDeliveries = async () => {
     for (const job of this.jobs.list()) {
       if (job.status !== "retrying") continue;
-      const due = Date.parse(job.deliveryRetryAt ?? "");
-      if (Number.isFinite(due) && due > this.now()) continue;
+      const due = parseAt(job.deliveryRetryAt);
+      if (due != null && due > this.now()) continue;
       if (this.keyIsBusy(job.key, job)) continue;
       new Job(job).resumeDelivery(this.isoNow());
       this.jobs.save(job);

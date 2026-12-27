@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
@@ -199,11 +200,11 @@ export class LoopRunner {
     return job;
   };
   throttleNotice = (loopId: string = ""): void => {
-    const at = Date.parse(this.meta.get("loop_throttle_at") ?? "");
+    const at = parseAt(this.meta.get("loop_throttle_at"));
     const throttleMs = Number.isFinite(this.deps.loopThrottleMs)
       ? Number(this.deps.loopThrottleMs)
       : LOOP_THROTTLE_MS;
-    if (Number.isFinite(at) && this.now() - at < throttleMs) return;
+    if (at != null && this.now() - at < throttleMs) return;
     const noticedAt = this.now();
     this.meta.set("loop_throttle_at", isoAt(noticedAt));
     this.notices

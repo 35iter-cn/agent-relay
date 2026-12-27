@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { JobLike, JobRecord } from "../contracts/runtime.ts";
 
 export function identifierLine(job: JobLike | null | undefined): string {
@@ -7,5 +8,5 @@ export function identifierLine(job: JobLike | null | undefined): string {
 }
 
 export function roundStartedAt(job: JobRecord): number {
-  return job.lease?.startedAt ?? job.startedAt ?? Date.parse(job.createdAt);
+  return job.lease?.startedAt ?? job.startedAt ?? parseAt(job.createdAt) ?? Number.NaN;
 }

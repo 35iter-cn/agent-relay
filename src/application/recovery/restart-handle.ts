@@ -8,6 +8,7 @@ import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../shared/limits.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { parseAt } from "../../domain/shared/time.ts";
 
 export interface RestartDeps {
   appendLog: (record: Record<string, unknown>) => void;
@@ -63,19 +64,22 @@ export class RestartService {
       if (job.status === "running") running += 1;
       else if (job.status === "queued") queued += 1;
       else if (isFinished(job)) {
-        const at = Date.parse(job.updatedAt ?? "");
-        if (Number.isFinite(at) && this.now() - at < this.restartOpts.settleMs) fresh += 1;
+        const at = parseAt(job.updatedAt);
+        if (at != null && this.now() - at < this.restartOpts.settleMs) fresh += 1;
       }
     }
     return { running, queued, fresh, active: running + queued };
   }
 
   finishedSince(requestedAt: unknown): number {
-    const since = Date.parse(String(requestedAt ?? ""));
-    if (!Number.isFinite(since)) return 0;
+    const since = parseAt(String(requestedAt ?? ""));
+    if (since == null) return 0;
     return this.jobs
       .list()
-      .filter((job) => job && isFinished(job) && Date.parse(job.updatedAt ?? "") >= since).length;
+      .filter(
+        (job) =>
+          job && isFinished(job) && (parseAt(job.updatedAt) ?? Number.NEGATIVE_INFINITY) >= since,
+      ).length;
   }
 
   async noticeRestart(
@@ -155,9 +159,10 @@ export class RestartService {
     const req = this.restartRepo.get();
     if (!req || req.status !== "pending") return null;
     const at = this.now();
-    if (req.deadlineAt && at >= Date.parse(req.deadlineAt)) {
+    const deadline = parseAt(req.deadlineAt);
+    if (deadline != null && at >= deadline) {
       req.status = "expired";
-      req.waitedMs = at - Date.parse(req.requestedAt);
+      req.waitedMs = at - (parseAt(req.requestedAt) ?? Number.NaN);
       this.restartRepo.save(req);
       await this.noticeRestart("E6001", "restart-expired", {
         request: req.seq,
@@ -169,7 +174,7 @@ export class RestartService {
     if (busy.active > 0 || busy.fresh > 0) return null;
     req.status = "stopping";
     req.startedAt = isoAt(at);
-    req.waitedMs = at - Date.parse(req.requestedAt);
+    req.waitedMs = at - (parseAt(req.requestedAt) ?? Number.NaN);
     req.finishedJobs = this.finishedSince(req.requestedAt);
     this.restartRepo.save(req);
     this.appendLog({

@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type {
   ConversationStore,
@@ -292,8 +293,8 @@ export class CommandService {
         this.commandFiles.removeCommandFile(file);
       } catch {}
       if (!command) continue;
-      const writtenAt = Date.parse(command.at ?? "");
-      if (!Number.isFinite(writtenAt) || this.now() - writtenAt > COMMAND_TTL_MS) continue;
+      const writtenAt = parseAt(command.at);
+      if (writtenAt == null || this.now() - writtenAt > COMMAND_TTL_MS) continue;
       let result: CommandOutcome;
       try {
         const op = String(command.op ?? "");

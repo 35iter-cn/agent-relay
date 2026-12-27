@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Log } from "../contracts/config.ts";
@@ -35,9 +36,8 @@ export class LoopHealth {
     if (!(timings.loopNoticeMs > 0) || elapsed < timings.loopNoticeMs) return null;
     const count = Number(job.loopNoticeCount ?? 0);
     if (count > timings.loopNoticeMax) return null;
-    const lastAt = Date.parse(job.loopNoticeAt ?? "");
-    if (count > 0 && (!Number.isFinite(lastAt) || now() - lastAt < timings.loopRenoticeMs))
-      return null;
+    const lastAt = parseAt(job.loopNoticeAt);
+    if (count > 0 && (lastAt == null || now() - lastAt < timings.loopRenoticeMs)) return null;
     job.loopNoticeCount = count + 1;
     job.loopNoticeAt = isoNow();
     this.deps.jobs.save(job);

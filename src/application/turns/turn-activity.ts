@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { ConversationStore, JobRecord, ToolActivity } from "../contracts/runtime.ts";
 import type { SessionFilePort } from "../contracts/session-files.ts";
 
@@ -21,7 +22,7 @@ export class TurnActivity {
         return this.deps.files.mtimeMs(file);
       } catch {}
     }
-    return job.lease?.startedAt ?? Date.parse(job.createdAt);
+    return job.lease?.startedAt ?? parseAt(job.createdAt) ?? Number.NaN;
   }
 
   progress(job: JobRecord, key: string): { kind: string; at: number; tool: ToolActivity | null } {

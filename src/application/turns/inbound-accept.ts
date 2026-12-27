@@ -1,3 +1,4 @@
+import { parseAt } from "../../domain/shared/time.ts";
 import type { InterruptFn, JobRecord, TurnInbound } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -106,8 +107,8 @@ export class TurnRuntime {
     while (running.size < adapter.maxWorkers) {
       const pick = jobs.queued(now()).find((job) => {
         if (job.waitFor === "settled") return false;
-        const retryAt = Date.parse(job.retryAt ?? "");
-        if (Number.isFinite(retryAt) && retryAt > now()) return false;
+        const retryAt = parseAt(job.retryAt);
+        if (retryAt != null && retryAt > now()) return false;
         return !this.steer.keyIsBusy(job.key, job);
       });
       if (!pick) return;
