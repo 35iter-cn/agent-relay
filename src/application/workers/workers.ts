@@ -70,18 +70,18 @@ export class WorkersRuntime implements WorkerPort {
     this.instanceId = this.input.instanceId;
     this.jobs = this.input.jobs;
     this.convs = this.input.convs;
-    const __tmp27 = new WorkerDelivery(this.input, {
+    const deliveryTools = new WorkerDelivery(this.input, {
       handleSessionOrphanEvent: this.handleSessionOrphanEvent,
     });
-    this.attachSessionDelivery = __tmp27.attachSessionDelivery;
-    this.rememberDeliveryCtx = __tmp27.rememberDeliveryCtx;
-    this.deliveryInboundFor = __tmp27.deliveryInboundFor;
-    this.assistantTextOf = __tmp27.assistantTextOf;
+    this.attachSessionDelivery = deliveryTools.attachSessionDelivery;
+    this.rememberDeliveryCtx = deliveryTools.rememberDeliveryCtx;
+    this.deliveryInboundFor = deliveryTools.deliveryInboundFor;
+    this.assistantTextOf = deliveryTools.assistantTextOf;
     this.workerRuntime = this.input.workerRuntime;
-    const __tmp33 = new WorkerIdleController(this.input);
-    this.clearIdleTimer = __tmp33.clearIdleTimer;
-    this.clearSyntheticBuffer = __tmp33.clearSyntheticBuffer;
-    this.scheduleIdleClose = __tmp33.scheduleIdleClose;
+    const idleTools = new WorkerIdleController(this.input);
+    this.clearIdleTimer = idleTools.clearIdleTimer;
+    this.clearSyntheticBuffer = idleTools.clearSyntheticBuffer;
+    this.scheduleIdleClose = idleTools.scheduleIdleClose;
   }
   syntheticJobFor = (key: string): JobRecord | null => {
     const buf = this.input.runtime.syntheticFor(key);

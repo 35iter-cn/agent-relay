@@ -147,12 +147,12 @@ export class ScheduleRuntime {
     this.seen = deps.seen;
     this.noticeRepo = deps.noticeRepo;
     this.support = deps.support;
-    const __tmp21 = this.support;
-    this.pruneSeen = __tmp21.pruneSeen;
-    this.isScheduled = __tmp21.isScheduled;
-    this.scheduledBrief = __tmp21.scheduledBrief;
-    this.scheduledFields = __tmp21.scheduledFields;
-    this.isScheduledLike = __tmp21.isScheduledLike;
+    const supportTools = this.support;
+    this.pruneSeen = supportTools.pruneSeen;
+    this.isScheduled = supportTools.isScheduled;
+    this.scheduledBrief = supportTools.scheduledBrief;
+    this.scheduledFields = supportTools.scheduledFields;
+    this.isScheduledLike = supportTools.isScheduledLike;
   }
   migrateScheduledPrompts = () => {
     let moved = 0;

@@ -109,11 +109,11 @@ export class LoopRunner {
     this.jobs = this.deps.jobs;
     this.loops = this.deps.loops;
     this.meta = this.deps.meta;
-    const __tmp18 = this.tracker;
-    this.loopLastLine = __tmp18.loopLastLine;
-    this.loopOfRound = __tmp18.loopOfRound;
-    this.roundTargetOf = __tmp18.roundTargetOf;
-    this.finishRound = __tmp18.finishRound;
+    const tracker = this.tracker;
+    this.loopLastLine = tracker.loopLastLine;
+    this.loopOfRound = tracker.loopOfRound;
+    this.roundTargetOf = tracker.roundTargetOf;
+    this.finishRound = tracker.finishRound;
   }
   openRoundJob = (loop: LoopRecord): JobRecord | null => {
     if (!loop?.lastRunId) return null;
