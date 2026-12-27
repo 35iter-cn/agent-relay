@@ -37,9 +37,8 @@ import { conversation } from "../src/adapters/cli/commands/conversations.ts";
 import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
 import { serve } from "../src/serve.ts";
 import { ServeCommand } from "../src/adapters/cli/commands/serve.ts";
-import { COMMANDS } from "../src/adapters/cli/index.ts";
+import { Cli, COMMANDS } from "../src/adapters/cli/index.ts";
 import { main } from "../src/main.ts";
-import { Cli } from "../src/adapters/cli/engine.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { selfCommand } from "../src/adapters/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
@@ -1145,7 +1144,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
     COMMANDS.every((command) => typeof command.run === "function"),
     "a command the index lists must reach a handler",
   );
-  const registered = new Cli({ commands: COMMANDS })
+  const registered = new Cli()
     .program()
     .commands.map((command) => command.name())
     .sort();
@@ -1173,7 +1172,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   try {
     for (const [argv, code, pattern] of cases) {
       cli.reset();
-      await new Cli({ commands: COMMANDS, config, deps: {}, io: cli.io }).run(argv);
+      await new Cli({ config, io: cli.io }).run(argv);
       assert.equal(cli.code(), code, argv.join(" "));
       if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
     }

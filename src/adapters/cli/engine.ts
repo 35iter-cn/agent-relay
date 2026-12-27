@@ -1,6 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { HELP_HINT } from "./refuse.ts";
-import { ioOf, refuse, type CliIo } from "./io.ts";
+import { ioOf, type CliIo } from "./io.ts";
 import { errorCode } from "../../domain/shared/errors.ts";
 import type { RelayConfig } from "../../application/contracts/config.ts";
 import type { CliFlags, CommandDeps, ParsedCommand } from "./types.ts";
@@ -26,7 +26,7 @@ export interface CommandMeta {
   defaultAction?: boolean;
 }
 
-type ProgramWithCapture = Command & { captured?: ParsedCommand };
+export type ProgramWithCapture = Command & { captured?: ParsedCommand };
 type ActionCommand = Command & { args?: string[]; opts(): Record<string, unknown> };
 
 export abstract class CliCommand {
@@ -107,7 +107,7 @@ interface AddContext {
   io: CliIo;
 }
 
-function addOne(
+export function addOne(
   program: ProgramWithCapture,
   command: CliCommand,
   { config, deps, capture = false, io }: AddContext,
@@ -150,77 +150,4 @@ function addOne(
     return invoke(parsed);
   });
   return node;
-}
-
-export interface CliOptions {
-  commands: CliCommand[];
-  config: RelayConfig;
-  deps?: CommandDeps;
-  io?: Partial<CliIo>;
-  version?: string;
-}
-
-export class Cli {
-  readonly commands: CliCommand[];
-  private readonly options: CliOptions;
-  private readonly resolvedIo: CliIo;
-
-  constructor(options: CliOptions) {
-    this.options = options;
-    this.commands = options.commands;
-    this.resolvedIo = ioOf({ io: options.io ?? options.deps?.io });
-  }
-
-  index(): string {
-    const lines = [
-      "agent-relay — the relay daemon that routes Slack to agent sessions",
-      "",
-      "usage:",
-      ...this.commands.map((command) => `  agent-relay ${command.usage}`),
-      "",
-      "commands:",
-      ...this.commands.map((command) => `  ${command.name.padEnd(10)} ${command.summary}`),
-      "",
-      "detail:",
-      "  agent-relay <command> --help    that command's actions, flags and one example",
-    ];
-    return `${lines.join("\n")}\n`;
-  }
-
-  program(): ProgramWithCapture {
-    const { config, deps, version } = this.options;
-    const program = new Command("agent-relay")
-      .helpCommand(false)
-      .showHelpAfterError(HELP_HINT)
-      .configureOutput({
-        writeOut: (text) => this.resolvedIo.stdout.write(text),
-        writeErr: (text) => this.resolvedIo.stderr.write(text),
-      })
-      .configureHelp({ formatHelp: () => this.index() }) as ProgramWithCapture;
-    if (version) program.version(version);
-    program.exitOverride();
-    program.allowExcessArguments(true);
-    const resolvedIo = this.resolvedIo;
-    program.action(function (this: ActionCommand) {
-      const operands = Array.isArray(this.args)
-        ? this.args.filter((word: unknown) => typeof word === "string" && word)
-        : [];
-      if (operands.length) return refuse("unknown-verb", { io: resolvedIo });
-      return this.help({ error: false });
-    });
-    for (const command of this.commands) {
-      addOne(program, command, { config, deps, io: this.resolvedIo });
-    }
-    return program;
-  }
-
-  async run(argv: string[]): Promise<void> {
-    const program = this.program();
-    try {
-      await program.parseAsync(argv, { from: "user" });
-    } catch (error) {
-      if (!(error instanceof CommanderError)) throw error;
-      this.resolvedIo.setExitCode(EXIT_CODES[errorCode(error) ?? ""] ?? 3);
-    }
-  }
 }
