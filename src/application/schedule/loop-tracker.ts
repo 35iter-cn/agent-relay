@@ -1,5 +1,6 @@
 import type { NoticePort } from "../contracts/notice.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Loop } from "../../domain/loops/entity.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
 import { parseRoundKey } from "../shared/round-key.ts";
@@ -99,11 +100,13 @@ export class LoopRoundTracker {
       jobs.save(job);
     }
     if (loop) {
-      loop.lastMessageId = messageId;
-      loop.lastOutcome = outcome;
       const roundBot = jobLoop.botId ?? loopBotId(loop);
+      new Loop(loop).recordOutcome({
+        outcome,
+        messageId,
+        countStreak: loopBotId(loop) === roundBot,
+      });
       if (loopBotId(loop) === roundBot) {
-        loop.failStreak = outcome === "failed" ? Number(loop.failStreak ?? 0) + 1 : 0;
         if (loop.failStreak >= 3 && loop.state === "armed") {
           loopService.setState(loop, "paused");
           const at = now();

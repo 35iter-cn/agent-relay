@@ -2,6 +2,7 @@ import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
 import { ScheduleRuntime, type SchedulerDeps } from "./schedule-job.ts";
+import { Loop } from "../../domain/loops/entity.ts";
 import type { LoopRoundTracker } from "./loop-tracker.ts";
 import type {
   AcceptJobFn,
@@ -181,10 +182,7 @@ export class LoopRunner {
     };
     this.loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
     this.loopService.touch({ loopId: loop.id, round, runId, at });
-    loop.lastRound = round;
-    loop.lastRunId = runId;
-    loop.lastRunAt = isoAt(at);
-    loop.lastOutcome = null;
+    new Loop(loop).recordRound({ round, runId, at: isoAt(at) });
     this.loopService.save(loop);
     this.jobs.save(job);
     this.appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
@@ -239,7 +237,7 @@ export class LoopRunner {
         continue;
       }
       if (reason === "busy") {
-        loop.lastSkipAt = isoAt(at);
+        new Loop(loop).markSkipped(isoAt(at));
         this.loopService.save(loop);
         this.appendLog({ event: "loop-skip", loop: loop.id, at: isoAt(at) });
         continue;

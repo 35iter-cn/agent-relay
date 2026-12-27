@@ -16,6 +16,7 @@ import type {
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
+import { Loop } from "../../domain/loops/entity.ts";
 import {
   activeLoopCount,
   isLoopId,
@@ -518,8 +519,7 @@ export class CommandService {
     if (op === "loop-state") {
       const next = String(command.state ?? "");
       if (!["armed", "paused"].includes(next)) return { op, refused: "bad-state" };
-      loop.state = next as LoopState;
-      if (next === "armed") loop.failStreak = 0;
+      new Loop(loop).setState(next as LoopState);
       this.loopsRepo.save(loop);
       return { op, id: loop.id, state: loop.state };
     }
@@ -527,8 +527,7 @@ export class CommandService {
       if (command.cron !== undefined) {
         const refused = validateSchedule({ cron: command.cron });
         if (refused) return { op, refused };
-        loop.cron = String(command.cron ?? "");
-        loop.lastSkipAt = null;
+        new Loop(loop).setCron(String(command.cron ?? ""));
       }
       if (command.title !== undefined) {
         const refused = validateLoopTitle(command.title);
@@ -542,8 +541,7 @@ export class CommandService {
         // A round already in flight keeps the bot it was accepted with; this lands on the next one.
         const from = loopBotId(loop);
         if (from !== botId) {
-          loop.botId = botId;
-          loop.failStreak = 0;
+          new Loop(loop).setBot(botId);
           this.appendLog({ event: "loop-bot", loop: loop.id, from, to: botId });
         }
       }

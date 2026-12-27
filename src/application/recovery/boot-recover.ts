@@ -16,6 +16,7 @@ import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Loop } from "../../domain/loops/entity.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
 import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
@@ -54,7 +55,7 @@ export class BootRecovery {
       .filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
     if (!legacy.length) return 0;
     for (const loop of legacy) {
-      loop.state = "paused";
+      new Loop(loop).pause();
       loops.save(loop);
       const at = now();
       notices
