@@ -239,6 +239,17 @@ test("legacy layer directories are gone", () => {
     assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);
   }
 });
+test("runtime containers live only under application/actors", () => {
+  const hits: string[] = [];
+  for (const file of walk(srcRoot)) {
+    const rel = relative(repoRoot, file);
+    if (!rel.startsWith(join("src", "application"))) continue;
+    if (rel.startsWith(join("src", "application", "actors"))) continue;
+    const text = readFileSync(file, "utf8");
+    if (/\bRunHandles\b|\bSessionRegistry\b/.test(text)) hits.push(rel);
+  }
+  assert.deepEqual(hits, [], `runtime containers must stay inside actors/:\n${hits.join("\n")}`);
+});
 
 test("closed contracts: no open index signatures in src", () => {
   const hits = [];
