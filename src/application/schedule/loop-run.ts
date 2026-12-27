@@ -164,10 +164,6 @@ export class LoopRunner {
       {},
       { kind: "loop", chain: 0, dueAt: isoAt(at - lateMs), lateMs },
     );
-    job.kind = "loop";
-    job.chain = 0;
-    job.dueAt = isoAt(at - lateMs);
-    job.lateMs = lateMs;
     job.loop = {
       id: loop.id,
       title: loop.title ?? null,

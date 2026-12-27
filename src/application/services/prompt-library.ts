@@ -55,7 +55,6 @@ export interface PromptsDeps {
 }
 
 export class PromptLibraryService implements PromptLibrary {
-  private store;
   private dir;
   private userDir;
   private log;
@@ -63,14 +62,13 @@ export class PromptLibraryService implements PromptLibrary {
   private configDir;
   private promptStore: PromptStore;
   constructor(private readonly deps: PromptsDeps) {
-    this.store = this.deps.store;
+    this.promptStore = this.deps.store;
     this.dir = this.deps.dir;
     this.userDir = this.deps.userDir ?? null;
     this.log = this.deps.log ?? (() => {});
     this.cli = this.deps.cli ?? "agent-relay";
     this.configDir = this.deps.configDir ?? "~/.config/agent-relay";
     void this.userDir;
-    this.promptStore = this.store;
   }
   read = (name: string): string => {
     return this.promptStore.read(name);

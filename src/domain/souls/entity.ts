@@ -15,10 +15,4 @@ export class Soul<T extends SoulShape = SoulShape> {
   validate(): string | null {
     return validateSoulName(this.record.name) ?? validateSoulContent(this.record.content);
   }
-
-  renameContent(name: string, content: string): T {
-    this.record.name = name;
-    this.record.content = content;
-    return this.record;
-  }
 }

@@ -15,8 +15,8 @@ import type {
 } from "../contracts/persistence.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
-import { validateSoulContent, validateSoulName } from "../../domain/souls/model.ts";
 import { Loop } from "../../domain/loops/entity.ts";
+import { Soul } from "../../domain/souls/entity.ts";
 import {
   activeLoopCount,
   isLoopId,
@@ -359,7 +359,7 @@ export class CommandService {
     if (op === "soul-set") {
       if (!caller.human) return { op, refused: "human-only" };
       const name = String(command.name ?? "");
-      const refused = validateSoulName(name) ?? validateSoulContent(command.content);
+      const refused = new Soul({ name, content: String(command.content ?? "") }).validate();
       if (refused) return { op, refused };
       const soul = this.souls.upsertSoul({
         name,
