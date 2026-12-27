@@ -18,6 +18,7 @@ import type {
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { LOOP_THROTTLE_MS } from "../shared/limits.ts";
@@ -35,11 +36,11 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface LoopRunnerDeps {
   acceptJob: AcceptJobFn;
+  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
   convs: ConversationStore;
-  drainInbox: () => void;
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
@@ -58,7 +59,7 @@ export interface LoopRunnerDeps {
 
 export class LoopRunner {
   private acceptJob;
-  private drainInbox;
+  private route;
   private history;
   private loopService;
   private tracker;
@@ -80,7 +81,7 @@ export class LoopRunner {
   finishRound;
   constructor(private readonly deps: LoopRunnerDeps) {
     this.acceptJob = this.deps.acceptJob;
-    this.drainInbox = this.deps.drainInbox;
+    this.route = this.deps.route;
     this.history = this.deps.history;
     this.loopService = this.deps.loopService;
     this.tracker = this.deps.tracker;
@@ -194,7 +195,7 @@ export class LoopRunner {
       await this.finishRound(job);
       return job;
     }
-    this.drainInbox();
+    await this.route(job, { type: "start-now" });
     return job;
   };
   throttleNotice = (loopId: string = ""): void => {
