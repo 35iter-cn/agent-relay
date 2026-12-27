@@ -1,6 +1,7 @@
 import type { PromptLibrary } from "./prompts.ts";
 import type { Timers } from "./clock.ts";
 import type { NoticePort } from "./notice.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 import type {
   AttachmentPort,
   ConversationRepositoryPort,
@@ -13,7 +14,6 @@ import type {
   JobStore,
   JobCallback,
   JobVoidCallback,
-  MapOps,
   IdleTimerMap,
   StringMap,
   NoticeMap,

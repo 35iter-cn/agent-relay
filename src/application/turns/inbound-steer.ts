@@ -8,11 +8,11 @@ import type {
   JobRecord,
   JobStore,
   JobVoidCallback,
-  MapOps,
   SeenStore,
   TurnInbound,
   WorkerRegistry,
 } from "../contracts/runtime.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";

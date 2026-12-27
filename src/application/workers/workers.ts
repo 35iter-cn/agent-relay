@@ -20,7 +20,9 @@ import { WorkerIdleController } from "./worker-idle.ts";
 import { WorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
-export class WorkersRuntime {
+import type { WorkerPort } from "../contracts/worker-port.ts";
+
+export class WorkersRuntime implements WorkerPort {
   private drainInbox;
   private isAnswerSegment;
   private keyIsBusy;

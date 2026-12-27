@@ -6,9 +6,9 @@ import type {
   ConversationStore,
   JobRecord,
   JobStore,
-  MapOps,
   WorkerRegistry,
 } from "../contracts/runtime.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 

@@ -1,6 +1,7 @@
 import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
+import type { DeliveryPort } from "../contracts/delivery-port.ts";
 import type {
   DeliverySegment,
   JobRecord,
@@ -23,7 +24,7 @@ const MAX_DELIVERY_ATTEMPTS = 3;
 
 export type { DeliveryDeps } from "../contracts/delivery.ts";
 
-export class DeliveryRuntime {
+export class DeliveryRuntime implements DeliveryPort {
   private loops;
   private mediaPort;
   private adapter;

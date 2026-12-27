@@ -1,7 +1,7 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 import type {
   IdleTimerMap,
-  MapOps,
   SessionDeliveryMap,
   SyntheticBufferMap,
   WorkerRegistry,

@@ -14,12 +14,12 @@ import type {
   JobStore,
   JobVoidCallback,
   LatestJobLookup,
-  MapOps,
   NoticeMap,
   RoundLoop,
   RunningSet,
   WorkerRegistry,
 } from "../contracts/runtime.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";

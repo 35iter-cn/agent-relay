@@ -22,13 +22,6 @@ export type JobVoidCallback = (job: JobRecord) => void | Promise<unknown>;
 export type KeyCallback = (key: string) => unknown;
 export type BoolCallback = (entry: ConversationRecord | null | undefined) => boolean;
 
-export interface MapOps {
-  mapGet<T>(map: Map<unknown, T>, key: string, job?: object | null): T | undefined;
-  mapHas<T>(map: Map<unknown, T>, key: string, job?: object | null): boolean;
-  mapSet<T>(map: Map<unknown, T>, key: string, value: T, job?: object | null): string;
-  mapDelete<T>(map: Map<unknown, T>, key: string, job?: object | null): void;
-  slotFor(key: string, job?: object | null): string;
-}
 export type {
   InboundRecord,
   JobInboundRecord,

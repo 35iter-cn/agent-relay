@@ -3,7 +3,6 @@ import type {
   JobStore,
   KeyBusy,
   JobCallback,
-  MapOps,
   IdleTimerMap,
   StringMap,
   SyntheticBufferMap,
@@ -21,6 +20,7 @@ import type {
 import type { PlatformAdapter } from "./messaging.ts";
 import type { Log, RelayConfig } from "./config.ts";
 import type { WorkerRuntimePort } from "./worker-runtime.ts";
+import type { MapOps } from "../../domain/shared/maps.ts";
 
 import type { Timers } from "./clock.ts";
 
