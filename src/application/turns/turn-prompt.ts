@@ -12,6 +12,9 @@ export class TurnPrompt {
     runtimeInbound: (job: JobRecord) => JobInboundRecord;
     runtime: RuntimeState;
   },
+      runtimeInbound: (job: JobRecord) => JobInboundRecord;
+      runtime: RuntimeState;
+    },
   ) {}
 
   idleReloadDue = (conversationId: number, job: JobRecord, entry: ConversationRecord): boolean => {

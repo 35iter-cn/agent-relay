@@ -77,6 +77,10 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
     probe,
   } = input;
   const promptTools = new TurnPrompt(input, { runtimeInbound: runtimeInbound, runtime: input.runtime });
+  const promptTools = new TurnPrompt(input, {
+    runtimeInbound: runtimeInbound,
+    runtime: input.runtime,
+  });
   const prepareTurn = promptTools.prepareTurn;
   const buildPrompt = promptTools.buildPrompt;
   const interactionTools = new TurnInteraction(input);
