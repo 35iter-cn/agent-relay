@@ -53,6 +53,11 @@ export function isoAt(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+export function parseAt(value: unknown): number | null {
+  const at = Date.parse(String(value ?? ""));
+  return Number.isFinite(at) ? at : null;
+}
+
 function zoneOffset(ms: number): string {
   const name =
     zoneFormatter("en-US", { timeZoneName: "longOffset" })
