@@ -11,6 +11,7 @@ import type {
   TurnOps,
 } from "../contracts/runtime.ts";
 import type { NoticePort } from "../contracts/notice.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -43,6 +44,7 @@ export interface BootRecoveryDeps {
   schedule: ScheduleOps;
   stop: StopOps;
   turn: TurnOps;
+  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
 }
 
 export class BootRecovery {
@@ -188,7 +190,8 @@ export class BootRecovery {
       }
     }
     this.pauseLegacySchedules();
-    turn.drainInbox();
+    const queued = jobs.list().find((job) => job.status === "queued");
+    if (queued) await this.deps.route(queued, { type: "start-now" });
     return touched;
   }
 

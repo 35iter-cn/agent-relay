@@ -549,6 +549,7 @@ export function createCore({
   const bootRecovery = new BootRecovery({
     schedule,
     turn,
+    route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
     stop,
     delivery,
     restart,
