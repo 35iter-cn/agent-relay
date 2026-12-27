@@ -144,14 +144,14 @@ export class BootRecovery {
           continue;
         }
         if (action.type === "resend") {
-          await delivery.deliver(job);
+          await delivery.deliverAndRoute(job);
           touched += 1;
           continue;
         }
         if (action.type === "retry-delivery") {
           new Job(job).resumeDelivery();
           jobs.save(job);
-          await delivery.deliver(job);
+          await delivery.deliverAndRoute(job);
           touched += 1;
           continue;
         }

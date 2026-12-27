@@ -322,6 +322,7 @@ export type DropReceiptsFn = (job: JobRecord) => Promise<unknown> | void;
 
 export interface DeliveryOps {
   deliver(job: JobRecord): Promise<unknown>;
+  deliverAndRoute(job: JobRecord): Promise<unknown>;
   mediaFor(job: JobRecord): MediaPayload | null;
 }
 export interface RestartOps {

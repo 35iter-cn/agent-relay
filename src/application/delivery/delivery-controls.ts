@@ -8,7 +8,7 @@ import type { DeliveryDeps } from "../contracts/delivery.ts";
 export class DeliveryControls {
   constructor(
     private readonly deps: DeliveryDeps,
-    private readonly hooks: { deliver: (job: JobRecord) => Promise<string | undefined> },
+    private readonly hooks: { deliver: (job: JobRecord) => Promise<{ failed: boolean }> },
   ) {}
 
   redeliver = async ({
@@ -25,10 +25,15 @@ export class DeliveryControls {
         key: String(key || jobId || ""),
       };
     new Job(target).redeliver({ at: isoNow() });
-    const status = await this.hooks.deliver(target);
-    if (status === "failed")
+    await this.hooks.deliver(target);
+    const current = this.deps.jobs.get(target.id) ?? target;
+    if (current.status === "failed")
       return { rejected: "delivery-failed", job: target.id, key: target.key };
-    return { job: target.id, key: target.key, outcome: status === "done" ? "delivered" : status };
+    return {
+      job: target.id,
+      key: target.key,
+      outcome: current.status === "done" ? "delivered" : current.status,
+    };
   };
 
   dropQueued = (key: string | null | undefined): string[] => {

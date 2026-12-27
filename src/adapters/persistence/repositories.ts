@@ -201,7 +201,10 @@ export function createRepositories(db: SqliteDb) {
       return saved;
     },
     save(job: JobRecord): number {
-      return persistJobObject(raw(job));
+      const written = persistJobObject(raw(job));
+      const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(job.id));
+      if (row) hydrateJob(row);
+      return written;
     },
     get(id: unknown): JobRecord | null {
       const n = rowId(id);

@@ -2,7 +2,7 @@ import { isFinished } from "../../domain/jobs/model.ts";
 import type { Inbound } from "../../domain/jobs/types.ts";
 import type { JobAggregateShape } from "../../domain/jobs/entity.ts";
 import { transitionTurn } from "../../domain/jobs/turn-machine.ts";
-import type { TurnEffect, TurnFacts } from "../../domain/jobs/turn-machine.ts";
+import type { TurnEffect, TurnEvent, TurnFacts } from "../../domain/jobs/turn-machine.ts";
 import type { Clock, TimerHandle, Timers } from "../contracts/clock.ts";
 import type { JobStore, TurnInbound } from "../contracts/runtime.ts";
 import { parseAt } from "../../domain/shared/time.ts";
@@ -10,7 +10,7 @@ import type { ActorEvent } from "./actor-events.ts";
 import { ActorMailbox } from "./actor-mailbox.ts";
 
 export interface EffectSink {
-  execute(job: JobAggregateShape, effects: TurnEffect[]): Promise<void>;
+  execute(job: JobAggregateShape, effects: TurnEffect[]): Promise<TurnEvent[]>;
 }
 
 export interface ConversationActorDeps {
@@ -18,6 +18,7 @@ export interface ConversationActorDeps {
   createInbound?: (inbound: Inbound) => JobAggregateShape | null;
   facts?: (job: JobAggregateShape) => TurnFacts;
   acceptInboundPolicy?: (inbound: TurnInbound) => Promise<string>;
+  observe?: (job: JobAggregateShape) => Promise<void> | void;
   clock: Clock;
   timers: Timers;
   effects: EffectSink;
@@ -96,9 +97,23 @@ export class ConversationActor {
     if (!this.deps.facts) throw new Error("actor-facts-missing");
     const { job: next, effects } = transitionTurn(job, event, this.deps.facts(job));
     this.deps.jobs.save(next);
-    await this.deps.effects.execute(next, effects);
-    this.syncTimers(next);
-    this.activeJobId = isFinished(next) ? null : String(next.id);
+    let state = next;
+    const pending = await this.deps.effects.execute(next, effects);
+    this.syncTimers(state);
+    await this.deps.observe?.(state);
+    while (pending.length > 0) {
+      const followUp = pending.shift();
+      if (!followUp) continue;
+      const fresh = this.deps.jobs.get(String(state.id)) ?? state;
+      const stepped = transitionTurn(fresh, followUp, this.deps.facts(fresh));
+      this.deps.jobs.save(stepped.job);
+      state = stepped.job;
+      const more = await this.deps.effects.execute(state, stepped.effects);
+      pending.push(...more);
+      this.syncTimers(state);
+      await this.deps.observe?.(state);
+    }
+    this.activeJobId = isFinished(state) ? null : String(state.id);
   }
 
   private syncTimers(job: JobAggregateShape): void {

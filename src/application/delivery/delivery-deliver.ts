@@ -14,7 +14,6 @@ import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
-import { isoAt } from "../../domain/shared/time.ts";
 import { LOOP_GROUP } from "../shared/consts.ts";
 import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
 import { DeliveryControls } from "./delivery-controls.ts";
@@ -79,7 +78,9 @@ export class DeliveryRuntime implements DeliveryPort {
     this.keyIsBusy = this.deps.keyIsBusy;
     this.jobs = this.deps.jobs;
     this.convs = this.deps.convs;
-    const __tmp15 = new DeliveryControls(this.deps, { deliver: (job) => this.deliver(job) });
+    const __tmp15 = new DeliveryControls(this.deps, {
+      deliver: (job) => this.deliverAndRoute(job),
+    });
     this.redeliver = __tmp15.redeliver;
     this.dropQueued = __tmp15.dropQueued;
     this.notRunningText = __tmp15.notRunningText;
@@ -239,7 +240,17 @@ export class DeliveryRuntime implements DeliveryPort {
     }
     return true;
   };
-  deliver = async (job: JobRecord): Promise<string> => {
+  deliverAndRoute = async (job: JobRecord) => {
+    const outcome = await this.deliver(job);
+    if (!outcome.failed) await this.deps.route(job, { type: "delivery-settled" });
+    else
+      await this.deps.route(job, {
+        type: "delivery-failed",
+        retryable: outcome.retryable,
+      });
+    return outcome;
+  };
+  deliver = async (job: JobRecord): Promise<{ failed: boolean; retryable: boolean }> => {
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
@@ -283,30 +294,7 @@ export class DeliveryRuntime implements DeliveryPort {
       this.jobs.save(job);
     }
     await this.clearProgress(job);
-    if (failed && job.status === "answered") {
-      const windowLeft = this.deliveryRetryWindowLeft(job);
-      if (isRetryable(failure) && windowLeft > 0) {
-        new Job(job).retryDelivery({
-          deliveryRetryAt: isoAt(
-            this.now() + Math.min(this.retryPolicy(job).intervalMs, windowLeft),
-          ),
-        });
-        this.appendLog({
-          event: "delivery-retry-scheduled",
-          job: job.id,
-          key: job.key,
-          at: job.deliveryRetryAt,
-        });
-      } else {
-        new Job(job).fail({ error: "reply-failed", at: this.isoNow() });
-        await this.announceUndelivered(job);
-      }
-    } else if (!failed && job.status === "answered") {
-      new Job(job).settleDelivery({});
-    }
-    job.updatedAt = this.isoNow();
-    this.jobs.save(job);
-    return job.status;
+    return { failed, retryable: failed ? isRetryable(failure) : false };
   };
   sendAnswerSegment = async (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => {
     const media = this.mediaFor({ answer: segment.text });
@@ -683,15 +671,13 @@ export class DeliveryRuntime implements DeliveryPort {
     this.jobs.save(job);
     return job.status;
   };
-  startDueDeliveries = async () => {
+  startDueDeliveries = async (route: (job: JobRecord) => Promise<void>) => {
     for (const job of this.jobs.list()) {
       if (job.status !== "retrying") continue;
       const due = parseAt(job.deliveryRetryAt);
       if (due != null && due > this.now()) continue;
       if (this.keyIsBusy(job.key, job)) continue;
-      new Job(job).resumeDelivery(this.isoNow());
-      this.jobs.save(job);
-      await this.deliver(job);
+      await route(job);
       return 1;
     }
     return 0;

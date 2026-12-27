@@ -1,5 +1,6 @@
 import type { Inbound } from "../../domain/jobs/types.ts";
 import type { JobAggregateShape } from "../../domain/jobs/entity.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { EffectHandlerMap } from "./actor-effects.ts";
 
 export interface TurnEffectPorts {
@@ -7,7 +8,7 @@ export interface TurnEffectPorts {
   promptWorker(job: JobAggregateShape, prompt: string): Promise<void>;
   steerWorker(job: JobAggregateShape, inbound: Inbound): Promise<void>;
   deliverSegment(job: JobAggregateShape, text: string): Promise<void>;
-  deliverParts(job: JobAggregateShape, delivered?: boolean): Promise<void>;
+  deliverParts(job: JobAggregateShape, delivered?: boolean): Promise<TurnEvent | null | undefined>;
   clearProgress(job: JobAggregateShape): Promise<void>;
   emitNotice(code: string, subject: string): Promise<void>;
   finishLoopRound(job: JobAggregateShape): Promise<void>;

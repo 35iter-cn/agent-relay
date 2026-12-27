@@ -1,10 +1,12 @@
 import type { PlatformAdapter } from "./messaging.ts";
 import type { Timers } from "./clock.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { Log } from "./config.ts";
 import type { LoopRepositoryPort, MediaPort } from "./persistence.ts";
 import type {
   ConversationStore,
   JobCallback,
+  JobRecord,
   JobStore,
   JobVoidCallback,
   KeyBusy,
@@ -17,6 +19,7 @@ import type { NoticePort } from "./notice.ts";
 export interface DeliveryDeps {
   adapter: PlatformAdapter;
   timers: Timers;
+  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   clearProgress: JobVoidCallback;

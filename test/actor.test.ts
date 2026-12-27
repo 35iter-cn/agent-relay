@@ -75,6 +75,7 @@ function harness(seed: Stored[]) {
     effects: {
       async execute(_job: JobAggregateShape, list: TurnEffect[]) {
         effects.push(list);
+        return [];
       },
     } satisfies EffectSink,
     facts: (() => ({
@@ -100,6 +101,7 @@ test("AC-1 mailbox serializes overlapping sends: the later event runs only after
       order.push(`start:${job.id}:${list.map((e) => e.type).join("|")}`);
       await gate;
       order.push("end");
+      return [];
     },
   };
   const actor = new ConversationActor("k1", deps);
@@ -219,6 +221,7 @@ test("AC-9 cap eviction only drops idle actors and never a busy one", async () =
         deps.effects = {
           async execute() {
             await gate;
+            return [];
           },
         };
       return new ConversationActor(key, deps);
@@ -301,6 +304,7 @@ test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () =>
   h2.deps.effects = {
     async execute() {
       await gate;
+      return [];
     },
   };
   const a2 = new ConversationActor("k2", h2.deps);

@@ -2,7 +2,7 @@ import type { ReplyTarget } from "./messaging.ts";
 import type { DeliverySegment, JobRecord, RoundState, TurnRunRecord } from "./runtime.ts";
 
 export interface DeliveryPort {
-  deliver(job: JobRecord): Promise<string | undefined>;
+  deliver(job: JobRecord): Promise<{ failed: boolean; retryable: boolean }>;
   deliverRound(job: JobRecord): Promise<unknown>;
   deliverRoundMessage(
     job: JobRecord,
@@ -18,5 +18,5 @@ export interface DeliveryPort {
   sendAnswerSegment(job: JobRecord, segment: DeliverySegment, run: TurnRunRecord): Promise<void>;
   sendContext(job: JobRecord): ReplyTarget;
   settleRoundDelivery(job: JobRecord, delivered: unknown): Promise<unknown>;
-  startDueDeliveries(): Promise<unknown>;
+  startDueDeliveries(route: (job: JobRecord) => Promise<void>): Promise<unknown>;
 }

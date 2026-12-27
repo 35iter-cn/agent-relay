@@ -65,6 +65,7 @@ import { ConversationActor } from "./application/actors/conversation-actor.ts";
 import { DELIVERY_BACKOFF_MS, SYSTEM_GROUP } from "./application/shared/consts.ts";
 import { identifierLine, roundStartedAt } from "./application/shared/job-labels.ts";
 import { isConversationCategory, isFinished, kindOf } from "./domain/jobs/model.ts";
+import type { TurnEvent } from "./domain/jobs/turn-machine.ts";
 import { messageText } from "./domain/replies.ts";
 import { errorCode, errorMessage } from "./domain/shared/errors.ts";
 import { CommandService } from "./application/commands/command-handle.ts";
@@ -294,6 +295,7 @@ export function createCore({
     isoNow,
     now,
     timers,
+    route: (job, event) => routeEvent(job.key, job.id, event),
     latestJobFor,
     runtime: registry,
     deliveryBackoff,
@@ -418,7 +420,7 @@ export function createCore({
   const turn = new TurnRuntime({
     addresses: addressesPort,
     inbox,
-    emitResult: (key, jobId, event) => supervisors.sendForJob(String(jobId), key, event),
+    emitResult: (key, jobId, event) => routeEvent(key, jobId, event),
     unitOfWork,
     jobService,
     threadService,
@@ -585,6 +587,8 @@ export function createCore({
     registry.clearNote(job.id);
     registry.clearInbound(job.id);
   };
+  const routeEvent = (key: string, jobId: unknown, event: TurnEvent) =>
+    supervisors.sendForJob(String(jobId), key, event);
   const effectPorts: TurnEffectPorts = {
     spawnWorker: async (job) => {
       const record = jobs.get(String(job.id));
@@ -613,8 +617,11 @@ export function createCore({
       });
       if (tracker.roundTargetOf(record))
         await delivery.settleRoundDelivery(record, delivered ?? false);
-      else if (isConversationCategory(record)) await delivery.deliver(record);
-      else await delivery.deliverRound(record);
+      else if (isConversationCategory(record)) {
+        const outcome = await delivery.deliver(record);
+        if (!outcome.failed) return { type: "delivery-settled" };
+        return { type: "delivery-failed", retryable: outcome.retryable };
+      } else await delivery.deliverRound(record);
       await busy.dropReceipts(record);
       if (kindOf(record) === "loop") await tracker.finishRound(record);
     },
@@ -662,7 +669,24 @@ export function createCore({
       new ConversationActor(key, {
         jobs,
         acceptInboundPolicy: turn.handle,
-        facts: () => ({ now: now(), prompt: null, chunkLimit: adapter.chunkLimit }),
+        facts: (job) => ({
+          now: now(),
+          prompt: null,
+          chunkLimit: adapter.chunkLimit,
+          retryIntervalMs: delivery.retryPolicy(job).intervalMs,
+          retryWindowLeftMs: delivery.deliveryRetryWindowLeft(job),
+        }),
+        observe: (job) => {
+          if (job.status === "retrying" && job.deliveryRetryAt)
+            appendLog({
+              event: "delivery-retry-scheduled",
+              job: job.id,
+              key: job.key,
+              at: job.deliveryRetryAt,
+            });
+          else if (job.status === "failed" && job.error === "reply-failed")
+            return delivery.announceUndelivered(job);
+        },
         clock: { now },
         timers,
         effects: new ActorEffects(turnEffects(effectPorts)),
@@ -683,7 +707,8 @@ export function createCore({
     scheduleJob: schedule.scheduleJob,
     cancelScheduled: schedule.cancelScheduled,
     startDueJobs: schedule.startDueJobs,
-    startDueDeliveries: delivery.startDueDeliveries,
+    startDueDeliveries: () =>
+      delivery.startDueDeliveries((job) => routeEvent(job.key, job.id, { type: "timer" })),
     startDueLoops: schedule.startDueLoops,
     notices,
     prompts,

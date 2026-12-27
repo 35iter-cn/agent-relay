@@ -51,7 +51,7 @@ export interface TurnWorkerDeps {
   config: RelayConfig;
   conversations: ConversationRepositoryPort;
   convs: ConversationStore;
-  deliver: (job: JobRecord) => Promise<string | undefined>;
+  deliver: (job: JobRecord) => Promise<{ failed: boolean; retryable: boolean }>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
   deliverRoundMessage: (
     job: JobRecord,
