@@ -29,6 +29,17 @@ export class ActorSupervisor {
     return this.actors.delete(key);
   }
 
+  shutdownIdle(): number {
+    let closed = 0;
+    for (const [key, actor] of [...this.actors]) {
+      if (actor.pending !== 0) continue;
+      actor.close();
+      this.actors.delete(key);
+      closed += 1;
+    }
+    return closed;
+  }
+
   async recover(
     jobs: { id: string; key: string }[],
     eventOf: (job: { id: string }) => ActorEvent,

@@ -42,6 +42,11 @@ export class ConversationActor {
     return this.mailbox.idle();
   }
 
+  close(): void {
+    for (const handle of this.timers.values()) this.deps.timers.clearTimeout(handle);
+    this.timers.clear();
+  }
+
   private async handle(event: ActorEvent): Promise<void> {
     const current = this.activeJobId ? this.deps.jobs.get(this.activeJobId) : null;
     const job = current ?? this.deps.jobs.latestForKey(this.key);

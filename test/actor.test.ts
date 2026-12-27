@@ -289,3 +289,31 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
   ]);
   assert.deepEqual(wakes, [["j1", 42]]);
 });
+
+test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () => {
+  const h1 = harness([{ id: "j1", key: "k1", status: "answered" }]);
+  const a1 = new ConversationActor("k1", h1.deps);
+  const supervisor = new ActorSupervisor({ create: (key) => (key === "k1" ? a1 : a2) });
+  await supervisor.send("k1", { type: "delivery-failed", retryable: true });
+  assert.equal(h1.scheduled.length, 1);
+
+  const h2 = harness([{ id: "j2", key: "k2", status: "queued" }]);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  h2.deps.effects = {
+    async execute() {
+      await gate;
+    },
+  };
+  const a2 = new ConversationActor("k2", h2.deps);
+  const blocked = supervisor.send("k2", { type: "worker-started", startedAt: NOW });
+  assert.equal(supervisor.shutdownIdle(), 1);
+  assert.equal(h1.scheduled[0]?.cleared, true);
+  assert.equal(supervisor.size, 1);
+  release();
+  await blocked;
+  assert.equal(supervisor.shutdownIdle(), 1);
+  assert.equal(supervisor.size, 0);
+});
