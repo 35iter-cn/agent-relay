@@ -9,6 +9,7 @@ import type {
   ConversationStore,
   JobRecord,
   JobStore,
+  RuntimeState,
   LoopStore,
   RoundLoop,
 } from "../contracts/runtime.ts";
@@ -62,7 +63,8 @@ export class LoopRoundTracker {
 
   loopOfRound = (job: JobRecord): RoundLoop | null => {
     const { loops, prompts, config } = this.deps;
-    if (job?.loop?.id) return job.loop;
+    const blob = this.deps.runtime.loopFor(job.id);
+    if (blob) return blob;
     const parsed = parseRoundKey(job?.key);
     const loop = parsed ? loops.get(parsed.loopId) : null;
     if (!parsed || !loop) return null;
@@ -91,7 +93,7 @@ export class LoopRoundTracker {
   finishRound = async (job: JobRecord): Promise<void> => {
     const { loops, loopService, convs, jobs, now, notices, log, history, loopHistoryDir, isoNow } =
       this.deps;
-    const jobLoop = job.loop;
+    const jobLoop = job.loop ?? this.deps.runtime.loopFor(job.id);
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);
     const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
@@ -143,5 +145,6 @@ export class LoopRoundTracker {
       lateMs: jobLoop.lateMs ?? 0,
       output: truncateOutput(job.loopOutput ?? ""),
     });
+    this.deps.runtime.clearLoop(job.id);
   };
 }
