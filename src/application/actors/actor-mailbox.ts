@@ -1,12 +1,12 @@
 export class ActorMailbox<T> {
-  private chain: Promise<void> = Promise.resolve();
+  private chain: Promise<unknown> = Promise.resolve();
   private pending = 0;
 
   get depth(): number {
     return this.pending;
   }
 
-  enqueue(item: T, handle: (item: T) => Promise<void>): Promise<void> {
+  enqueue<R>(item: T, handle: (item: T) => Promise<R>): Promise<R> {
     this.pending += 1;
     const run = this.chain.then(() => handle(item));
     this.chain = run.catch(() => {});
@@ -16,6 +16,6 @@ export class ActorMailbox<T> {
   }
 
   idle(): Promise<void> {
-    return this.chain;
+    return this.chain.then(() => {});
   }
 }

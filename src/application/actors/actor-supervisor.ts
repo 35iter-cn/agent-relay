@@ -1,5 +1,6 @@
 import type { ConversationActor } from "./conversation-actor.ts";
 import type { ActorEvent } from "./actor-events.ts";
+import type { TurnInbound } from "../contracts/runtime.ts";
 
 export interface ActorSupervisorDeps {
   create(key: string): ConversationActor;
@@ -17,6 +18,10 @@ export class ActorSupervisor {
 
   send(key: string, event: ActorEvent): Promise<void> {
     return this.actorFor(key).send(event);
+  }
+
+  accept(key: string, inbound: TurnInbound): Promise<string> {
+    return this.actorFor(key).accept(inbound);
   }
 
   idleKeys(): string[] {

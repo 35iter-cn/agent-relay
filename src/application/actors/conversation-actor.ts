@@ -4,7 +4,7 @@ import type { JobAggregateShape } from "../../domain/jobs/entity.ts";
 import { transitionTurn } from "../../domain/jobs/turn-machine.ts";
 import type { TurnEffect, TurnFacts } from "../../domain/jobs/turn-machine.ts";
 import type { Clock, TimerHandle, Timers } from "../contracts/clock.ts";
-import type { JobStore } from "../contracts/runtime.ts";
+import type { JobStore, TurnInbound } from "../contracts/runtime.ts";
 import { parseAt } from "../../domain/shared/time.ts";
 import type { ActorEvent } from "./actor-events.ts";
 import { ActorMailbox } from "./actor-mailbox.ts";
@@ -15,15 +15,20 @@ export interface EffectSink {
 
 export interface ConversationActorDeps {
   jobs: Pick<JobStore, "get" | "save" | "latestForKey">;
-  createInbound(inbound: Inbound): JobAggregateShape | null;
+  createInbound?: (inbound: Inbound) => JobAggregateShape | null;
+  facts?: (job: JobAggregateShape) => TurnFacts;
+  acceptInboundPolicy?: (inbound: TurnInbound) => Promise<string>;
   clock: Clock;
   timers: Timers;
   effects: EffectSink;
-  facts(job: JobAggregateShape): TurnFacts;
 }
 
 export class ConversationActor {
-  private readonly mailbox = new ActorMailbox<{ event: ActorEvent; inbound: Inbound | null }>();
+  private readonly mailbox = new ActorMailbox<{
+    event: ActorEvent;
+    inbound: Inbound | null;
+    raw: TurnInbound | null;
+  }>();
   private activeJobId: string | null = null;
   private readonly timers = new Map<string, TimerHandle>();
 
@@ -33,8 +38,16 @@ export class ConversationActor {
   ) {}
 
   send(event: ActorEvent, inbound: Inbound | null = null): Promise<void> {
-    return this.mailbox.enqueue({ event, inbound }, (item) =>
+    return this.mailbox.enqueue({ event, inbound, raw: null }, (item) =>
       this.handle(item.event, item.inbound),
+    );
+  }
+
+  accept(inbound: TurnInbound): Promise<string> {
+    const policy = this.deps.acceptInboundPolicy;
+    if (!policy) throw new Error("accept-inbound-policy-missing");
+    return this.mailbox.enqueue({ event: { type: "inbound" }, inbound: null, raw: inbound }, () =>
+      policy(inbound),
     );
   }
 
@@ -56,10 +69,12 @@ export class ConversationActor {
     let job = current ?? this.deps.jobs.latestForKey(this.key);
     if (!job) {
       if (event.type !== "inbound" || !inbound) return;
+      if (!this.deps.createInbound) throw new Error("create-inbound-missing");
       const created = this.deps.createInbound(inbound);
       if (!created) return;
       job = created;
     }
+    if (!this.deps.facts) throw new Error("actor-facts-missing");
     const { job: next, effects } = transitionTurn(job, event, this.deps.facts(job));
     this.deps.jobs.save(next);
     await this.deps.effects.execute(next, effects);

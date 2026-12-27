@@ -58,6 +58,9 @@ import { PromptLibraryService } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/actors/session-registry.ts";
 import { RunHandles } from "./application/actors/run-handles.ts";
+import { ActorSupervisor } from "./application/actors/actor-supervisor.ts";
+import { ActorEffects } from "./application/actors/actor-effects.ts";
+import { ConversationActor } from "./application/actors/conversation-actor.ts";
 import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
 import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
@@ -79,7 +82,13 @@ import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
 import { systemTimers } from "./infra/time/timers.ts";
 import type { ConversationRecord } from "./domain/threads/types.ts";
-import type { JobLike, JobRecord, RuntimeDeps, SpawnFn } from "./application/contracts/runtime.ts";
+import type {
+  JobLike,
+  JobRecord,
+  RuntimeDeps,
+  SpawnFn,
+  TurnInbound,
+} from "./application/contracts/runtime.ts";
 import type { PromptLibrary } from "./application/contracts/prompts.ts";
 import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
@@ -613,9 +622,19 @@ export function createCore({
       pruneStateDb: (nowMs, options) => pruneStateDb(db, nowMs, options),
     },
   });
+  const supervisors = new ActorSupervisor({
+    create: (key: string) =>
+      new ConversationActor(key, {
+        jobs,
+        acceptInboundPolicy: turn.handle,
+        clock: { now },
+        timers,
+        effects: new ActorEffects({}),
+      }),
+  });
   return {
     repos,
-    handle: turn.handle,
+    handle: (inbound: TurnInbound) => supervisors.accept(inbound.key, inbound),
     recover: () => bootRecovery.recover(),
     onReady: () => bootRecovery.onReady(),
     cancel: stop.cancel,
