@@ -72,10 +72,9 @@ import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
 import { LoopScheduler } from "./application/schedule/loop-run.ts";
-import { InboxDrainer } from "./application/turns/inbox.ts";
 import { TurnStop } from "./application/turns/turn-stop.ts";
 import { TurnRuntime } from "./application/turns/inbound-accept.ts";
-import { TurnWatch } from "./application/turns/turn-watch.ts";
+import type { TimerHandle } from "./application/contracts/clock.ts";
 import { TurnActivity } from "./application/turns/turn-activity.ts";
 import { TurnProgress } from "./application/turns/turn-progress.ts";
 import { TurnState } from "./application/turns/turn-state.ts";
@@ -310,10 +309,13 @@ export function createCore({
     sessions: repos.workerSessions,
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
-  const inbox = new InboxDrainer();
+  let drainHook: (() => void) | null = null;
+  const drainInbox = (): void => {
+    drainHook?.();
+  };
   const workersModule: WorkersRuntime = new WorkersRuntime({
     workerRuntime,
-    drainInbox: inbox.drainInbox,
+    drainInbox,
     isAnswerSegment: delivery.isAnswerSegment,
     keyIsBusy: busy.keyIsBusy,
     probe: busy.probe,
@@ -410,16 +412,24 @@ export function createCore({
     terminate: stop.terminate,
     timings,
   });
-  const watch = new TurnWatch({
-    loop: loopHealth,
-    stall: stallWatch,
-    timers,
-    timings,
-    log,
-  });
+  const stallTimers = new Map<unknown, TimerHandle>();
+  const armStallTimer = (job: JobRecord, key: string): void => {
+    const timer = timers.setInterval(() => {
+      stallWatch
+        .checkStall(job)
+        .then(() => loopHealth.checkLoopHealth(job))
+        .catch((error) => log("warn", "stall", errorMessage(error)));
+    }, timings.checkMs);
+    timer.unref?.();
+    stallTimers.set(key, timer);
+  };
+  const disarmStallTimer = (key: string): void => {
+    const handle = stallTimers.get(key);
+    if (handle) timers.clearInterval(handle);
+    stallTimers.delete(key);
+  };
   const turn = new TurnRuntime({
     addresses: addressesPort,
-    inbox,
     emitResult: (key, jobId, event) => routeEvent(key, jobId, event),
     unitOfWork,
     jobService,
@@ -429,14 +439,14 @@ export function createCore({
     souls: soulService,
     steers: steersPort,
     acquireWorker: workersModule.acquireWorker,
-    armStallTimer: watch.armStallTimer.bind(watch),
+    armStallTimer,
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
     clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
     deliver: delivery.deliver,
     deliverRound: delivery.deliverRound,
     deliverRoundMessage: delivery.deliverRoundMessage,
-    disarmStallTimer: watch.disarmStallTimer.bind(watch),
+    disarmStallTimer,
     finishRound: tracker.finishRound,
     interrupt: stop.interrupt,
     isAnswerSegment: delivery.isAnswerSegment,
@@ -478,6 +488,7 @@ export function createCore({
     convs,
     seen,
   });
+  drainHook = turn.drainInbox;
   const scheduleDeps = {
     conversations: conversationsPort,
     history: historyPort,
@@ -488,7 +499,6 @@ export function createCore({
     prompts: promptPort,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
     acceptJob: turn.acceptJob,
-    drainInbox: turn.drainInbox,
     keyIsBusy: busy.keyIsBusy,
     steerIntoRunning: turn.steerIntoRunning,
     db,
@@ -584,7 +594,7 @@ export function createCore({
     },
   });
   const settleCleanup = (job: { id: unknown; key: string }): void => {
-    watch.disarmStallTimer(job.key);
+    disarmStallTimer(job.key);
     registry.dropChild(job.key);
     registry.clearNote(job.id);
     registry.clearInbound(job.id);
@@ -705,8 +715,8 @@ export function createCore({
     restartJob: stop.restartJob,
     checkRestart: restart.checkRestart,
     drainCommands: commands.drainCommands,
-    checkStall: (job: JobRecord) => watch.checkStall(job),
-    checkLoopHealth: (job: JobRecord) => watch.checkLoopHealth(job),
+    checkStall: (job: JobRecord) => stallWatch.checkStall(job),
+    checkLoopHealth: (job: JobRecord) => loopHealth.checkLoopHealth(job),
     scheduleJob: schedule.scheduleJob,
     cancelScheduled: schedule.cancelScheduled,
     startDueJobs: schedule.startDueJobs,
