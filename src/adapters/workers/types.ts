@@ -15,4 +15,3 @@ export type ExitListener = (exited: { code: number | null; signal: string | null
 export function textOf(value: unknown, fallback: string = ""): string {
   return value == null ? fallback : String(value);
 }
-
