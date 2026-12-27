@@ -29,9 +29,41 @@ import type {
 import type { PlatformAdapter } from "./messaging.ts";
 import type { Log, RelayConfig } from "./config.ts";
 
-export interface TurnWorkerDeps {
+export interface TurnClockDeps {
   timers: Timers;
+  timings: Record<string, number>;
+  now: () => number;
+  isoNow: () => string;
+  instanceId: string;
+  backlogLimit: number;
+  reloadIdleMs: number;
+  syntheticSettleMs: number;
+  workerIdleMs: number;
+}
+
+export interface TurnStoreDeps {
+  jobs: JobStore;
+  convs: ConversationStore;
+  seen: SeenStore;
+  conversations: ConversationRepositoryPort;
+  souls: SoulRepositoryPort;
+  steers: SteerRepositoryPort;
+}
+
+export interface TurnFlowDeps {
   emitResult: (key: string, jobId: unknown, event: TurnEvent) => Promise<void>;
+  drainInbox: () => void;
+  probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
+  startProgress: JobVoidCallback;
+  hasProgress: (jobId: unknown) => boolean;
+  clearProgress: JobVoidCallback;
+  dropReceipts: (job: JobRecord) => Promise<unknown>;
+  runtime: RuntimeState;
+  markTurnStarted: (job: JobRecord) => Promise<void>;
+  markTurnWaiting: (job: JobRecord) => void | Promise<void>;
+}
+
+export interface TurnLifecycleDeps {
   acquireWorker: (
     key: string,
     session: string,
@@ -39,18 +71,14 @@ export interface TurnWorkerDeps {
     inbound: JobInboundRecord,
     job?: JobRecord,
   ) => Promise<WorkerHandle>;
-  adapter: PlatformAdapter;
-  attachments: AttachmentPort;
-  appendLog: (record: Record<string, unknown>) => void;
   armStallTimer: (job: JobRecord, key: string) => void;
-  backlogLimit: number;
-  botIdOfJob: JobCallback;
-  clearProgress: JobVoidCallback;
+  disarmStallTimer: (key: string) => void;
+  scheduleIdleClose: (key: string) => void;
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
-  config: RelayConfig;
-  conversations: ConversationRepositoryPort;
-  convs: ConversationStore;
+}
+
+export interface TurnDeliveryDeps {
   deliver: (job: JobRecord) => Promise<{ failed: boolean; retryable: boolean }>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
   deliverRoundMessage: (
@@ -59,46 +87,42 @@ export interface TurnWorkerDeps {
     run: TurnRunRecord,
     state: RoundState,
   ) => Promise<void>;
-  deps: RuntimeDeps;
-  disarmStallTimer: (key: string) => void;
-  drainInbox: () => void;
-  dropReceipts: (job: JobRecord) => Promise<unknown>;
+  settleRoundDelivery: (job: JobRecord, delivered: unknown) => Promise<unknown>;
+  sendAnswerSegment: (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => Promise<void>;
+  rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
   finishRound: (job: JobRecord) => Promise<void>;
-  instanceId: string;
+  loopOfRound: (job: JobRecord) => RoundLoop | null;
+  roundTargetOf: (job: JobRecord) => RoundLoop | null;
+}
+
+export interface TurnPlatformDeps {
+  adapter: PlatformAdapter;
+  attachments: AttachmentPort;
+  prompts: PromptLibrary;
+  config: RelayConfig;
+  log: Log;
+  appendLog: (record: Record<string, unknown>) => void;
+  botIdOfJob: JobCallback;
+  notices: NoticePort;
+}
+
+export interface TurnRulesDeps {
   isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
   isScheduledLike: (job: JobRecord) => boolean;
-  isoNow: () => string;
-  jobs: JobStore;
-  log: Log;
-  loopOfRound: (job: JobRecord) => RoundLoop | null;
-  markTurnStarted: (job: JobRecord) => Promise<void>;
-  markTurnWaiting: (job: JobRecord) => void | Promise<void>;
-  notices: NoticePort;
-  souls: SoulRepositoryPort;
-  steers: SteerRepositoryPort;
-  now: () => number;
-  probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
-  hasProgress: (jobId: unknown) => boolean;
-  prompts: PromptLibrary;
-  pruneSeen: () => void;
-  readStartTicks: (pid: unknown) => string | null;
-  reloadIdleMs: number;
-  rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
-  roundTargetOf: (job: JobRecord) => RoundLoop | null;
-  runtime: RuntimeState;
-  scheduleIdleClose: (key: string) => void;
   scheduledBrief: (job: JobRecord) => string;
   scheduledFields: (job: JobRecord) => Record<string, string>;
-  seen: SeenStore;
-  sendAnswerSegment: (
-    job: JobRecord,
-    segment: DeliverySegment,
-    run: TurnRunRecord,
-  ) => Promise<void>;
   sessionBound: BoolCallback;
-  settleRoundDelivery: (job: JobRecord, delivered: unknown) => Promise<unknown>;
-  startProgress: JobVoidCallback;
-  syntheticSettleMs: number;
-  timings: Record<string, number>;
-  workerIdleMs: number;
+  readStartTicks: (pid: unknown) => string | null;
+  pruneSeen: () => void;
+  deps: RuntimeDeps;
 }
+
+export interface TurnWorkerDeps
+  extends
+    TurnClockDeps,
+    TurnStoreDeps,
+    TurnFlowDeps,
+    TurnLifecycleDeps,
+    TurnDeliveryDeps,
+    TurnPlatformDeps,
+    TurnRulesDeps {}
