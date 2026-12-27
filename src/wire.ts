@@ -71,7 +71,8 @@ import { errorCode, errorMessage } from "./domain/shared/errors.ts";
 import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
-import { LoopScheduler } from "./application/schedule/loop-run.ts";
+import { LoopRunner } from "./application/schedule/loop-run.ts";
+import { ScheduleRuntime } from "./application/schedule/schedule-job.ts";
 import { makeTurnStop } from "./application/turns/turn-stop.ts";
 import { TurnRuntime } from "./application/turns/inbound-accept.ts";
 import type { TimerHandle } from "./application/contracts/clock.ts";
@@ -299,7 +300,7 @@ export function createCore({
     runtime: registry,
     deliveryBackoff,
     botIdOfJob,
-    clearProgress: turnProgress.clearProgress.bind(turnProgress),
+    clearProgress: (job) => turnProgress.clearProgress(job),
     keyIsBusy: busy.keyIsBusy,
     jobs,
     convs,
@@ -358,9 +359,9 @@ export function createCore({
   });
   const stop = makeTurnStop({
     addresses: addressesPort,
-    clearProgress: turnProgress.clearProgress.bind(turnProgress),
+    clearProgress: (job) => turnProgress.clearProgress(job),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
+    clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
     dropQueued: delivery.dropQueued,
     dropReceipts: busy.dropReceipts,
     isScheduled: support.isScheduled,
@@ -440,9 +441,9 @@ export function createCore({
     steers: steersPort,
     acquireWorker: workersModule.acquireWorker,
     armStallTimer,
-    clearProgress: turnProgress.clearProgress.bind(turnProgress),
+    clearProgress: (job) => turnProgress.clearProgress(job),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: turnState.clearTurnWaiting.bind(turnState),
+    clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
     deliver: delivery.deliver,
     deliverRound: delivery.deliverRound,
     deliverRoundMessage: delivery.deliverRoundMessage,
@@ -452,8 +453,8 @@ export function createCore({
     isAnswerSegment: delivery.isAnswerSegment,
     isScheduledLike: support.isScheduledLike,
     loopOfRound: tracker.loopOfRound,
-    markTurnStarted: turnState.markTurnStarted.bind(turnState),
-    markTurnWaiting: turnState.markTurnWaiting.bind(turnState),
+    markTurnStarted: (job) => turnState.markTurnStarted(job),
+    markTurnWaiting: (job) => turnState.markTurnWaiting(job),
     pruneSeen: support.pruneSeen,
     rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
     roundTargetOf: tracker.roundTargetOf,
@@ -462,7 +463,7 @@ export function createCore({
     scheduledFields: support.scheduledFields,
     sendAnswerSegment: delivery.sendAnswerSegment,
     settleRoundDelivery: delivery.settleRoundDelivery,
-    startProgress: turnProgress.startProgress.bind(turnProgress),
+    startProgress: (job) => turnProgress.startProgress(job),
     adapter,
     config,
     deps,
@@ -522,7 +523,8 @@ export function createCore({
     noticeRepo,
     route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
   };
-  const schedule = new LoopScheduler(scheduleDeps);
+  const loopRunner = new LoopRunner(scheduleDeps);
+  const scheduleRuntime = new ScheduleRuntime(scheduleDeps);
 
   const commands: CommandService = new CommandService({
     commandFiles: commandFilePort,
@@ -535,12 +537,12 @@ export function createCore({
     cancelRestart: restart.cancelRestart,
     requestRestart: restart.requestRestart,
     redeliver: delivery.redeliver,
-    cancelScheduled: schedule.cancelScheduled,
-    scheduleJob: schedule.scheduleJob,
-    runLoopRound: schedule.runLoopRound,
-    openRoundJob: schedule.openRoundJob,
-    loopBusy: schedule.loopBusy,
-    purgeLoopEverywhere: schedule.purgeLoopEverywhere,
+    cancelScheduled: scheduleRuntime.cancelScheduled,
+    scheduleJob: scheduleRuntime.scheduleJob,
+    runLoopRound: loopRunner.runLoopRound,
+    openRoundJob: loopRunner.openRoundJob,
+    loopBusy: loopRunner.loopBusy,
+    purgeLoopEverywhere: loopRunner.purgeLoopEverywhere,
     adapter,
     config,
     notices,
@@ -557,7 +559,11 @@ export function createCore({
   });
 
   const bootRecovery = new BootRecovery({
-    schedule,
+    schedule: {
+      migrateScheduledPrompts: () => scheduleRuntime.migrateScheduledPrompts(),
+      loopBusy: (id) => loopRunner.loopBusy(id),
+      purgeLoopEverywhere: (id) => loopRunner.purgeLoopEverywhere(id),
+    },
     turn,
     route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
     stop,
@@ -717,12 +723,12 @@ export function createCore({
     drainCommands: commands.drainCommands,
     checkStall: (job: JobRecord) => stallWatch.checkStall(job),
     checkLoopHealth: (job: JobRecord) => loopHealth.checkLoopHealth(job),
-    scheduleJob: schedule.scheduleJob,
-    cancelScheduled: schedule.cancelScheduled,
-    startDueJobs: schedule.startDueJobs,
+    scheduleJob: scheduleRuntime.scheduleJob,
+    cancelScheduled: scheduleRuntime.cancelScheduled,
+    startDueJobs: scheduleRuntime.startDueJobs,
     startDueDeliveries: () =>
       delivery.startDueDeliveries((job) => routeEvent(job.key, job.id, { type: "timer" })),
-    startDueLoops: schedule.startDueLoops,
+    startDueLoops: loopRunner.startDueLoops,
     notices,
     prompts,
     redeliver: delivery.redeliver,
