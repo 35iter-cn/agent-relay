@@ -13,6 +13,14 @@ export type JobStatus =
   | "cancelled"
   | "interrupted";
 
+export interface InboundAttachment {
+  path?: string;
+  name?: string | null;
+  mime?: string;
+  kind?: string;
+  size?: number;
+}
+
 export interface Inbound {
   text: string;
   rootText: string;
@@ -30,7 +38,7 @@ export interface Inbound {
   replyTo: string | null;
   boundKey: string | null;
   channelPost: string | null;
-  attachments: unknown[];
+  attachments: InboundAttachment[];
   botId: string | null;
 }
 

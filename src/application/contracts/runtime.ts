@@ -23,11 +23,11 @@ export type KeyCallback = (key: string) => unknown;
 export type BoolCallback = (entry: ConversationRecord | null | undefined) => boolean;
 
 export interface MapOps {
-  mapGet<T>(map: Map<unknown, T>, key: unknown, job?: unknown): T | undefined;
-  mapHas<T>(map: Map<unknown, T>, key: unknown, job?: unknown): boolean;
-  mapSet<T>(map: Map<unknown, T>, key: unknown, value: T, job?: unknown): unknown;
-  mapDelete<T>(map: Map<unknown, T>, key: unknown, job?: unknown): void;
-  slotFor(key: unknown, job?: unknown): unknown;
+  mapGet<T>(map: Map<unknown, T>, key: string, job?: object | null): T | undefined;
+  mapHas<T>(map: Map<unknown, T>, key: string, job?: object | null): boolean;
+  mapSet<T>(map: Map<unknown, T>, key: string, value: T, job?: object | null): string;
+  mapDelete<T>(map: Map<unknown, T>, key: string, job?: object | null): void;
+  slotFor(key: string, job?: object | null): string;
 }
 export type {
   InboundRecord,

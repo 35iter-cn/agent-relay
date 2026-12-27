@@ -3,15 +3,15 @@ import type { SoulRepositoryPort } from "../contracts/persistence.ts";
 export class SoulService {
   constructor(private readonly souls: SoulRepositoryPort) {}
 
-  conversationSoulId(conversationId: unknown) {
+  conversationSoulId(conversationId: number) {
     return this.souls.conversationSoulId(conversationId);
   }
 
-  conversationsUsingSoul(soulId: unknown) {
+  conversationsUsingSoul(soulId: number) {
     return this.souls.conversationsUsingSoul(soulId);
   }
 
-  deleteSoul(id: unknown) {
+  deleteSoul(id: number) {
     return this.souls.deleteSoul(id);
   }
 
@@ -19,27 +19,27 @@ export class SoulService {
     return this.souls.listSouls();
   }
 
-  markSoulChanged(soulId: unknown) {
+  markSoulChanged(soulId: number) {
     return this.souls.markSoulChanged(soulId);
   }
 
-  requestConversationReset(conversationId: unknown) {
+  requestConversationReset(conversationId: number) {
     return this.souls.requestConversationReset(conversationId);
   }
 
-  setConversationSoul(conversationId: unknown, soulId: unknown) {
+  setConversationSoul(conversationId: number, soulId: number | null) {
     return this.souls.setConversationSoul(conversationId, soulId);
   }
 
-  soulByName(name: unknown) {
+  soulByName(name: string) {
     return this.souls.soulByName(name);
   }
 
-  soulForConversation(conversationId: unknown) {
+  soulForConversation(conversationId: number) {
     return this.souls.soulForConversation(conversationId);
   }
 
-  upsertSoul(input: { name: unknown; content: unknown; createdBy?: unknown; at?: number }) {
+  upsertSoul(input: { name: string; content: string; createdBy?: string | null; at?: number }) {
     return this.souls.upsertSoul(input);
   }
 }

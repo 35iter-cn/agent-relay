@@ -17,16 +17,16 @@ export class LoopService {
   }
 
   rememberRound(input: {
-    loopId?: unknown;
-    round?: unknown;
-    jobId?: unknown;
-    sessionId?: unknown;
+    loopId: string;
+    round: number;
+    jobId: string;
+    sessionId?: string | null;
     startedAt?: number;
   }): number {
     return this.deps.loopsRepo.rememberRound(input);
   }
 
-  touch(input: { loopId?: unknown; round?: unknown; runId?: unknown; at?: number }): void {
+  touch(input: { loopId: string; round: number; runId: string; at?: number }): void {
     this.deps.loopsRepo.touch(input);
     this.deps.meta.addRoundStamp(Number(input.at ?? Date.now()));
   }

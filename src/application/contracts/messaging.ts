@@ -39,6 +39,8 @@ export interface SelfContext {
   botId: string | null;
 }
 
+import type { InboundAttachment } from "../../domain/jobs/types.ts";
+
 export interface InboundDelivery {
   key: string;
   session: string;
@@ -56,7 +58,7 @@ export interface InboundDelivery {
   rootText: string;
   replyTo: string | null;
   replyIds: string[];
-  attachments: unknown[];
+  attachments: InboundAttachment[];
 }
 
 export type ReplyTarget = Partial<ReplyContext> & { key: string; receipt?: unknown };

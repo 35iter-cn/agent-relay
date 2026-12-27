@@ -6,7 +6,7 @@ import { addressBusy, conversationIdForKey, parseRoundKey, roundFor } from "./qu
 
 export function createAddressRepository(db: SqliteDb): AddressRepository {
   return {
-    slotFor(key: unknown, job: unknown = null): unknown {
+    slotFor(key: string, job: object | null = null): string {
       let address = addressOfJob(job);
       if (!address && key) {
         const conversationId = conversationIdForKey(db, key);
@@ -19,10 +19,10 @@ export function createAddressRepository(db: SqliteDb): AddressRepository {
       }
       return addressKey(address) ?? key;
     },
-    addressOfJob(job: unknown): RowAddress | null {
+    addressOfJob(job: object | null | undefined): RowAddress | null {
       return addressOfJob(job);
     },
-    jobAddress(job: unknown, key: unknown): RowAddress | null {
+    jobAddress(job: object | null | undefined, key: string | null | undefined): RowAddress | null {
       const direct = addressOfJob(job);
       if (direct) return direct;
       if (!job && !key) return null;
@@ -37,7 +37,7 @@ export function createAddressRepository(db: SqliteDb): AddressRepository {
     addressBusy(address: RowAddress | null | undefined, options = {}): boolean {
       return addressBusy(db, address, options);
     },
-    roundIdFor(loopId: unknown, round: unknown): number | null {
+    roundIdFor(loopId: string, round?: number): number | null {
       return roundFor(db, loopId, round)?.id ?? null;
     },
   };

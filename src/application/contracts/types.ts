@@ -1,5 +1,9 @@
 import type { ToolActivity } from "./runtime.ts";
 
+export interface ConvStateLike {
+  convs?: Record<string, { channel?: string | null } | null | undefined> | null;
+}
+
 export interface RowAddress {
   conversationId?: number | null;
   loopRoundId?: number | null;

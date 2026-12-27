@@ -2,6 +2,7 @@ import type { NoticeTargetRepositoryPort } from "../../application/contracts/per
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RelayConfig } from "../../application/contracts/config.ts";
+import type { ConvStateLike } from "../../application/contracts/types.ts";
 
 /** A Slack channel id (`C…`, `G…`, `D…`); group names are lowercase, so the two never collide. */
 const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
@@ -16,10 +17,6 @@ export function noticeGroups(
 ): Record<string, string> {
   const groups = Array.isArray(config?.groups) ? config.groups : [];
   return Object.fromEntries(groups.map((group) => [group.name, group.channel]));
-}
-
-export interface ConvStateLike {
-  convs?: Record<string, { channel?: string | null } | null | undefined> | null;
 }
 
 /**

@@ -389,13 +389,13 @@ export class CommandService {
       return { op, rows };
     }
     if (op === "soul-show") {
-      const row = this.souls.soulByName(command.name);
+      const row = this.souls.soulByName(String(command.name ?? ""));
       if (!row) return { op, refused: "not-found" };
       return { op, name: row.name, content: row.content };
     }
     if (op === "soul-delete") {
       if (!caller.human) return { op, refused: "human-only" };
-      const row = this.souls.soulByName(command.name);
+      const row = this.souls.soulByName(String(command.name ?? ""));
       if (!row) return { op, refused: "not-found" };
       const inUse = this.souls.conversationsUsingSoul(row.id);
       if (inUse.length)
@@ -406,7 +406,7 @@ export class CommandService {
     }
     if (op === "soul-load") {
       if (caller.conversationId == null) return { op, refused: "not-in-turn" };
-      const row = this.souls.soulByName(command.name);
+      const row = this.souls.soulByName(String(command.name ?? ""));
       if (!row) return { op, refused: "not-found" };
       const current = this.souls.conversationSoulId(caller.conversationId);
       if (current === row.id) return { op, name: row.name, content: row.content, reset: false };
@@ -441,6 +441,7 @@ export class CommandService {
     const op = String(command.op ?? "");
     const caller = this.soulCaller(command);
     if (caller.refused) return { op, refused: caller.refused };
+    if (caller.conversationId == null) return { op, refused: "not-in-turn" };
     const row = this.conversations.conversationById(caller.conversationId);
     if (!row) return { op, refused: "not-in-turn" };
     const conversationId = row.id;

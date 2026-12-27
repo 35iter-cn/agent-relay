@@ -1,8 +1,10 @@
-import type { MediaPayload } from "../../domain/jobs/types.ts";
+import type { InboundAttachment, MediaPayload } from "../../domain/jobs/types.ts";
+import type { LoopRecord } from "../../domain/loops/types.ts";
 import type { PendingSteer } from "./runtime.ts";
 import type {
   CommandFile,
   ConversationRow,
+  ConvStateLike,
   LoopPrompt,
   NoticeTarget,
   RowAddress,
@@ -11,72 +13,92 @@ import type {
   RoundRow,
   ExpandedAttachments,
 } from "./types.ts";
+import type { RelayConfig } from "./config.ts";
 
 export interface AddressRepository {
-  slotFor(key: unknown, job?: unknown): unknown;
-  addressOfJob(job: unknown): RowAddress | null;
-  jobAddress(job: unknown, key: unknown): RowAddress | null;
+  slotFor(key: string, job?: object | null): string;
+  addressOfJob(job: object | null | undefined): RowAddress | null;
+  jobAddress(job: object | null | undefined, key: string | null | undefined): RowAddress | null;
   addressBusy(
     address: RowAddress | null | undefined,
-    options?: { excludeJobId?: unknown },
+    options?: { excludeJobId?: number | null },
   ): boolean;
-  roundIdFor(loopId: unknown, round: unknown): number | null;
+  roundIdFor(loopId: string, round?: number): number | null;
 }
 
 export interface ConversationRepositoryPort {
-  conversationById(id: unknown): ConversationRow | null;
-  conversationIdForKey(key: unknown): number | null;
-  threadTsForConversation(threadId: unknown): string | null;
+  conversationById(id: number): ConversationRow | null;
+  conversationIdForKey(key: string): number | null;
+  threadTsForConversation(threadId: number): string | null;
   latestJobSender(
-    conversationId: unknown,
+    conversationId: number,
   ): { author_type?: string | null; bot_id?: string | null } | null;
-  lastTurnEndedAt(conversationId: unknown, options?: { excludeJobId?: unknown }): number | null;
-  clearResetPending(conversationId: unknown): void;
-  conversationNeedsReset(conversationId: unknown): boolean;
-  setAgentSession(conversationId: unknown, sessionId: unknown): boolean;
+  lastTurnEndedAt(
+    conversationId: number,
+    options?: { excludeJobId?: number | null },
+  ): number | null;
+  clearResetPending(conversationId: number): void;
+  conversationNeedsReset(conversationId: number): boolean;
+  setAgentSession(conversationId: number, sessionId: string | null): boolean;
 }
 
 export interface SoulRepositoryPort {
-  conversationSoulId(conversationId: unknown): number | null;
-  conversationsUsingSoul(soulId: unknown): Array<{ id: number }>;
-  deleteSoul(id: unknown): boolean;
+  conversationSoulId(conversationId: number): number | null;
+  conversationsUsingSoul(soulId: number): Array<{ id: number }>;
+  deleteSoul(id: number): boolean;
   listSouls(): SoulRow[];
-  markSoulChanged(soulId: unknown): number[];
-  requestConversationReset(conversationId: unknown): boolean;
-  setConversationSoul(conversationId: unknown, soulId: unknown): boolean;
-  soulByName(name: unknown): SoulRow | null;
-  soulForConversation(conversationId: unknown): SoulRow | null;
+  markSoulChanged(soulId: number): number[];
+  requestConversationReset(conversationId: number): boolean;
+  setConversationSoul(conversationId: number, soulId: number | null): boolean;
+  soulByName(name: string): SoulRow | null;
+  soulForConversation(conversationId: number): SoulRow | null;
   upsertSoul(input: {
-    name: unknown;
-    content: unknown;
-    createdBy?: unknown;
+    name: string;
+    content: string;
+    createdBy?: string | null;
     at?: number;
   }): SavedSoul;
 }
 
+export interface LoopRoundEntry {
+  runId?: string;
+  at?: string;
+  loopId?: string;
+  round?: number;
+  trigger?: string;
+  lateMs?: number;
+  jobId?: string;
+  key?: string;
+  bot?: string | null;
+  messageId?: string | null;
+  outcome?: string;
+  error?: string | null;
+  output?: string;
+}
+
 export interface LoopRepositoryPort {
-  ensure(loop: unknown, at?: number): unknown;
-  touch(input: { loopId?: unknown; round?: unknown; runId?: unknown; at?: number }): void;
+  ensure(loop: LoopRecord, at?: number): void;
+  touch(input: { loopId: string; round: number; runId: string; at?: number }): void;
   rememberRound(input: {
-    loopId?: unknown;
-    round?: unknown;
-    jobId?: unknown;
-    sessionId?: unknown;
+    loopId: string;
+    round: number;
+    jobId: string;
+    sessionId?: string | null;
     startedAt?: number;
   }): number;
-  roundFor(loopId: unknown, round: unknown): RoundRow | null;
-  roundById(id: unknown): RoundRow | null;
+  roundFor(loopId: string, round: number): RoundRow | null;
+  roundById(id: number): RoundRow | null;
   attachRoundThread(input: {
-    loopId?: unknown;
-    round?: unknown;
-    messageTs?: unknown;
-    channel?: unknown;
+    loopId: string;
+    round?: number;
+    messageTs?: string | null;
+    channel?: string | null;
     at?: number;
   }): number | null;
 }
 
 export interface LoopHistoryPort {
-  appendRound(dir: string, loopId: string, entry: unknown): void;
+  appendRound(dir: string, loopId: string, entry: LoopRoundEntry): void;
   removeLoopHistory(dir: string, loopId: string): void;
   pruneHistory(
     dir: string,
@@ -86,25 +108,25 @@ export interface LoopHistoryPort {
 }
 
 export interface PromptRepositoryPort {
-  canonicalPromptPath(configDir: unknown, id: unknown): string;
-  loopDir(configDir: unknown, id: unknown): string;
-  jobPromptPath(userPromptsDir: unknown, name: unknown): string;
+  canonicalPromptPath(configDir: string, id: string): string;
+  loopDir(configDir: string, id: string): string;
+  jobPromptPath(userPromptsDir: string, name: string): string;
   promptFileExists(file: string): boolean;
   readPromptText(file: string): string;
   resolveLoopPrompt(file: string): LoopPrompt;
-  validateLoopPrompt(input?: { id?: unknown; configDir?: unknown }): string | null;
-  writeJobPromptFile(userPromptsDir: unknown, name: unknown, prompt: unknown): string;
+  validateLoopPrompt(input?: { id?: string; configDir?: string }): string | null;
+  writeJobPromptFile(userPromptsDir: string, name: string, prompt: string): string;
 }
 
 export interface SteerRepositoryPort {
-  pendingSteers(jobId: unknown): PendingSteer[];
-  consumeSteers(jobId: unknown, seqs: unknown): number;
+  pendingSteers(jobId: string): PendingSteer[];
+  consumeSteers(jobId: string, seqs: number[]): number;
 }
 
 export interface NoticeTargetRepositoryPort {
   resolveNoticeTarget(
-    config: unknown,
-    input?: { channel?: unknown; thread?: unknown; state?: unknown },
+    config: Pick<RelayConfig, "groups" | "configDir"> | null | undefined,
+    input?: { channel?: string; thread?: string | null; state?: ConvStateLike | null },
   ): NoticeTarget;
 }
 
@@ -113,17 +135,17 @@ export interface CommandFilePort {
   listCommandFiles(dir: string): string[];
   readCommandJson(file: string): CommandFile | null;
   removeCommandFile(file: string): void;
-  writeCommandResult(file: string, result: unknown): void;
+  writeCommandResult(file: string, result: object): void;
 }
 
 export interface AttachmentPort {
   expandAttachments(input: {
     prompt: string;
-    attachments?: unknown[];
+    attachments?: InboundAttachment[];
     includeText?: boolean;
   }): ExpandedAttachments;
 }
 
 export interface MediaPort {
-  extractMedia(answer: unknown, options?: { maxBytes?: number }): MediaPayload;
+  extractMedia(answer: string, options?: { maxBytes?: number }): MediaPayload;
 }
