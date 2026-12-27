@@ -8,9 +8,6 @@ import type { Notice } from "../../domain/notices/types.ts";
 import type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 
-export type Now = () => number;
-export type IsoNow = () => string;
-export type AppendLog = (record: Record<string, unknown>) => void;
 export interface JobLike {
   id?: string;
   key?: string;
@@ -19,7 +16,6 @@ export interface JobLike {
 }
 export type JobCallback = (job: JobLike | null | undefined) => string;
 export type JobVoidCallback = (job: JobRecord) => void | Promise<unknown>;
-export type KeyCallback = (key: string) => unknown;
 export type BoolCallback = (entry: ConversationRecord | null | undefined) => boolean;
 
 export type {
@@ -266,15 +262,11 @@ export type SessionJobHandlers = Map<unknown, (record: InteractionRecord) => voi
 export type ProgressPromises = Map<unknown, Promise<unknown>>;
 export type RuntimeInboundMap = Map<unknown, JobInboundRecord>;
 export type NoticeMap = Map<unknown, string>;
-export type RuntimeMap = Map<unknown, unknown>;
 export type WorkerRegistry = Map<unknown, WorkerHandle>;
 export type RunningSet = Set<unknown>;
 export type LatestJobLookup = (key: string) => JobRecord | null;
 export interface KeyBusy {
   (key: string, job?: JobRecord | null): boolean;
-}
-export interface JobDelivery {
-  (job: JobRecord): Promise<unknown>;
 }
 export type TurnInbound = JobInboundInput & {
   key: string;
@@ -291,10 +283,7 @@ export type InterruptFn = (
   job: JobRecord,
   opts?: { notice?: boolean },
 ) => Promise<unknown> | unknown;
-export type PruneSeenFn = () => void;
-export type RoundStartedAtFn = (job: JobRecord) => number;
 export type GuardBacklogFn = (job: JobRecord) => boolean;
-export type ProbeFn = (key: string, job?: JobRecord) => Promise<ProbeResult>;
 export type DropReceiptsFn = (job: JobRecord) => Promise<unknown> | void;
 
 export interface DeliveryOps {
