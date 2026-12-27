@@ -17,6 +17,7 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
+const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
 const KEY = "slack-1796633842660942-pi";
 const SESSION = KEY;
 
@@ -86,10 +87,12 @@ mkdirSync(commandDir, { recursive: true });
 
 let skew = 0;
 const makeCore = () => {
+  const db = openStateDb(config.stateDb());
   const raw = createCore({
     adapter,
     config,
     deps: {
+      db,
       workerFactory: e2eWorker({ answer: "this round is done", holdOn: "SLOW", dispatched }),
       now: () => Date.now() + skew,
       log: () => {},
@@ -97,7 +100,7 @@ const makeCore = () => {
       spawn: (bin, args, options) => spawn(bin, args, options),
     },
   });
-  return wrapCoreWithState(raw, raw.repos.db);
+  return wrapCoreWithState(raw, db);
 };
 const jobNamed = (core, name) =>
   Object.values(core.state.jobs).find((job) => job.inbound?.name === name);

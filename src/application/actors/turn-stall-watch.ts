@@ -9,6 +9,7 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { TOOL_GRACE_MS, declaredTimeoutMs } from "../shared/worker-signals.ts";
 import { identifierLine } from "../shared/job-labels.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { TurnActivity } from "./turn-activity.ts";
 
 export interface StallWatchDeps {
@@ -26,7 +27,7 @@ export interface StallWatchDeps {
 export class StallWatch {
   constructor(private readonly deps: StallWatchDeps) {}
 
-  async checkStall(job: JobRecord): Promise<Notice | null> {
+  async checkStall(passed: JobRecord): Promise<Notice | null> {
     const {
       activity: activityReader,
       timings,
@@ -37,6 +38,7 @@ export class StallWatch {
       log,
       botIdOfJob,
     } = this.deps;
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
     if (job.status !== "running" || job.stallNotifiedAt) return null;
     const activity = activityReader.progress(job, job.key);
     if (job.waitingFirstFrame && activity.kind === "fallback") {
@@ -46,12 +48,14 @@ export class StallWatch {
         (parseAt(job.createdAt) ?? Number.NaN);
       const silenceMs = now() - waitingAt;
       if (!Number.isFinite(silenceMs) || silenceMs < timings.firstFrameMs) return null;
-      job.stallNotifiedAt = isoNow();
-      job.stallSilenceMs = silenceMs;
-      job.stallReason = "first_frame";
-      job.stallTool = null;
-      job.stallRunningMs = null;
-      job.lastActivityAt = isoAt(waitingAt);
+      new Job(job).recordStall({
+        notifiedAt: isoNow(),
+        silenceMs,
+        reason: "first_frame",
+        tool: null,
+        runningMs: null,
+        lastActivityAt: isoAt(waitingAt),
+      });
       this.deps.jobs.save(job);
       appendLog({
         event: "stall",
@@ -82,12 +86,14 @@ export class StallWatch {
     const declared = declaredTimeoutMs(tool);
     if (declared !== null && silenceMs < declared + TOOL_GRACE_MS) return null;
     if (silenceMs < (kind === "tool" ? timings.toolStallMs : timings.stallMs)) return null;
-    job.stallNotifiedAt = isoNow();
-    job.stallSilenceMs = silenceMs;
-    job.stallReason = kind === "tool" ? "tool" : kind === "entry" ? "silent" : "fallback";
-    job.stallTool = tool?.name ?? null;
-    job.stallRunningMs = kind === "tool" ? silenceMs : null;
-    job.lastActivityAt = isoAt(at);
+    new Job(job).recordStall({
+      notifiedAt: isoNow(),
+      silenceMs,
+      reason: kind === "tool" ? "tool" : kind === "entry" ? "silent" : "fallback",
+      tool: tool?.name ?? null,
+      runningMs: kind === "tool" ? silenceMs : null,
+      lastActivityAt: isoAt(at),
+    });
     this.deps.jobs.save(job);
     appendLog({
       event: "stall",

@@ -21,15 +21,13 @@ interface ResolvedRowConversation {
 type Resolved = ResolvedConversation | ResolvedRowConversation;
 
 interface ConversationRepoDeps {
-  hydrateConv: (key: string, fresh: ConversationRecord | null) => ConversationRecord | null;
-  raw: <T extends object>(value: T) => T;
   jobs: { activeForKey(key: string): string | null };
   botIdFromKey: (key: unknown) => string | null;
 }
 
 export function createConversationRepository(
   db: SqliteDb,
-  { hydrateConv, raw, jobs, botIdFromKey }: ConversationRepoDeps,
+  { jobs, botIdFromKey }: ConversationRepoDeps,
 ) {
   const convs = {
     resolveKey(key: string): Resolved | null {
@@ -77,7 +75,7 @@ export function createConversationRepository(
       if (row) return { kind: "conv" as const, row, key };
       return null;
     },
-    hydrate(key: string, resolved: Resolved | null): ConversationRecord | null {
+    load(key: string, resolved: Resolved | null): ConversationRecord | null {
       if (!resolved) return null;
       if (resolved.kind === "round") {
         const parsed = parseRoundKey(key)!;
@@ -205,9 +203,7 @@ export function createConversationRepository(
       const text = String(key ?? "");
       if (!text) return null;
       const resolved = convs.resolveKey(text);
-      const entry = convs.hydrate(text, resolved);
-      if (!entry) return null;
-      return hydrateConv(text, entry);
+      return convs.load(text, resolved);
     },
     ensure(key: unknown, defaults: Record<string, unknown> = {}): ConversationRecord | null {
       const text = String(key ?? "");
@@ -231,15 +227,15 @@ export function createConversationRepository(
       });
       const conversationId = ensureConversation(db, { threadId, botId, at });
       const resolved = convs.resolveKey(text);
-      const entry = convs.hydrate(text, resolved);
+      const entry = convs.load(text, resolved);
       if (!entry) return null;
       entry.conversationId = conversationId;
-      return hydrateConv(text, entry);
+      return entry;
     },
     set(key: unknown, value: ConversationRecord): ConversationRecord | null {
       const entry = convs.ensure(key, value as unknown as Record<string, unknown>);
       if (!entry) return null;
-      const plain = raw(value) as unknown as Record<string, unknown>;
+      const plain = value as unknown as Record<string, unknown>;
       for (const field of [
         "session",
         "rootText",
@@ -269,20 +265,14 @@ export function createConversationRepository(
           row.thread_ts && /^\d{10}\.\d+$/.test(String(row.thread_ts))
             ? `slack-${String(row.thread_ts).replaceAll(".", "")}-${row.bot_id}`
             : String(row.thread_ts);
-        const entry = convs.hydrate(key, convs.resolveKey(key));
-        if (entry) {
-          const proxied = hydrateConv(key, entry);
-          if (proxied) out.push(proxied);
-        }
+        const entry = convs.load(key, convs.resolveKey(key));
+        if (entry) out.push(entry);
       }
       const rounds = db.query("SELECT loop_id, round FROM loop_rounds ORDER BY id").all();
       for (const round of rounds) {
         const key = `${round.loop_id}-r${round.round}`;
-        const entry = convs.hydrate(key, { kind: "round" });
-        if (entry) {
-          const proxied = hydrateConv(key, entry);
-          if (proxied) out.push(proxied);
-        }
+        const entry = convs.load(key, { kind: "round" });
+        if (entry) out.push(entry);
       }
       return out;
     },

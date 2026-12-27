@@ -1,4 +1,5 @@
 import type { JobRecord, JobStore } from "../contracts/runtime.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 
 export interface TurnStateDeps {
   appendLog: (record: Record<string, unknown>) => void;
@@ -10,9 +11,9 @@ export interface TurnStateDeps {
 export class TurnState {
   constructor(private readonly deps: TurnStateDeps) {}
 
-  markTurnWaiting(job: JobRecord): void {
-    job.waitingFirstFrame = true;
-    job.turnWaitingAt = this.deps.now();
+  markTurnWaiting(passed: JobRecord): void {
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
+    new Job(job).waitForFrame(this.deps.now());
     this.deps.jobs.save(job);
     this.deps.appendLog({
       event: "turn_waiting",
@@ -22,10 +23,10 @@ export class TurnState {
     });
   }
 
-  async markTurnStarted(job: JobRecord): Promise<void> {
+  async markTurnStarted(passed: JobRecord): Promise<void> {
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
     const wasWaiting = Boolean(job.waitingFirstFrame);
-    job.waitingFirstFrame = false;
-    job.turnStartedAt = this.deps.now();
+    new Job(job).startFrames(this.deps.now());
     if (wasWaiting)
       this.deps.appendLog({
         event: "turn_start",
@@ -33,13 +34,12 @@ export class TurnState {
         key: job.key,
         session: job.session,
       });
-    job.activity = { at: this.deps.now(), open: job.activity?.open ?? null };
     this.deps.jobs.save(job);
   }
 
-  clearTurnWaiting(job: JobRecord): void {
-    job.waitingFirstFrame = false;
-    job.turnWaitingAt = null;
+  clearTurnWaiting(passed: JobRecord): void {
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
+    new Job(job).clearWaiting();
     this.deps.jobs.save(job);
   }
 }

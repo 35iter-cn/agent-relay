@@ -1,4 +1,4 @@
-import type { InboundAttachment, MediaPayload } from "../../domain/jobs/types.ts";
+import type { InboundAttachment, JobRecord, MediaPayload } from "../../domain/jobs/types.ts";
 import type { LoopRecord } from "../../domain/loops/types.ts";
 import type { PendingSteer } from "./runtime.ts";
 import type {
@@ -16,9 +16,17 @@ import type {
 import type { RelayConfig } from "./config.ts";
 
 export interface AddressRepository {
-  slotFor(key: string, job?: object | null): string;
-  addressOfJob(job: object | null | undefined): RowAddress | null;
-  jobAddress(job: object | null | undefined, key: string | null | undefined): RowAddress | null;
+  addressSlot(
+    key: string,
+    job?: Pick<JobRecord, "conversationId" | "targetRoundId"> | null,
+  ): string;
+  addressOfJob(
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null | undefined,
+  ): RowAddress | null;
+  jobAddress(
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null | undefined,
+    key: string | null | undefined,
+  ): RowAddress | null;
   addressBusy(
     address: RowAddress | null | undefined,
     options?: { excludeJobId?: number | null },

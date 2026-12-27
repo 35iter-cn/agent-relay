@@ -30,14 +30,6 @@ import { readProcStartTicks } from "./adapters/shared/proc.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
 import { createUnitOfWork } from "./adapters/persistence/unit-of-work.ts";
-import { createAddressRepository } from "./adapters/persistence/addresses.ts";
-import {
-  createConversationPort,
-  createHistoryPort,
-  createPromptPort,
-  createSoulPort,
-  createSteerPort,
-} from "./adapters/persistence/application-ports.ts";
 import { createNoticeTargetPort } from "./adapters/slack/notice-target.ts";
 import { createCommandFilePort } from "./infra/fs/command-queue.ts";
 import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
@@ -248,12 +240,12 @@ export function createCore({
   const jobService = new JobService({ isoNow, jobs, unitOfWork });
   const threadService = new ThreadService({ convs, unitOfWork });
   const loopService = new LoopService({ loops, loopsRepo: loops, meta });
-  const soulService = new SoulService(createSoulPort(db));
-  const addressesPort = createAddressRepository(db);
-  const conversationsPort = createConversationPort(db);
-  const historyPort = createHistoryPort();
-  const promptPort = createPromptPort();
-  const steersPort = createSteerPort(db);
+  const soulService = new SoulService(repos.souls);
+  const addressesPort = repos.addresses;
+  const conversationsPort = repos.conversations;
+  const historyPort = repos.history;
+  const promptPort = repos.prompts;
+  const steersPort = repos.steers;
   const commandFilePort = createCommandFilePort();
   const noticeTargetPort = createNoticeTargetPort();
   const attachmentsPort = { expandAttachments };

@@ -25,7 +25,7 @@ type Stored = Record<string, unknown> & { id: string; key: string; status: strin
 
 function fakeAddresses(): AddressRepository {
   return {
-    slotFor: (key: string) => key,
+    addressSlot: (key: string) => key,
     addressOfJob: () => null,
     jobAddress: () => null,
     addressBusy: () => false,

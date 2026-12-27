@@ -36,9 +36,9 @@ collaborators across that gap.
 | `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
 | `src/domain/shared/` | Chunking, time, mime, errors, hashing |
 | `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
-| `src/application/actors/` | Turn execution: `ConversationActor` (per-key mailbox), `ActorSupervisor` (key routing, cap, idle eviction), `SessionRegistry` (sole owner of in-memory running state), effect binding |
+| `src/application/actors/` | Per-key runtime ownership: `ConversationActor` (mailbox, per-actor timers), `ActorSupervisor` (the only actor map; routing, cap, idle eviction), private `ActorState` (workers, children, idle/stall timers, synthetic buffers, notes, handlers, inbounds, loop blobs), turn/worker orchestration modules feeding the state machine's effects |
 | `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
-| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | turn orchestration factory modules feeding the state machine's effects, delivery runtime, loop runner + schedule runtime, command service, recovery, worker lifecycle |
+| `src/application/delivery/` · `schedule/` · `commands/` · `recovery/` | delivery runtime, loop runner + schedule runtime, command service, boot recovery and restart handling |
 | `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
@@ -66,8 +66,9 @@ runtime rows. Migrations live in `src/infra/sqlite/migrations/`.
 `conversations.id` and `loop_rounds.id` are the kernel's address;
 `slack-<ts>-<bot>` / `<loopId>-r<N>` are labels for logs and CLI.
 
-Saves publish: writing a record persists it and refreshes every holder that had read
-the same id, so what one component saved is visible to its peers without re-querying.
+Reads return independent records: there is no identity cache or save-publish side
+table. Code that shares state across components reloads the record before mutating
+and saves explicitly, so a stale snapshot can never silently overwrite a newer row.
 
 ## Inbound routing and hop cap
 
@@ -89,11 +90,13 @@ are executed by ports bound in `wire.ts`, and delivery terminals feed back as
 `delivery-settled` / `delivery-failed` events applied inline after effects. Timers the
 machine schedules (delivery retry) are armed from persisted state after each step.
 
-In-memory running state — live workers, child sessions, idle timers, synthetic
-buffers, notes, handlers, receipts — has a single owner, `SessionRegistry`
-(`src/application/actors/session-registry.ts`), exposed to collaborators as the named
-`RuntimeState` port. Components do not share raw maps or reach into each other's
-collections.
+Each `ConversationActor` owns its private `ActorState` (`src/application/actors/actor-state.ts`)
+— live workers, child sessions, idle and stall timers, synthetic buffers, notes, handlers,
+inbounds, delivery listeners, loop blobs, and running ids. `ActorSupervisor` owns the only
+actor map and routes cross-key operations through it; components receive narrow per-actor
+ports instead of a shared runtime bag. Workers, turn progress, steering, cancellation, and
+stall/loop watchdogs live under `src/application/actors/` and read/write only their actor's
+state or the repository.
 
 Scheduled fires, loop rounds, and boot recovery do not touch the inbox directly:
 they emit `start-now`, whose `drain-inbox` effect lets one owner start queued work
@@ -155,6 +158,10 @@ implementations depend on SQLite and query helpers; no use case imports
   `domain/`; concrete services, adapters, and infra live behind interfaces
   declared there. Application modules form an acyclic graph; shared contracts
   live in `application/contracts/` rather than sibling-to-sibling imports.
+  `domain/` and `application/` never call global time, timers, `Buffer`, Node
+  builtins, or packages directly: clocks/timers are injected through
+  `contracts/clock.ts` (`infra/time/timers.ts` is the default), byte lengths use
+  `domain/shared/bytes.ts`, and `test/boundaries.test.ts` enforces the boundary.
 - **Factories over class bags for orchestration slices.** Turn orchestration
   ships as `make*` factory modules; services, delivery, scheduling, and adapters
   keep injected dependency objects (each ≤12 declared members) so call sites read
@@ -181,10 +188,13 @@ wire.ts
     -> adapters/persistence/worker-sessions.ts (owns SqliteDb, queries, writes)
 ```
 
-`WorkerRuntime` (`src/application/workers/worker-runtime.ts`) knows neither
-`db` nor the query modules; `WorkerSessionRepository`
-(`src/application/contracts/worker-runtime.ts`) declares the two persistence
-methods it needs; and the adapter implementation
+`createRepositories(db)` (`src/adapters/persistence/repositories.ts`) is the single
+repository constructor; it combines jobs, conversations, loops, worker sessions,
+addresses, conversations, souls, steers, prompts, history, notices, seen, meta, and
+restart capabilities and exposes neither `db` nor a raw pass-through. `WorkerRuntime`
+(`src/application/actors/worker-runtime.ts`) knows neither `db` nor the query modules;
+`WorkerSessionRepository` (`src/application/contracts/worker-runtime.ts`) declares the
+two persistence methods it needs; and the adapter implementation
 (`src/adapters/persistence/worker-sessions.ts`) holds the database details.
 
 ## Conventions that keep the design intact

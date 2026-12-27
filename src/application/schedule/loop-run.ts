@@ -181,7 +181,7 @@ export class LoopRunner {
       {},
       { kind: "loop", chain: 0, dueAt: isoAt(at - lateMs), lateMs },
     );
-    job.loop = {
+    const loopBlob = {
       id: loop.id,
       title: loop.title ?? null,
       round,
@@ -193,7 +193,8 @@ export class LoopRunner {
       lateMs,
       botId: ownerBot,
     };
-    this.deps.runtime.setLoop(job, job.loop);
+    new Job(job).attachLoop(loopBlob);
+    this.deps.runtime.setLoop(job, loopBlob);
     this.loopService.rememberRound({
       loopId: loop.id,
       round,

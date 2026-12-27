@@ -207,10 +207,11 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       const stamps = [lastAt, notifiedAt].filter((value): value is number => value != null);
       const stalled = stamps.length > 0;
       const at = stalled ? (stamps[0] ?? deps.now()) : deps.now();
-      job.stallCancelled = true;
-      job.cutoffAt = isoAt(at);
-      job.cutoffBasis = stalled ? "progress" : "stop";
-      job.updatedAt = deps.isoNow();
+      new Job(job).recordCutoff({
+        at: isoAt(at),
+        basis: stalled ? "progress" : "stop",
+        updatedAt: deps.isoNow(),
+      });
       deps.jobs.save(job);
       outcome = (await terminate(key, terminationCode(job), job)) as string;
       deps.appendLog({ event: "action", action, key, job: job.id, outcome });
@@ -242,10 +243,10 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     const loop = kindOf(base) === "loop" ? deps.loopOfRound(base) : null;
     const created = deps.jobs.build(inbound, deps.isoNow, { auto: "stall-restart" });
     if (loop) {
-      created.kind = "loop";
-      created.loop = { ...loop, resume: true };
-      created.targetRoundId =
-        base.targetRoundId ?? (loop ? deps.addresses.roundIdFor(loop.id, loop.round) : null);
+      new Job(created).asLoop(
+        { ...loop, resume: true },
+        base.targetRoundId ?? (loop ? deps.addresses.roundIdFor(loop.id, loop.round) : null),
+      );
     }
     const next = deps.jobs.add(created);
     if (created.loop) deps.runtime.setLoop(next.id, created.loop);
@@ -318,7 +319,8 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     return "hard";
   };
 
-  const interrupt = async (job: JobRecord, { notice = true }: { notice?: boolean } = {}) => {
+  const interrupt = async (passed: JobRecord, { notice = true }: { notice?: boolean } = {}) => {
+    const job = deps.jobs.get(String(passed.id)) ?? passed;
     if (!job.noticeSent && deps.isScheduled(job)) {
       new Job(job).markNoticeSent();
     }
@@ -337,7 +339,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         } else {
           await deps.adapter.reply(deps.sendContext(job), replyText(code, at));
         }
-        job.code = code;
+        new Job(job).markCode(code);
       } catch (error) {
         deps.log(
           "error",

@@ -233,8 +233,8 @@ export interface RoundState {
   loop: RoundLoop | null;
   posted: boolean;
   sent: boolean;
-  messageId: string | null;
-  channel: string | null;
+  primaryMessageId: string | null;
+  primaryChannel: string | null;
 }
 import type { TimerHandle } from "./clock.ts";
 
@@ -292,24 +292,10 @@ export interface TurnOps {
   dropReceipts(job: JobRecord): Promise<unknown>;
   drainInbox(): void;
 }
-export interface RestartRecord {
-  seq: number;
-  status: string;
-  requestedAt: string;
-  reason: string;
-  waitMs: number;
-  deadlineAt: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  waitedMs?: number;
-  finishedJobs?: number;
-  error: string | null;
-  by?: string;
-  cancelledAt?: string | null;
-  cancelledBy?: string;
-}
+export type { RestartRecord } from "../../domain/restart/types.ts";
+import type { RestartRecord } from "../../domain/restart/types.ts";
 export interface RestartRepoOps {
   get(): RestartRecord | null;
   save(value: RestartRecord): void;
-  set(value: unknown): RestartRecord | null;
+  set(value: RestartRecord): RestartRecord | null;
 }

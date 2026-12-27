@@ -58,10 +58,11 @@ export class BusySupport {
     return !isFinished(holder) && holder.id !== job?.id;
   };
 
-  dropReceipts = async (job: JobRecord): Promise<void> => {
+  dropReceipts = async (passed: JobRecord): Promise<void> => {
     const { jobs, adapter, log } = this.deps;
+    const job = jobs.get(String(passed.id)) ?? passed;
     const receipts = job.receipts ?? [];
-    job.receipts = [];
+    new Job(job).clearReceipts();
     jobs.save(job);
     if (!receipts.length) return;
     for (const receipt of receipts) {

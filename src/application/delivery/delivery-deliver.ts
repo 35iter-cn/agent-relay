@@ -136,18 +136,14 @@ export class DeliveryRuntime implements DeliveryPort {
             since: step.since,
           });
           if (located) {
-            job.parts = [
-              ...job.parts.filter((part) => part.i !== step.i),
-              {
-                i: step.i,
-                messageId: String(located),
-                hash: hashOf(step.text),
-                sentAt: this.isoNow(),
-                located: true,
-              },
-            ];
-            job.updatedAt = this.isoNow();
-            this.jobs.save(job);
+            new Job(job).setPart({
+              i: step.i,
+              messageId: String(located),
+              hash: hashOf(step.text),
+              sentAt: this.isoNow(),
+              located: true,
+            });
+            new Job(job).touch(this.isoNow());
             this.jobs.save(job);
             this.appendLog({
               event: "delivery-located",
@@ -167,14 +163,17 @@ export class DeliveryRuntime implements DeliveryPort {
         }
         if (step.kind === "media") {
           const posted = await this.adapter.postMedia(this.sendContext(job), step.files);
-          job.parts = [
-            ...job.parts.filter((part) => part.i !== step.i),
-            { i: step.i, kind: "media", messageId: null, hash: step.hash, sentAt: this.isoNow() },
-          ];
+          new Job(job).setPart({
+            i: step.i,
+            kind: "media",
+            messageId: null,
+            hash: step.hash,
+            sentAt: this.isoNow(),
+          });
           this.jobs.save(job);
           if (posted?.degraded) {
             // The adapter already put the note in the thread; the log names what was lost.
-            job.code = "E4001";
+            new Job(job).markCode("E4001");
             this.appendLog({
               event: "delivery-degraded",
               code: "E4001",
@@ -194,45 +193,35 @@ export class DeliveryRuntime implements DeliveryPort {
             this.log("warn", "edit-skip", job.id, step.i);
             continue;
           }
-          job.parts = [
-            ...job.parts.filter((part) => part.i !== step.i),
-            {
-              i: step.i,
-              messageId: step.messageId ?? null,
-              hash: hashOf(step.text),
-              sentAt: this.isoNow(),
-            },
-          ];
+          new Job(job).setPart({
+            i: step.i,
+            messageId: step.messageId ?? null,
+            hash: hashOf(step.text),
+            sentAt: this.isoNow(),
+          });
           this.jobs.save(job);
         } else {
           const sent = await this.adapter.reply(this.sendContext(job), step.text ?? "");
           if (!sent?.messageId)
             throw deliveryError("reply returned no messageId", { code: "no-message-id" });
-          job.parts = [
-            ...job.parts.filter((part) => part.i !== step.i),
-            {
-              i: step.i,
-              messageId: String(sent.messageId),
-              hash: hashOf(step.text),
-              sentAt: this.isoNow(),
-            },
-          ];
+          new Job(job).setPart({
+            i: step.i,
+            messageId: String(sent.messageId),
+            hash: hashOf(step.text),
+            sentAt: this.isoNow(),
+          });
           this.jobs.save(job);
         }
-        job.updatedAt = this.isoNow();
+        new Job(job).touch(this.isoNow());
         this.jobs.save(job);
       } catch (error) {
-        job.parts = [
-          ...job.parts.filter((part) => part.i !== step.i),
-          {
-            i: step.i,
-            messageId: null,
-            hash: hashOf(step.text ?? ""),
-            sentAt: this.isoNow(),
-            uncertainSince:
-              job.parts.find((part) => part.i === step.i)?.uncertainSince ?? this.now(),
-          },
-        ];
+        new Job(job).setPart({
+          i: step.i,
+          messageId: null,
+          hash: hashOf(step.text ?? ""),
+          sentAt: this.isoNow(),
+          uncertainSince: job.parts.find((part) => part.i === step.i)?.uncertainSince ?? this.now(),
+        });
         this.jobs.save(job);
         this.log("error", "reply", errorMessage(error));
         throw error;
@@ -266,9 +255,10 @@ export class DeliveryRuntime implements DeliveryPort {
         break;
       } catch (error) {
         failure = error;
-        job.deliveryAttempts = (job.deliveryAttempts ?? 0) + 1;
-        job.deliveryFailedAt = job.deliveryFailedAt ?? this.isoNow();
-        job.deliveryError = this.describeDeliveryFailure(error);
+        new Job(job).recordDeliveryFailure({
+          at: this.isoNow(),
+          error: this.describeDeliveryFailure(error),
+        });
         this.jobs.save(job);
         this.appendLog({
           event: "delivery-failed",
@@ -287,10 +277,7 @@ export class DeliveryRuntime implements DeliveryPort {
     }
     const failed = Boolean(failure);
     if (!failed) {
-      job.deliveryAttempts = 0;
-      job.deliveryFailedAt = undefined;
-      job.deliveryError = undefined;
-      job.deliveryRetryAt = undefined;
+      new Job(job).clearDeliveryFailure();
       this.jobs.save(job);
     }
     await this.clearProgress(job);
@@ -315,17 +302,14 @@ export class DeliveryRuntime implements DeliveryPort {
         if (step.kind === "media") await this.adapter.postMedia(this.sendContext(job), step.files);
         else messageId = await this.replyNow(job, step.text ?? "");
         const nextIndex = (job.parts ?? []).length;
-        job.parts = [
-          ...(job.parts ?? []),
-          {
-            i: nextIndex,
-            messageId,
-            hash: step.hash ?? hashOf(step.text ?? ""),
-            sentAt: this.isoNow(),
-            kind: step.kind === "media" ? "media" : "stream",
-          },
-        ];
-        job.updatedAt = this.isoNow();
+        new Job(job).setPart({
+          i: nextIndex,
+          messageId,
+          hash: step.hash ?? hashOf(step.text ?? ""),
+          sentAt: this.isoNow(),
+          kind: step.kind === "media" ? "media" : "stream",
+        });
+        new Job(job).touch(this.isoNow());
         this.jobs.save(job);
         sent += 1;
       }
@@ -371,23 +355,20 @@ export class DeliveryRuntime implements DeliveryPort {
     if (roundState.posted) {
       const ctx = {
         key: job.key,
-        channel: roundState.channel,
-        replyTo: roundState.messageId,
+        channel: roundState.primaryChannel,
+        replyTo: roundState.primaryMessageId,
         botId: this.botIdOfJob(job),
       };
       try {
         const sent = await this.adapter.reply(ctx, text);
         roundState.sent = true;
         if (files.length) await this.adapter.postMedia(ctx, files);
-        job.parts = [
-          ...(job.parts ?? []),
-          {
-            i: (job.parts ?? []).length,
-            messageId: sent?.messageId ?? null,
-            hash: hashOf(text),
-            sentAt: this.isoNow(),
-          },
-        ];
+        new Job(job).setPart({
+          i: (job.parts ?? []).length,
+          messageId: sent?.messageId ?? null,
+          hash: hashOf(text),
+          sentAt: this.isoNow(),
+        });
         this.appendLog({
           event: "answer-sent",
           job: job.id,
@@ -424,8 +405,7 @@ export class DeliveryRuntime implements DeliveryPort {
         break;
       } catch (error) {
         this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
-        job.deliveryAttempts = attempt;
-        job.deliveryFailedAt = this.isoNow();
+        new Job(job).recordDeliveryAttempt({ attempt, failedAt: this.isoNow() });
         if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
     }
@@ -442,12 +422,15 @@ export class DeliveryRuntime implements DeliveryPort {
     }
     roundState.posted = true;
     roundState.sent = true;
-    roundState.messageId = notice.messageId ? String(notice.messageId) : null;
-    roundState.channel = notice.channel ? String(notice.channel) : null;
-    job.noticeId = notice.id;
-    job.parts = [
-      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: this.isoNow() },
-    ];
+    roundState.primaryMessageId = notice.messageId ? String(notice.messageId) : null;
+    roundState.primaryChannel = notice.channel ? String(notice.channel) : null;
+    new Job(job).bindNotice(notice.id);
+    new Job(job).setPart({
+      i: 0,
+      messageId: notice.messageId ?? null,
+      hash: hashOf(text),
+      sentAt: this.isoNow(),
+    });
     const entry = this.convs.get(job.key);
     if (entry) {
       new Thread(entry).touch({
@@ -474,12 +457,15 @@ export class DeliveryRuntime implements DeliveryPort {
       };
       try {
         const posted = await this.adapter.postMedia(ctx, files);
-        job.parts = [
-          ...job.parts,
-          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: this.isoNow() },
-        ];
+        new Job(job).setPart({
+          i: 1,
+          kind: "media",
+          messageId: null,
+          hash: mediaHash(files),
+          sentAt: this.isoNow(),
+        });
         if (posted?.degraded) {
-          job.code = "E4001";
+          new Job(job).markCode("E4001");
           this.appendLog({
             event: "delivery-degraded",
             code: "E4001",
@@ -491,7 +477,7 @@ export class DeliveryRuntime implements DeliveryPort {
         }
       } catch (error) {
         this.log("warn", "round-media", job.id, errorMessage(error));
-        job.code = "E4001";
+        new Job(job).markCode("E4001");
         this.appendLog({
           event: "delivery-degraded",
           code: "E4001",
@@ -535,15 +521,12 @@ export class DeliveryRuntime implements DeliveryPort {
     try {
       if (text) sent = await this.adapter.reply(ctx, text);
       if (files.length) await this.adapter.postMedia(ctx, files);
-      job.parts = [
-        ...(job.parts ?? []),
-        {
-          i: (job.parts ?? []).length,
-          messageId: sent?.messageId ?? null,
-          hash: hashOf(text || ""),
-          sentAt: this.isoNow(),
-        },
-      ];
+      new Job(job).setPart({
+        i: (job.parts ?? []).length,
+        messageId: sent?.messageId ?? null,
+        hash: hashOf(text || ""),
+        sentAt: this.isoNow(),
+      });
       this.appendLog({
         event: "answer-sent",
         job: job.id,
@@ -554,7 +537,7 @@ export class DeliveryRuntime implements DeliveryPort {
       });
     } catch (error) {
       this.log("warn", "round-thread", job.id, errorMessage(error));
-      job.code = job.code ?? "E4001";
+      new Job(job).ensureCode("E4001");
       this.appendLog({
         event: "delivery-degraded",
         code: "E4001",
@@ -605,8 +588,7 @@ export class DeliveryRuntime implements DeliveryPort {
         break;
       } catch (error) {
         this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
-        job.deliveryAttempts = attempt;
-        job.deliveryFailedAt = this.isoNow();
+        new Job(job).recordDeliveryAttempt({ attempt, failedAt: this.isoNow() });
         if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
     }
@@ -615,10 +597,13 @@ export class DeliveryRuntime implements DeliveryPort {
       this.jobs.save(job);
       return job.status;
     }
-    job.noticeId = notice.id;
-    job.parts = [
-      { i: 0, messageId: notice.messageId ?? null, hash: hashOf(text), sentAt: this.isoNow() },
-    ];
+    new Job(job).bindNotice(notice.id);
+    new Job(job).setPart({
+      i: 0,
+      messageId: notice.messageId ?? null,
+      hash: hashOf(text),
+      sentAt: this.isoNow(),
+    });
     const entry = this.convs.get(job.key);
     if (entry) {
       new Thread(entry).touch({
@@ -646,12 +631,15 @@ export class DeliveryRuntime implements DeliveryPort {
       };
       try {
         const posted = await this.adapter.postMedia(ctx, files);
-        job.parts = [
-          ...job.parts,
-          { i: 1, kind: "media", messageId: null, hash: mediaHash(files), sentAt: this.isoNow() },
-        ];
+        new Job(job).setPart({
+          i: 1,
+          kind: "media",
+          messageId: null,
+          hash: mediaHash(files),
+          sentAt: this.isoNow(),
+        });
         if (posted?.degraded) {
-          job.code = "E4001";
+          new Job(job).markCode("E4001");
           this.appendLog({
             event: "delivery-degraded",
             code: "E4001",
@@ -663,7 +651,7 @@ export class DeliveryRuntime implements DeliveryPort {
         }
       } catch (error) {
         this.log("warn", "round-media", job.id, errorMessage(error));
-        job.code = "E4001";
+        new Job(job).markCode("E4001");
         this.appendLog({
           event: "delivery-degraded",
           code: "E4001",

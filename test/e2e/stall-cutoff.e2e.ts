@@ -18,6 +18,7 @@ const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
+const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
 
 const KEY = "slack-1796633842660940-pi";
 const SESSION = KEY;
@@ -129,10 +130,12 @@ const commandDir = config.commandDir(adapter.name);
 mkdirSync(commandDir, { recursive: true });
 
 let skew = 0;
+const db = openStateDb(config.stateDb());
 const rawCore = createCore({
   adapter,
   config,
   deps: {
+    db,
     workerFactory: e2eWorker(),
     now: () => Date.now() + skew,
     log: (level, ...parts) => {
@@ -148,7 +151,7 @@ const rawCore = createCore({
     },
   },
 });
-const core = wrapCoreWithState(rawCore, rawCore.repos.db);
+const core = wrapCoreWithState(rawCore, db);
 const jobId = () =>
   Object.values(core.state.jobs)
     .filter((job) => job.key === KEY)

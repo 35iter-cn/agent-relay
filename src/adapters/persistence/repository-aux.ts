@@ -211,7 +211,7 @@ export function createMetaRepository(
   return meta;
 }
 
-export function createRestartRepository(db: SqliteDb, raw: <T extends object>(value: T) => T) {
+export function createRestartRepository(db: SqliteDb) {
   const restart = {
     get(): RestartRecord | null {
       const req = db.query("SELECT * FROM restart WHERE id = 1").get();
@@ -235,11 +235,10 @@ export function createRestartRepository(db: SqliteDb, raw: <T extends object>(va
       return value;
     },
     save(value: RestartRecord): void {
-      saveRestartRowFull(db, raw(value));
+      saveRestartRowFull(db, value);
     },
-    set(value: unknown): RestartRecord | null {
-      const plain = raw((value ?? {}) as RestartRecord);
-      saveRestartRowFull(db, plain);
+    set(value: RestartRecord): RestartRecord | null {
+      saveRestartRowFull(db, value);
       return restart.get();
     },
   };

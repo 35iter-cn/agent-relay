@@ -185,8 +185,7 @@ export class ScheduleRuntime {
       try {
         if (!this.prompts.promptFileExists(this.promptPathFor(name)))
           this.writePromptFile(name, String(inbound.text ?? ""));
-        inbound.name = name;
-        inbound.promptFile = this.promptPathFor(name);
+        new Job(job).bindPrompt({ name, promptFile: this.promptPathFor(name) });
         this.jobs.save(job);
         moved += 1;
       } catch (error) {
@@ -291,7 +290,7 @@ export class ScheduleRuntime {
       );
       if (steered) {
         new Job(job).markDelivered({ at: this.isoNow(), answer: null });
-        job.mergedInto = steered.job;
+        new Job(job).mergeInto(steered.job);
         this.jobs.save(job);
         this.appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
@@ -300,20 +299,25 @@ export class ScheduleRuntime {
     if (job.kind === "scheduled" || job.kind === "wake") {
       const target = this.scheduledTarget(job);
       if (target.error) return this.failScheduledRound(job, target.error);
-      job.key = target.key ?? job.key;
-      job.session = target.session ?? job.session;
-      job.inbound = {
-        ...job.inbound,
-        key: target.key ?? job.key,
-        session: target.session ?? job.session,
-        channel: (target.round ? target.channel : (target.channel ?? job.inbound?.channel)) ?? null,
-        replyTo: target.thread ?? null,
-      };
+      const nextKey = target.key ?? job.key;
+      const nextSession = target.session ?? job.session;
+      new Job(job).bindTarget({
+        key: nextKey,
+        session: nextSession,
+        inbound: {
+          ...job.inbound,
+          key: nextKey,
+          session: nextSession,
+          channel:
+            (target.round ? target.channel : (target.channel ?? job.inbound?.channel)) ?? null,
+          replyTo: target.thread ?? null,
+        },
+      });
       this.jobs.save(job);
     }
     if (this.keyIsBusy(job.key, job)) {
       if (!job.waitLoggedAt) {
-        job.waitLoggedAt = this.isoNow();
+        new Job(job).markWaiting(this.isoNow());
         this.jobs.save(job);
         this.appendLog({
           event: "job-waiting-key",
@@ -324,9 +328,10 @@ export class ScheduleRuntime {
       }
       return "waiting";
     }
-    new Job(job).markQueued(this.isoNow());
-    job.lateMs = this.now() - (parseAt(job.dueAt) ?? Number.NaN);
-    job.waitLoggedAt = undefined;
+    new Job(job).queueScheduled({
+      at: this.isoNow(),
+      lateMs: this.now() - (parseAt(job.dueAt) ?? Number.NaN),
+    });
     this.jobs.save(job);
     this.appendLog({
       event: "job-due",

@@ -551,7 +551,7 @@ export class CommandService {
       if (command.title !== undefined) {
         const refused = validateLoopTitle(command.title);
         if (refused) return { op, refused };
-        loop.title = normalizeLoopTitle(command.title);
+        new Loop(loop).setTitle(normalizeLoopTitle(command.title));
       }
       if (command.botId !== undefined) {
         const botId = String(command.botId ?? "").trim();

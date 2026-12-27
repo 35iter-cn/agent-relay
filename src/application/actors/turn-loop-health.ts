@@ -3,6 +3,7 @@ import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Log } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
@@ -26,8 +27,9 @@ export interface LoopHealthDeps {
 export class LoopHealth {
   constructor(private readonly deps: LoopHealthDeps) {}
 
-  async checkLoopHealth(job: JobRecord): Promise<string | null> {
+  async checkLoopHealth(passed: JobRecord): Promise<string | null> {
     const { timings, now, isoNow, appendLog, notices, log, botIdOfJob } = this.deps;
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
     if (kindOf(job) !== "loop" || job.status !== "running") return null;
     const elapsed = now() - roundStartedAt(job);
     if (!Number.isFinite(elapsed)) return null;
@@ -38,8 +40,7 @@ export class LoopHealth {
     if (count > timings.loopNoticeMax) return null;
     const lastAt = parseAt(job.loopNoticeAt);
     if (count > 0 && (lastAt == null || now() - lastAt < timings.loopRenoticeMs)) return null;
-    job.loopNoticeCount = count + 1;
-    job.loopNoticeAt = isoNow();
+    new Job(job).recordLoopNotice({ at: isoNow(), count: count + 1 });
     this.deps.jobs.save(job);
     appendLog({
       event: "loop-running-notice",
@@ -65,14 +66,17 @@ export class LoopHealth {
     return "noticed";
   }
 
-  async parkLoopRound(job: JobRecord, elapsed: number): Promise<string | null> {
+  async parkLoopRound(passed: JobRecord, elapsed: number): Promise<string | null> {
     const { activity, isoNow, appendLog, terminate } = this.deps;
+    const job = this.deps.jobs.get(String(passed.id)) ?? passed;
     if (job.loopParkedAt) return null;
     const { at: lastAt } = activity.progress(job, job.key);
     const billedMinutes = Math.max(0, Math.round((lastAt - roundStartedAt(job)) / 60_000));
-    job.loopParkedAt = isoNow();
-    job.parkedRoundMinutes = billedMinutes;
-    job.cutoffAt = isoAt(lastAt);
+    new Job(job).parkLoop({
+      at: isoNow(),
+      parkedMinutes: billedMinutes,
+      cutoffAt: isoAt(lastAt),
+    });
     this.deps.jobs.save(job);
     appendLog({
       event: "loop-parked",

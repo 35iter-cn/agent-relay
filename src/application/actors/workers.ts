@@ -176,9 +176,9 @@ export class WorkersRuntime implements WorkerPort {
         new Thread(entry).setActiveJob(null);
         this.convs.save(entry);
       }
-      job.updatedAt = this.isoNow();
+      new Job(job).touch(this.isoNow());
       this.jobs.save(job);
-      job.elapsedMs = this.now() - (job.startedAt ?? this.now());
+      new Job(job).setElapsed(this.now() - (job.startedAt ?? this.now()));
       this.appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       this.scheduleIdleClose(key);
       this.drainInbox();

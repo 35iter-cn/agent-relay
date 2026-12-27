@@ -201,21 +201,28 @@ test("application modules form an acyclic dependency graph", () => {
   assert.deepEqual(cycles, [], `application import cycles:\n${cycles.join("\n")}`);
 });
 
-test("legacy layer directories are gone", () => {
-  for (const name of ["kernel", "ports", "cli", "bootstrap"]) {
-    assert.equal(existsSync(join(srcRoot, name)), false, `src/${name} should not exist`);
-  }
-});
-test("runtime containers live only under application/actors", () => {
+test("runtime state collections live only under application/actors", () => {
   const hits: string[] = [];
+  const legacy =
+    /\b(RunHandles|SessionRegistry|MapOps|mapGet|mapSet|mapHas|mapDelete|sessionJobHandlers|runtimeInbounds)\b/;
+  const field =
+    /(?:^|\n)\s*(?:(?:private|public|protected|readonly|static|declare)\s+)*[\w$?]+\s*(?::\s*(?:Map|Set)\s*<|= new (?:Map|Set)\b)/;
   for (const file of walk(srcRoot)) {
     const rel = relative(repoRoot, file);
     if (!rel.startsWith(join("src", "application"))) continue;
     if (rel.startsWith(join("src", "application", "actors"))) continue;
     const text = readFileSync(file, "utf8");
-    if (/\bRunHandles\b|\bSessionRegistry\b/.test(text)) hits.push(rel);
+    if (legacy.test(text)) hits.push(`${rel}: legacy runtime container name`);
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      if (field.test(`\n${lines[i]}`)) hits.push(`${rel}:${i + 1}: state collection field`);
+    }
   }
-  assert.deepEqual(hits, [], `runtime containers must stay inside actors/:\n${hits.join("\n")}`);
+  assert.deepEqual(
+    hits,
+    [],
+    `runtime state collections must stay inside actors/:\n${hits.join("\n")}`,
+  );
 });
 
 test("closed contracts: no open index signatures in src", () => {
@@ -271,4 +278,218 @@ test("contracts carry no mutable collection aliases", () => {
     if (/:\s*Set</.test(text)) hits.push(`${relative(repoRoot, file)}: raw Set field`);
   }
   assert.deepEqual(hits, [], `mutable collections in contracts:\n${hits.join("\n")}`);
+});
+
+test("persistence has one cache-free repository and typed ports", () => {
+  const hits: string[] = [];
+  if (existsSync(join(srcRoot, "application", "contracts", "repositories.ts")))
+    hits.push("src/application/contracts/repositories.ts: unused contract exists");
+  for (const file of walk(join(srcRoot, "adapters", "persistence"))) {
+    const rel = relative(repoRoot, file);
+    const text = readFileSync(file, "utf8");
+    if (/\b(jobCache|convCache|hydrate\w*)\b/.test(text))
+      hits.push(`${rel}: identity cache/hydrate helper`);
+  }
+  const repoFile = join(srcRoot, "adapters", "persistence", "repositories.ts");
+  const repoText = readFileSync(repoFile, "utf8");
+  if (/\braw\s*[,:}]/.test(repoText)) hits.push("repositories.ts: raw() pass-through");
+  const portFile = join(srcRoot, "application", "contracts", "persistence.ts");
+  const portText = readFileSync(portFile, "utf8");
+  if (/\bunknown\b/.test(portText))
+    hits.push("src/application/contracts/persistence.ts: untyped unknown parameter/result");
+  for (const file of walk(srcRoot)) {
+    const rel = relative(repoRoot, file);
+    const text = readFileSync(file, "utf8");
+    if (/\.repos\.db\b/.test(text)) hits.push(`${rel}: reaches repos.db`);
+  }
+  assert.deepEqual(hits, [], `persistence boundary violations:\n${hits.join("\n")}`);
+});
+
+test("contracts avoid mutable collections and legacy map aliases", () => {
+  const hits: string[] = [];
+  for (const file of walk(join(srcRoot, "application", "contracts"))) {
+    const rel = relative(repoRoot, file);
+    const text = readFileSync(file, "utf8");
+    if (/\b(MapOps|mapGet|mapSet|mapHas|mapDelete|slotFor)\b/.test(text))
+      hits.push(`${rel}: legacy map alias`);
+    if (/\b(?:Map|Set)\s*</.test(text) || /\bnew\s+(?:Map|Set)\b/.test(text))
+      hits.push(`${rel}: mutable collection in contract`);
+  }
+  assert.deepEqual(hits, [], `mutable collections in contracts:\n${hits.join("\n")}`);
+});
+
+test("application never assigns persisted aggregate lifecycle fields directly", () => {
+  const fields = [
+    "status",
+    "parts",
+    "receipts",
+    "steers",
+    "answer",
+    "code",
+    "error",
+    "updatedAt",
+    "createdAt",
+    "lease",
+    "startedAt",
+    "elapsedMs",
+    "cutoffAt",
+    "cutoffBasis",
+    "stallNotifiedAt",
+    "stallSilenceMs",
+    "stallReason",
+    "stallTool",
+    "stallRunningMs",
+    "stallCancelled",
+    "loopNoticeCount",
+    "loopNoticeAt",
+    "loopParkedAt",
+    "parkedRoundMinutes",
+    "loopOutput",
+    "loopRoundStatus",
+    "loop",
+    "waitingFirstFrame",
+    "turnStartedAt",
+    "turnWaitingAt",
+    "activity",
+    "lastActivityAt",
+    "waitFor",
+    "attempts",
+    "deliveryAttempts",
+    "deliveryFailedAt",
+    "deliveryError",
+    "deliveryRetryAt",
+    "emptyRetryAt",
+    "noticeSent",
+    "askDeclines",
+    "askDeclinedAt",
+    "askRestart",
+    "noop",
+    "mergedInto",
+    "raw",
+    "dueAt",
+    "expiresAt",
+    "lateMs",
+    "inbound",
+    "kind",
+    "chain",
+    "title",
+    "cron",
+    "botId",
+    "state",
+    "lastRunAt",
+    "lastRunId",
+    "lastRound",
+    "lastOutcome",
+    "lastSkipAt",
+    "failStreak",
+    "lastMessageId",
+    "rootText",
+    "lastMsgTs",
+    "messageId",
+    "channel",
+    "harnessSessionId",
+    "harnessSessionFile",
+    "deliveryCtx",
+    "noticeId",
+    "resetReason",
+    "resetSession",
+    "activeJob",
+    "threadId",
+    "session",
+    "key",
+    "prompt",
+    "promptFile",
+    "promptInline",
+    "autoTerminated",
+    "instanceId",
+    "progress",
+    "waitLoggedAt",
+    "completedAt",
+    "cancelledAt",
+    "cancelledBy",
+    "waitedMs",
+    "finishedJobs",
+  ];
+  const assign = new RegExp(
+    `(?<![=!<>])\\b(?!this\\b)[\\w.$]+\\.(?:${fields.join("|")})\\s*=(?!=)`,
+  );
+  const hits: string[] = [];
+  for (const file of walk(join(srcRoot, "application"))) {
+    const rel = relative(repoRoot, file);
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      if (assign.test(lines[i])) hits.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+    }
+  }
+  assert.deepEqual(hits, [], `direct lifecycle field assignments:\n${hits.join("\n")}`);
+});
+
+test("domain and application avoid global IO, time, timers, and Buffer", () => {
+  const hits: string[] = [];
+  const stripInterfaces = (text: string) => {
+    let out = text;
+    for (;;) {
+      const start = out.search(/\binterface\s+\w+[^{]*\{/);
+      if (start < 0) return out;
+      const open = out.indexOf("{", start);
+      let depth = 1;
+      let i = open + 1;
+      while (depth > 0 && i < out.length) {
+        if (out[i] === "{") depth += 1;
+        else if (out[i] === "}") depth -= 1;
+        i += 1;
+      }
+      out = out.slice(0, start) + out.slice(i);
+    }
+  };
+  const stripComments = (text: string) =>
+    text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const forbiddenGlobal =
+    /(?<![\w.])(?:Buffer\b|Date\.now\b|setTimeout\s*\(|setInterval\s*\(|clearTimeout\s*\(|clearInterval\s*\()/;
+  for (const layer of purityLayers) {
+    for (const file of walk(join(srcRoot, layer))) {
+      const rel = relative(repoRoot, file);
+      const code = stripInterfaces(stripComments(readFileSync(file, "utf8")));
+      const lines = code.split("\n");
+      for (let i = 0; i < lines.length; i += 1) {
+        if (forbiddenGlobal.test(lines[i]))
+          hits.push(`${rel}:${i + 1}: global time/timer/Buffer (${lines[i].trim()})`);
+        if (layer === "domain" && /\b(process|console|fetch)\s*\./.test(lines[i]))
+          hits.push(`${rel}:${i + 1}: domain global IO (${lines[i].trim()})`);
+      }
+    }
+  }
+  assert.deepEqual(hits, [], `purity violations:\n${hits.join("\n")}`);
+});
+
+test("application has no temporary forwarding or cross-object bind", () => {
+  const hits: string[] = [];
+  const bad = /__tmp\d+|\.\.\.\s*args:\s*Parameters<|\.bind\s*\(/;
+  for (const file of walk(join(srcRoot, "application"))) {
+    const rel = relative(repoRoot, file);
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      if (bad.test(lines[i])) hits.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+    }
+  }
+  const wireLines = readFileSync(join(srcRoot, "wire.ts"), "utf8").split("\n");
+  for (let i = 0; i < wireLines.length; i += 1) {
+    if (bad.test(wireLines[i])) hits.push(`src/wire.ts:${i + 1}: ${wireLines[i].trim()}`);
+  }
+  assert.deepEqual(hits, [], `forwarding/bind violations:\n${hits.join("\n")}`);
+});
+
+test("every contract file is used inside src", () => {
+  const hits: string[] = [];
+  const files = walk(join(srcRoot, "application", "contracts"));
+  const all = walk(srcRoot).map((file) => ({ file, text: readFileSync(file, "utf8") }));
+  for (const file of files) {
+    const base = file.split("/").at(-1) ?? "";
+    const used = all.some(
+      ({ file: other, text }) =>
+        other !== file && (text.includes(`contracts/${base}`) || text.includes(`./${base}`)),
+    );
+    if (!used) hits.push(`${relative(repoRoot, file)}: unused contract`);
+  }
+  assert.deepEqual(hits, [], `unused contracts:\n${hits.join("\n")}`);
 });

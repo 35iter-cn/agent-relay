@@ -2,6 +2,7 @@ import type { InterruptFn, JobRecord, TurnInbound } from "../contracts/runtime.t
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { roundStartedAt } from "../shared/job-labels.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 import { makeTurnSteer, type SteerKind } from "./inbound-steer.ts";
@@ -88,7 +89,7 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
     const live = input.runtime.workerFor(inbound.key);
     const probed = live && !live.exited() ? await steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
-      job.waitFor = "settled";
+      new Job(job).holdForSettled();
       input.jobs.save(job);
     }
     input.startProgress(job);
@@ -107,10 +108,12 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
       .finally(async () => {
         input.runtime.unmarkRunning(job.id);
         const latest = input.jobs.get(job.id) ?? job;
-        latest.elapsedMs = input.now() - roundStartedAt(latest);
+        new Job(latest).finishElapsed({
+          elapsedMs: input.now() - roundStartedAt(latest),
+          at: input.isoNow(),
+        });
         input.threadService.clearActive(entry, job.id);
         await steer.dropReceipts(latest);
-        latest.updatedAt = input.isoNow();
         input.jobs.save(latest);
         input.runtime.clearInbound(job.id);
         input.requestDrain();

@@ -119,7 +119,7 @@ const rawCore = createCore({
     },
   },
 });
-const core = wrapCoreWithState(rawCore, rawCore.repos.db);
+const core = wrapCoreWithState(rawCore, db);
 
 // The command queue polling is in serve (src/cli/serve.ts), not in core: e2e shakes it itself.
 const drain = setInterval(() => {

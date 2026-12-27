@@ -197,7 +197,7 @@ export class BootRecovery {
       resumedKeys.add(key);
       try {
         const next = stop.spawnSuccessor(job, key, "");
-        next.auto = "boot-resume";
+        new Job(next).markAuto("boot-resume");
         jobs.save(next);
         appendLog({ event: "boot-resume", job: next.id, from: job.id, key });
         touched += 1;

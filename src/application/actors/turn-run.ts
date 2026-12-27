@@ -118,11 +118,14 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
     return runTurn(job, entry);
   }
   function runTurn(job: JobRecord, entry: ConversationRecord): Promise<unknown> {
+    const liveTurn = jobs.get(String(job.id));
+    if (liveTurn) job = liveTurn;
     if (!job.loop && job.targetRoundId != null) {
       const loop = loopOfRound(job);
       if (loop) {
-        job.loop = { ...loop, resume: true };
-        input.runtime.setLoop(job.id, job.loop);
+        const resumed = { ...loop, resume: true };
+        new Job(job).attachLoop(resumed);
+        input.runtime.setLoop(job.id, resumed);
         jobs.save(job);
       }
     }
@@ -203,10 +206,16 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
     void full;
     const key = inbound.key;
     const started = now();
+    const reload = () => {
+      const live = jobs.get(String(job.id));
+      if (live) job = live;
+      return job;
+    };
     return (async () => {
       let worker;
       try {
         worker = await acquireWorker(key, entry.session, job.chain, inbound, job);
+        reload();
       } catch (error) {
         log("error", "rpc-handshake", errorMessage(error));
         scheduleIdleClose(key);
@@ -234,14 +243,14 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
         loop: roundTargetOf(job),
         posted: false,
         sent: false,
-        messageId: null,
-        channel: null,
+        primaryMessageId: null,
+        primaryChannel: null,
       };
       if (roundState.loop) {
         const recorded = convs.get(key);
         roundState.posted = Boolean(recorded?.messageId);
-        roundState.messageId = recorded?.messageId ? String(recorded.messageId) : null;
-        roundState.channel = recorded?.channel ? String(recorded.channel) : null;
+        roundState.primaryMessageId = recorded?.messageId ? String(recorded.messageId) : null;
+        roundState.primaryChannel = recorded?.channel ? String(recorded.channel) : null;
       }
       const deliverSegments = isConversationCategory(job) && !roundState.loop;
       let settle: ((value: TurnOutcome) => void) | undefined;
@@ -249,6 +258,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       clearSyntheticBuffer(key);
       rememberDeliveryCtx(key, inbound);
       const onJobEvent = (record: InteractionRecord) => {
+        reload();
         if (record.type === "agent_settled") {
           clearTurnWaiting(job);
           // The turn's shape at the moment it settled: how much of the answer the
@@ -265,9 +275,8 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
             segments: run.segments.length,
             emptyRetry: Boolean(job.emptyRetryAt),
           });
-          const live = jobs.get(String(job.id)) ?? job;
           settle!({
-            aborted: Boolean(record.aborted) || live.status === "interrupted",
+            aborted: Boolean(record.aborted) || job.status === "interrupted",
             stopReason: record.stopReason ?? null,
           });
           return;
@@ -293,28 +302,25 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
             void markTurnStarted(job).catch((error) =>
               log("warn", "turn-start", errorMessage(error)),
             );
-          job.activity = {
-            at: now(),
-            open: {
-              name: record.toolName ?? null,
-              startedAt: now(),
-              declaredMs: null,
-              callIds: [record.toolCallId].filter(Boolean),
-              head: headOfArgs(record.args),
-              tools: [],
-            },
-          };
+          new Job(job).recordActivity(now(), {
+            name: record.toolName ?? null,
+            startedAt: now(),
+            declaredMs: null,
+            callIds: [record.toolCallId].filter(Boolean),
+            head: headOfArgs(record.args),
+            tools: [],
+          });
           jobs.save(job);
           return;
         }
         if (record.type === "session_activity") {
           // Child-session frames count as progress for stall detection, not as answer text.
-          job.activity = { at: now(), open: job.activity?.open ?? null };
+          new Job(job).recordActivity(now(), job.activity?.open ?? null);
           jobs.save(job);
           return;
         }
         if (record.type === "tool_execution_end") {
-          job.activity = { at: now(), open: null };
+          new Job(job).recordActivity(now(), null);
           jobs.save(job);
           return;
         }
@@ -331,7 +337,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
               log("warn", "turn-start", errorMessage(error)),
             );
           } else {
-            job.activity = { at: now(), open: job.activity?.open ?? null };
+            new Job(job).recordActivity(now(), job.activity?.open ?? null);
             jobs.save(job);
           }
           return;
@@ -401,6 +407,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       input.runtime.setHandler(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
       input.runtime.storeChild(key, worker);
+      reload();
       new Job(job).bindLease({
         pid: worker.pid ?? null,
         startTicks: worker.pid ? readStartTicks(worker.pid) : null,
@@ -409,8 +416,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
         sessionId: worker.acpSessionId ?? null,
         instanceId: instanceId,
       });
-      job.startedAt = started;
-      job.updatedAt = isoNow();
+      new Job(job).markRunningStart({ startedAt: started, at: isoNow() });
       jobs.save(job);
       armStallTimer(job, key);
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
@@ -454,8 +460,8 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       // harness is idle now, and the note says who saw the question. Its answer is the round's.
       // A further ask in that answer cancels it again; `ASK_DECLINE_LIMIT` ends the loop.
       while (job.askRestart && !outcome.handled) {
-        delete job.askRestart;
-        job.updatedAt = isoNow();
+        reload();
+        new Job(job).clearAskRestart(isoNow());
         jobs.save(job);
         run.text = "";
         run.stopReason = null;
@@ -499,6 +505,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           }
         }
         if (retry) {
+          reload();
           new Job(job).markEmptyRetry({ at: isoNow() });
           jobs.save(job);
           appendLog({

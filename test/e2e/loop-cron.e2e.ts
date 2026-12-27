@@ -18,6 +18,7 @@ const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
 const { listRounds } = await import("../../src/adapters/persistence/loop-history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
+const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "relay-loop-cron-e2e-"));
 const configDir = join(dir, ".config/agent-relay");
@@ -80,12 +81,17 @@ const adapter = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
+const db = openStateDb(config.stateDb());
 const rawCore = createCore({
   adapter,
   config,
-  deps: { log: () => {}, workerFactory: e2eWorker({ answer: "this round is done", dispatched }) },
+  deps: {
+    db,
+    log: () => {},
+    workerFactory: e2eWorker({ answer: "this round is done", dispatched }),
+  },
 });
-const core = wrapCoreWithState(rawCore, rawCore.repos.db);
+const core = wrapCoreWithState(rawCore, db);
 
 const failures = [];
 const check = (name, ok, detail = "") => {

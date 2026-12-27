@@ -1,9 +1,8 @@
 import { createJob } from "../../domain/jobs/model.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
-import type { ConversationRecord } from "../../domain/threads/types.ts";
 import type { JobRecord, LoopRecord } from "../../application/contracts/runtime.ts";
 import type { RoundRow } from "../../application/contracts/types.ts";
-import type { DbRow, SqliteDb } from "../../storage.ts";
+import type { SqliteDb } from "../../storage.ts";
 import {
   ensureLoop,
   purgeLoop,
@@ -25,6 +24,52 @@ import {
 import { jobFromRow, loopFromRow, rowId } from "./mappers.ts";
 import { createConversationRepository } from "./repository-convs.ts";
 import { createWorkerSessionRepository } from "./worker-sessions.ts";
+import { appendRound, pruneHistory, removeLoopHistory } from "./loop-history.ts";
+import {
+  canonicalPromptPath,
+  jobPromptPath,
+  loopDir,
+  promptFileExists,
+  readPromptText,
+  resolveLoopPrompt,
+  validateLoopPrompt,
+  writeJobPromptFile,
+} from "./prompt-files.ts";
+import {
+  addressBusy as queryAddressBusy,
+  conversationById,
+  conversationIdForKey as queryConversationIdForKey,
+  lastTurnEndedAt,
+  latestJobSender,
+  pendingSteers,
+  threadTsForConversation,
+} from "./queries.ts";
+import {
+  clearResetPending,
+  conversationNeedsReset,
+  conversationSoulId,
+  conversationsUsingSoul,
+  deleteSoul,
+  listSouls,
+  markSoulChanged,
+  requestConversationReset,
+  setConversationSoul,
+  soulByName,
+  soulForConversation,
+  upsertSoul,
+} from "./souls.ts";
+import { consumeSteers } from "./write-jobs.ts";
+import { setAgentSession } from "./write-threads.ts";
+import { addressKey, addressOfJob } from "./address.ts";
+import type {
+  AddressRepository,
+  ConversationRepositoryPort,
+  LoopHistoryPort,
+  PromptRepositoryPort,
+  SoulRepositoryPort,
+  SteerRepositoryPort,
+} from "../../application/contracts/persistence.ts";
+import type { RowAddress } from "../../application/contracts/types.ts";
 import {
   createMetaRepository,
   createNoticeRepository,
@@ -58,44 +103,6 @@ export interface AttachRoundInput {
 }
 
 export function createRepositories(db: SqliteDb) {
-  const jobBaselines = new WeakMap<object, Record<string, unknown>>();
-  const convBaselines = new WeakMap<object, Record<string, unknown>>();
-
-  function capture(value: object, skip: Set<string> = new Set()): Record<string, unknown> {
-    const out: Record<string, unknown> = {};
-    const source = value as Record<string, unknown>;
-    for (const key of Object.keys(source)) {
-      if (skip.has(key)) continue;
-      const item = source[key];
-      if (item === undefined) continue;
-      out[key] = JSON.parse(JSON.stringify(item)) as unknown;
-    }
-    return out;
-  }
-
-  function clone<T>(value: T): T {
-    return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
-  }
-
-  function attachJobBaseline(job: JobRecord): JobRecord {
-    jobBaselines.set(job, capture(job, new Set(["loop"])));
-    return job;
-  }
-  function hydrateConv(_key: string, fresh: ConversationRecord | null): ConversationRecord | null {
-    if (fresh) convBaselines.set(fresh, capture(fresh));
-    return fresh;
-  }
-
-  function hydrateJob(row: DbRow): JobRecord {
-    return attachJobBaseline(jobFromRow(db, row));
-  }
-
-  function forgetJob(): void {}
-
-  function raw<T extends object>(value: T): T {
-    return value;
-  }
-
   function metaGet(key: unknown): string | null {
     const value = db.query("SELECT v FROM meta WHERE k = ?").get(String(key))?.v;
     return value == null ? null : String(value);
@@ -191,61 +198,33 @@ export function createRepositories(db: SqliteDb) {
     },
     add(plain: JobRecord): JobRecord {
       if (!plain.id) plain.id = nextJobId();
-      const rawPlain = raw(plain);
-      const loop = rawPlain.loop;
-      persistJobObject(rawPlain);
-      const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(rawPlain.id));
-      if (!row) return attachJobBaseline(plain);
-      const saved = hydrateJob(row);
+      const loop = plain.loop;
+      persistJobObject(plain);
+      const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(plain.id));
+      if (!row) return plain;
+      const saved = jobFromRow(db, row);
       if (loop) saved.loop = loop;
       return saved;
     },
     save(job: JobRecord): number {
-      const baseline = jobBaselines.get(job);
-      let target: JobRecord = job;
-      const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(job.id));
-      if (baseline && row) {
-        const fresh = jobFromRow(db, row);
-        const incoming = capture(job, new Set(["loop"]));
-        const keys = new Set([...Object.keys(baseline), ...Object.keys(incoming)]);
-        for (const key of keys) {
-          const before = JSON.stringify(baseline[key]);
-          const after = JSON.stringify(incoming[key]);
-          if (before === after) continue;
-          (fresh as unknown as Record<string, unknown>)[key] = clone(
-            (job as unknown as Record<string, unknown>)[key],
-          );
-        }
-        if (job.loop !== undefined) fresh.loop = job.loop;
-        target = fresh;
-        jobBaselines.set(job, capture(job, new Set(["loop"])));
-      } else if (!baseline) {
-        jobBaselines.set(job, capture(job, new Set(["loop"])));
-      }
-      const written = persistJobObject(raw(target));
-      jobBaselines.set(job, capture(job, new Set(["loop"])));
-      return written;
+      return persistJobObject(job);
     },
     get(id: unknown): JobRecord | null {
       const n = rowId(id);
       if (!Number.isFinite(n)) return null;
       const row = db.query("SELECT * FROM jobs WHERE id = ?").get(n);
-      if (!row) {
-        forgetJob();
-        return null;
-      }
-      return hydrateJob(row);
+      if (!row) return null;
+      return jobFromRow(db, row);
     },
     list(): JobRecord[] {
       return db
         .query("SELECT * FROM jobs ORDER BY id")
         .all()
-        .map((row) => hydrateJob(row));
+        .map((row) => jobFromRow(db, row));
     },
     delete(id: unknown): void {
       const n = rowId(id);
       if (!Number.isFinite(n)) return;
-      forgetJob();
       db.query("DELETE FROM job_runtime WHERE job_id = ?").run(n);
       db.query("DELETE FROM jobs WHERE id = ?").run(n);
     },
@@ -255,7 +234,7 @@ export function createRepositories(db: SqliteDb) {
           "SELECT * FROM jobs WHERE status = 'queued' AND (retry_at IS NULL OR retry_at <= ?) ORDER BY updated_at, id",
         )
         .all(Number(nowMs))
-        .map((row) => hydrateJob(row));
+        .map((row) => jobFromRow(db, row));
     },
     queuedCount(): number {
       return Number(
@@ -267,17 +246,17 @@ export function createRepositories(db: SqliteDb) {
         .query("SELECT * FROM jobs WHERE key = ? ORDER BY updated_at DESC, id DESC LIMIT 1")
         .get(String(key ?? ""));
       if (!row) return null;
-      return hydrateJob(row);
+      return jobFromRow(db, row);
     },
     findByDedupe(key: unknown): JobRecord | null {
       const row = db.query("SELECT * FROM jobs WHERE dedupe_id = ? LIMIT 1").get(String(key ?? ""));
       if (!row) return null;
-      return hydrateJob(row);
+      return jobFromRow(db, row);
     },
     findByName(name: unknown): JobRecord | null {
       const row = db.query("SELECT * FROM jobs WHERE name = ? LIMIT 1").get(String(name ?? ""));
       if (!row) return null;
-      return hydrateJob(row);
+      return jobFromRow(db, row);
     },
     activeForKey(key: unknown): string | null {
       const text = String(key ?? "");
@@ -309,42 +288,7 @@ export function createRepositories(db: SqliteDb) {
     },
   };
 
-  const convsRepo = createConversationRepository(db, { hydrateConv, raw, jobs, botIdFromKey });
-  const convs = {
-    ...convsRepo,
-    save(target: ConversationRecord): void {
-      const baseline = convBaselines.get(target);
-      if (!baseline) {
-        convRepoPersist(target);
-        convBaselines.set(target, capture(target));
-        return;
-      }
-      const fresh = convsRepo.get(target.key);
-      if (!fresh) {
-        convRepoPersist(target);
-        convBaselines.set(target, capture(target));
-        return;
-      }
-      const incoming = capture(target);
-      const keys = new Set([...Object.keys(baseline), ...Object.keys(incoming)]);
-      for (const key of keys) {
-        const before = JSON.stringify(baseline[key]);
-        const after = JSON.stringify(incoming[key]);
-        if (before === after) continue;
-        (fresh as unknown as Record<string, unknown>)[key] = clone(
-          (target as unknown as Record<string, unknown>)[key],
-        );
-      }
-      convRepoPersist(fresh);
-      convBaselines.set(target, capture(target));
-    },
-    persist(target: ConversationRecord): void {
-      convsRepo.persist(target);
-    },
-  };
-  function convRepoPersist(target: ConversationRecord): void {
-    convsRepo.persist(target);
-  }
+  const convs = createConversationRepository(db, { jobs, botIdFromKey });
 
   const loops = {
     get(id: unknown): LoopRecord | null {
@@ -358,27 +302,26 @@ export function createRepositories(db: SqliteDb) {
         .map((row) => loopFromRow(row));
     },
     add(plain: LoopRecord): LoopRecord | null {
-      saveLoop(db, raw(plain));
+      saveLoop(db, plain);
       return loops.get(plain.id);
     },
     save(loop: LoopRecord): string {
-      return saveLoop(db, raw(loop));
+      return saveLoop(db, loop);
     },
     delete(id: unknown): void {
       db.query("DELETE FROM loops WHERE id = ?").run(String(id ?? ""));
     },
     ensure(loop: LoopRecord, at: number = Date.now()): void {
-      ensureLoop(db, raw(loop), at);
+      ensureLoop(db, loop, at);
     },
     touch(input: LoopTouchInput): void {
-      const target = raw(input);
       db.query(
         "UPDATE loops SET last_round = ?, last_run_id = ?, last_run_at = ? WHERE id = ?",
       ).run(
-        Number(target.round),
-        target.runId == null ? null : String(target.runId),
-        Number(target.at ?? Date.now()),
-        String(target.loopId),
+        Number(input.round),
+        input.runId == null ? null : String(input.runId),
+        Number(input.at ?? Date.now()),
+        String(input.loopId),
       );
     },
     rememberRound(input: RememberRoundInput): number {
@@ -402,10 +345,101 @@ export function createRepositories(db: SqliteDb) {
   const notices = createNoticeRepository(db, metaGet, metaSet);
   const seen = createSeenRepository(db);
   const meta = createMetaRepository(db, metaGet, metaSet);
-  const restart = createRestartRepository(db, raw);
+  const restart = createRestartRepository(db);
+
+  const addresses: AddressRepository = {
+    addressSlot(
+      key: string,
+      job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+    ): string {
+      let address = addressOfJob(job);
+      if (!address && key) {
+        const conversationId = conversationIdForKey(db, key);
+        if (conversationId != null) address = { conversationId: Number(conversationId) };
+        else {
+          const parsed = parseRoundKey(key);
+          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          if (round?.id != null) address = { loopRoundId: Number(round.id) };
+        }
+      }
+      return addressKey(address) ?? key;
+    },
+    addressOfJob(
+      job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null | undefined,
+    ): RowAddress | null {
+      return addressOfJob(job);
+    },
+    jobAddress(
+      job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null | undefined,
+      key: string | null | undefined,
+    ): RowAddress | null {
+      const direct = addressOfJob(job);
+      if (direct) return direct;
+      if (!job && !key) return null;
+      const conversationId = conversationIdForKey(db, key);
+      let loopRoundId: number | null = null;
+      if (conversationId == null) {
+        const parsed = parseRoundKey(key);
+        loopRoundId = parsed ? (roundFor(db, parsed.loopId, parsed.round)?.id ?? null) : null;
+      }
+      return addressOfJob({ conversationId, targetRoundId: loopRoundId });
+    },
+    addressBusy(address: RowAddress | null | undefined, options = {}): boolean {
+      return queryAddressBusy(db, address, options);
+    },
+    roundIdFor(loopId: string, round?: number): number | null {
+      return roundFor(db, loopId, round)?.id ?? null;
+    },
+  };
+
+  const conversations: ConversationRepositoryPort = {
+    conversationById: (id) => conversationById(db, id),
+    conversationIdForKey: (key) => queryConversationIdForKey(db, key),
+    threadTsForConversation: (threadId) => threadTsForConversation(db, threadId),
+    latestJobSender: (id) => latestJobSender(db, id),
+    lastTurnEndedAt: (id, options) => lastTurnEndedAt(db, id, options),
+    clearResetPending: (id) => clearResetPending(db, id),
+    conversationNeedsReset: (id) => conversationNeedsReset(db, id),
+    setAgentSession: (id, sessionId) => setAgentSession(db, id, sessionId),
+  };
+
+  const souls: SoulRepositoryPort = {
+    conversationSoulId: (id) => conversationSoulId(db, id),
+    conversationsUsingSoul: (id) => conversationsUsingSoul(db, id),
+    deleteSoul: (id) => deleteSoul(db, id),
+    listSouls: () => listSouls(db),
+    markSoulChanged: (id) => markSoulChanged(db, id),
+    requestConversationReset: (id) => requestConversationReset(db, id),
+    setConversationSoul: (id, soulId) => setConversationSoul(db, id, soulId),
+    soulByName: (name) => soulByName(db, name),
+    soulForConversation: (id) => soulForConversation(db, id),
+    upsertSoul: (input) =>
+      upsertSoul(db, {
+        ...input,
+        name: String(input.name ?? ""),
+        content: String(input.content ?? ""),
+      }),
+  };
+
+  const history: LoopHistoryPort = { appendRound, removeLoopHistory, pruneHistory };
+
+  const prompts: PromptRepositoryPort = {
+    canonicalPromptPath,
+    loopDir,
+    jobPromptPath,
+    promptFileExists,
+    readPromptText,
+    resolveLoopPrompt,
+    validateLoopPrompt,
+    writeJobPromptFile,
+  };
+
+  const steers: SteerRepositoryPort = {
+    pendingSteers: (jobId) => pendingSteers(db, jobId),
+    consumeSteers: (jobId, seqs) => consumeSteers(db, jobId, seqs),
+  };
 
   const repos = {
-    db,
     jobs,
     convs,
     loops,
@@ -414,12 +448,17 @@ export function createRepositories(db: SqliteDb) {
     seen,
     meta,
     restart,
+    addresses,
+    conversations,
+    souls,
+    history,
+    prompts,
+    steers,
     conversationBusy: (conversationId: unknown, options: { excludeJobId?: unknown } = {}) =>
       conversationBusy(db, conversationId, options),
     roundBusy: (roundId: unknown, options: { excludeJobId?: unknown } = {}) =>
       roundBusy(db, roundId, options),
     conversationIdForKey: (key: unknown) => conversationIdForKey(db, key),
-    raw,
   };
   return repos;
 }

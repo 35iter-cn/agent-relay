@@ -1,6 +1,7 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
-import type { TimerHandle } from "../contracts/clock.ts";
+import type { TimerHandle, Timers } from "../contracts/clock.ts";
 import type { RoundLoop } from "../../domain/loops/types.ts";
+import type { JobRecord } from "../contracts/runtime.ts";
 import type {
   InteractionRecord,
   JobInboundRecord,
@@ -27,45 +28,71 @@ export class ActorState {
 
   constructor(private readonly addresses: AddressRepository) {}
 
-  slotFor(key: string, job: object | null = null): string {
-    return this.addresses.slotFor(key, job);
+  addressSlot(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): string {
+    return this.addresses.addressSlot(key, job);
   }
 
-  workerFor(key: string, job: object | null = null): WorkerHandle | undefined {
-    const slot = this.slotFor(key, job);
+  workerFor(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): WorkerHandle | undefined {
+    const slot = this.addressSlot(key, job);
     return this.workers.get(slot) ?? (slot === key ? undefined : this.workers.get(key));
   }
 
-  storeWorker(key: string, worker: WorkerHandle, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  storeWorker(
+    key: string,
+    worker: WorkerHandle,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.workers.set(slot, worker);
     if (slot !== key) this.workers.delete(key);
   }
 
-  dropWorker(key: string, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  dropWorker(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.workers.delete(slot);
     if (slot !== key) this.workers.delete(key);
   }
 
-  childFor(key: string, job: object | null = null): WorkerHandle | undefined {
-    const slot = this.slotFor(key, job);
+  childFor(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): WorkerHandle | undefined {
+    const slot = this.addressSlot(key, job);
     return this.children.get(slot) ?? (slot === key ? undefined : this.children.get(key));
   }
 
-  hasChild(key: string, job: object | null = null): boolean {
-    const slot = this.slotFor(key, job);
+  hasChild(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): boolean {
+    const slot = this.addressSlot(key, job);
     return this.children.has(slot) || (slot !== key && this.children.has(key));
   }
 
-  storeChild(key: string, worker: WorkerHandle, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  storeChild(
+    key: string,
+    worker: WorkerHandle,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.children.set(slot, worker);
     if (slot !== key) this.children.delete(key);
   }
 
-  dropChild(key: string, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  dropChild(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.children.delete(slot);
     if (slot !== key) this.children.delete(key);
   }
@@ -94,19 +121,29 @@ export class ActorState {
     this.stallTimers.delete(key);
   }
 
-  idleTimerFor(key: string, job: object | null = null): TimerHandle | undefined {
-    const slot = this.slotFor(key, job);
+  idleTimerFor(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): TimerHandle | undefined {
+    const slot = this.addressSlot(key, job);
     return this.idleTimers.get(slot) ?? (slot === key ? undefined : this.idleTimers.get(key));
   }
 
-  setIdleTimer(key: string, timer: TimerHandle, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  setIdleTimer(
+    key: string,
+    timer: TimerHandle,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.idleTimers.set(slot, timer);
     if (slot !== key) this.idleTimers.delete(key);
   }
 
-  dropIdleTimer(key: string, job: object | null = null): void {
-    const slot = this.slotFor(key, job);
+  dropIdleTimer(
+    key: string,
+    job: Pick<JobRecord, "conversationId" | "targetRoundId"> | null = null,
+  ): void {
+    const slot = this.addressSlot(key, job);
     this.idleTimers.delete(slot);
     if (slot !== key) this.idleTimers.delete(key);
   }
@@ -197,10 +234,7 @@ export class ActorState {
     return this.runningIds.has(jobId);
   }
 
-  closeAll(timers: {
-    clearTimeout(handle: TimerHandle): void;
-    clearInterval(handle: TimerHandle): void;
-  }): void {
+  closeAll(timers: Pick<Timers, "clearTimeout" | "clearInterval">): void {
     for (const timer of this.idleTimers.values()) timers.clearTimeout(timer);
     for (const timer of this.stallTimers.values()) timers.clearInterval(timer);
     for (const buffer of this.synthetic.values()) {

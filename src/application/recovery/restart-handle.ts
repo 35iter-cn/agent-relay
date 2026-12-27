@@ -1,4 +1,5 @@
 import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
+import { Restart } from "../../domain/restart/entity.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { Log } from "../contracts/config.ts";
 import type { Timers } from "../contracts/clock.ts";
@@ -46,16 +47,9 @@ export class RestartService {
     this.exitProcess = deps.exitProcess;
     this.restartOpts = deps.restartOpts;
     this.timers = deps.timers;
-    this.busyCounts = this.busyCounts.bind(this);
-    this.finishedSince = this.finishedSince.bind(this);
-    this.noticeRestart = this.noticeRestart.bind(this);
-    this.requestRestart = this.requestRestart.bind(this);
-    this.cancelRestart = this.cancelRestart.bind(this);
-    this.checkRestart = this.checkRestart.bind(this);
-    this.closeRestartSlot = this.closeRestartSlot.bind(this);
   }
 
-  busyCounts() {
+  busyCounts = () => {
     let running = 0;
     let queued = 0;
     let fresh = 0;
@@ -69,9 +63,9 @@ export class RestartService {
       }
     }
     return { running, queued, fresh, active: running + queued };
-  }
+  };
 
-  finishedSince(requestedAt: unknown): number {
+  finishedSince = (requestedAt: unknown): number => {
     const since = parseAt(String(requestedAt ?? ""));
     if (since == null) return 0;
     return this.jobs
@@ -80,13 +74,13 @@ export class RestartService {
         (job) =>
           job && isFinished(job) && (parseAt(job.updatedAt) ?? Number.NEGATIVE_INFINITY) >= since,
       ).length;
-  }
+  };
 
-  async noticeRestart(
+  noticeRestart = async (
     code: string,
     event: string,
     fields: Record<string, unknown> = {},
-  ): Promise<void> {
+  ): Promise<void> => {
     this.appendLog({ event, ...fields });
     try {
       const at = this.now();
@@ -94,13 +88,13 @@ export class RestartService {
     } catch (error) {
       this.log("warn", "restart-notice", errorMessage(error));
     }
-  }
+  };
 
-  requestRestart({
+  requestRestart = ({
     waitMs = this.restartOpts.waitMs,
     reason = "",
     by = "",
-  }: { waitMs?: number; reason?: string; by?: string } = {}) {
+  }: { waitMs?: number; reason?: string; by?: string } = {}) => {
     const previous = this.restartRepo.get();
     const seq = Number(previous?.seq ?? 0) + 1;
     const at = this.now();
@@ -140,29 +134,26 @@ export class RestartService {
       superseded: replaced,
       deadlineAt,
     };
-  }
+  };
 
-  cancelRestart({ by = "" }: { by?: string } = {}) {
+  cancelRestart = ({ by = "" }: { by?: string } = {}) => {
     const req = this.restartRepo.get();
     if (!req) return { rejected: "nothing-pending" };
     if (req.status === "stopping") return { rejected: "already-stopping" };
     if (req.status !== "pending") return { rejected: "nothing-pending" };
-    req.status = "cancelled";
-    req.cancelledAt = this.isoNow();
-    req.cancelledBy = String(by ?? "");
+    new Restart(req).cancel({ by: String(by ?? ""), at: this.isoNow() });
     this.restartRepo.save(req);
     this.appendLog({ event: "restart-cancel", request: req.seq, by: String(by ?? "") });
     return { request: req.seq, outcome: "cancelled" };
-  }
+  };
 
-  async checkRestart() {
+  checkRestart = async () => {
     const req = this.restartRepo.get();
     if (!req || req.status !== "pending") return null;
     const at = this.now();
     const deadline = parseAt(req.deadlineAt);
     if (deadline != null && at >= deadline) {
-      req.status = "expired";
-      req.waitedMs = at - (parseAt(req.requestedAt) ?? Number.NaN);
+      new Restart(req).expire({ waitedMs: at - (parseAt(req.requestedAt) ?? Number.NaN) });
       this.restartRepo.save(req);
       await this.noticeRestart("E6001", "restart-expired", {
         request: req.seq,
@@ -172,10 +163,11 @@ export class RestartService {
     }
     const busy = this.busyCounts();
     if (busy.active > 0 || busy.fresh > 0) return null;
-    req.status = "stopping";
-    req.startedAt = isoAt(at);
-    req.waitedMs = at - (parseAt(req.requestedAt) ?? Number.NaN);
-    req.finishedJobs = this.finishedSince(req.requestedAt);
+    new Restart(req).beginStopping({
+      startedAt: isoAt(at),
+      waitedMs: at - (parseAt(req.requestedAt) ?? Number.NaN),
+      finishedJobs: this.finishedSince(req.requestedAt),
+    });
     this.restartRepo.save(req);
     this.appendLog({
       event: "restart-stopping",
@@ -190,13 +182,12 @@ export class RestartService {
       }, RESTART_EXIT_DELAY_MS)
       .unref?.();
     return "stopping";
-  }
+  };
 
-  async closeRestartSlot() {
+  closeRestartSlot = async () => {
     const req = this.restartRepo.get();
     if (!req || req.status !== "stopping") return null;
-    req.status = "done";
-    req.completedAt = this.isoNow();
+    new Restart(req).complete(this.isoNow());
     this.restartRepo.save(req);
     const waitedMs = Number(req.waitedMs ?? 0);
     const finished = Number(req.finishedJobs ?? 0);
@@ -219,5 +210,5 @@ export class RestartService {
       this.log("warn", "restart-done-notice", errorMessage(error));
     }
     return req;
-  }
+  };
 }

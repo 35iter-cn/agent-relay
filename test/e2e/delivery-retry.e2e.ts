@@ -18,6 +18,7 @@ const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
+const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
 
 const KEY = "slack-1796633842660939-pi";
 const SESSION = KEY;
@@ -114,10 +115,12 @@ const config = {
 const commandDir = config.commandDir(adapter.name);
 mkdirSync(commandDir, { recursive: true });
 
+const db = openStateDb(config.stateDb());
 const rawCore = createCore({
   adapter,
   config,
   deps: {
+    db,
     workerFactory: e2eWorker({ answer: "answer body" }),
     deliveryRetryMs: 0,
     now: () => clock.now,
@@ -127,7 +130,7 @@ const rawCore = createCore({
     spawn: (bin, args, options) => spawn(bin, args, options),
   },
 });
-const core = wrapCoreWithState(rawCore, rawCore.repos.db);
+const core = wrapCoreWithState(rawCore, db);
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 const message = (payload) => `${JSON.stringify({ type: "message", ...payload })}\n`;

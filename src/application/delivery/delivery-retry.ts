@@ -15,6 +15,7 @@ import type { JobRecord } from "../contracts/runtime.ts";
 import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 
 const MAX_DELIVERY_ATTEMPTS = 3;
 
@@ -72,7 +73,7 @@ export class DeliveryRetry {
       const sent = await adapter.reply(this.hooks.sendContext(job), text);
       if (!sent?.messageId)
         throw deliveryError("reply returned no messageId", { code: "no-message-id" });
-      job.code = "E4001";
+      new Job(job).markCode("E4001");
       jobs.save(job);
       return "thread";
     } catch (error) {
@@ -84,12 +85,12 @@ export class DeliveryRetry {
           botId: botIdOfJob(job),
           at,
         });
-        job.code = "E4001";
+        new Job(job).markCode("E4001");
         jobs.save(job);
         return "system";
       } catch (noticeError) {
         log("warn", "e4001-system", errorMessage(noticeError));
-        job.code = "E4001";
+        new Job(job).markCode("E4001");
         jobs.save(job);
         return "none";
       }

@@ -17,6 +17,7 @@ const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { isoAt } = await import("../../src/domain/shared/time.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
+const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
 
 const KEY = "slack-1796633842660941-pi";
 const SESSION = KEY;
@@ -90,10 +91,12 @@ const config = {
 
 mkdirSync(config.commandDir(adapter.name), { recursive: true });
 
+const db = openStateDb(config.stateDb());
 const rawCore = createCore({
   adapter,
   config,
   deps: {
+    db,
     workerFactory: e2eWorker({ answer: "worked-to-the-end", delayMs: 3000 }),
     log: (level, ...parts) => {
       if (level === "error" || level === "warn")
@@ -103,7 +106,7 @@ const rawCore = createCore({
     spawn,
   },
 });
-const core = wrapCoreWithState(rawCore, rawCore.repos.db);
+const core = wrapCoreWithState(rawCore, db);
 
 const sessionFile = join(sessionsDir, `2026-01-01T00-00-00_${SESSION}.jsonl`);
 writeFileSync(

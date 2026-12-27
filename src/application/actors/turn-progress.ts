@@ -29,8 +29,9 @@ export class TurnProgress {
     )
       .then((progress: ProgressMark | null) => {
         if (!progress) return null;
-        new Job(job).markProgress(progress, this.deps.isoNow());
-        this.deps.jobs.save(job);
+        const latest = this.deps.jobs.get(String(job.id)) ?? job;
+        new Job(latest).markProgress(progress, this.deps.isoNow());
+        this.deps.jobs.save(latest);
         return progress;
       })
       .catch((error) => {

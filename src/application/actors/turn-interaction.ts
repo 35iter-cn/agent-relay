@@ -18,16 +18,14 @@ export class TurnInteraction {
   constructor(private readonly input: TurnWorkerDeps) {}
 
   noteInteractionRequest = async (
-    job: JobRecord,
+    passed: JobRecord,
     key: string,
     record: InteractionRecord,
   ): Promise<number> => {
     const { runtime, appendLog, isoNow, prompts, log } = this.input;
+    const job = this.input.jobs.get(String(passed.id)) ?? passed;
     const worker = runtime.childFor(key);
-    const n = Number(job.askDeclines ?? 0) + 1;
-    job.askDeclines = n;
-    job.askDeclinedAt = isoNow();
-    job.updatedAt = job.askDeclinedAt;
+    const n = new Job(job).recordAskDecline(isoNow());
     this.input.jobs.save(job);
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
@@ -45,7 +43,7 @@ export class TurnInteraction {
         log("warn", "ask-steer", errorMessage(error));
       }
     } else {
-      job.askRestart = true;
+      new Job(job).requestAskRestart();
       this.input.jobs.save(job);
       try {
         await worker?.abort?.();
@@ -68,8 +66,9 @@ export class TurnInteraction {
     return n;
   };
 
-  deferJob = (job: JobRecord) => {
+  deferJob = (passed: JobRecord) => {
     const { now, isoNow, jobs, convs, appendLog, drainInbox } = this.input;
+    const job = jobs.get(String(passed.id)) ?? passed;
     new Job(job).defer({ retryAt: isoAt(now() + DEFER_RETRY_MS), at: isoNow() });
     jobs.save(job);
     const entry = convs.get(job.key);
@@ -88,8 +87,9 @@ export class TurnInteraction {
     return job;
   };
 
-  drainUnconsumedSteers = async (job: JobRecord, worker: WorkerHandle): Promise<void> => {
+  drainUnconsumedSteers = async (passed: JobRecord, worker: WorkerHandle): Promise<void> => {
     const { steers, log, dropReceipts, isoNow, jobs, appendLog, drainInbox } = this.input;
+    const job = jobs.get(String(passed.id)) ?? passed;
     const pending = steers.pendingSteers(job.id);
     if (!pending.length) return;
     const markTaken = () => {

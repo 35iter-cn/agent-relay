@@ -35,9 +35,11 @@ export class ThreadService {
   }
 
   clearActive(entry: ConversationRecord | null | undefined, jobId: string): void {
-    if (!entry || entry.activeJob !== jobId) return;
-    new Thread(entry).setActiveJob(null);
-    this.deps.convs.save(entry);
+    if (!entry) return;
+    const latest = this.deps.convs.get(entry.key) ?? entry;
+    if (latest.activeJob !== jobId) return;
+    new Thread(latest).setActiveJob(null);
+    this.deps.convs.save(latest);
   }
 
   save(entry: ConversationRecord): void {

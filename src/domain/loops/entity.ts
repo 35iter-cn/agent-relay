@@ -65,4 +65,9 @@ export class Loop<T extends LoopRecord = LoopRecord> {
     this.record.failStreak = 0;
     return this.record;
   }
+
+  setTitle(title: string | null): T {
+    this.record.title = title;
+    return this.record;
+  }
 }

@@ -189,10 +189,11 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     }
   };
 
-  const dropReceipts = async (job: JobRecord) => {
+  const dropReceipts = async (passed: JobRecord) => {
     const { adapter, jobs, log } = deps;
+    const job = jobs.get(String(passed.id)) ?? passed;
     const receipts = job.receipts ?? [];
-    job.receipts = [];
+    new Job(job).clearReceipts();
     jobs.save(job);
     if (!receipts.length) return;
     for (const receipt of receipts) {
@@ -225,30 +226,28 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return null;
-    target.job.steers = [
-      ...(target.job.steers ?? []),
-      {
-        ts: inbound.dedupeId,
-        messageId: null,
-        at: isoNow(),
-        text: inbound.text,
-        chars: String(inbound.text ?? "").length,
-        disposition,
-        consumed: false,
-        kind,
-      },
-    ];
-    target.job.updatedAt = isoNow();
-    jobs.save(target.job);
+    const current = jobs.get(String(target.job.id)) ?? target.job;
+    new Job(current).addSteer({
+      ts: inbound.dedupeId,
+      messageId: null,
+      at: isoNow(),
+      text: inbound.text,
+      chars: String(inbound.text ?? "").length,
+      disposition,
+      consumed: false,
+      kind,
+    });
+    new Job(current).touch(isoNow());
+    jobs.save(current);
     appendLog({
       event: "steer",
-      job: target.job.id,
+      job: current.id,
       key: inbound.key,
       chars: String(inbound.text ?? "").length,
       disposition,
       kind,
     });
-    return { job: target.job.id, outcome: "steered" };
+    return { job: current.id, outcome: "steered" };
   };
 
   const replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
@@ -285,28 +284,26 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     }
     if (!disposition) return false;
     const receipt = await addReceipt(inbound, target.job.key);
-    target.job.steers = [
-      ...(target.job.steers ?? []),
-      {
-        ts: inbound.dedupeId,
-        messageId: inbound.messageId ?? null,
-        at: isoNow(),
-        text: inbound.text,
-        chars: String(inbound.text ?? "").length,
-        disposition,
-        consumed: false,
-      },
-    ];
+    const current = jobs.get(String(target.job.id)) ?? target.job;
+    new Job(current).addSteer({
+      ts: inbound.dedupeId,
+      messageId: inbound.messageId ?? null,
+      at: isoNow(),
+      text: inbound.text,
+      chars: String(inbound.text ?? "").length,
+      disposition,
+      consumed: false,
+    });
     if (receipt) {
-      target.job.receipts = [...(target.job.receipts ?? []), receipt];
-      jobs.save(target.job);
-      if (isFinished(target.job)) await dropReceipts(target.job);
+      new Job(current).addReceipt(receipt);
+      jobs.save(current);
+      if (isFinished(current)) await dropReceipts(current);
     }
-    target.job.updatedAt = isoNow();
-    jobs.save(target.job);
+    new Job(current).touch(isoNow());
+    jobs.save(current);
     appendLog({
       event: "steer",
-      job: target.job.id,
+      job: current.id,
       key: inbound.key,
       chars: String(inbound.text ?? "").length,
       disposition,
