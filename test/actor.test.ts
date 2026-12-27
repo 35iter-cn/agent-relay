@@ -9,6 +9,8 @@ import type {
 import { ActorEffects } from "../src/application/actors/actor-effects.ts";
 import type { EffectHandlerMap } from "../src/application/actors/actor-effects.ts";
 import { ActorSupervisor } from "../src/application/actors/actor-supervisor.ts";
+import { turnEffects } from "../src/application/actors/turn-effects.ts";
+import type { TurnEffectPorts } from "../src/application/actors/turn-effects.ts";
 import type { JobAggregateShape } from "../src/domain/jobs/entity.ts";
 import type { TurnEffect } from "../src/domain/jobs/turn-machine.ts";
 import { isoAt } from "../src/domain/shared/time.ts";
@@ -245,4 +247,45 @@ test("AC-10 recover replays one event per unfinished job and reports the count",
   const routed = await supervisor.recover([{ id: "j1", key: "k1" }], () => ({ type: "recover" }));
   assert.equal(routed, 1);
   assert.equal(supervisor.size, 1);
+});
+
+test("AC-11 turn effects map every machine effect onto its port call", async () => {
+  const calls: string[] = [];
+  const wakes: [string, number][] = [];
+  const ports: TurnEffectPorts = {
+    spawnWorker: async (job) => void calls.push(`spawn:${job.id}`),
+    promptWorker: async (job, prompt) => void calls.push(`prompt:${job.id}:${prompt}`),
+    steerWorker: async (job) => void calls.push(`steer:${job.id}`),
+    deliverSegment: async (job, text) => void calls.push(`segment:${job.id}:${text}`),
+    deliverParts: async (job) => void calls.push(`parts:${job.id}`),
+    clearProgress: async (job) => void calls.push(`clear:${job.id}`),
+    emitNotice: async (code, subject) => void calls.push(`notice:${code}:${subject}`),
+    finishLoopRound: async (job) => void calls.push(`round:${job.id}`),
+    closeSession: async (key) => void calls.push(`close:${key}`),
+    scheduleWake: (jobId, at) => void wakes.push([jobId, at]),
+  };
+  const executor = new ActorEffects(turnEffects(ports));
+  const job = { id: "j1", key: "k1", status: "running" } as never;
+  await executor.execute(job, [
+    { type: "spawn-worker", jobId: "j1" },
+    { type: "prompt-worker", jobId: "j1", prompt: "hi" },
+    { type: "deliver-segment", jobId: "j1", segment: { text: "seg" } as never },
+    { type: "deliver-parts", jobId: "j1" },
+    { type: "clear-progress", jobId: "j1" },
+    { type: "emit-notice", code: "E1", subject: "k1" },
+    { type: "finish-loop-round", jobId: "j1" },
+    { type: "wake-at", jobId: "j1", at: 42 },
+    { type: "close-session", key: "k1" },
+  ]);
+  assert.deepEqual(calls, [
+    "spawn:j1",
+    "prompt:j1:hi",
+    "segment:j1:seg",
+    "parts:j1",
+    "clear:j1",
+    "notice:E1:k1",
+    "round:j1",
+    "close:k1",
+  ]);
+  assert.deepEqual(wakes, [["j1", 42]]);
 });
