@@ -12,6 +12,7 @@ export interface TurnEffectPorts {
   clearProgress(job: JobAggregateShape): Promise<void>;
   emitNotice(code: string, subject: string): Promise<void>;
   finishLoopRound(job: JobAggregateShape): Promise<void>;
+  drainInbox(): void;
   closeSession(key: string): Promise<void>;
 }
 
@@ -26,6 +27,7 @@ export function turnEffects(ports: TurnEffectPorts): EffectHandlerMap {
     "clear-progress": (job) => ports.clearProgress(job),
     "emit-notice": (_job, effect) => ports.emitNotice(effect.code, effect.subject),
     "finish-loop-round": (job) => ports.finishLoopRound(job),
+    "drain-inbox": () => ports.drainInbox(),
     "close-session": (_job, effect) => ports.closeSession(effect.key),
   };
 }

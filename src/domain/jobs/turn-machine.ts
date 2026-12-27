@@ -26,6 +26,7 @@ export type TurnEffect =
   | { type: "clear-progress"; jobId: string }
   | { type: "emit-notice"; code: string; subject: string }
   | { type: "finish-loop-round"; jobId: string }
+  | { type: "drain-inbox"; jobId: string }
   | { type: "close-session"; key: string };
 
 export type TurnEvent =
@@ -48,6 +49,7 @@ export type TurnEvent =
   | { type: "delivery-failed"; retryable: boolean }
   | { type: "timer" }
   | { type: "steer"; inbound: Inbound }
+  | { type: "start-now" }
   | { type: "cancel"; reason?: string }
   | { type: "recover" };
 
@@ -202,6 +204,8 @@ export function transitionTurn(
     if (job.status !== "running") return keep;
     return { job, effects: [{ type: "steer-worker", jobId: job.id, inbound: event.inbound }] };
   }
+
+  if (event.type === "start-now") return { job, effects: [{ type: "drain-inbox", jobId: job.id }] };
 
   if (event.type === "cancel") {
     if (isFinished(job)) return keep;

@@ -263,6 +263,7 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     clearProgress: async (job) => void calls.push(`clear:${job.id}`),
     emitNotice: async (code, subject) => void calls.push(`notice:${code}:${subject}`),
     finishLoopRound: async (job) => void calls.push(`round:${job.id}`),
+    drainInbox: () => void calls.push("drain"),
     closeSession: async (key) => void calls.push(`close:${key}`),
   };
   const executor = new ActorEffects(turnEffects(ports));
@@ -275,6 +276,7 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     { type: "clear-progress", jobId: "j1" },
     { type: "emit-notice", code: "E1", subject: "k1" },
     { type: "finish-loop-round", jobId: "j1" },
+    { type: "drain-inbox", jobId: "j1" },
     { type: "close-session", key: "k1" },
   ]);
   assert.deepEqual(calls, [
@@ -285,6 +287,7 @@ test("AC-11 turn effects map every machine effect onto its port call", async () 
     "clear:j1",
     "notice:E1:k1",
     "round:j1",
+    "drain",
     "close:k1",
   ]);
 });

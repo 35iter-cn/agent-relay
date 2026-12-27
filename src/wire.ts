@@ -660,6 +660,7 @@ export function createCore({
       settleCleanup(record);
       await tracker.finishRound(record);
     },
+    drainInbox: () => turn.drainInbox(),
     closeSession: async () => {
       throw new Error("effect-not-routed:close-session");
     },
