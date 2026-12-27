@@ -1,5 +1,7 @@
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
-import type { ConversationRecord, JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
+import { Thread } from "../../domain/threads/entity.ts";
+import type { JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -51,10 +53,9 @@ export class TurnPrompt {
     mapDelete(workers, job.key, job);
     mapDelete(children, job.key, job);
     if (entry) {
-      entry.harnessSessionId = null;
-      entry.harnessSessionFile = null;
-      entry.resetReason = reason;
-      entry.resetSession = dropped;
+      const thread = new Thread(entry);
+      thread.setSession(null);
+      thread.requestReset(reason, dropped);
       convs.save(entry);
     }
     conversations.setAgentSession(conversationId, null);
@@ -73,8 +74,7 @@ export class TurnPrompt {
     const reason = String(entry?.resetReason ?? "");
     if (!reason) return null;
     const reload = { reason, previous: entry.resetSession ?? null };
-    delete entry.resetReason;
-    delete entry.resetSession;
+    new Thread(entry).clearReset();
     this.input.convs.save(entry);
     return reload;
   };

@@ -5,9 +5,9 @@ import {
 } from "../../src/adapters/persistence/repositories.ts";
 import type { SqliteDb } from "../../src/storage.ts";
 import type { createCore } from "../../src/wire.ts";
+import type { ConversationRecord } from "../../src/domain/threads/types.ts";
 import type {
   BootNoticeRecord,
-  ConversationRecord,
   JobRecord,
   JobReceipt,
   JobSteer,

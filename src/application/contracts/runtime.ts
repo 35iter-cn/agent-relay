@@ -1,6 +1,7 @@
 import type { MediaPayload, Job, JobInboundInput, JobKind } from "../../domain/jobs/types.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { Loop } from "../../domain/loops/types.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
 
 export type Now = () => number;
 export type IsoNow = () => string;
@@ -119,36 +120,6 @@ export interface JobRecord extends Job {
   text?: string;
   channelPost?: string | null;
   boundKey?: string | null;
-}
-export interface DeliveryContext {
-  channel?: string | null;
-  replyTo?: string | null;
-  messageId?: string | null;
-  thread?: string | null;
-  botId?: string | null;
-  authorId?: string | null;
-  channelPost?: string | null;
-}
-export interface ConversationRecord {
-  key: string;
-  conversationId?: number | null;
-  threadId?: number | null;
-  loopRoundId?: number | null;
-  loopId?: string;
-  round?: number;
-  botId?: string | null;
-  session: string;
-  rootText?: string | null;
-  lastMsgTs?: string | null;
-  messageId?: string | null;
-  activeJob?: string | null;
-  channel?: string | null;
-  harnessSessionId?: string | null;
-  harnessSessionFile?: string | null;
-  deliveryCtx?: DeliveryContext | null;
-  noticeId?: string | null;
-  resetReason?: string | null;
-  resetSession?: unknown;
 }
 export interface RoundLoop {
   id: string;

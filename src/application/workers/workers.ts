@@ -11,6 +11,7 @@ import type {
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
@@ -131,7 +132,7 @@ export class WorkersRuntime {
     const entry =
       this.convs.get(key) ??
       this.convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
-    if (entry) entry.activeJob = job.id;
+    if (entry) new Thread(entry).setActiveJob(job.id);
     this.running.add(job.id);
     const buf = this.syntheticBuffers.get(key);
     if (buf) buf.deadline = buf.deadline ?? this.now() + this.timings.syntheticToolMaxMs;
@@ -186,7 +187,7 @@ export class WorkersRuntime {
       this.running.delete(job.id);
       this.mapGet(this.workers, key)?.setWakeBusy?.(false);
       if (entry?.activeJob === job.id) {
-        entry.activeJob = null;
+        new Thread(entry).setActiveJob(null);
         this.convs.save(entry);
       }
       job.updatedAt = this.isoNow();
@@ -406,7 +407,7 @@ export class WorkersRuntime {
     if (snapshot?.sessionFile) {
       const entry = this.convs.get(key) ?? this.convs.ensure(key, { session: key });
       if (entry && entry.harnessSessionFile !== snapshot.sessionFile) {
-        entry.harnessSessionFile = snapshot.sessionFile;
+        new Thread(entry).setSessionFile(snapshot.sessionFile);
         this.convs.save(entry);
         this.appendLog({
           event: kind === "omp" ? "omp-session" : "session-file",

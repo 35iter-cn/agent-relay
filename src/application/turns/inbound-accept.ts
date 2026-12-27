@@ -3,6 +3,7 @@ import type { Notice } from "../../domain/notices/types.ts";
 import { messageText } from "../../domain/replies.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { roundStartedAt } from "../shared/job-labels.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
@@ -164,9 +165,11 @@ export class TurnRuntime {
           key: added.key,
           session: added.session ?? added.key,
         };
-      entry.lastMsgTs = added.createdAt;
-      if (!entry.rootText) entry.rootText = added.inbound.rootText;
-      if (notice) entry.noticeId = notice.id;
+      new Thread(entry).touch({
+        at: added.createdAt,
+        rootText: entry.rootText || added.inbound.rootText,
+      });
+      if (notice) new Thread(entry).setNoticeId(notice.id);
       convs.save(entry);
       pruneSeen();
       return added;

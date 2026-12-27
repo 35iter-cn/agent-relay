@@ -3,6 +3,7 @@ import type { PromptLibrary } from "../contracts/prompts.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
@@ -354,7 +355,7 @@ export class TurnStop {
       mapGet(workers, job.key)?.setWakeBusy?.(false);
       const entry = convs.get(job.key);
       if (entry?.activeJob === job.id) {
-        entry.activeJob = null;
+        new Thread(entry).setActiveJob(null);
         if (entry) convs.save(entry);
       }
     }

@@ -8,6 +8,7 @@ import type {
 } from "../contracts/runtime.ts";
 import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -73,7 +74,7 @@ export class TurnInteraction {
     jobs.save(job);
     const entry = convs.get(job.key);
     if (entry?.activeJob === job.id) {
-      entry.activeJob = null;
+      new Thread(entry).setActiveJob(null);
       convs.save(entry);
     }
     appendLog({

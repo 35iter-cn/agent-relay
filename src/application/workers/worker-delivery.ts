@@ -1,4 +1,5 @@
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import type { InteractionRecord, JobInboundRecord, WorkerHandle } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { WorkersDeps } from "../contracts/workers-deps.ts";
@@ -56,16 +57,18 @@ export class WorkerDelivery {
     const { convs } = this.input;
     const entry = convs.get(key);
     if (!entry || !inbound) return;
-    entry.deliveryCtx = {
-      channel: inbound.channel ?? entry.channel ?? null,
-      replyTo: inbound.replyTo ?? null,
-      messageId: inbound.messageId ?? null,
-      thread: inbound.thread ?? null,
-      botId: inbound.botId ?? null,
-      authorId: inbound.authorId ?? null,
-      channelPost: inbound.channelPost ?? null,
-    };
-    if (inbound.channel) entry.channel = inbound.channel;
+    new Thread(entry).bindDeliveryContext(
+      {
+        channel: inbound.channel ?? entry.channel ?? null,
+        replyTo: inbound.replyTo ?? null,
+        messageId: inbound.messageId ?? null,
+        thread: inbound.thread ?? null,
+        botId: inbound.botId ?? null,
+        authorId: inbound.authorId ?? null,
+        channelPost: inbound.channelPost ?? null,
+      },
+      inbound.channel ?? undefined,
+    );
     convs.save(entry);
   };
 

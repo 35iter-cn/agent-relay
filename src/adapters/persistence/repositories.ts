@@ -1,10 +1,7 @@
 import { createJob } from "../../domain/jobs/model.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
-import type {
-  ConversationRecord,
-  JobRecord,
-  LoopRecord,
-} from "../../application/contracts/runtime.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
+import type { JobRecord, LoopRecord } from "../../application/contracts/runtime.ts";
 import type { RoundRow } from "../../application/contracts/types.ts";
 import type { DbRow, SqliteDb } from "../../storage.ts";
 import {

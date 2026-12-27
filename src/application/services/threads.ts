@@ -1,5 +1,6 @@
 import { Thread } from "../../domain/threads/entity.ts";
-import type { ConversationRecord, ConversationStore, JobRecord } from "../contracts/runtime.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
+import type { ConversationStore, JobRecord } from "../contracts/runtime.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 
 export interface ThreadServiceDeps {

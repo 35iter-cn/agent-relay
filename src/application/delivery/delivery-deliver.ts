@@ -8,6 +8,7 @@ import type {
 } from "../contracts/runtime.ts";
 import { deliveryError, hashOf, isRetryable, planParts } from "../../domain/jobs/delivery.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -464,8 +465,10 @@ export class DeliveryRuntime {
     ];
     const entry = this.convs.get(job.key);
     if (entry) {
-      if (notice.messageId) entry.messageId = String(notice.messageId);
-      if (notice.channel) entry.channel = String(notice.channel);
+      new Thread(entry).touch({
+        ...(notice.messageId ? { messageId: String(notice.messageId) } : {}),
+        ...(notice.channel ? { channel: String(notice.channel) } : {}),
+      });
       this.convs.save(entry);
     }
     if (notice.messageId && loop) {
@@ -633,8 +636,10 @@ export class DeliveryRuntime {
     ];
     const entry = this.convs.get(job.key);
     if (entry) {
-      if (notice.messageId) entry.messageId = String(notice.messageId);
-      if (notice.channel) entry.channel = String(notice.channel);
+      new Thread(entry).touch({
+        ...(notice.messageId ? { messageId: String(notice.messageId) } : {}),
+        ...(notice.channel ? { channel: String(notice.channel) } : {}),
+      });
       this.convs.save(entry);
     }
     if (notice.messageId && job.loop) {

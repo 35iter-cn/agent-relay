@@ -11,8 +11,8 @@ const NO_QUOTA_STOP = "rate_limit";
 
 export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
 import type {
-  ConversationRecord,
   DeliverySegment,
   InteractionRecord,
   JobInboundRecord,

@@ -20,6 +20,7 @@ import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
+import { Thread } from "../../domain/threads/entity.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -397,7 +398,7 @@ export class ScheduleRuntime {
     const job = this.jobs.add(created);
     const entry = this.convs.get(scheduleKey);
     if (entry && !entry.rootText) {
-      entry.rootText = job.inbound.rootText;
+      new Thread(entry).touch({ rootText: job.inbound.rootText });
       this.convs.save(entry);
     }
     this.pruneSeen();

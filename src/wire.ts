@@ -77,13 +77,8 @@ import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
-import type {
-  ConversationRecord,
-  JobLike,
-  JobRecord,
-  RuntimeDeps,
-  SpawnFn,
-} from "./application/contracts/runtime.ts";
+import type { ConversationRecord } from "./domain/threads/types.ts";
+import type { JobLike, JobRecord, RuntimeDeps, SpawnFn } from "./application/contracts/runtime.ts";
 import type { PromptLibrary } from "./application/contracts/prompts.ts";
 import type { SqliteDb } from "./storage.ts";
 import { errorCode } from "./domain/shared/errors.ts";
