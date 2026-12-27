@@ -61,13 +61,3 @@ export interface CommandDeps extends ServiceDeps {
   fetchFn?: FetchLike;
 }
 
-export interface CommandDescriptor {
-  name: string;
-  usage: string;
-  summary: string;
-  page: string | (() => string);
-  actions?: string[];
-  options?: Array<[string, string?]>;
-  defaultAction?: boolean;
-  run?: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) => unknown;
-}

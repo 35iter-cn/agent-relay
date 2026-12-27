@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { EXIT_CODES, createProgram, indexHelp } from "../src/adapters/cli/engine.ts";
-import { handleRestartCommand } from "../src/adapters/cli/commands/restart.ts";
+import { Cli, EXIT_CODES } from "../src/adapters/cli/engine.ts";
+import { restart } from "../src/adapters/cli/commands/restart.ts";
 import { COMMANDS } from "../src/adapters/cli/index.ts";
 import { main } from "../src/main.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
@@ -74,7 +74,7 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const sent = [];
   const config = { options: {}, commandDir: () => join(box.configDir, "cmd") };
   const cliIo = makeCliIo();
-  await handleRestartCommand(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
+  await restart.handle(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
     sendCommand: async (cfg, command) => (
       sent.push({ command }),
       { delivered: true, result: { request: 1 } }
@@ -151,7 +151,7 @@ test("TC-CL6 no page teaches a help verb, and every page is one screen of action
     );
     assert.doesNotMatch(out, /^commands:/m, `${argv[0]} is one page, not an index`);
   }
-  assert.doesNotMatch(indexHelp(COMMANDS), /help \[<verb>\]/);
+  assert.doesNotMatch(new Cli({ commands: COMMANDS }).index(), /help \[<verb>\]/);
 });
 
 test("TC-CL7 --version answers with the version the package landed with", async () => {

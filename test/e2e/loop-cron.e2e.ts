@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 const { createCore } = await import("../../src/wire.ts");
 const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
-const { handleLoopCommand } = await import("../../src/adapters/cli/commands/loops.ts");
+const { loop } = await import("../../src/adapters/cli/commands/loops.ts");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
 const { listRounds } = await import("../../src/adapters/persistence/loop-history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
@@ -114,7 +114,7 @@ writeFileSync(promptFile, "check CI\n");
 
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
-  await handleLoopCommand(
+  await loop.handle(
     ["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"],
     config,
     () => {},
@@ -178,7 +178,7 @@ process.stdout.write = (chunk) => (listCli.push(String(chunk)), true);
 const showDrainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
   // show goes through liveLoops → loop-list; without drain it falls back to empty JSON, and in DB mode it must be not-found
-  await handleLoopCommand(["show", "probe-slack"], config, () => {});
+  await loop.handle(["show", "probe-slack"], config, () => {});
 } finally {
   clearInterval(showDrainer);
   process.stdout.write = stdout;

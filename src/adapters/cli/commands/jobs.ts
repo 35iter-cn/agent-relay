@@ -1,7 +1,7 @@
 import { PLATFORM, type Log, type RelayConfig } from "../../../application/contracts/config.ts";
-import type { CommandDeps, CommandDescriptor, CommandPayload, ParsedCommand } from "../types.ts";
+import type { CommandDeps, CommandPayload, ParsedCommand } from "../types.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { parseDurationMs } from "../../../domain/shared/duration.ts";
 import {
@@ -165,17 +165,6 @@ const STALL_PAGE = [
   "",
 ].join("\n");
 
-export async function handleJobCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(jobDescriptor, rest, deps);
-  if (!parsed) return;
-  return jobCommand(parsed, config, log, deps);
-}
-
 async function jobCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
@@ -219,17 +208,6 @@ async function jobCommand(
   const text = positional.slice(1).join(" ").trim();
   const sent = await dispatch(config, { op: "restart-job", job: id, text });
   reportSent(sent, "restarted", io);
-}
-
-export async function handleScheduleCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(scheduleDescriptor, rest, deps);
-  if (!parsed) return;
-  return scheduleCommand(parsed, config, log, deps);
 }
 
 async function scheduleCommand(
@@ -318,40 +296,62 @@ function stallCommand(
   io.setExitCode(3);
 }
 
-export const jobDescriptor: CommandDescriptor = {
-  name: "job",
-  usage: "job <action> …",
-  summary: "cancel, list, redeliver or restart a running round",
-  page: jobHelp,
-  actions: ["cancel", "list", "redeliver", "restart"],
-  options: [
-    ["--key <k>", "the conversation key"],
-    ["--job <id>", "the job id"],
-  ],
-  run: jobCommand,
-};
+export class JobCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "job",
+      usage: "job <action> …",
+      summary: "cancel, list, redeliver or restart a running round",
+      page: jobHelp,
+      actions: ["cancel", "list", "redeliver", "restart"],
+      options: [
+        ["--key <k>", "the conversation key"],
+        ["--job <id>", "the job id"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return jobCommand(parsed, config, log, deps);
+  }
+}
 
-export const scheduleDescriptor: CommandDescriptor = {
-  name: "schedule",
-  usage: "schedule [create|list|cancel] …",
-  summary: "queue one round for a later moment",
-  page: scheduleHelp,
-  actions: ["create", "list", "cancel"],
-  defaultAction: true,
-  options: [
-    ["--name <n>", "the schedule's name, unique for good"],
-    ["--in <dur>", "when it is due, counted from now"],
-    ["--at <iso>", "when it is due, as a timestamp"],
-    ["--grace <dur>", "how long a due round may wait for the thread"],
-    ["--join", "steer into a round already running at that moment"],
-  ],
-  run: scheduleCommand,
-};
+export class ScheduleCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "schedule",
+      usage: "schedule [create|list|cancel] …",
+      summary: "queue one round for a later moment",
+      page: scheduleHelp,
+      actions: ["create", "list", "cancel"],
+      defaultAction: true,
+      options: [
+        ["--name <n>", "the schedule's name, unique for good"],
+        ["--in <dur>", "when it is due, counted from now"],
+        ["--at <iso>", "when it is due, as a timestamp"],
+        ["--grace <dur>", "how long a due round may wait for the thread"],
+        ["--join", "steer into a round already running at that moment"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return scheduleCommand(parsed, config, log, deps);
+  }
+}
 
-export const stallDescriptor: CommandDescriptor = {
-  name: "stall",
-  usage: "stall …",
-  summary: "gone; use `job cancel` / `job restart`",
-  page: STALL_PAGE,
-  run: stallCommand,
-};
+export class StallCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "stall",
+      usage: "stall …",
+      summary: "gone; use `job cancel` / `job restart`",
+      page: STALL_PAGE,
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return stallCommand(parsed, config, log, deps);
+  }
+}
+
+export const job = new JobCommand();
+export const schedule = new ScheduleCommand();
+export const stall = new StallCommand();

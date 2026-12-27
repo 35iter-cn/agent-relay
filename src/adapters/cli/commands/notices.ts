@@ -7,7 +7,7 @@ import {
 import { messageText } from "../../../domain/replies.ts";
 import { createPlatform } from "../../slack/platform.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, sendCommand } from "../plumbing.ts";
 import { readNotice } from "../../persistence/notices.ts";
@@ -151,17 +151,6 @@ export async function emitNotice(
   };
 }
 
-export async function handleNoticeCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(noticeDescriptor, rest, deps);
-  if (!parsed) return;
-  return noticeCommand(parsed, config, log, deps);
-}
-
 async function noticeCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
@@ -208,17 +197,25 @@ async function noticeCommand(
   io.stdout.write(`${result.delivered ? "delivered" : `sent ${result.messageId ? 1 : 0}`}\n`);
 }
 
-export const noticeDescriptor: import("../types.ts").CommandDescriptor = {
-  name: "notice",
-  usage: "notice <emit|get> …",
-  summary: "post a notice, or read one back by id",
-  page: noticeHelp,
-  actions: ["emit", "get"],
-  options: [
-    ["--text <text>", "the body: inline, `-` for stdin, `@path` for a file"],
-    ["--title <text>", "the line above the body"],
-    ["--channel <group|channel-id>", "where it lands"],
-    ["--thread <ts>", "the thread to answer, when there is one"],
-  ],
-  run: noticeCommand,
-};
+export class NoticeCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "notice",
+      usage: "notice <emit|get> …",
+      summary: "post a notice, or read one back by id",
+      page: noticeHelp,
+      actions: ["emit", "get"],
+      options: [
+        ["--text <text>", "the body: inline, `-` for stdin, `@path` for a file"],
+        ["--title <text>", "the line above the body"],
+        ["--channel <group|channel-id>", "where it lands"],
+        ["--thread <ts>", "the thread to answer, when there is one"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return noticeCommand(parsed, config, log, deps);
+  }
+}
+
+export const notice = new NoticeCommand();

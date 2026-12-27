@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createCore } from "../src/wire.ts";
-import { handleRestartCommand, restartHelp } from "../src/adapters/cli/commands/restart.ts";
+import { restart, restartHelp } from "../src/adapters/cli/commands/restart.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState } from "./fixtures/db-state.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
@@ -368,7 +368,7 @@ test("TC-RS23 op stop flushes and exits 0: down without a supervisor leaves thro
 
 async function runCli(argv, config, deps) {
   const cli = makeCliIo();
-  await handleRestartCommand(argv, config, () => {}, { ...deps, io: cli.io });
+  await restart.handle(argv, config, () => {}, { ...deps, io: cli.io });
   return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 

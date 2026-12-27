@@ -29,7 +29,7 @@ collaborators across that gap.
 
 | Path | Responsibility |
 | --- | --- |
-| `src/main.ts` · `src/cli.mjs` | CLI process entry (shebang / installed trigger) |
+| `src/main.ts` | CLI process entry (shebang / installed trigger) |
 | `src/serve.ts` | Daemon boot: instance lock, DB, platform, core, timers, Socket Mode |
 | `src/wire.ts` | Composition root: assemble use cases + infra into `createCore` |
 | `src/domain/jobs/` · `threads/` · `loops/` · `notices/` · `souls/` | Aggregate models/entities with state transitions and pure rules |

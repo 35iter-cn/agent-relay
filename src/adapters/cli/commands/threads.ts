@@ -1,4 +1,4 @@
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { ioOf, refuse } from "../io.ts";
 import {
@@ -184,17 +184,6 @@ export async function readThread({
   };
 }
 
-export async function handleThreadCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(threadDescriptor, rest, deps);
-  if (!parsed) return;
-  return threadCommand(parsed, config, log, deps);
-}
-
 async function threadCommand(
   { verb, flags }: ParsedCommand,
   config: RelayConfig,
@@ -238,18 +227,26 @@ async function threadCommand(
   io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
-export const threadDescriptor: import("../types.ts").CommandDescriptor = {
-  name: "thread",
-  usage: "thread read …",
-  summary: "read the thread this round belongs to",
-  page: threadHelp,
-  actions: ["read"],
-  options: [
-    ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
-    ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
-    ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
-    ["--through <ts>", "read up to and including this message"],
-    ["--all", "read the whole cached thread, ignoring this bot's cursor"],
-  ],
-  run: threadCommand,
-};
+export class ThreadCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "thread",
+      usage: "thread read …",
+      summary: "read the thread this round belongs to",
+      page: threadHelp,
+      actions: ["read"],
+      options: [
+        ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
+        ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
+        ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
+        ["--through <ts>", "read up to and including this message"],
+        ["--all", "read the whole cached thread, ignoring this bot's cursor"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return threadCommand(parsed, config, log, deps);
+  }
+}
+
+export const thread = new ThreadCommand();

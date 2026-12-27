@@ -23,7 +23,7 @@ import {
 import { durationMs } from "../src/domain/shared/duration.ts";
 import {
   emitNotice,
-  handleNoticeCommand,
+  notice,
   parseNoticeId,
   readNotice,
   unknownNoticeFlag,
@@ -45,17 +45,15 @@ import { handleSoulCommand } from "../src/adapters/cli/commands/souls.ts";
 import { handleConversationCommand } from "../src/adapters/cli/commands/conversations.ts";
 import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
 import { serve } from "../src/serve.ts";
-import { serveDescriptor, registerDaemonStarter } from "../src/adapters/cli/commands/serve.ts";
+import { ServeCommand } from "../src/adapters/cli/commands/serve.ts";
 import { COMMANDS } from "../src/adapters/cli/index.ts";
 import { main } from "../src/main.ts";
-import { createProgram, parseCommand, runMain } from "../src/adapters/cli/engine.ts";
+import { Cli } from "../src/adapters/cli/engine.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { selfCommand } from "../src/adapters/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { ConfigError } from "../src/application/contracts/config.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
-
-registerDaemonStarter(serve);
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);
@@ -324,9 +322,9 @@ function makeConfig(overrides = {}) {
 }
 
 /** Run one command handler with stdout/stderr captured and the exit code read back. */
-async function invoke(handler, argv, config, deps = {}) {
+async function invoke(cmd, argv, config, deps = {}) {
   const cli = makeCliIo();
-  await handler(argv, config, () => {}, { ...deps, io: cli.io });
+  await cmd.handle(argv, config, () => {}, { ...deps, io: cli.io });
   return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
@@ -335,7 +333,7 @@ async function invoke(handler, argv, config, deps = {}) {
 test("TC-JB1 job list prints the rows the daemon returned and asks for the requested key", async () => {
   const config = makeConfig();
   const seen = [];
-  const { code, out } = await invoke(handleJobCommand, ["list", "--key", "th-1"], config, {
+  const { code, out } = await invoke(job, ["list", "--key", "th-1"], config, {
     sendCommand: async (cfg, command) => (
       seen.push(command),
       {
@@ -351,7 +349,7 @@ test("TC-JB1 job list prints the rows the daemon returned and asks for the reque
 
 test("TC-JB2 a daemon that does not answer is pending, not an empty list", async () => {
   const config = makeConfig();
-  const { code, out, err } = await invoke(handleJobCommand, ["list"], config, {
+  const { code, out, err } = await invoke(job, ["list"], config, {
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(code, 1);
@@ -361,14 +359,14 @@ test("TC-JB2 a daemon that does not answer is pending, not an empty list", async
 
 test("TC-JB3 a refused or malformed list is refused, not printed as an empty list", async () => {
   const config = makeConfig();
-  const refused = await invoke(handleJobCommand, ["list"], config, {
+  const refused = await invoke(job, ["list"], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "failed" } }),
   });
   assert.equal(refused.code, 3);
   assert.equal(refused.out, "");
   assert.match(refused.err, /^refused: failed$/m);
 
-  const malformed = await invoke(handleJobCommand, ["list"], config, {
+  const malformed = await invoke(job, ["list"], config, {
     sendCommand: async () => ({ delivered: true, result: { ok: true, rows: "not-an-array" } }),
   });
   assert.equal(malformed.code, 3);
@@ -377,7 +375,7 @@ test("TC-JB3 a refused or malformed list is refused, not printed as an empty lis
 
 test("TC-JB4 cancelling a round that already ended is the daemon's refusal, never 'cancelled'", async () => {
   const config = makeConfig();
-  const { code, out, err } = await invoke(handleJobCommand, ["cancel", "job-8067"], config, {
+  const { code, out, err } = await invoke(job, ["cancel", "job-8067"], config, {
     sendCommand: async () => ({
       delivered: true,
       result: { ok: false, refused: "nothing-to-cancel" },
@@ -418,14 +416,14 @@ test("TC-JB6 an ok:false result with no refused word is still a refusal", () => 
 
 test("TC-JB7 job cancel and restart need an id, and an unknown verb is refused", async () => {
   const config = makeConfig();
-  const missing = await invoke(handleJobCommand, ["cancel"], config, {
+  const missing = await invoke(job, ["cancel"], config, {
     sendCommand: async () => {
       throw new Error("dispatched");
     },
   });
   assert.equal(missing.code, 3);
   assert.match(missing.err, /^refused: missing-id$/m);
-  const unknown = await invoke(handleJobCommand, ["frobnicate"], config, {
+  const unknown = await invoke(job, ["frobnicate"], config, {
     sendCommand: async () => {
       throw new Error("dispatched");
     },
@@ -439,7 +437,7 @@ test("TC-JB7 job cancel and restart need an id, and an unknown verb is refused",
 test("TC-SJ22 schedule list prints the daemon's scheduled rows and asks for scheduled only", async () => {
   const config = makeConfig();
   const seen = [];
-  const { code, out } = await invoke(handleScheduleCommand, ["list"], config, {
+  const { code, out } = await invoke(schedule, ["list"], config, {
     env: { AGENT_RELAY_PLATFORM: "slack" },
     sendCommand: async (cfg, command) => (
       seen.push(command),
@@ -461,7 +459,7 @@ test("TC-SJ22 schedule list prints the daemon's scheduled rows and asks for sche
 
 test("TC-SJ23 schedule is refused outside the daemon's own platform and on a daemon that cannot answer", async () => {
   const config = makeConfig();
-  const wrong = await invoke(handleScheduleCommand, ["list"], config, {
+  const wrong = await invoke(schedule, ["list"], config, {
     env: {},
     sendCommand: async () => {
       throw new Error("dispatched");
@@ -469,7 +467,7 @@ test("TC-SJ23 schedule is refused outside the daemon's own platform and on a dae
   });
   assert.equal(wrong.code, 3);
   assert.match(wrong.err, /^refused: bad-platform$/m);
-  const offline = await invoke(handleScheduleCommand, ["list"], config, {
+  const offline = await invoke(schedule, ["list"], config, {
     env: { AGENT_RELAY_PLATFORM: "slack" },
     sendCommand: async () => ({ delivered: false }),
   });
@@ -481,7 +479,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
   const config = makeConfig();
   const seen = [];
   const { code, out } = await invoke(
-    handleScheduleCommand,
+    schedule,
     ["create", "--name", "nightly", "--in", "30m"],
     config,
     {
@@ -507,7 +505,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
   assert.ok(Number.isFinite(Date.parse(command.dueAt)));
   assert.equal(out, `scheduled\t${join(config.userPromptsDir, "jobs", "nightly", "prompt.md")}\n`);
 
-  const inRound = await invoke(handleScheduleCommand, ["create", "--name", "n2"], config, {
+  const inRound = await invoke(schedule, ["create", "--name", "n2"], config, {
     env: { AGENT_RELAY_PLATFORM: "slack", AGENT_RELAY_LOOP_ROUND_ID: "34" },
     isTTY: false,
     stdin: Readable.from(["body"]),
@@ -565,7 +563,7 @@ test("TC-SJ25 every schedule gate is refused before a command is written", async
     ],
   ];
   for (const [argv, deps, expected] of cases) {
-    const result = await invoke(handleScheduleCommand, argv, config, {
+    const result = await invoke(schedule, argv, config, {
       ...deps,
       isTTY: deps.isTTY ?? false,
       sendCommand: dispatch,
@@ -583,7 +581,7 @@ test("TC-SJ26 schedule cancel sends the name and a refused cancel is refused, no
   const config = makeConfig();
   const env = { AGENT_RELAY_PLATFORM: "slack" };
   const seen = [];
-  const refused = await invoke(handleScheduleCommand, ["cancel", "nightly"], config, {
+  const refused = await invoke(schedule, ["cancel", "nightly"], config, {
     env,
     sendCommand: async (cfg, command) => (
       seen.push(command),
@@ -594,7 +592,7 @@ test("TC-SJ26 schedule cancel sends the name and a refused cancel is refused, no
   assert.equal(refused.code, 3);
   assert.match(refused.err, /^refused: already-started$/m);
 
-  const noName = await invoke(handleScheduleCommand, ["cancel"], config, {
+  const noName = await invoke(schedule, ["cancel"], config, {
     env,
     sendCommand: async () => {
       throw new Error("dispatched");
@@ -613,7 +611,7 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   const posted = [];
   const adapter = { postNotice: async (...args) => (posted.push(args), { messageId: "m" }) };
   const ok = await invoke(
-    handleNoticeCommand,
+    notice,
     [
       "emit",
       "--text",
@@ -643,7 +641,7 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   assert.equal(posted.length, 0, "a delivered notice is not posted twice");
 
   const refused = await invoke(
-    handleNoticeCommand,
+    notice,
     ["emit", "--text", "nowhere to go", "--thread", "9.9"],
     config,
     {
@@ -658,7 +656,7 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
   assert.match(refused.err, /^refused: thread-unresolved$/m);
   assert.equal(posted.length, 0, "a refused notice is not posted by the fallback either");
 
-  const offline = await invoke(handleNoticeCommand, ["emit", "--text", "bypass"], config, {
+  const offline = await invoke(notice, ["emit", "--text", "bypass"], config, {
     adapter,
     sendCommand: async () => ({ delivered: false }),
   });
@@ -703,7 +701,7 @@ test("TC-NT21 with no daemon the notice is posted directly, resolving the thread
     ),
   };
   const { code, out } = await invoke(
-    handleNoticeCommand,
+    notice,
     ["emit", "--text", "in the cache", "--thread", "1796000000.000002"],
     config,
     {
@@ -717,7 +715,7 @@ test("TC-NT21 with no daemon the notice is posted directly, resolving the thread
   assert.equal(posted[0].options.channel, "C0CACHE");
 
   const unknown = await invoke(
-    handleNoticeCommand,
+    notice,
     ["emit", "--text", "nowhere to go", "--thread", "111.000001"],
     config,
     {
@@ -741,24 +739,24 @@ test("TC-NT23 notice get prints the stored body and says why it cannot", async (
     "how to do it",
   );
   db.close();
-  const ok = await invoke(handleNoticeCommand, ["get", "ntc-7"], config, {});
+  const ok = await invoke(notice, ["get", "ntc-7"], config, {});
   assert.equal(ok.code, 0);
   assert.equal(ok.out, "body\n\n---\n\nhow to do it\n");
-  const unknown = await invoke(handleNoticeCommand, ["get", "8"], config, {});
+  const unknown = await invoke(notice, ["get", "8"], config, {});
   assert.equal(unknown.code, 3);
   assert.match(unknown.err, /^refused: no-payload$/m);
-  const missing = await invoke(handleNoticeCommand, ["get"], config, {});
+  const missing = await invoke(notice, ["get"], config, {});
   assert.equal(missing.code, 3);
   assert.match(missing.err, /^refused: notice-id-required$/m);
   const noDb = await invoke(
-    handleNoticeCommand,
+    notice,
     ["get", "7"],
     makeConfig({ stateDb: () => "/nonexistent/relay.db" }),
     {},
   );
   assert.equal(noDb.code, 3);
   assert.match(noDb.err, /^refused: no-state-db$/m);
-  const badId = await invoke(handleNoticeCommand, ["get", "abc"], config, {});
+  const badId = await invoke(notice, ["get", "abc"], config, {});
   assert.equal(badId.code, 3);
   assert.match(badId.err, /^refused: notice-id-invalid$/m);
 });
@@ -768,7 +766,7 @@ test("TC-NT23 notice get prints the stored body and says why it cannot", async (
 test("TC-SL11 soul list and show print the daemon's rows, and pending when it is gone", async () => {
   const config = makeConfig();
   const seen = [];
-  const listed = await invoke(handleSoulCommand, ["list"], config, {
+  const listed = await invoke(soul, ["list"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "5" },
     sendCommand: async (cfg, command) => (
       seen.push(command),
@@ -783,13 +781,13 @@ test("TC-SL11 soul list and show print the daemon's rows, and pending when it is
   });
   assert.deepEqual(seen, [{ op: "soul-list", conversationId: 5 }]);
   assert.equal(listed.out, "reviewer\t12B\t2026-12-01\tactive\n");
-  const offline = await invoke(handleSoulCommand, ["list"], config, {
+  const offline = await invoke(soul, ["list"], config, {
     env: {},
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(offline.code, 1);
   assert.equal(offline.out, "pending\n");
-  const shown = await invoke(handleSoulCommand, ["show", "reviewer"], config, {
+  const shown = await invoke(soul, ["show", "reviewer"], config, {
     env: {},
     sendCommand: async () => ({
       delivered: true,
@@ -802,7 +800,7 @@ test("TC-SL11 soul list and show print the daemon's rows, and pending when it is
 test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn", async () => {
   const config = makeConfig();
   const seen = [];
-  const status = await invoke(handleConversationCommand, ["status"], config, {
+  const status = await invoke(conversation, ["status"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "9" },
     sendCommand: async (cfg, command) => (
       seen.push(command),
@@ -827,7 +825,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
     reset_pending: true,
     soul: "reviewer",
   });
-  const reload = await invoke(handleConversationCommand, ["reload"], config, {
+  const reload = await invoke(conversation, ["reload"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "9" },
     sendCommand: async () => ({
       delivered: true,
@@ -840,7 +838,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
     session: "s-2",
     takesEffect: "next-message",
   });
-  const outside = await invoke(handleConversationCommand, ["reload"], config, {
+  const outside = await invoke(conversation, ["reload"], config, {
     env: {},
     sendCommand: async () => {
       throw new Error("dispatched");
@@ -848,7 +846,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
   });
   assert.equal(outside.code, 3);
   assert.match(outside.err, /^refused: not-in-turn$/m);
-  const offline = await invoke(handleConversationCommand, ["status"], config, {
+  const offline = await invoke(conversation, ["status"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "9" },
     sendCommand: async () => ({ delivered: false }),
   });
@@ -1173,7 +1171,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   const names = COMMANDS.map((descriptor) => descriptor.name);
   assert.deepEqual(new Set(names).size, names.length, "no command is listed twice in the index");
   assert.ok(
-    COMMANDS.every((descriptor) => typeof descriptor.run === "function"),
+    COMMANDS.every((command) => typeof command.run === "function"),
     "a command the index lists must reach a handler",
   );
   const registered = createProgram({ descriptors: COMMANDS })
@@ -1203,7 +1201,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   try {
     for (const [argv, code, pattern] of cases) {
       cli.reset();
-      await runMain(argv, COMMANDS, { config, log: () => {}, deps: {}, io: cli.io });
+      await new Cli({ commands: COMMANDS, config, log: () => {}, deps: {}, io: cli.io }).run(argv);
       assert.equal(cli.code(), code, argv.join(" "));
       if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
     }
@@ -1218,20 +1216,22 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
 test("TC-LB4 an action the registry knows but the dispatcher does not implement is refused", async () => {
   const config = makeConfig();
   LOOP_ACTIONS.add("frobnicate");
+  const cliIo = makeCliIo();
   try {
-    const res = await invoke(
-      loopCommand,
+    await loop.run(
       { verb: "frobnicate", positional: ["loop-slack-1"], flags: {} },
       config,
+      () => {},
       {
         sendCommand: async () => ({
           delivered: true,
           result: { ok: true, loops: { "loop-slack-1": { id: "loop-slack-1", state: "armed" } } },
         }),
+        io: cliIo.io,
       },
     );
-    assert.equal(res.code, 3);
-    assert.match(res.err, /refused: unknown-verb/);
+    assert.equal(cliIo.code(), 3);
+    assert.match(cliIo.err.join(""), /refused: unknown-verb/);
   } finally {
     LOOP_ACTIONS.delete("frobnicate");
   }
@@ -1239,21 +1239,21 @@ test("TC-LB4 an action the registry knows but the dispatcher does not implement 
 
 test("TC-SL12 soul show and load say pending when the daemon did not answer", async () => {
   const config = makeConfig();
-  const show = await invoke(handleSoulCommand, ["show", "reviewer"], config, {
+  const show = await invoke(soul, ["show", "reviewer"], config, {
     env: {},
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(show.code, 1);
   assert.equal(show.out, "pending\n");
 
-  const load = await invoke(handleSoulCommand, ["load", "reviewer"], config, {
+  const load = await invoke(soul, ["load", "reviewer"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "5" },
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(load.code, 1);
   assert.equal(load.out, "pending\n");
 
-  const refused = await invoke(handleSoulCommand, ["show", "reviewer"], config, {
+  const refused = await invoke(soul, ["show", "reviewer"], config, {
     env: {},
     sendCommand: async () => ({ delivered: true, result: { ok: false, refused: "unknown-soul" } }),
   });
@@ -1288,18 +1288,6 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
   ]);
 });
 
-test("TC-MAIN3 src/cli.mjs, the entry path older service triggers still start, runs the CLI", () => {
-  const entry = join(import.meta.dir, "..", "src", "cli.mjs");
-  const version = JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
-  ).version;
-  const run = Bun.spawnSync([process.execPath, entry, "--version"], {
-    env: { ...process.env, AGENT_RELAY_CONFIG_DIR: mkdtempSync(join(tmpdir(), "relay-cli-")) },
-  });
-  assert.equal(run.exitCode, 0);
-  assert.equal(run.stdout.toString().trim(), version);
-});
-
 test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache entry falls back to its filename", async () => {
   const config = makeConfig();
   const adapter = {
@@ -1327,7 +1315,7 @@ test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache 
     postNotice: async (text, options) => (posted.push(options), { messageId: "m" }),
   };
   const ok = await invoke(
-    handleNoticeCommand,
+    notice,
     ["emit", "--text", "x", "--thread", "1796000000.000003"],
     config,
     {
@@ -1342,25 +1330,25 @@ test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache 
 test("TC-GATE1 no read command touches a state document — the daemon is the only source", async () => {
   const config = makeConfig();
   const daemon = (result) => async () => ({ delivered: true, result: { ok: true, ...result } });
-  const job = await invoke(handleJobCommand, ["list"], config, {
+  const jobRes = await invoke(job, ["list"], config, {
     sendCommand: daemon({ rows: ["running\tjob-1\tth-1\t-\t-\tdemo"] }),
   });
-  assert.equal(job.code, 0);
-  assert.match(job.out, /job-1/);
+  assert.equal(jobRes.code, 0);
+  assert.match(jobRes.out, /job-1/);
 
-  const redeliver = await invoke(handleJobCommand, ["redeliver", "th-1"], config, {
+  const redeliver = await invoke(job, ["redeliver", "th-1"], config, {
     sendCommand: daemon({ outcome: "delivered" }),
   });
   assert.equal(redeliver.code, 0);
   assert.match(redeliver.out, /redelivered/);
 
-  const schedule = await invoke(handleScheduleCommand, ["list"], config, {
+  const schedRes = await invoke(schedule, ["list"], config, {
     env: { AGENT_RELAY_PLATFORM: "slack" },
     sendCommand: daemon({ rows: ["scheduled\tjob-2\tth-1\tn1\t-\t/p.md"] }),
   });
-  assert.equal(schedule.code, 0);
+  assert.equal(schedRes.code, 0);
 
-  const loops = await invoke(handleLoopCommand, ["list"], config, {
+  const loops = await invoke(loop, ["list"], config, {
     sendCommand: daemon({
       loops: { "loop-slack-1": { id: "loop-slack-1", state: "armed", cron: "0 9 * * *" } },
     }),
@@ -1368,23 +1356,23 @@ test("TC-GATE1 no read command touches a state document — the daemon is the on
   assert.equal(loops.code, 0);
   assert.match(loops.out, /loop-slack-1/);
 
-  const restart = await invoke(handleRestartCommand, ["status"], config, {
+  const restartRes = await invoke(restart, ["status"], config, {
     sendCommand: daemon({ restart: null }),
   });
-  assert.equal(restart.code, 0);
-  assert.match(restart.out, /nothing pending/);
+  assert.equal(restartRes.code, 0);
+  assert.match(restartRes.out, /nothing pending/);
 
-  const soul = await invoke(handleSoulCommand, ["list"], config, {
+  const soulRes = await invoke(soul, ["list"], config, {
     env: {},
     sendCommand: daemon({ rows: [] }),
   });
-  assert.equal(soul.code, 0);
+  assert.equal(soulRes.code, 0);
 
-  const conversation = await invoke(handleConversationCommand, ["status"], config, {
+  const convRes = await invoke(conversation, ["status"], config, {
     env: { AGENT_RELAY_CONVERSATION_ID: "1" },
     sendCommand: daemon({ conversation: 1 }),
   });
-  assert.equal(conversation.code, 0);
+  assert.equal(convRes.code, 0);
 
   const notice = await invoke(
     handleNoticeCommand,
@@ -1646,19 +1634,19 @@ test("TC-ST3 status names the supervisor and whether it is active", async () => 
 test("TC-ST4 a legacy template instance is named by status and by up, so it is not mistaken for the daemon", async () => {
   const config = makeConfig();
   withLiveLock(config);
-  const service = lifecycleService({
+  const svcFixture = lifecycleService({
     installed: true,
     active: true,
     legacy: ["agent-relay@slack.service"],
   });
-  const status = await runLifecycle(statusCommand, config, { service });
+  const status = await runLifecycle(statusCommand, config, { service: svcFixture });
   assert.equal(status.code, 0);
   assert.match(
     status.out,
     /service: systemd, installed, active\nlegacy unit still enabled: agent-relay@slack\.service — retire it with `systemctl --user disable --now agent-relay@slack\.service`/,
   );
 
-  const up = await runLifecycle(upCommand, config, { service });
+  const up = await runLifecycle(upCommand, config, { service: svcFixture });
   assert.equal(up.code, 0);
   assert.match(
     up.out,

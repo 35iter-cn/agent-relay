@@ -1,9 +1,9 @@
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
-import type { CommandDeps, CommandDescriptor, ParsedCommand } from "../types.ts";
+import type { CommandDeps, ParsedCommand } from "../types.ts";
 
 const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
 
@@ -57,17 +57,6 @@ function conversationHelp() {
   });
 }
 
-export async function handleConversationCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(conversationDescriptor, rest, deps);
-  if (!parsed) return;
-  return conversationCommand(parsed, config, log, deps);
-}
-
 /**
  * `conversation reload` / `conversation status`. They act on exactly one session, so there is no
  * terminal mode here: without a session there is nothing to reload and no row to read. Who may reload is verified again on the daemon side
@@ -116,12 +105,20 @@ async function conversationCommand(
   );
 }
 
-export const conversationDescriptor: CommandDescriptor = {
-  name: "conversation",
-  usage: "conversation <action> …",
-  summary: "this conversation's context: reload it, or read what it holds",
-  page: conversationHelp,
-  actions: ["reload", "status"],
-  options: [],
-  run: conversationCommand,
-};
+export class ConversationCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "conversation",
+      usage: "conversation <action> …",
+      summary: "this conversation's context: reload it, or read what it holds",
+      page: conversationHelp,
+      actions: ["reload", "status"],
+      options: [],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return conversationCommand(parsed, config, log, deps);
+  }
+}
+
+export const conversation = new ConversationCommand();

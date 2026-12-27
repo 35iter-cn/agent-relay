@@ -17,7 +17,7 @@ import {
 } from "../../persistence/prompt-files.ts";
 import { findRound, listRounds } from "../../persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
@@ -25,7 +25,6 @@ import type { CliIo } from "../io.ts";
 import type { CommandFile } from "../../../application/contracts/types.ts";
 import type {
   CommandDeps,
-  CommandDescriptor,
   DispatchResult,
   ParsedCommand,
   SendCommandFn,
@@ -165,18 +164,7 @@ async function requireLoops(
   return payload.loops as Record<string, Loop>;
 }
 
-export async function handleLoopCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(loopDescriptor, rest, deps);
-  if (!parsed) return;
-  return loopCommand(parsed, config, log, deps);
-}
-
-export async function loopCommand(
+async function loopCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
   _log: Log,
@@ -368,38 +356,46 @@ export async function loopCommand(
   reject("unknown-verb");
 }
 
-export const loopDescriptor: CommandDescriptor = {
-  name: "loop",
-  usage: "loop <action> …",
-  summary: "a prompt on a clock, a fresh session every round",
-  page: loopHelp,
-  actions: [
-    "create",
-    "list",
-    "show",
-    "update",
-    "pause",
-    "resume",
-    "delete",
-    "run",
-    "log",
-    "show-run",
-    "doctor",
-  ],
-  options: [
-    ["--slug <name>", "the id becomes <name>-slack"],
-    ["--bot <id>", "the bot that runs and posts this loop"],
-    ["--cron <expr>", "five fields: min hour dom mon dow"],
-    ["--title <text>", "the name in each message header"],
-    ["--limit <n>", "how many rounds to print"],
-    ["--every <dur>", "removed: a loop needs a cron expression"],
-    ["--at <iso>", "removed: a loop needs a cron expression"],
-    ["--thread <ts>", "removed: a loop posts into its own thread"],
-    ["--no-thread", "removed: a loop posts into its own thread"],
-    ["--prompt-file <path>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
-    ["--prompt <text>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
-    ["--allow-inline", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
-    ["--all", "removed: list already shows every loop; a deleted loop is gone"],
-  ],
-  run: loopCommand,
-};
+export class LoopCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "loop",
+      usage: "loop <action> …",
+      summary: "a prompt on a clock, a fresh session every round",
+      page: loopHelp,
+      actions: [
+        "create",
+        "list",
+        "show",
+        "update",
+        "pause",
+        "resume",
+        "delete",
+        "run",
+        "log",
+        "show-run",
+        "doctor",
+      ],
+      options: [
+        ["--slug <name>", "the id becomes <name>-slack"],
+        ["--bot <id>", "the bot that runs and posts this loop"],
+        ["--cron <expr>", "five fields: min hour dom mon dow"],
+        ["--title <text>", "the name in each message header"],
+        ["--limit <n>", "how many rounds to print"],
+        ["--every <dur>", "removed: a loop needs a cron expression"],
+        ["--at <iso>", "removed: a loop needs a cron expression"],
+        ["--thread <ts>", "removed: a loop posts into its own thread"],
+        ["--no-thread", "removed: a loop posts into its own thread"],
+        ["--prompt-file <path>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
+        ["--prompt <text>", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
+        ["--allow-inline", "removed: the prompt is <configDir>/prompts/loops/<id>/prompt.md"],
+        ["--all", "removed: list already shows every loop; a deleted loop is gone"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return loopCommand(parsed, config, log, deps);
+  }
+}
+
+export const loop = new LoopCommand();

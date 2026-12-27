@@ -8,13 +8,13 @@ import {
 import { serviceFor } from "../../service/index.ts";
 import { selfCommand } from "../../shared/self.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { ServiceStatus } from "../../service/types.ts";
 import type { WaitLockDeps } from "../../shared/instance-lock.ts";
-import type { CommandDeps, CommandDescriptor, ParsedCommand } from "../types.ts";
+import type { CommandDeps, ParsedCommand } from "../types.ts";
 
 // ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──
 
@@ -153,17 +153,6 @@ export async function statusCommand(config: RelayConfig, deps: CommandDeps = {})
 }
 
 // ── service: the trigger that keeps the daemon alive, one per platform ──
-
-export async function handleServiceCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-): Promise<void> {
-  const parsed = parseCommand(serviceDescriptor, rest, deps);
-  if (!parsed) return;
-  return serviceCommand(parsed, config, log, deps);
-}
 
 async function serviceCommand(
   { verb }: ParsedCommand,
@@ -308,32 +297,47 @@ const STATUS_PAGE = [
   "",
 ].join("\n");
 
-export const upDescriptor: CommandDescriptor = {
-  name: "up",
-  usage: "up",
-  summary: "start the daemon, through the supervisor when there is one",
-  page: UP_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
-    upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps),
-};
+export class UpCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "up",
+      usage: "up",
+      summary: "start the daemon, through the supervisor when there is one",
+      page: UP_PAGE,
+    });
+  }
+  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+    return upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps);
+  }
+}
 
-export const downDescriptor: CommandDescriptor = {
-  name: "down",
-  usage: "down",
-  summary: "stop the daemon, flushing on the way out",
-  page: DOWN_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
-    downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps),
-};
+export class DownCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "down",
+      usage: "down",
+      summary: "stop the daemon, flushing on the way out",
+      page: DOWN_PAGE,
+    });
+  }
+  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+    return downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps);
+  }
+}
 
-export const statusDescriptor: CommandDescriptor = {
-  name: "status",
-  usage: "status",
-  summary: "is the daemon running, and what keeps it alive",
-  page: STATUS_PAGE,
-  run: (_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) =>
-    statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps),
-};
+export class StatusCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "status",
+      usage: "status",
+      summary: "is the daemon running, and what keeps it alive",
+      page: STATUS_PAGE,
+    });
+  }
+  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+    return statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps);
+  }
+}
 
 export const serviceDescriptor: CommandDescriptor = {
   name: "service",
@@ -345,3 +349,18 @@ export const serviceDescriptor: CommandDescriptor = {
   run: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) =>
     serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io } as CommandDeps),
 };
+
+export const up = new UpCommand();
+export const down = new DownCommand();
+export const status = new StatusCommand();
+export const service = new ServiceCommand();
+export async function handleServiceCommand(
+  rest: string[],
+  config: RelayConfig,
+  log: Log,
+  deps: CommandDeps = {},
+): Promise<void> {
+  const parsed = service.parse(rest, deps);
+  if (!parsed) return;
+  return serviceCommand(parsed, config, log, deps);
+}

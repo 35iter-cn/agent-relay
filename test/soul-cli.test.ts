@@ -4,8 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import { handleSoulCommand, soulDescriptor } from "../src/adapters/cli/commands/souls.ts";
-import { parseCommand } from "../src/adapters/cli/engine.ts";
+import { soul } from "../src/adapters/cli/commands/souls.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
@@ -36,7 +35,7 @@ async function run(
     sent.push(command),
     { delivered: true, result: typeof result === "function" ? result(command) : result }
   );
-  await handleSoulCommand(rest, config, () => {}, {
+  await soul.handle(rest, config, () => {}, {
     sendCommand: dispatch,
     env,
     stdin,

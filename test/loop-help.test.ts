@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { handleLoopCommand, LOOP_ACTIONS } from "../src/adapters/cli/commands/loops.ts";
+import { loop, LOOP_ACTIONS } from "../src/adapters/cli/commands/loops.ts";
 import { LOOP_VERBS, loopHelp } from "../src/adapters/cli/commands/loops.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
@@ -23,7 +23,7 @@ function makeConfig() {
 async function run(argv, config, sent = []) {
   const cli = makeCliIo();
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  await handleLoopCommand(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  await loop.handle(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 

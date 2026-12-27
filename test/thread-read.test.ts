@@ -11,7 +11,7 @@ import {
 } from "../src/domain/threads/model.ts";
 import { threadStoreFile } from "../src/adapters/persistence/thread-store.ts";
 import { fetchThreadReplies } from "../src/adapters/slack/thread-reader.ts";
-import { handleThreadCommand, readThread } from "../src/adapters/cli/commands/threads.ts";
+import { thread, readThread } from "../src/adapters/cli/commands/threads.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 const BOT = "UBOTPI";
@@ -330,7 +330,7 @@ test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable o
     { ok: true, messages: [msg("1.0", "obtained from env")], has_more: false },
   ]);
   const cli = makeCliIo();
-  await handleThreadCommand(["read"], config, () => {}, {
+  await thread.handle(["read"], config, () => {}, {
     env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
     fetchFn,
     io: cli.io,
@@ -339,7 +339,7 @@ test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable o
   assert.equal(out.channel, "C9");
   assert.equal(out.bot, "pi");
 
-  await handleThreadCommand(["read"], config, () => {}, { env: {}, fetchFn, io: cli.io });
+  await thread.handle(["read"], config, () => {}, { env: {}, fetchFn, io: cli.io });
   const missing = JSON.parse(cli.out.pop());
   assert.equal(missing.ok, false);
   assert.equal(missing.error, "no-thread-in-env");
@@ -490,7 +490,7 @@ test("TC-MB45 the CLI accepts --through and reports the bounded window", async (
     { ok: true, messages: [msg("1.0", "A"), msg("2.0", "B")], has_more: false },
   ]);
   const cli = makeCliIo();
-  await handleThreadCommand(["read", "--through", "1.0"], config, () => {}, {
+  await thread.handle(["read", "--through", "1.0"], config, () => {}, {
     env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
     fetchFn,
     io: cli.io,

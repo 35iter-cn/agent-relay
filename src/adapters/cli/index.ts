@@ -1,32 +1,29 @@
-import { serveDescriptor } from "./commands/serve.ts";
-import {
-  downDescriptor,
-  serviceDescriptor,
-  statusDescriptor,
-  upDescriptor,
-} from "./commands/service.ts";
-import { jobDescriptor, scheduleDescriptor, stallDescriptor } from "./commands/jobs.ts";
-import { loopDescriptor } from "./commands/loops.ts";
-import { restartDescriptor } from "./commands/restart.ts";
-import { threadDescriptor } from "./commands/threads.ts";
-import { noticeDescriptor } from "./commands/notices.ts";
-import { soulDescriptor } from "./commands/souls.ts";
-import { conversationDescriptor } from "./commands/conversations.ts";
-import type { CommandDescriptor } from "./types.ts";
+import { ServeCommand } from "./commands/serve.ts";
+import { up, down, status, service } from "./commands/service.ts";
+import { job, schedule, stall } from "./commands/jobs.ts";
+import { loop } from "./commands/loops.ts";
+import { restart } from "./commands/restart.ts";
+import { thread } from "./commands/threads.ts";
+import { notice } from "./commands/notices.ts";
+import { soul } from "./commands/souls.ts";
+import { conversation } from "./commands/conversations.ts";
+import type { CliCommand } from "./engine.ts";
 
-export const COMMANDS: CommandDescriptor[] = [
-  serveDescriptor,
-  upDescriptor,
-  downDescriptor,
-  statusDescriptor,
-  jobDescriptor,
-  scheduleDescriptor,
-  loopDescriptor,
-  restartDescriptor,
-  serviceDescriptor,
-  threadDescriptor,
-  noticeDescriptor,
-  soulDescriptor,
-  conversationDescriptor,
-  stallDescriptor,
+export const COMMANDS: CliCommand[] = [
+  new ServeCommand(),
+  up,
+  down,
+  status,
+  job,
+  schedule,
+  loop,
+  restart,
+  service,
+  thread,
+  notice,
+  soul,
+  conversation,
+  stall,
 ];
+
+export type { CliCommand };

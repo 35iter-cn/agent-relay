@@ -2,16 +2,13 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Cli } from "./adapters/cli/engine.ts";
 import { createConfig } from "./infra/config/config.ts";
 import { createLog } from "./infra/logging/log.ts";
-import { runMain } from "./adapters/cli/engine.ts";
 import { ioOf, type CliIo } from "./adapters/cli/io.ts";
 import { errorStack } from "./domain/shared/errors.ts";
 import { COMMANDS } from "./adapters/cli/index.ts";
-import { registerDaemonStarter } from "./adapters/cli/commands/serve.ts";
 import { serve } from "./serve.ts";
-
-registerDaemonStarter(serve);
 
 function readPackageVersion() {
   try {
@@ -23,9 +20,16 @@ function readPackageVersion() {
 }
 
 export async function main(argv: string[] = process.argv.slice(2), io: Partial<CliIo> = {}) {
-  const log = createLog();
   const config = createConfig();
-  await runMain(argv, COMMANDS, { config, log, deps: {}, version: readPackageVersion(), io });
+  const log = createLog();
+  await new Cli({
+    commands: COMMANDS,
+    config,
+    log,
+    deps: { startDaemon: serve },
+    version: readPackageVersion(),
+    io,
+  }).run(argv);
 }
 
 export function runCli() {

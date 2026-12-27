@@ -4,7 +4,7 @@ import {
   validateSoulName,
 } from "../../../domain/souls/model.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, readStdinText, reportSent, sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
@@ -103,17 +103,6 @@ async function readSoulContent(
     return overflow ? { error: "content-too-long" } : { text: text.trim() };
   }
   return readNoticeText(value, { stdin });
-}
-
-export async function handleSoulCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(soulDescriptor, rest, deps);
-  if (!parsed) return;
-  return soulCommand(parsed, config, log, deps);
 }
 
 async function soulCommand(
@@ -221,15 +210,23 @@ async function soulCommand(
   return reportSent(sent, "unloaded", io);
 }
 
-export const soulDescriptor: import("../types.ts").CommandDescriptor = {
-  name: "soul",
-  usage: "soul <action> …",
-  summary: "identities by name: list, show, set, delete, load, unload",
-  page: soulHelp,
-  actions: ["set", "list", "show", "delete", "load", "unload"],
-  options: [
-    ["--name <n>", "the soul's address, unique among souls"],
-    ["--content <text>", "the body: inline, `-` for stdin, `@path` for a file"],
-  ],
-  run: soulCommand,
-};
+export class SoulCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "soul",
+      usage: "soul <action> …",
+      summary: "identities by name: list, show, set, delete, load, unload",
+      page: soulHelp,
+      actions: ["set", "list", "show", "delete", "load", "unload"],
+      options: [
+        ["--name <n>", "the soul's address, unique among souls"],
+        ["--content <text>", "the body: inline, `-` for stdin, `@path` for a file"],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return soulCommand(parsed, config, log, deps);
+  }
+}
+
+export const soul = new SoulCommand();

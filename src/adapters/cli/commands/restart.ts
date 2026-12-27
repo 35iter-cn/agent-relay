@@ -4,7 +4,7 @@ import { localStamp } from "../../../domain/shared/time.ts";
 import { parseDurationMs } from "../../../domain/shared/duration.ts";
 import { serviceFor } from "../../service/index.ts";
 import { ioOf, refuse } from "../io.ts";
-import { parseCommand } from "../engine.ts";
+import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
@@ -12,7 +12,6 @@ import type { RestartRecord } from "../../../application/contracts/runtime.ts";
 import type {
   CliFlags,
   CommandDeps,
-  CommandDescriptor,
   DispatchResult,
   ParsedCommand,
 } from "../types.ts";
@@ -156,17 +155,6 @@ async function restartServiceOrSay(
     : `${reason}; service start failed: ${started.error}`;
 }
 
-export async function handleRestartCommand(
-  rest: string[],
-  config: RelayConfig,
-  log: Log,
-  deps: CommandDeps = {},
-) {
-  const parsed = parseCommand(restartDescriptor, rest, deps);
-  if (!parsed) return;
-  return restartCommand(parsed, config, log, deps);
-}
-
 async function restartCommand(
   { verb, flags }: ParsedCommand,
   config: RelayConfig,
@@ -305,20 +293,28 @@ export function restartHelp() {
   });
 }
 
-export const restartDescriptor: CommandDescriptor = {
-  name: "restart",
-  usage: "restart [status|cancel] …",
-  summary: "restart every daemon once its rounds are done",
-  page: restartHelp,
-  actions: ["status", "cancel"],
-  defaultAction: true,
-  options: [
-    ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
-    ["--reason <text>", "the reason, carried into the notice"],
-    [
-      "--no-trigger",
-      "restart even without an installed trigger: something else must pull the daemon back",
-    ],
-  ],
-  run: restartCommand,
-};
+export class RestartCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "restart",
+      usage: "restart [status|cancel] …",
+      summary: "restart every daemon once its rounds are done",
+      page: restartHelp,
+      actions: ["status", "cancel"],
+      defaultAction: true,
+      options: [
+        ["--wait <dur>", "how long a request may wait, 0 waits with no deadline"],
+        ["--reason <text>", "the reason, carried into the notice"],
+        [
+          "--no-trigger",
+          "restart even without an installed trigger: something else must pull the daemon back",
+        ],
+      ],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return restartCommand(parsed, config, log, deps);
+  }
+}
+
+export const restart = new RestartCommand();
