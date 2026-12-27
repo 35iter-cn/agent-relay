@@ -1,4 +1,5 @@
 import { isFinished } from "../../domain/jobs/model.ts";
+import type { Inbound } from "../../domain/jobs/types.ts";
 import type { JobAggregateShape } from "../../domain/jobs/entity.ts";
 import { transitionTurn } from "../../domain/jobs/turn-machine.ts";
 import type { TurnEffect, TurnFacts } from "../../domain/jobs/turn-machine.ts";
@@ -14,6 +15,7 @@ export interface EffectSink {
 
 export interface ConversationActorDeps {
   jobs: Pick<JobStore, "get" | "save" | "latestForKey">;
+  createInbound(inbound: Inbound): JobAggregateShape | null;
   clock: Clock;
   timers: Timers;
   effects: EffectSink;
@@ -21,7 +23,7 @@ export interface ConversationActorDeps {
 }
 
 export class ConversationActor {
-  private readonly mailbox = new ActorMailbox<ActorEvent>();
+  private readonly mailbox = new ActorMailbox<{ event: ActorEvent; inbound: Inbound | null }>();
   private activeJobId: string | null = null;
   private readonly timers = new Map<string, TimerHandle>();
 
@@ -30,8 +32,10 @@ export class ConversationActor {
     private readonly deps: ConversationActorDeps,
   ) {}
 
-  send(event: ActorEvent): Promise<void> {
-    return this.mailbox.enqueue(event, (next) => this.handle(next));
+  send(event: ActorEvent, inbound: Inbound | null = null): Promise<void> {
+    return this.mailbox.enqueue({ event, inbound }, (item) =>
+      this.handle(item.event, item.inbound),
+    );
   }
 
   get pending(): number {
@@ -47,10 +51,15 @@ export class ConversationActor {
     this.timers.clear();
   }
 
-  private async handle(event: ActorEvent): Promise<void> {
+  private async handle(event: ActorEvent, inbound: Inbound | null): Promise<void> {
     const current = this.activeJobId ? this.deps.jobs.get(this.activeJobId) : null;
-    const job = current ?? this.deps.jobs.latestForKey(this.key);
-    if (!job) return;
+    let job = current ?? this.deps.jobs.latestForKey(this.key);
+    if (!job) {
+      if (event.type !== "inbound" || !inbound) return;
+      const created = this.deps.createInbound(inbound);
+      if (!created) return;
+      job = created;
+    }
     const { job: next, effects } = transitionTurn(job, event, this.deps.facts(job));
     this.deps.jobs.save(next);
     await this.deps.effects.execute(next, effects);

@@ -317,3 +317,28 @@ test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () =>
   assert.equal(supervisor.shutdownIdle(), 1);
   assert.equal(supervisor.size, 0);
 });
+
+test("AC-13 inbound without a stored job creates one through the injected factory", async () => {
+  const h = harness([]);
+  const created = { id: "j-new", key: "k1", status: "queued" };
+  h.deps.createInbound = ((inbound: unknown) => {
+    assert.ok(inbound);
+    h.jobs.rows.set("j-new", created as never);
+    return created as never;
+  }) as never;
+  const actor = new ConversationActor("k1", h.deps);
+  await actor.send({ type: "inbound" }, { text: "hi" } as never);
+  assert.equal(h.jobs.rows.get("j-new")?.status, "queued");
+  assert.deepEqual(h.effects.at(-1), []);
+  assert.equal(h.scheduled.length, 0);
+});
+
+test("AC-14 inbound without payload or factory record is dropped silently", async () => {
+  const h = harness([]);
+  h.deps.createInbound = (() => null) as never;
+  const actor = new ConversationActor("k1", h.deps);
+  await actor.send({ type: "inbound" });
+  await actor.send({ type: "inbound" }, { text: "hi" } as never);
+  assert.equal(h.jobs.rows.size, 0);
+  assert.equal(h.effects.length, 0);
+});
