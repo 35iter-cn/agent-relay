@@ -480,7 +480,7 @@ export class CommandService {
       const id = String(command.id ?? "");
       if (!isLoopId(id)) return { op, refused: "bad-loop-id" };
       const refused =
-        validateSchedule({ cron: command.cron }) ??
+        validateSchedule({ cron: command.cron, nowMs: this.now() }) ??
         validateLoopTitle(command.title) ??
         this.promptRepo.validateLoopPrompt({ id, configDir: this.config.configDir });
       if (refused) return { op, refused };
@@ -526,7 +526,7 @@ export class CommandService {
     }
     if (op === "loop-update") {
       if (command.cron !== undefined) {
-        const refused = validateSchedule({ cron: command.cron });
+        const refused = validateSchedule({ cron: command.cron, nowMs: this.now() });
         if (refused) return { op, refused };
         new Loop(loop).setCron(String(command.cron ?? ""));
       }

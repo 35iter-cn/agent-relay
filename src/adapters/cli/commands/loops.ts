@@ -120,7 +120,7 @@ export function doctorLoopRows(
     if (refused) problems.push(refused);
     if (refused === "prompt-file-missing" && String(loop.prompt ?? "").trim())
       problems.push("inline-prompt");
-    if (validateSchedule({ cron: loop.cron })) problems.push("bad-schedule");
+    if (validateSchedule({ cron: loop.cron, nowMs: Date.now() })) problems.push("bad-schedule");
     const botRefused = unknownBotProblem(config, loopBotId(loop));
     if (botRefused) problems.push(botRefused);
     const skippedAt = Date.parse(loop.lastSkipAt ?? "");
@@ -260,7 +260,7 @@ export async function loopCommand(
     const title = typeof flags.title === "string" ? flags.title.trim() : null;
     const botId = typeof flags.bot === "string" ? flags.bot.trim() : "";
     const refused =
-      validateSchedule({ cron }) ??
+      validateSchedule({ cron, nowMs: Date.now() }) ??
       (slug ? validateSlug(slug) : "slug-required") ??
       validateBotId(botId) ??
       unknownBotProblem(config, botId) ??
@@ -337,7 +337,7 @@ export async function loopCommand(
     }
     if (flags.cron !== undefined) {
       const cron = typeof flags.cron === "string" ? flags.cron : null;
-      const refused = validateSchedule({ cron });
+      const refused = validateSchedule({ cron, nowMs: Date.now() });
       if (refused) {
         reject(refused);
         return;

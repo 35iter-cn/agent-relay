@@ -1,5 +1,7 @@
 /** The shape of a soul: name is the address used in commands, content is the identity text injected into the prompt. */
 
+import { utf8Bytes } from "../shared/bytes.ts";
+
 export const SOUL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 /**
@@ -18,7 +20,7 @@ export function validateSoulName(name: unknown): string | null {
 export function validateSoulContent(content: unknown): string | null {
   const value = String(content ?? "");
   if (!value.trim()) return "content-required";
-  if (Buffer.byteLength(value) > SOUL_MAX_BYTES) return "content-too-long";
+  if (utf8Bytes(value) > SOUL_MAX_BYTES) return "content-too-long";
   // The injection shell relies on the <soul> tag pair; another occurrence inside content could break the shell open.
   if (/<\s*\/?\s*soul\b/i.test(value)) return "bad-content";
   return null;

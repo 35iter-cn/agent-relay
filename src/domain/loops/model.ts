@@ -1,5 +1,6 @@
 import type { Loop, LoopMap } from "./types.ts";
 import { cronNext, parseCron } from "./cron.ts";
+import { utf8Bytes } from "../shared/bytes.ts";
 
 const DEFAULT_PLATFORM = "slack";
 
@@ -47,11 +48,12 @@ export function activeLoopCount(loops: LoopMap | null | undefined): number {
   return Object.values(loops ?? {}).filter((loop) => loop.state !== "deleted").length;
 }
 
-export function validateSchedule({ cron }: { cron?: unknown } = {}) {
+export function validateSchedule({ cron, nowMs }: { cron?: unknown; nowMs?: number } = {}) {
   if (String(cron ?? "").trim() === "") return "cron-required";
   const parsed = parseCron(cron);
   if (!parsed) return "bad-cron";
-  return Number.isFinite(cronNext(parsed, Date.now())) ? null : "never-fires";
+  if (nowMs == null) return null;
+  return Number.isFinite(cronNext(parsed, nowMs)) ? null : "never-fires";
 }
 
 export function normalizeLoopTitle(title: unknown): string | null {
@@ -62,7 +64,7 @@ export function normalizeLoopTitle(title: unknown): string | null {
 export function validateLoopTitle(title: unknown): string | null {
   const value = normalizeLoopTitle(title);
   if (!value) return null;
-  return Buffer.byteLength(value) > MAX_TITLE_BYTES ? "title-too-long" : null;
+  return utf8Bytes(value) > MAX_TITLE_BYTES ? "title-too-long" : null;
 }
 
 export function loopBotId(loop: { botId?: unknown } | null | undefined): string {

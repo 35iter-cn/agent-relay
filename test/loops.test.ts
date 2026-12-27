@@ -199,7 +199,7 @@ test("TC-LP10 cron is the only schedule, and the expression must fire", () => {
   assert.equal(validateSchedule({ cron: "0 13 * * *" }), null);
   assert.equal(validateSchedule({ cron: "*/5 9-18 * * 1-5" }), null);
   assert.equal(validateSchedule({ cron: "bad" }), "bad-cron");
-  assert.equal(validateSchedule({ cron: "0 0 30 2 *" }), "never-fires");
+  assert.equal(validateSchedule({ cron: "0 0 30 2 *", nowMs: Date.now() }), "never-fires");
   assert.equal(validateSchedule({ cron: "" }), "cron-required");
   assert.equal(validateSchedule({ cron: "0 13 * *" }), "bad-cron");
 });
