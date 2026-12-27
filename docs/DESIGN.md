@@ -38,7 +38,7 @@ collaborators across that gap.
 | `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
 | `src/application/actors/` | Turn execution: `ConversationActor` (per-key mailbox), `ActorSupervisor` (key routing, cap, idle eviction), `SessionRegistry` (sole owner of in-memory running state), effect binding |
 | `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
-| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | turn orchestration classes reading the state machine's results, `DeliveryRuntime`, `LoopScheduler` + `LoopRoundTracker`/`ScheduleSupport`, `CommandService`, `Recovery`, worker lifecycle |
+| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | turn orchestration factory modules feeding the state machine's effects, delivery runtime, loop runner + schedule runtime, command service, recovery, worker lifecycle |
 | `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
@@ -94,6 +94,10 @@ buffers, notes, handlers, receipts — has a single owner, `SessionRegistry`
 (`src/application/actors/session-registry.ts`), exposed to collaborators as the named
 `RuntimeState` port. Components do not share raw maps or reach into each other's
 collections.
+
+Scheduled fires, loop rounds, and boot recovery do not touch the inbox directly:
+they emit `start-now`, whose `drain-inbox` effect lets one owner start queued work
+under the concurrency cap.
 
 ## Delivery semantics
 
@@ -151,10 +155,11 @@ implementations depend on SQLite and query helpers; no use case imports
   `domain/`; concrete services, adapters, and infra live behind interfaces
   declared there. Application modules form an acyclic graph; shared contracts
   live in `application/contracts/` rather than sibling-to-sibling imports.
-- **Use classes for stateful collaborators.** Turn orchestration, worker
-  runtime, watches, schedulers, delivery, and adapters use classes or factories
-  with constructor injection so methods read `this.deps.<port>`. Pure domain
-  rules and small pure helpers stay plain functions.
+- **Factories over class bags for orchestration slices.** Turn orchestration
+  ships as `make*` factory modules; services, delivery, scheduling, and adapters
+  keep injected dependency objects (each ≤12 declared members) so call sites read
+  `deps.<port>` or the closure names. No cross-object `.bind(`, no spread bags, no
+  temporary alias variables; wire constructs every collaborator explicitly.
 - **Manual composition root.** `src/wire.ts` imports concrete implementations by
   name and constructs the object graph with explicit constructor calls. It does
   not build a `services` bag or spread namespace modules into one object, and
