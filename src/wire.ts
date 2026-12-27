@@ -343,6 +343,7 @@ export function createCore({
   });
   const support = new ScheduleSupport({ prompts: promptPort, seen });
   const tracker = new LoopRoundTracker({
+    runtime: registry,
     appendLog,
     config,
     convs,
@@ -663,7 +664,7 @@ export function createCore({
       try {
         await notices.emit({
           head: messageText(code, now()),
-          text: record ? identifierLine(record) : subject,
+          text: record ? identifierLine(record, registry.loopFor(record.id) ?? record.loop) : subject,
           group: SYSTEM_GROUP,
           botId: botIdOfJob(record),
           at: now(),

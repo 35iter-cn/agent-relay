@@ -188,6 +188,7 @@ export class LoopRunner {
       lateMs,
       botId: ownerBot,
     };
+    this.deps.runtime.setLoop(job.id, job.loop);
     this.loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
     this.loopService.touch({ loopId: loop.id, round, runId, at });
     new Loop(loop).recordRound({ round, runId, at: isoAt(at) });

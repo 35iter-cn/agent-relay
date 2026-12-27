@@ -1,14 +1,17 @@
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 import { Thread } from "../../domain/threads/entity.ts";
-import type { JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
+import type { JobInboundRecord, JobRecord, RuntimeState } from "../contracts/runtime.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export class TurnPrompt {
   constructor(
     private readonly input: TurnWorkerDeps,
-    private readonly deps: { runtimeInbound: (job: JobRecord) => JobInboundRecord },
+    private readonly deps: {
+    runtimeInbound: (job: JobRecord) => JobInboundRecord;
+    runtime: RuntimeState;
+  },
   ) {}
 
   idleReloadDue = (conversationId: number, job: JobRecord, entry: ConversationRecord): boolean => {
@@ -99,9 +102,10 @@ export class TurnPrompt {
     const soul = full && conversationId != null ? souls.soulForConversation(conversationId) : null;
     const reload = this.takeReload(entry);
     const base = { adapter, inbound, extra, soul, reload };
-    if (kindOf(job) === "loop" && job.loop) {
-      if (job.loop.resume && !full) return prompts.turnMessage({ adapter, inbound });
-      return prompts.loopRound({ ...base, loop: job.loop });
+    const blob = this.deps.runtime.loopFor(job.id) ?? job.loop;
+    if (kindOf(job) === "loop" && blob) {
+      if (blob.resume && !full) return prompts.turnMessage({ adapter, inbound });
+      return prompts.loopRound({ ...base, loop: blob });
     }
     if (isScheduledLike(job))
       return prompts.scheduled({

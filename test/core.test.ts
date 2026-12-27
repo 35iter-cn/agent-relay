@@ -2326,6 +2326,33 @@ function closingSpawn() {
   };
 }
 
+function liveRecord<T extends object>(read: () => T | undefined): T {
+  return new Proxy({} as T, {
+    get(_t, prop) {
+      if (prop === "then") return undefined;
+      const fresh = read();
+      if (!fresh) return undefined;
+      return (fresh as Record<string | symbol, unknown>)[prop];
+    },
+    set(_t, prop, next) {
+      const fresh = read();
+      if (fresh) (fresh as Record<string, unknown>)[prop as string] = next;
+      return true;
+    },
+    has(_t, prop) {
+      return Boolean(read()) && prop in (read() as object);
+    },
+    ownKeys() {
+      return Object.keys((read() ?? {}) as object);
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      const fresh = read() as Record<string | symbol, unknown> | undefined;
+      if (!fresh || !(prop in fresh)) return undefined;
+      return { configurable: true, enumerable: true, value: fresh[prop] };
+    },
+  });
+}
+
 async function runningJob(harnessArgs = {}) {
   const clock = { now: Date.parse("2026-10-26T13:00:00.000Z") };
   const { deps: extraDeps, ...rest } = harnessArgs;
@@ -2336,7 +2363,10 @@ async function runningJob(harnessArgs = {}) {
     ...rest,
   });
   await built.core.handle(inbound());
-  const job = Object.values(built.core.state.jobs).find((item) => item.key === "th-abc");
+  const id = String(
+    Object.entries(built.core.state.jobs).find(([, item]) => item.key === "th-abc")?.[0] ?? "",
+  );
+  const job = liveRecord(() => built.core.state.jobs[id]);
   return { ...built, clock, job };
 }
 

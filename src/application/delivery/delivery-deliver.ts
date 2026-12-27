@@ -589,8 +589,14 @@ export class DeliveryRuntime implements DeliveryPort {
       try {
         notice = await this.notices.emit({
           head: roundTitle(
-            job.loop ? { id: job.loop.id, title: job.loop.title ?? null } : { id: "", title: null },
-            job.loop?.round ?? 0,
+            (() => {
+              const b = this.deps.runtime.loopFor(job.id) ?? job.loop;
+              return b ? { id: b.id, title: b.title ?? null } : { id: "", title: null };
+            })(),
+            (() => {
+              const b = this.deps.runtime.loopFor(job.id) ?? job.loop;
+              return b?.round ?? 0;
+            })(),
           ),
           text,
           group: LOOP_GROUP,
@@ -621,10 +627,11 @@ export class DeliveryRuntime implements DeliveryPort {
       });
       this.convs.save(entry);
     }
-    if (notice.messageId && job.loop) {
+    const blob2 = this.deps.runtime.loopFor(job.id) ?? job.loop;
+    if (notice.messageId && blob2) {
       this.loops.attachRoundThread({
-        loopId: job.loop.id,
-        round: job.loop.round,
+        loopId: blob2.id,
+        round: blob2.round,
         messageTs: notice.messageId,
         channel: job.inbound?.channel ?? null,
         at: this.now(),

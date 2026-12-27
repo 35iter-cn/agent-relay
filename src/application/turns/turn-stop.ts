@@ -248,6 +248,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         base.targetRoundId ?? (loop ? deps.addresses.roundIdFor(loop.id, loop.round) : null);
     }
     const next = deps.jobs.add(created);
+    if (created.loop) deps.runtime.setLoop(next.id, created.loop);
     deps.appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
     return next;
   };
@@ -328,7 +329,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         if (kindOf(job) === "loop") {
           await deps.notices.emit({
             head: messageText(code, at),
-            text: identifierLine(job),
+            text: identifierLine(job, deps.runtime.loopFor(job.id) ?? job.loop),
             group: SYSTEM_GROUP,
             botId: deps.botIdOfJob(job),
             at,
