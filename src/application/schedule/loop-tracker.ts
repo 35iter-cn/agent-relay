@@ -32,6 +32,7 @@ export interface LoopTrackerDepsStores {
   history: LoopHistoryPort;
   loopService: LoopService;
   loops: LoopStore;
+  runtime: RuntimeState;
 }
 
 export interface LoopTrackerDepsPlatform {

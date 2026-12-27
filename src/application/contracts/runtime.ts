@@ -274,6 +274,9 @@ export interface RuntimeWorkers {
   hasChild(key: string, job?: object | null): boolean;
   storeChild(key: string, worker: WorkerHandle, job?: object | null): void;
   dropChild(key: string, job?: object | null): void;
+  loopFor(jobId: unknown): RoundLoop | undefined;
+  setLoop(jobId: unknown, loop: RoundLoop): void;
+  clearLoop(jobId: unknown): void;
 }
 
 export interface RuntimeIdleTimers {

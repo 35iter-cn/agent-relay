@@ -1,5 +1,6 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
 import type { TimerHandle } from "../contracts/clock.ts";
+import type { RoundLoop } from "../../domain/loops/types.ts";
 import type {
   InteractionRecord,
   JobInboundRecord,
@@ -21,6 +22,7 @@ export class SessionRegistry {
   private readonly inbounds = new Map<unknown, JobInboundRecord>();
   private readonly lastText = new Map<unknown, string>();
   private readonly runningIds = new Set<unknown>();
+  private readonly loops = new Map<unknown, RoundLoop>();
 
   constructor(private readonly addresses: AddressRepository) {}
 
@@ -65,6 +67,18 @@ export class SessionRegistry {
     const slot = this.slotFor(key, job);
     this.children.delete(slot);
     if (slot !== key) this.children.delete(key);
+  }
+
+  loopFor(jobId: unknown): RoundLoop | undefined {
+    return this.loops.get(String(jobId));
+  }
+
+  setLoop(jobId: unknown, loop: RoundLoop): void {
+    this.loops.set(String(jobId), loop);
+  }
+
+  clearLoop(jobId: unknown): void {
+    this.loops.delete(String(jobId));
   }
 
   idleTimerFor(key: string, job: object | null = null): TimerHandle | undefined {
