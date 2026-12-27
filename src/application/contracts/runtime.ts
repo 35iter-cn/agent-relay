@@ -1,6 +1,11 @@
-import type { MediaPayload, Job, JobInboundInput, JobKind } from "../../domain/jobs/types.ts";
+import type {
+  MediaPayload,
+  JobInboundInput,
+  JobInboundRecord,
+  JobRecord,
+} from "../../domain/jobs/types.ts";
 import type { Notice } from "../../domain/notices/types.ts";
-import type { Loop } from "../../domain/loops/types.ts";
+import type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 
 export type Now = () => number;
@@ -24,124 +29,17 @@ export interface MapOps {
   mapDelete<T>(map: Map<unknown, T>, key: unknown, job?: unknown): void;
   slotFor(key: unknown, job?: unknown): unknown;
 }
-export type InboundRecord = Job["inbound"];
-export type JobInboundRecord = InboundRecord & {
-  key: string;
-  session: string | null;
-  noticeId: string | null;
-  kind?: JobKind;
-};
-export type JobInbound = InboundRecord & {
-  key?: string | null;
-  session?: string | null;
-  noticeId?: string | null;
-};
-
-export interface JobReceipt {
-  channel: string | null;
-  messageId: string | null;
-  at?: string | null;
-  name?: string | null;
-  botId?: string | null;
-}
-export interface JobSteer {
-  ts: number | string;
-  messageId: string | null;
-  at: string | null;
-  text: string;
-  chars: number;
-  disposition: string;
-  consumed: boolean;
-  kind?: string;
-}
-export interface ToolActivity {
-  name?: string | null;
-  startedAt?: number | null;
-  declaredMs?: number | null;
-  callIds?: unknown[];
-  head?: unknown;
-  tools?: Array<{ declaredMs?: unknown }>;
-}
-
-export interface JobActivity {
-  at: number;
-  open: ToolActivity | null;
-}
-export interface JobRecord extends Job {
-  inbound: JobInbound;
-  conversationId?: number | null;
-  targetRoundId?: number | null;
-  lateMs?: number | null;
-  elapsedMs?: number | null;
-  deliveryFailedAt?: string | null;
-  deliveryError?: string | null;
-  deliveryRetryAt?: string | null;
-  waitFor?: string | null;
-  retryAt?: string | null;
-  waitLoggedAt?: string | null;
-  noop?: boolean;
-  ephemeral?: boolean;
-  auto?: string | number | null;
-  deliveryAttempts?: number;
-  code?: string;
-  receipts?: JobReceipt[];
-  steers?: JobSteer[];
-  raw?: string | null;
-  cutoffAt?: string | null;
-  cutoffBasis?: string | null;
-  autoTerminated?: string | null;
-  stallCancelled?: boolean;
-  mergedInto?: string | null;
-  turnStartedAt?: number | null;
-  lastActivityAt?: string | null;
-  askDeclines?: number;
-  askDeclinedAt?: string | null;
-  startedAt?: number | null;
-  activity?: JobActivity | null;
-  instanceId?: string;
-  waitingFirstFrame?: boolean;
-  turnWaitingAt?: number | null;
-  stallNotifiedAt?: string | null;
-  stallReason?: string | null;
-  stallSilenceMs?: number | null;
-  stallTool?: string | null;
-  stallRunningMs?: number | null;
-  loopNoticeAt?: string | null;
-  loopNoticeCount?: number;
-  askRestart?: boolean;
-  loopParkedAt?: string | null;
-  parkedRoundMinutes?: number | null;
-  loop?: RoundLoop | null;
-  loopOutput?: string | null;
-  loopRoundStatus?: string | null;
-  promptFile?: string | null;
-  rootText?: string;
-  botId?: string | null;
-  text?: string;
-  channelPost?: string | null;
-  boundKey?: string | null;
-}
-export interface RoundLoop {
-  id: string;
-  title?: string | null;
-  round?: number;
-  prompt?: string;
-  promptFile?: string;
-  dir?: string;
-  last?: string;
-  trigger?: string;
-  lateMs?: number;
-  botId?: string;
-  resume?: boolean;
-  lastRunAt?: string | null;
-  lastRunId?: string | null;
-  lastOutcome?: string | null;
-  failStreak?: number;
-}
-export type LoopRecord = Loop & {
-  lastMessageId?: string | null;
-  createdBy?: unknown;
-};
+export type {
+  InboundRecord,
+  JobInboundRecord,
+  JobInbound,
+  JobReceipt,
+  JobSteer,
+  ToolActivity,
+  JobActivity,
+  JobRecord,
+} from "../../domain/jobs/types.ts";
+export type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
 export interface JobStore {
   get(id: string): JobRecord | null;
   list(): JobRecord[];

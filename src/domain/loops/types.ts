@@ -32,3 +32,25 @@ export interface LoopRound {
 }
 
 export type LoopMap = Record<string, Loop>;
+
+export interface RoundLoop {
+  id: string;
+  title?: string | null;
+  round?: number;
+  prompt?: string;
+  promptFile?: string;
+  dir?: string;
+  last?: string;
+  trigger?: string;
+  lateMs?: number;
+  botId?: string;
+  resume?: boolean;
+  lastRunAt?: string | null;
+  lastRunId?: string | null;
+  lastOutcome?: string | null;
+  failStreak?: number;
+}
+export interface LoopRecord extends Loop {
+  lastMessageId?: string | null;
+  createdBy?: unknown;
+}

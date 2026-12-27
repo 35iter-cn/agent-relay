@@ -1,13 +1,6 @@
-import type { Loop as LoopShape, LoopState } from "./types.ts";
+import type { LoopRecord, LoopState } from "./types.ts";
 
-export interface LoopRuntimeExtras {
-  lastMessageId?: string | null;
-  createdBy?: unknown;
-}
-
-export type LoopAggregateShape = LoopShape & LoopRuntimeExtras;
-
-export class Loop<T extends LoopAggregateShape = LoopAggregateShape> {
+export class Loop<T extends LoopRecord = LoopRecord> {
   constructor(readonly record: T) {}
 
   arm(): T {
