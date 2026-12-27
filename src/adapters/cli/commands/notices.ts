@@ -11,7 +11,8 @@ import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, sendCommand } from "../plumbing.ts";
 import { readNotice } from "../../persistence/notices.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import { log } from "../../../application/shared/log.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../../application/contracts/messaging.ts";
 import type { CliFlags, CommandDeps, ParsedCommand, SendCommandFn } from "../types.ts";
 import { errorMessage } from "../../../domain/shared/errors.ts";
@@ -84,7 +85,6 @@ export interface EmitNoticeOptions {
   thread?: string | null;
   code?: string;
   at?: number;
-  log?: Log;
   adapter?: PlatformAdapter | null;
   dispatch?: SendCommandFn;
 }
@@ -106,7 +106,6 @@ export async function emitNotice(
     thread = null,
     code = "N9000",
     at = Date.now(),
-    log = () => {},
     adapter = null,
     dispatch = sendCommand,
   }: EmitNoticeOptions = {},
@@ -138,7 +137,7 @@ export async function emitNotice(
     state: null,
   });
   if (target.refused) return { delivered: false, refused: target.refused };
-  const poster = adapter ?? createPlatform({ config, log });
+  const poster = adapter ?? createPlatform({ config });
   const posted = await poster.postNotice(withHead(head, text), {
     group: target.group ?? "",
     channel: target.channel ?? null,
@@ -154,7 +153,6 @@ export async function emitNotice(
 async function noticeCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
-  log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -189,7 +187,6 @@ async function noticeCommand(
     title,
     channel: channel || null,
     thread: thread || null,
-    log,
     adapter: deps.adapter ?? null,
     dispatch: deps.sendCommand,
   });
@@ -213,8 +210,8 @@ export class NoticeCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return noticeCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return noticeCommand(parsed, config, deps);
   }
 }
 

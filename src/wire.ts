@@ -3,7 +3,8 @@ import { expandAttachments } from "./infra/fs/attachments.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
+import { appendDailyJsonl } from "./infra/logging/log.ts";
+import { log, setLog, type Log } from "./application/shared/log.ts";
 import {
   CONVERSATION_RELOAD_IDLE_MS,
   LOOP_NOTICE_MAX,
@@ -77,7 +78,7 @@ import { WorkerRuntime } from "./application/actors/worker-runtime.ts";
 import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
-import type { Log, RelayConfig } from "./application/contracts/config.ts";
+import type { RelayConfig } from "./application/contracts/config.ts";
 import { systemTimers } from "./infra/time/timers.ts";
 import type { ConversationRecord } from "./domain/threads/types.ts";
 import type {
@@ -145,7 +146,7 @@ export function createCore({
         return errorCode(error) === "EPERM";
       }
     });
-  const log = deps.log ?? createLog();
+  if (deps.log) setLog(deps.log);
   const stallGraceMs = deps.stallGraceMs ?? 5_000;
   const exitProcess = deps.exit ?? ((code: number) => process.exit(code));
   const timings = {
@@ -180,14 +181,13 @@ export function createCore({
   const repos = deps.repos ?? createRepositories(db);
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
-  const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now, log });
+  const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now });
   const prompts =
     deps.prompts ??
     new PromptLibraryService({
-      store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir, log }),
+      store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir }),
       dir: config.promptsDir,
       userDir: config.userPromptsDir,
-      log,
       cli: config.cli,
       configDir: config.configDir,
     });
@@ -257,7 +257,6 @@ export function createCore({
     jobs,
     restartRepo,
     notices,
-    log,
     appendLog,
     now,
     isoNow,
@@ -273,7 +272,6 @@ export function createCore({
     convs,
     isoNow,
     jobs,
-    log,
     runtime: { workerFor: (key) => supervisors?.workerFor(key) },
   });
   const delivery = new DeliveryRuntime({
@@ -304,7 +302,6 @@ export function createCore({
       mediaPort,
       adapter,
       notices,
-      log,
       appendLog,
       botIdOfJob,
     },
@@ -333,7 +330,6 @@ export function createCore({
     platform: {
       appendLog,
       config,
-      log,
       loopHistoryDir,
       notices,
       prompts: promptPort,
@@ -349,7 +345,6 @@ export function createCore({
     botIdOfJob,
     isoNow,
     jobs,
-    log,
     notices,
     now,
     timings,
@@ -360,7 +355,6 @@ export function createCore({
     botIdOfJob,
     isoNow,
     jobs,
-    log,
     notices,
     now,
     terminate: (key, code, job) =>
@@ -376,7 +370,6 @@ export function createCore({
     now,
     backlogLimit,
     notices,
-    log,
     appendLog,
     pruneSeen: support.pruneSeen,
   });
@@ -403,7 +396,7 @@ export function createCore({
 
   const createActor = (key: string): ConversationActor => {
     const state = new ActorState(addressesPort);
-    const progress = new TurnProgress({ adapter, isoNow, jobs, log });
+    const progress = new TurnProgress({ adapter, isoNow, jobs });
     const workersModule = new WorkersRuntime({
       clock: {
         now,
@@ -433,7 +426,6 @@ export function createCore({
         isAnswerSegment: delivery.isAnswerSegment,
         adapter,
         config,
-        log,
         appendLog,
         botIdOfJob,
       },
@@ -483,7 +475,6 @@ export function createCore({
         kill,
         probeAlive,
         appendLog,
-        log,
         notices,
         prompts,
         botIdOfJob,
@@ -542,7 +533,6 @@ export function createCore({
         attachments: attachmentsPort,
         adapter,
         config,
-        log,
         notices,
         prompts,
         appendLog,
@@ -699,7 +689,6 @@ export function createCore({
     timers,
     now,
     stallGraceMs,
-    log,
   });
 
   const scheduleDeps = {
@@ -739,7 +728,6 @@ export function createCore({
       prompts: promptPort,
       adapter,
       notices,
-      log,
       appendLog,
       config,
       sessionBound,
@@ -785,7 +773,6 @@ export function createCore({
       adapter,
       config,
       notices,
-      log,
       appendLog,
       commandDir,
     },
@@ -820,7 +807,6 @@ export function createCore({
     platform: {
       notices,
       adapter,
-      log,
       appendLog,
       instanceId,
       readStartTicks,
@@ -836,7 +822,6 @@ export function createCore({
     loopHistoryDir,
     convs,
     adapter,
-    log,
     threadRetentionMs,
     prune: {
       pruneOldFiles,
@@ -867,6 +852,5 @@ export function createCore({
     redeliver: delivery.redeliver,
     stats: () => ({ running: supervisors!.runningCount(), pending: jobs.queuedCount() }),
     pruneLogs: () => statePrune.pruneLogs(),
-    log,
   };
 }

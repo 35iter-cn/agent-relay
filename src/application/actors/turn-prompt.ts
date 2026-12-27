@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import type { TurnWorkerDeps } from "./turn-deps.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 import { Thread } from "../../domain/threads/entity.ts";
@@ -46,7 +47,7 @@ export class TurnPrompt {
   ): Promise<boolean> => {
     const { conversations, convs } = this.input.stores;
     const { runtime } = this.input.flow;
-    const { log, appendLog } = this.input.platform;
+    const { appendLog } = this.input.platform;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return false;
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;

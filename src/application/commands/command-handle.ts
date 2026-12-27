@@ -16,7 +16,8 @@ import type {
   SoulRepositoryPort,
 } from "../contracts/persistence.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 import { Loop } from "../../domain/loops/entity.ts";
 import { Soul } from "../../domain/souls/entity.ts";
 import {
@@ -81,7 +82,6 @@ export interface CommandHandlerDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  log: Log;
   notices: NoticePort;
   commandDir: string;
 }
@@ -120,7 +120,6 @@ export class CommandService {
   private souls;
   private config;
   private notices;
-  private log;
   private appendLog;
   private now;
   private exitProcess;
@@ -153,7 +152,6 @@ export class CommandService {
     this.souls = this.deps.stores.souls;
     this.config = this.deps.platform.config;
     this.notices = this.deps.platform.notices;
-    this.log = this.deps.platform.log;
     this.appendLog = this.deps.platform.appendLog;
     this.now = this.deps.clock.now;
     this.exitProcess = this.deps.ops.exitProcess;
@@ -321,20 +319,20 @@ export class CommandService {
           if (Object.prototype.hasOwnProperty.call(this.prefixHandlers, prefix)) {
             result = await this.prefixHandlers[prefix](command);
           } else {
-            this.log("warn", "command-unknown", op, "ignored");
+            log("warn", "command-unknown", op, "ignored");
             result = { ok: false, refused: "unknown-command" };
           }
         }
         handled += 1;
       } catch (error) {
-        this.log("error", "command", errorMessage(error));
+        log("error", "command", errorMessage(error));
         result = { ok: false, refused: "failed" };
       }
       try {
         // The CLI reads this file after the result lands: flush before publishing it.
         this.commandFiles.writeCommandResult(file, result);
       } catch (error) {
-        this.log("warn", "command-result", errorMessage(error));
+        log("warn", "command-result", errorMessage(error));
       }
       if (command.op === "stop") {
         // `down` without a supervisor: the receipt is on disk and the state is

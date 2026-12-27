@@ -1,4 +1,4 @@
-import type { Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
 import type { SlackApiResult, SlackEnvelope, SlackEvent, SlackFetch } from "./types.ts";
 
 interface WebSocketLike {
@@ -14,7 +14,6 @@ export type SocketCtor = new (url: string) => WebSocketLike;
 export interface SocketClientDeps {
   Socket: SocketCtor;
   fetchFn: SlackFetch;
-  log: Log;
   alertOnce: (kind: string, text: string) => void;
 }
 
@@ -59,7 +58,7 @@ export type Conn = {
   refreshTimer?: ReturnType<typeof setTimeout>;
 };
 
-export function createSocketClient({ Socket, fetchFn, log, alertOnce }: SocketClientDeps) {
+export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientDeps) {
   async function openSocket(appToken: string): Promise<string> {
     const res = await fetchFn("https://slack.com/api/apps.connections.open", {
       method: "POST",

@@ -25,7 +25,7 @@ async function run(argv, config, sent = [], { result = null } = {}) {
     sent.push({ command }),
     result ? { delivered: true, result } : { delivered: true, result: { ok: true } }
   );
-  await job.handle(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  await job.handle(argv, config, { sendCommand: dispatch, env: {}, io: cli.io });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 
@@ -103,7 +103,7 @@ test("TC-JH5 schedule takes --help as a question, not as a create", async () => 
   const cli = makeCliIo();
   const sent = [];
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  await schedule.handle(["--help"], config, () => {}, {
+  await schedule.handle(["--help"], config, {
     sendCommand: dispatch,
     env: {},
     io: cli.io,
@@ -207,7 +207,7 @@ test("TC-RD4 nothing to resend is the daemon's refusal, not a local guess", asyn
 test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
   const config = makeConfig();
   const cli = makeCliIo();
-  await schedule.handle(["--name", "n1"], config, () => {}, { env: {}, io: cli.io });
+  await schedule.handle(["--name", "n1"], config, { env: {}, io: cli.io });
   const code = cli.code();
   const out = [...cli.out, ...cli.err];
   assert.equal(code, 3, "a schedule outside a daemon turn is refused");
@@ -223,7 +223,7 @@ test("TC-SJ21 schedule without a row id in the env is refused as missing-target"
     sent.push(command),
     { delivered: true, result: { ok: true } }
   );
-  await schedule.handle(["--name", "n1"], config, () => {}, {
+  await schedule.handle(["--name", "n1"], config, {
     sendCommand: dispatch,
     env: { AGENT_RELAY_PLATFORM: "slack" },
     io: cli.io,

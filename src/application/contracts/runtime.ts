@@ -43,7 +43,6 @@ export interface WorkerFactoryOptions {
   session?: unknown;
   cwd?: string;
   env?: Record<string, string>;
-  log?: (level: string, ...args: unknown[]) => void;
   deps?: Record<string, unknown>;
   handshakeMs?: number;
   args?: string[] | null;

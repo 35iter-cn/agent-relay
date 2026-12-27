@@ -75,7 +75,7 @@ test("TC-CL3 restart -h answers with the page and requests nothing; a bare resta
   const sent = [];
   const config = { options: {}, commandDir: () => join(box.configDir, "cmd") };
   const cliIo = makeCliIo();
-  await restart.handle(["restart", "--wait", "30m", "--reason", "smoke"], config, () => {}, {
+  await restart.handle(["restart", "--wait", "30m", "--reason", "smoke"], config, {
     sendCommand: async (cfg, command) => (
       sent.push({ command }),
       { delivered: true, result: { request: 1 } }

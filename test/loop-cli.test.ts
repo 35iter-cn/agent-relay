@@ -68,7 +68,7 @@ async function run(argv, config, sent = [], env = {}, daemon = {}) {
       return { delivered: true, result: { ok: true, loops: DAEMON.get(config) ?? {} } };
     return { delivered: true, result: { ok: true } };
   };
-  await loop.handle(argv, config, () => {}, { sendCommand: dispatch, env, io: cli.io });
+  await loop.handle(argv, config, { sendCommand: dispatch, env, io: cli.io });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 

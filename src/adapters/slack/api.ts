@@ -6,7 +6,8 @@ import { unquoteMentions } from "./mentions.ts";
 import { MAX_ATTACHMENTS, MAX_BYTES, extFor, uploadDirFor } from "./uploads.ts";
 import { replyText } from "../../domain/replies.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { Log, RelayConfig } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
+import type { RelayConfig } from "../../application/contracts/config.ts";
 import type { MediaFile } from "../../domain/jobs/types.ts";
 import type { ProgressMark, Receipt } from "../../application/contracts/messaging.ts";
 import type {
@@ -71,14 +72,12 @@ type UploaderCtx = SlackUploaderCtx;
 export function createMediaUploader({
   defaultChannel,
   token,
-  log = () => {},
   reply,
   fetchFn = fetch,
   alertOnce = () => {},
 }: {
   defaultChannel: string | null;
   token: string | null;
-  log?: Log;
   reply: (ctx: UploaderCtx, text: string) => Promise<{ messageId: string | null }>;
   fetchFn?: SlackFetch;
   alertOnce: (kind: string, text: string) => void;
@@ -167,7 +166,6 @@ export async function sendMarkdown(
   api: SlackApiFn,
   method: string,
   { text, ...rest }: { text: string } & Record<string, unknown>,
-  log: Log = () => {},
 ): Promise<SlackApiResult> {
   const source = normalizeSlackMarkdown(unquoteMentions(text));
   const res = await api(method, { ...rest, markdown_text: source });
@@ -178,12 +176,11 @@ export async function sendMarkdown(
 
 export interface RuntimeDeps {
   api: SlackApiFn | null;
-  log: Log;
   defaultChannel: string | null;
   emoji?: string;
 }
 
-export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI }: RuntimeDeps) {
+export function createRuntime({ api, defaultChannel, emoji = PROGRESS_EMOJI }: RuntimeDeps) {
   let effectiveEmoji = emoji;
   let fallbackLogged = false;
   let permissionLogged = false;
@@ -226,7 +223,7 @@ export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI
   async function postMessage(ctx: SlackContext, text: string): Promise<{ messageId: string }> {
     const target = ctx?.channel ?? defaultChannel;
     const params = { channel: target, text, ...(ctx.replyTo ? { thread_ts: ctx.replyTo } : {}) };
-    const res = await sendMarkdown(api!, "chat.postMessage", params, log);
+    const res = await sendMarkdown(api!, "chat.postMessage", params);
     if (!res.ok)
       throw deliveryError(`postMessage ${res.error ?? "failed"}`, {
         retryable: !PERMANENT_REPLY_ERRORS.has(res.error ?? ""),
@@ -249,12 +246,11 @@ export function createRuntime({ api, log, defaultChannel, emoji = PROGRESS_EMOJI
 
     async edit(ctx: SlackContext, messageId: string | null, text: string): Promise<boolean> {
       if (!api || !messageId) return false;
-      const res = await sendMarkdown(
-        api,
-        "chat.update",
-        { channel: ctx?.channel ?? defaultChannel, ts: messageId, text },
-        log,
-      );
+      const res = await sendMarkdown(api, "chat.update", {
+        channel: ctx?.channel ?? defaultChannel,
+        ts: messageId,
+        text,
+      });
       if (res.ok) return true;
       log("warn", "edit", res.error ?? "");
       return false;
@@ -325,12 +321,10 @@ export function normalizeForMatch(text: unknown): string {
 export function createReplyLocator({
   defaultChannel,
   tokenFor,
-  log = () => {},
   fetchFn = fetch,
 }: {
   defaultChannel: string | null;
   tokenFor: (ctx: SlackContext) => string | null;
-  log?: Log;
   fetchFn?: SlackFetch;
 }) {
   async function threadMessages(
@@ -438,14 +432,12 @@ export interface AttachmentDownload {
 
 export function createAttachmentDownloader({
   config,
-  log,
   defaultChannel,
   token,
   api,
   fetchFn = fetch,
 }: {
   config: RelayConfig;
-  log: Log;
   defaultChannel: string | null;
   token: string | null;
   api: SlackApiFn | null;

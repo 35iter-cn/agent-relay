@@ -1,6 +1,6 @@
 import { MAX_RELAY_HOPS, THREAD_RETENTION_MS } from "../../application/shared/limits.ts";
 import { relayHopVerdict } from "./route.ts";
-import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import type { BotConfig } from "../../application/contracts/config.ts";
 import type { Repositories } from "../persistence/repositories.ts";
 
 const MESSAGE_TS = /^\d{10}\.\d+$/;
@@ -53,11 +53,9 @@ export interface ThreadStateDeps {
   repos: Repositories | null;
   bots: Record<string, BotConfig>;
   botIds: string[];
-  log: Log;
 }
 
-export function createThreadState({ repos, bots, botIds, log }: ThreadStateDeps) {
-  void log;
+export function createThreadState({ repos, bots, botIds }: ThreadStateDeps) {
   const speakerIdForBot = (botId: string): string => bots[botId]?.botUser ?? botId;
   const normalizeSpeakerId = (value: unknown): string => {
     const id = String(value ?? "").trim();

@@ -1,7 +1,6 @@
 import type { PlatformAdapter } from "./messaging.ts";
 import type { Timers } from "./clock.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
-import type { Log } from "./config.ts";
 import type { LoopRepositoryPort, MediaPort } from "./persistence.ts";
 import type {
   ConversationStore,
@@ -48,7 +47,6 @@ export interface DeliveryDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
-  log: Log;
   notices: NoticePort;
   mediaPort: MediaPort;
 }

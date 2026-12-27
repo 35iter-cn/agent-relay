@@ -768,7 +768,6 @@ test("TC-AP31 an opening pool is not recycled as empty", async () => {
   const manager = new GrokPoolManager({
     bin: "grok",
     cwd: "/tmp",
-    log: () => {},
     deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
   });
   const opening = manager.open({ session: "k-opening" });

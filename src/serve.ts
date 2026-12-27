@@ -1,5 +1,6 @@
 import { watch } from "node:fs";
-import { PLATFORM, type Log, type RelayConfig } from "./application/contracts/config.ts";
+import { PLATFORM, type RelayConfig } from "./application/contracts/config.ts";
+import { log, setLog, type Log } from "./application/shared/log.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
 import {
@@ -37,9 +38,11 @@ export interface ServeDeps {
   repos?: ReturnType<typeof createRepositories> | null;
   createPlatform?: typeof createPlatform;
   createCore?: typeof createCore;
+  log?: Log;
 }
 
-export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {}) {
+export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
+  if (deps.log) setLog(deps.log);
   const env = deps.env ?? process.env;
   // The supervisor passes no environment: the daemon spells its platform where a
   // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
@@ -91,7 +94,7 @@ export async function serve(config: RelayConfig, log: Log, deps: ServeDeps = {})
   const dbFile = typeof config.stateDb === "function" ? config.stateDb() : (config.stateDb ?? null);
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
   const repos = deps.repos ?? (db ? createRepositories(db) : null);
-  const adapter = (deps.createPlatform ?? createPlatform)({ config, log, deps: { repos } });
+  const adapter = (deps.createPlatform ?? createPlatform)({ config, deps: { repos } });
   const core = (deps.createCore ?? createCore)({
     adapter,
     config,

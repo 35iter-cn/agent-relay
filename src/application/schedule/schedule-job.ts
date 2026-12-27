@@ -19,7 +19,8 @@ import type {
 } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
@@ -66,7 +67,6 @@ export interface SchedulerDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   config: RelayConfig;
-  log: Log;
   notices: NoticePort;
   prompts: PromptRepositoryPort;
   sessionBound: BoolCallback;
@@ -112,7 +112,6 @@ export class ScheduleRuntime {
   private selfChain;
   private adapter;
   private notices;
-  private log;
   private appendLog;
   private isoNow;
   private now;
@@ -139,7 +138,6 @@ export class ScheduleRuntime {
     this.selfChain = deps.fns.selfChain;
     this.adapter = deps.platform.adapter;
     this.notices = deps.platform.notices;
-    this.log = deps.platform.log;
     this.appendLog = deps.platform.appendLog;
     this.isoNow = deps.clock.isoNow;
     this.now = deps.clock.now;
@@ -193,10 +191,10 @@ export class ScheduleRuntime {
         this.jobs.save(job);
         moved += 1;
       } catch (error) {
-        this.log("warn", "prompt-migrate", job.id, errorMessage(error));
+        log("warn", "prompt-migrate", job.id, errorMessage(error));
       }
     }
-    if (moved) this.log("info", "prompt-migrate", `${moved} scheduled jobs`);
+    if (moved) log("info", "prompt-migrate", `${moved} scheduled jobs`);
   };
   promptPathFor = (name: string): string => {
     return this.prompts.jobPromptPath(this.config.userPromptsDir, name);
@@ -278,7 +276,7 @@ export class ScheduleRuntime {
         at,
       });
     } catch (error) {
-      this.log("warn", "scheduled-failed-notice", errorMessage(error));
+      log("warn", "scheduled-failed-notice", errorMessage(error));
     }
     return "failed";
   };
@@ -385,7 +383,7 @@ export class ScheduleRuntime {
     try {
       promptFile = this.writePromptFile(scheduleName, body);
     } catch (error) {
-      this.log("warn", "prompt-write", errorMessage(error));
+      log("warn", "prompt-write", errorMessage(error));
       return { rejected: "write-failed" };
     }
     const inbound: TurnInbound = {

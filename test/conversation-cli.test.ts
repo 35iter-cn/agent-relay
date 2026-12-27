@@ -19,7 +19,7 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
     sent.push(command),
     { delivered: true, result: typeof result === "function" ? result(command) : result }
   );
-  await conversation.handle(rest, config, () => {}, {
+  await conversation.handle(rest, config, {
     sendCommand: dispatch,
     env,
     io: cli.io,

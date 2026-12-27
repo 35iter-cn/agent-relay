@@ -1,4 +1,4 @@
-import type { Log, RelayConfig } from "../../application/contracts/config.ts";
+import type { RelayConfig } from "../../application/contracts/config.ts";
 import type { PlatformAdapter } from "../../application/contracts/messaging.ts";
 import type { CommandResult } from "../../application/contracts/command.ts";
 import type { CommandFile } from "../../application/contracts/types.ts";
@@ -29,11 +29,7 @@ export type SendCommandFn = (
   options?: { waitMs?: number; sleep?: (ms: number) => Promise<unknown> },
 ) => Promise<DispatchResult>;
 
-export type DaemonStarter = (
-  config: RelayConfig,
-  log: Log,
-  deps: Record<string, unknown>,
-) => unknown;
+export type DaemonStarter = (config: RelayConfig, deps: Record<string, unknown>) => unknown;
 
 export interface CommandDeps extends ServiceDeps {
   io?: Partial<CliIo>;

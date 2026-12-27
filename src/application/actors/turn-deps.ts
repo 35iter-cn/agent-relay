@@ -27,7 +27,7 @@ import type {
 } from "../contracts/runtime.ts";
 import type { ActorState } from "./actor-state.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 
 export interface TurnClockDeps {
   timers: Timers;
@@ -104,7 +104,6 @@ export interface TurnPlatformDeps {
   attachments: AttachmentPort;
   prompts: PromptLibrary;
   config: RelayConfig;
-  log: Log;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   notices: NoticePort;

@@ -7,7 +7,7 @@ import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { readNoticeText, readStdinText, reportSent, sendCommand } from "../plumbing.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, ParsedCommand } from "../types.ts";
 
 const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
@@ -108,7 +108,6 @@ async function readSoulContent(
 async function soulCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -224,8 +223,8 @@ export class SoulCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return soulCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return soulCommand(parsed, config, deps);
   }
 }
 

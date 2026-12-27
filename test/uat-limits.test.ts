@@ -114,7 +114,8 @@ test("TC-UL5 serve passes overrides to the core, logs them and shortens the tick
   let ready = null;
   let received = null;
   const core = coreStub();
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     env: { [UAT_LIMITS_ENV]: "workerIdleMs=120000,reloadIdleMs=60000,stallMs=30000,tickMs=2000" },
     on: () => {},
     exit: () => {},
@@ -156,7 +157,8 @@ test("TC-UL6 serve without overrides passes none and keeps the default tick", as
   const intervals = [];
   let ready = null;
   let received = null;
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     env: {},
     on: () => {},
     exit: () => {},
@@ -196,7 +198,8 @@ test("TC-UL7 serve refuses a bad override before taking the lock or starting", a
   const exits = [];
   let locked = false;
   let started = false;
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     env: { [UAT_LIMITS_ENV]: "bogus=1" },
     on: () => {},
     exit: (code) => exits.push(code),

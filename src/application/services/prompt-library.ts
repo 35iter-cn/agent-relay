@@ -1,7 +1,7 @@
 import { renderPrompt } from "../../domain/shared/prompt.ts";
 import type { PromptStore } from "../contracts/prompt-store.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 
 import type {
   PromptArgs,
@@ -49,7 +49,6 @@ export interface PromptsDeps {
   store: PromptStore;
   dir: string;
   userDir?: string | null;
-  log?: Log;
   cli?: string;
   configDir?: string;
 }
@@ -57,7 +56,6 @@ export interface PromptsDeps {
 export class PromptLibraryService implements PromptLibrary {
   private dir;
   private userDir;
-  private log;
   private cli;
   private configDir;
   private promptStore: PromptStore;
@@ -65,7 +63,6 @@ export class PromptLibraryService implements PromptLibrary {
     this.promptStore = this.deps.store;
     this.dir = this.deps.dir;
     this.userDir = this.deps.userDir ?? null;
-    this.log = this.deps.log ?? (() => {});
     this.cli = this.deps.cli ?? "agent-relay";
     this.configDir = this.deps.configDir ?? "~/.config/agent-relay";
     void this.userDir;
@@ -148,7 +145,7 @@ export class PromptLibraryService implements PromptLibrary {
   render = (template: string, v: PromptValues, label: string): string => {
     const text = renderPrompt(template, v);
     if (text.includes("{{"))
-      this.log("warn", "prompt", label, "rendered prompt still holds an unresolved placeholder");
+      log("warn", "prompt", label, "rendered prompt still holds an unresolved placeholder");
     return text;
   };
   // Drop optional inner tags from the message tree before rendering.

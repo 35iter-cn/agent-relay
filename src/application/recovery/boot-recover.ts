@@ -13,7 +13,7 @@ import type {
 import type { NoticePort } from "../contracts/notice.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
@@ -47,7 +47,6 @@ export interface BootRecoveryDepsOps {
 export interface BootRecoveryDepsPlatform {
   adapter: PlatformAdapter;
   kill: (pid: number, signal?: NodeJS.Signals) => void;
-  log: Log;
   appendLog: (record: Record<string, unknown>) => void;
   notices: NoticePort;
   probeAlive: (pid: unknown) => boolean;
@@ -68,7 +67,7 @@ export class BootRecovery {
 
   pauseLegacySchedules(): number {
     const { loops } = this.deps.stores;
-    const { notices, log } = this.deps.platform;
+    const { notices } = this.deps.platform;
     const { now } = this.deps.clock;
     const legacy: LoopRecord[] = loops
       .list()
@@ -89,8 +88,7 @@ export class BootRecovery {
   async recover(): Promise<number> {
     const { schedule, turn, stop, delivery } = this.deps.ops;
     const { jobs, loops } = this.deps.stores;
-    const { adapter, log, appendLog, instanceId, readStartTicks, probeAlive, kill } =
-      this.deps.platform;
+    const { adapter, appendLog, instanceId, readStartTicks, probeAlive, kill } = this.deps.platform;
     schedule.migrateScheduledPrompts();
     let touched = 0;
     for (const loop of loops.list()) {
@@ -204,7 +202,7 @@ export class BootRecovery {
 
   async onReady(): Promise<boolean> {
     const { restart } = this.deps.ops;
-    const { adapter, readBootIdImpl, notices, log } = this.deps.platform;
+    const { adapter, readBootIdImpl, notices } = this.deps.platform;
     const { meta } = this.deps.stores;
     const { now } = this.deps.clock;
     await restart.closeRestartSlot();

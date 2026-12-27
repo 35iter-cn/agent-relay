@@ -7,7 +7,7 @@ import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { RestartRecord } from "../../../application/contracts/runtime.ts";
 import type { CliFlags, CommandDeps, DispatchResult, ParsedCommand } from "../types.ts";
 
@@ -153,7 +153,6 @@ async function restartServiceOrSay(
 async function restartCommand(
   { verb, flags }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -307,8 +306,8 @@ export class RestartCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return restartCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return restartCommand(parsed, config, deps);
   }
 }
 

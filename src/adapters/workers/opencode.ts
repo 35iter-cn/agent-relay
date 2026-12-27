@@ -2,7 +2,7 @@ import { spawn as spawnProcess, type ChildProcessByStdio } from "node:child_proc
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
-import type { Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
 import type {
   WorkerExit,
   WorkerFactoryOptions,
@@ -164,7 +164,6 @@ function readStartup(
 
 interface OpenCodeSessionContext {
   id: string;
-  log: Log;
   proc: () => { pid?: number; kill(signal?: NodeJS.Signals | number): unknown } | null;
   exited: () => { code: number | null; signal: string | null } | null;
   generation: () => number;
@@ -195,7 +194,6 @@ export class OpencodeServerManager {
   readonly kind = "opencode";
   private readonly bin: string;
   private readonly cwd: string | undefined;
-  private readonly log: Log;
   private readonly idleMs: number;
   private readonly startupMs: number;
   private readonly spawn: typeof spawnProcess;
@@ -223,7 +221,6 @@ export class OpencodeServerManager {
     bin = "opencode",
     cwd,
     env = {},
-    log = () => {},
     deps = {},
     idleMs = 3 * 60 * 60 * 1000,
     startupMs = SERVER_STARTUP_MS,
@@ -231,7 +228,6 @@ export class OpencodeServerManager {
   }: WorkerFactoryOptions = {}) {
     this.bin = bin;
     this.cwd = cwd;
-    this.log = log;
     this.idleMs = idleMs;
     this.startupMs = startupMs;
     this.now = now;
@@ -253,7 +249,6 @@ export class OpencodeServerManager {
       proc: () => this.proc,
       exited: () => this.exitRecord,
       generation: () => this.generation,
-      log: this.log,
       open: (opts) => this.open(opts),
       sessionEntry: (sessionId) => this.sessionEntry(sessionId),
       sessions: this.sessions,
@@ -346,7 +341,7 @@ export class OpencodeServerManager {
       try {
         listener(record);
       } catch (error) {
-        this.log("warn", "opencode-server-listener", errorMessage(error));
+        log("warn", "opencode-server-listener", errorMessage(error));
       }
     }
   }
@@ -528,7 +523,7 @@ export class OpencodeServerManager {
     try {
       event = JSON.parse(data);
     } catch (error) {
-      this.log("warn", "opencode-server-frame", errorMessage(error));
+      log("warn", "opencode-server-frame", errorMessage(error));
       return;
     }
     this.handleEvent(event);
@@ -544,7 +539,7 @@ export class OpencodeServerManager {
         return;
       }
       void this.stopServer("idle").catch((error) =>
-        this.log("warn", "opencode-server-idle", errorMessage(error)),
+        log("warn", "opencode-server-idle", errorMessage(error)),
       );
     }, this.idleMs);
     this.idleTimer.unref?.();
@@ -572,7 +567,7 @@ export class OpencodeServerManager {
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
-        this.log("warn", "opencode-server-sse", errorMessage(error));
+        log("warn", "opencode-server-sse", errorMessage(error));
         this.scheduleReconnect();
       })
       .finally(() => {
@@ -588,7 +583,7 @@ export class OpencodeServerManager {
       this.sseTimer = null;
       if (this.stopPromise || !this.proc || this.exitRecord) return;
       this.openSse().catch((error) => {
-        this.log("warn", "opencode-server-reconnect", errorMessage(error));
+        log("warn", "opencode-server-reconnect", errorMessage(error));
         this.scheduleReconnect();
       });
     }, delay);
@@ -648,7 +643,7 @@ export class OpencodeServerManager {
         try {
           listener(record);
         } catch (error) {
-          this.log("warn", "opencode-server-exit-listener", errorMessage(error));
+          log("warn", "opencode-server-exit-listener", errorMessage(error));
         }
       }
     }
@@ -666,11 +661,7 @@ export class OpencodeServerManager {
       this.stderr = `${this.stderr}${String(chunk)}`.slice(-STDERR_CAP);
     });
     child.on("error", (error: unknown) =>
-      this.log(
-        "warn",
-        "opencode-server-spawn",
-        String(error instanceof Error ? error.message : error),
-      ),
+      log("warn", "opencode-server-spawn", String(error instanceof Error ? error.message : error)),
     );
     child.on("exit", (code: number | null, signal: string | null) => {
       if (this.proc !== child) return;
@@ -721,7 +712,7 @@ export class OpencodeServerManager {
       this.markExited({ code: null, signal: "auth" });
       throw error;
     }
-    this.log(
+    log(
       "info",
       "opencode-server",
       `spawned ${this.bin} pid=${child.pid ?? "?"} url=${this.serverUrl}`,
@@ -809,7 +800,7 @@ export class OpencodeServerManager {
       if (key) sessionState.key = key;
       sessionState.openedGeneration = this.generation;
       this.ownedSessions.add(id);
-      this.log("info", "opencode-session", `key=${key ?? "-"} session=${id} resumed=false`);
+      log("info", "opencode-session", `key=${key ?? "-"} session=${id} resumed=false`);
       return { sessionId: id, managerId: id };
     }
     const sessionState = this.sessionEntry(sessionId);
@@ -830,7 +821,7 @@ export class OpencodeServerManager {
         throw new Error(`opencode-server session id mismatch ${createdId}`);
       sessionState.openedGeneration = this.generation;
       this.ownedSessions.add(sessionId);
-      this.log(
+      log(
         "info",
         "opencode-session",
         `key=${key ?? "-"} session=${sessionId} resumed=${Boolean(resumeSessionId)}`,
@@ -977,7 +968,7 @@ export class OpenCodeSessionWorker implements WorkerHandle {
       });
       return "steered";
     } catch (error) {
-      this.ctx.log("warn", "opencode-steer", errorMessage(error));
+      log("warn", "opencode-steer", errorMessage(error));
       return null;
     }
   }
@@ -998,7 +989,7 @@ export class OpenCodeSessionWorker implements WorkerHandle {
         { timeoutMs: 15_000 },
       );
     } catch (error) {
-      this.ctx.log("warn", "opencode-abort", errorMessage(error));
+      log("warn", "opencode-abort", errorMessage(error));
     }
     const settled = await this.waitSettled(ABORT_SETTLE_MS);
     if (!settled) this.ctx.finishTurn(sessionState, "aborted");
@@ -1125,12 +1116,11 @@ export function createOpencodeServerWorker({
   session,
   cwd,
   env = {},
-  log = () => {},
   deps = {},
   resumeSessionId = null,
   idleMs,
 }: WorkerFactoryOptions = {}) {
-  const manager = getOpencodeServerManager({ bin, cwd, env, log, deps, idleMs });
+  const manager = getOpencodeServerManager({ bin, cwd, env, deps, idleMs });
   const sessionId = session == null ? null : String(session);
   return manager.sessionWorker(resumeSessionId, sessionId, { resumeSessionId, title: sessionId });
 }

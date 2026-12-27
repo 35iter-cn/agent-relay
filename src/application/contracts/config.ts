@@ -1,7 +1,5 @@
 /** The relay's own configuration surface: config.json keys plus the paths derived from them. */
 
-export type Log = (level: string, ...args: unknown[]) => void;
-
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
 export const PLATFORM = "slack";
 
@@ -40,7 +38,6 @@ export interface RelayConfig {
   cli: string;
   stateDb: () => string;
   commandDir: () => string;
-  log: Log;
 }
 export class ConfigError extends Error {
   constructor(message: string) {

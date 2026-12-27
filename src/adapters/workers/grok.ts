@@ -1,4 +1,5 @@
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { log } from "../../application/shared/log.ts";
 import {
   AcpPool,
   AcpPoolManager,
@@ -18,7 +19,7 @@ const GROK_PROMPT_COMPLETE_METHODS = ["session/prompt_complete", "_x.ai/session/
 const GROK_POOL_MAX_SESSIONS = 3;
 const GROK_POOL_MAX_AGE_MS = 4 * 3_600_000;
 
-const GROK_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request, log }) => {
+const GROK_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) => {
   const init = await request("initialize", {
     protocolVersion: 1,
     clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },

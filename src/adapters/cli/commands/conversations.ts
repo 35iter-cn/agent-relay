@@ -2,7 +2,7 @@ import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, ParsedCommand } from "../types.ts";
 
 const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
@@ -65,7 +65,6 @@ function conversationHelp() {
 async function conversationCommand(
   { verb }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -116,8 +115,8 @@ export class ConversationCommand extends CliCommand {
       options: [],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return conversationCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return conversationCommand(parsed, config, deps);
   }
 }
 

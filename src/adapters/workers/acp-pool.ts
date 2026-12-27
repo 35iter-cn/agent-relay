@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
 import type {
   TimerHandle,
   WorkerExit,
@@ -62,7 +62,6 @@ export interface AcpPoolHandshakeApi {
     timeoutMs?: number,
   ) => Promise<Record<string, unknown> | null>;
   notify: (method: string, params?: Record<string, unknown>) => boolean;
-  log: Log;
   cwd: string;
   resumeSessionId: string | null;
   setSessionId: (id: string | null) => void;
@@ -120,7 +119,6 @@ export class AcpPool {
   private readonly defaultArgs: string[];
   private readonly cwd: string | undefined;
   private readonly env: Record<string, string>;
-  private readonly log: Log;
   private readonly now: () => number;
   private readonly handshakeMs: number;
   private readonly handshake: AcpPoolHandshake;
@@ -194,7 +192,6 @@ export class AcpPool {
     this.defaultArgs = options.defaultArgs ?? profile.defaultArgs;
     this.cwd = options.cwd;
     this.env = options.env ?? {};
-    this.log = options.log ?? (() => {});
     this.now = options.now ?? (() => Date.now());
     this.handshakeMs = options.handshakeMs ?? HANDSHAKE_MS;
     this.byKey = options.byKey ?? null;
@@ -227,10 +224,10 @@ export class AcpPool {
       this.stderr = `${this.stderr}${String(chunk)}`.slice(-STDERR_CAP);
     });
     child.stdin?.on?.("error", (error: unknown) =>
-      this.log("warn", "acp-pool-stdin", String(error instanceof Error ? error.message : error)),
+      log("warn", "acp-pool-stdin", String(error instanceof Error ? error.message : error)),
     );
     child.on("error", (error: unknown) =>
-      this.log("warn", "acp-pool-spawn", String(error instanceof Error ? error.message : error)),
+      log("warn", "acp-pool-spawn", String(error instanceof Error ? error.message : error)),
     );
     child.on("exit", (code: number | null, signal: string | null) => {
       const exited: WorkerExit = { code, signal };
@@ -258,7 +255,6 @@ export class AcpPool {
     const result = await this.handshake({
       request: this.request.bind(this),
       notify: this.notify.bind(this),
-      log: this.log,
       cwd: this.cwd ?? process.cwd(),
       resumeSessionId: null,
       setSessionId: () => {},
@@ -328,7 +324,7 @@ export class AcpPool {
           sessionId: resumeSessionId,
           mcpServers: [],
         }).catch((error: unknown) => {
-          this.log("warn", "acp-pool-load", String(error instanceof Error ? error.message : error));
+          log("warn", "acp-pool-load", String(error instanceof Error ? error.message : error));
           return null;
         });
         if (loaded && !loaded.error) {
@@ -336,7 +332,7 @@ export class AcpPool {
             loaded.session && typeof loaded.session === "object" ? (loaded.session as Frame) : {};
           sessionId = String(loaded.sessionId ?? loadedSession.sessionId ?? resumeSessionId);
         } else {
-          this.log("warn", "acp-pool-load-fallback-new", resumeSessionId);
+          log("warn", "acp-pool-load-fallback-new", resumeSessionId);
         }
       }
       if (!sessionId) {
@@ -409,7 +405,7 @@ export class AcpPool {
         try {
           listener(record);
         } catch (error) {
-          this.log("warn", "acp-pool-listener", errorMessage(error));
+          log("warn", "acp-pool-listener", errorMessage(error));
         }
       }
     }
@@ -417,7 +413,7 @@ export class AcpPool {
       try {
         listener({ sessionId, ...record });
       } catch (error) {
-        this.log("warn", "acp-pool-global", errorMessage(error));
+        log("warn", "acp-pool-global", errorMessage(error));
       }
     }
   }
@@ -483,7 +479,7 @@ export class AcpPool {
     }
     if (seen.has(reason)) return;
     seen.add(reason);
-    this.log("warn", "acp-pool-frame-dropped", `${sid} ${reason} ${kind ?? "unknown"}`);
+    log("warn", "acp-pool-frame-dropped", `${sid} ${reason} ${kind ?? "unknown"}`);
   }
 
   private handleUpdate(rawSessionId: unknown, rawUpdate: unknown): void {
@@ -623,7 +619,7 @@ export class AcpPool {
           ...summarizeAcpWire(msg, { completeMethods: this.completeMethods }),
         });
       } else {
-        this.log(
+        log(
           "info",
           "acp-wire-unmapped",
           JSON.stringify(summarizeAcpWire(msg, { completeMethods: this.completeMethods })),
@@ -703,7 +699,7 @@ export class AcpPool {
       const slot = sid ? this.slotMap.get(sid) : null;
       if (slot && sid)
         this.emitFor(sid, { type: "acp_wire", promptBusy: Boolean(slot.promptBusy), ...summary });
-      else this.log("info", "acp-wire-unmapped", JSON.stringify(summary));
+      else log("info", "acp-wire-unmapped", JSON.stringify(summary));
       this.write({
         jsonrpc: "2.0",
         id: msg.id,
@@ -727,8 +723,7 @@ export class AcpPool {
         declinedWith: ASK_DECLINE_OUTCOME,
       };
       if (sid && this.slotMap.has(sid)) this.emitFor(sid, event);
-      else
-        this.log("warn", "ask-unmapped", JSON.stringify({ method: event.method, sessionId: raw }));
+      else log("warn", "ask-unmapped", JSON.stringify({ method: event.method, sessionId: raw }));
       this.write({ jsonrpc: "2.0", id: msg.id, result: { outcome: ASK_DECLINE_OUTCOME } });
       return;
     }
@@ -746,7 +741,7 @@ export class AcpPool {
     try {
       msg = JSON.parse(text);
     } catch (error) {
-      this.log("warn", "acp-pool-frame", errorMessage(error));
+      log("warn", "acp-pool-frame", errorMessage(error));
       return;
     }
     this.handleMessage(msg);
@@ -789,7 +784,7 @@ export class AcpPool {
       slot.promptGeneration !== promptGeneration ||
       !slot.promptBusy
     ) {
-      this.log("info", "stale-rpc-dropped", `${sessionId} ${promptGeneration}`);
+      log("info", "stale-rpc-dropped", `${sessionId} ${promptGeneration}`);
       return "started";
     }
     const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
@@ -815,7 +810,7 @@ export class AcpPool {
     // ACP v1 allows one active prompt per session: a second `session/prompt` is
     // refused, not queued. Return null so core cancels or queues instead of
     // recording a delivery that never happened.
-    this.log("warn", "steer-degraded", sessionId);
+    log("warn", "steer-degraded", sessionId);
     return null;
   }
 
@@ -881,7 +876,7 @@ export class AcpPool {
     const slot = sessionId == null ? undefined : this.slotMap.get(String(sessionId));
     if (!slot) {
       const result = { sessionId, closed: false, supported: this.supportsClose };
-      this.log(
+      log(
         "info",
         "pool-slot-close",
         `poolId=${this.id} sessionId=${sessionId} closed=false supported=${result.supported}`,
@@ -900,11 +895,11 @@ export class AcpPool {
         closed = await this.request("session/close", { sessionId }, 5_000)
           .then(() => true)
           .catch((error: unknown) => {
-            this.log("warn", "acp-pool-close", errorMessage(error));
+            log("warn", "acp-pool-close", errorMessage(error));
             return false;
           });
       }
-      this.log(
+      log(
         "info",
         "pool-slot-close",
         `poolId=${this.id} sessionId=${sessionId} closed=${closed} supported=${this.supportsClose}`,
@@ -1092,7 +1087,6 @@ export class AcpPoolManager {
   private readonly createPool: (options: AcpPoolWorkerOptions) => AcpPool;
   private readonly pools = new Map<string, AcpPool>();
   private readonly defaults: AcpPoolWorkerOptions;
-  private readonly log: Log;
   private readonly now: () => number;
 
   constructor(
@@ -1104,7 +1098,6 @@ export class AcpPoolManager {
     this.kind = profile.kind;
     this.createPool = createPool;
     this.defaults = options;
-    this.log = options.log ?? (() => {});
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -1132,12 +1125,11 @@ export class AcpPoolManager {
         ...this.defaults,
         ...options,
         bin: options.bin ?? this.defaults.bin ?? this.profile.defaultBin,
-        log: options.log ?? this.log,
         now: this.now,
         deps: { ...(this.defaults.deps ?? {}), ...(options.deps ?? {}) },
       });
       this.pools.set(pool.id, pool);
-      this.log("info", "acp-pool-spawn", `poolId=${pool.id} kind=${this.profile.kind}`);
+      log("info", "acp-pool-spawn", `poolId=${pool.id} kind=${this.profile.kind}`);
     }
     return { pool, resumeSessionId, key };
   }
@@ -1152,13 +1144,13 @@ export class AcpPoolManager {
     for (const [poolId, pool] of [...this.pools.entries()]) {
       if (pool.slots.size === 0 && !pool.busy()) {
         this.pools.delete(poolId);
-        pool.close().catch((error) => this.log("warn", "pool-close", errorMessage(error)));
+        pool.close().catch((error) => log("warn", "pool-close", errorMessage(error)));
         continue;
       }
       if (this.now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
         this.pools.delete(poolId);
-        this.log("info", "pool-recycle", `poolId=${poolId} slots=${pool.slots.size}`);
-        pool.recycle().catch((error) => this.log("warn", "pool-recycle", errorMessage(error)));
+        log("info", "pool-recycle", `poolId=${poolId} slots=${pool.slots.size}`);
+        pool.recycle().catch((error) => log("warn", "pool-recycle", errorMessage(error)));
       }
     }
   }

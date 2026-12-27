@@ -1,4 +1,5 @@
 import test from "node:test";
+import { setLog } from "../src/application/shared/log.ts";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -222,14 +223,12 @@ test("TC-NT10 notice emit builds --code and --title into the head", async () => 
       title: "worklog",
       group: "system",
       at,
-      log: () => {},
     });
     assert.equal(sent.delivered, true);
     const coded = await emitNotice(config, "", {
       group: "system",
       code: "N2001",
       at,
-      log: () => {},
     });
     assert.equal(coded.delivered, true);
   } finally {
@@ -303,7 +302,7 @@ function makeConfig(overrides = {}) {
 /** Run one command handler with stdout/stderr captured and the exit code read back. */
 async function invoke(cmd, argv, config, deps = {}) {
   const cli = makeCliIo();
-  await cmd.handle(argv, config, () => {}, { ...deps, io: cli.io });
+  await cmd.handle(argv, config, { ...deps, io: cli.io });
   return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 
@@ -854,7 +853,7 @@ test("TC-SV1 serve starts on a missing database and ignores a leftover JSON snap
   writeFileSync(join(config.configDir, "relay-slack.json"), JSON.stringify({ convs: {} }));
   const exits = [];
   const started = [];
-  await serve(config, () => {}, {
+  await serve(config, {
     exit: (code) => exits.push(code),
     on: () => {},
     setInterval: () => ({ unref() {} }),
@@ -872,7 +871,8 @@ test("TC-SV2 serve refuses a second instance instead of racing it", async () => 
   const exits = [];
   const logs = [];
   const started = [];
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     exit: (code) => exits.push(code),
     on: () => {},
     setInterval: () => ({ unref() {} }),
@@ -903,7 +903,7 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
     },
   };
   const lock = { release: () => calls.push("release") };
-  const built = await serve(config, () => {}, {
+  const built = await serve(config, {
     on: (event, handler) => (handlers[event] = handler),
     exit: (code) => exits.push(code),
     setInterval: (fn, ms) => {
@@ -961,7 +961,8 @@ test("TC-SV4 a failed recover is logged and the daemon keeps ticking", async () 
       throw new Error("state is unreadable");
     },
   });
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     on: () => {},
     exit: () => {},
     setInterval: () => ({ unref() {} }),
@@ -989,7 +990,7 @@ test("TC-SV5 a command file landing wakes a drain before the next tick", async (
   const calls = [];
   const core = coreStub(calls);
   let fire = null;
-  await serve(config, () => {}, {
+  await serve(config, {
     on: () => {},
     exit: () => {},
     setInterval: () => ({ unref() {} }),
@@ -1020,7 +1021,7 @@ test("TC-SV7 a woken drain checks a pending restart right after it, without wait
   const calls = [];
   const core = coreStub(calls);
   let fire = null;
-  await serve(config, () => {}, {
+  await serve(config, {
     on: () => {},
     exit: () => {},
     setInterval: () => ({ unref() {} }),
@@ -1044,7 +1045,8 @@ test("TC-SV6 serve logs a platform ConfigError and exits 1", async () => {
   const config = makeConfig();
   const exits = [];
   const logs = [];
-  await serve(config, (level, ...parts) => logs.push([level, ...parts].join(" ")), {
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
     on: () => {},
     exit: (code) => exits.push(code),
     setInterval: () => ({ unref() {} }),
@@ -1121,13 +1123,13 @@ test("TC-CM3 a notice that cannot reach the command directory still falls back t
     postNotice: async (text, options) => (posted.push(options), { messageId: "m" }),
   };
   const logs = [];
+  setLog((level, ...parts) => logs.push([level, ...parts].join(" ")));
   const sent = await emitNotice(config, "body", {
     group: "system",
     dispatch: async () => {
       throw new Error("queue is gone");
     },
     adapter,
-    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
   });
   assert.equal(sent.delivered, false);
   assert.equal(posted.length, 1);
@@ -1171,7 +1173,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   try {
     for (const [argv, code, pattern] of cases) {
       cli.reset();
-      await new Cli({ commands: COMMANDS, config, log: () => {}, deps: {}, io: cli.io }).run(argv);
+      await new Cli({ commands: COMMANDS, config, deps: {}, io: cli.io }).run(argv);
       assert.equal(cli.code(), code, argv.join(" "));
       if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
     }
@@ -1188,18 +1190,13 @@ test("TC-LB4 an action the registry knows but the dispatcher does not implement 
   LOOP_ACTIONS.add("frobnicate");
   const cliIo = makeCliIo();
   try {
-    await loop.run(
-      { verb: "frobnicate", positional: ["loop-slack-1"], flags: {} },
-      config,
-      () => {},
-      {
-        sendCommand: async () => ({
-          delivered: true,
-          result: { ok: true, loops: { "loop-slack-1": { id: "loop-slack-1", state: "armed" } } },
-        }),
-        io: cliIo.io,
-      },
-    );
+    await loop.run({ verb: "frobnicate", positional: ["loop-slack-1"], flags: {} }, config, {
+      sendCommand: async () => ({
+        delivered: true,
+        result: { ok: true, loops: { "loop-slack-1": { id: "loop-slack-1", state: "armed" } } },
+      }),
+      io: cliIo.io,
+    });
     assert.equal(cliIo.code(), 3);
     assert.match(cliIo.err.join(""), /refused: unknown-verb/);
   } finally {
@@ -1235,21 +1232,16 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
   const config = makeConfig();
   openStateDb(config.stateDb()).close();
   const calls = [];
-  await new ServeCommand(serve).run(
-    { verb: "serve", positional: [], flags: {} },
-    config,
-    () => {},
-    {
-      serve: {
-        on: () => {},
-        exit: () => {},
-        setInterval: () => ({ unref() {} }),
-        acquireLock: () => ({ release: () => calls.push("release") }),
-        createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
-        createCore: () => coreStub(calls),
-      },
+  await new ServeCommand(serve).run({ verb: "serve", positional: [], flags: {} }, config, {
+    serve: {
+      on: () => {},
+      exit: () => {},
+      setInterval: () => ({ unref() {} }),
+      acquireLock: () => ({ release: () => calls.push("release") }),
+      createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
+      createCore: () => coreStub(calls),
     },
-  );
+  });
   await settle();
   assert.deepEqual(calls, [
     "prune",

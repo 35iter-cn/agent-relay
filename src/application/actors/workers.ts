@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import { INTERACTION_REQUEST, workerKindFromBin } from "../contracts/workers.ts";
 import type {
   DeliverySegment,
@@ -32,7 +33,6 @@ export class WorkersRuntime implements WorkerPort {
   private deps;
   private now;
   private spawn;
-  private log;
   private timings;
   private workerIdleMs;
   private syntheticSettleMs;
@@ -60,7 +60,6 @@ export class WorkersRuntime implements WorkerPort {
     this.deps = this.input.stores.deps;
     this.now = this.input.clock.now;
     this.spawn = this.input.ops.spawn;
-    this.log = this.input.platform.log;
     this.timings = this.input.clock.timings;
     this.workerIdleMs = this.input.clock.workerIdleMs;
     this.syntheticSettleMs = this.input.clock.syntheticSettleMs;
@@ -199,7 +198,7 @@ export class WorkersRuntime implements WorkerPort {
         return;
       }
       void this.finishSyntheticJob(key).catch((error) =>
-        this.log("warn", "synthetic-settle", errorMessage(error)),
+        log("warn", "synthetic-settle", errorMessage(error)),
       );
     }, delay);
     buf.timer.unref?.();
@@ -368,7 +367,6 @@ export class WorkersRuntime implements WorkerPort {
         inbound,
         this.workerRuntime.rowIdentityFor(job, key),
       ),
-      log: this.log,
       deps: { spawn: this.spawn, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}) },
       idleMs: this.workerIdleMs,
       ...(resumeSessionId ? { resumeSessionId } : {}),

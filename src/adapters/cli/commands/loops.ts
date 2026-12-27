@@ -19,7 +19,7 @@ import { findRound, listRounds } from "../../persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
 import type { CommandFile } from "../../../application/contracts/types.ts";
@@ -162,7 +162,6 @@ async function requireLoops(
 async function loopCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -388,8 +387,8 @@ export class LoopCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return loopCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return loopCommand(parsed, config, deps);
   }
 }
 

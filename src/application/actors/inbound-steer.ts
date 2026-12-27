@@ -17,7 +17,7 @@ import type { Receipt } from "../contracts/messaging.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -48,7 +48,6 @@ export interface TurnSteerDepsPlatform {
   addresses: AddressRepository;
   attachments: AttachmentPort;
   prompts: PromptLibrary;
-  log: Log;
   appendLog: (record: Record<string, unknown>) => void;
 }
 
@@ -171,7 +170,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
-    const { adapter, log } = deps.platform;
+    const { adapter } = deps.platform;
     try {
       const receipt = await adapter.addReceipt({
         messageId: inbound.messageId ?? null,
@@ -189,7 +188,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const dropReceipts = async (passed: JobRecord) => {
-    const { adapter, log } = deps.platform;
+    const { adapter } = deps.platform;
     const { jobs } = deps.stores;
     const job = jobs.get(String(passed.id)) ?? passed;
     const receipts = job.receipts ?? [];
@@ -212,7 +211,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
-    const { attachments, appendLog, log } = deps.platform;
+    const { attachments, appendLog } = deps.platform;
     const { jobs } = deps.stores;
     const { isoNow } = deps.clock;
     const target = await steerTarget({ ...inbound, kind });
@@ -254,7 +253,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
 
   const replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
     const { convs, jobs, runtime } = deps.stores;
-    const { appendLog, log } = deps.platform;
+    const { appendLog } = deps.platform;
     const { interrupt } = deps.fns;
     const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
@@ -272,7 +271,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const deliveredAsSteer = async (inbound: TurnInbound): Promise<boolean> => {
-    const { attachments, prompts, adapter, log, appendLog } = deps.platform;
+    const { attachments, prompts, adapter, appendLog } = deps.platform;
     const { isoNow } = deps.clock;
     const { jobs } = deps.stores;
     const target = await steerTarget(inbound);

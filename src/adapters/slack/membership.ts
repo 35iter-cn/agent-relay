@@ -1,5 +1,6 @@
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
+import type { BotConfig } from "../../application/contracts/config.ts";
 import type { SlackApiFn, SlackEvent } from "./types.ts";
 const MEMBERSHIP_TYPES = new Set([
   "member_joined_channel",
@@ -50,12 +51,10 @@ type BotDirectoryEntry = {
 };
 export function createBotDirectory({
   listUsers,
-  log = () => {},
   ttlMs = BOT_DIRECTORY_TTL_MS,
   now = () => Date.now(),
 }: {
   listUsers: () => Promise<unknown[]>;
-  log?: Log;
   ttlMs?: number;
   now?: () => number;
 }) {
@@ -125,14 +124,12 @@ export function createMemberCache({
   bots,
   listMembers,
   directory = null,
-  log = () => {},
   ttlMs = MEMBER_TTL_MS,
   now = () => Date.now(),
 }: {
   bots?: Record<string, BotConfig>;
   listMembers: (channel: string) => Promise<Iterable<string>>;
   directory?: { isBot?: (userId: string) => boolean } | null;
-  log?: Log;
   ttlMs?: number;
   now?: () => number;
 }) {

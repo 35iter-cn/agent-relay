@@ -1,4 +1,4 @@
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import { CliCommand } from "../engine.ts";
 import type { CommandDeps, DaemonStarter, ParsedCommand } from "../types.ts";
 
@@ -23,9 +23,9 @@ export class ServeCommand extends CliCommand {
     });
   }
 
-  run(_parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+  run(_parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
     const start = deps.startDaemon ?? this.starter;
     if (!start) throw new Error("daemon starter is not registered");
-    return start(config, log, { ...(deps.serve ?? {}), io: deps.io });
+    return start(config, { ...(deps.serve ?? {}), io: deps.io });
   }
 }

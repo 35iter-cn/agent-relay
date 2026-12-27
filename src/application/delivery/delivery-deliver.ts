@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import { parseAt } from "../../domain/shared/time.ts";
 import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { NoticePort } from "../contracts/notice.ts";
@@ -29,7 +30,6 @@ export class DeliveryRuntime implements DeliveryPort {
   private mediaPort;
   private adapter;
   private notices;
-  private log;
   private appendLog;
   private isoNow;
   private now;
@@ -68,7 +68,6 @@ export class DeliveryRuntime implements DeliveryPort {
     this.mediaPort = this.deps.platform.mediaPort;
     this.adapter = this.deps.platform.adapter;
     this.notices = this.deps.platform.notices;
-    this.log = this.deps.platform.log;
     this.appendLog = this.deps.platform.appendLog;
     this.isoNow = this.deps.clock.isoNow;
     this.now = this.deps.clock.now;
@@ -111,7 +110,7 @@ export class DeliveryRuntime implements DeliveryPort {
       await this.adapter.reply(this.sendContext(job), text);
       return true;
     } catch (error) {
-      this.log("error", "action-reply", errorMessage(error));
+      log("error", "action-reply", errorMessage(error));
       return false;
     }
   };
@@ -190,7 +189,7 @@ export class DeliveryRuntime implements DeliveryPort {
             step.text ?? "",
           );
           if (!ok) {
-            this.log("warn", "edit-skip", job.id, step.i);
+            log("warn", "edit-skip", job.id, step.i);
             continue;
           }
           new Job(job).setPart({
@@ -223,7 +222,7 @@ export class DeliveryRuntime implements DeliveryPort {
           uncertainSince: job.parts.find((part) => part.i === step.i)?.uncertainSince ?? this.now(),
         });
         this.jobs.save(job);
-        this.log("error", "reply", errorMessage(error));
+        log("error", "reply", errorMessage(error));
         throw error;
       }
     }
@@ -404,7 +403,7 @@ export class DeliveryRuntime implements DeliveryPort {
         });
         break;
       } catch (error) {
-        this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
+        log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         new Job(job).recordDeliveryAttempt({ attempt, failedAt: this.isoNow() });
         if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
@@ -476,7 +475,7 @@ export class DeliveryRuntime implements DeliveryPort {
           });
         }
       } catch (error) {
-        this.log("warn", "round-media", job.id, errorMessage(error));
+        log("warn", "round-media", job.id, errorMessage(error));
         new Job(job).markCode("E4001");
         this.appendLog({
           event: "delivery-degraded",
@@ -536,7 +535,7 @@ export class DeliveryRuntime implements DeliveryPort {
         parts: 1,
       });
     } catch (error) {
-      this.log("warn", "round-thread", job.id, errorMessage(error));
+      log("warn", "round-thread", job.id, errorMessage(error));
       new Job(job).ensureCode("E4001");
       this.appendLog({
         event: "delivery-degraded",
@@ -587,7 +586,7 @@ export class DeliveryRuntime implements DeliveryPort {
         });
         break;
       } catch (error) {
-        this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
+        log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         new Job(job).recordDeliveryAttempt({ attempt, failedAt: this.isoNow() });
         if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
@@ -650,7 +649,7 @@ export class DeliveryRuntime implements DeliveryPort {
           });
         }
       } catch (error) {
-        this.log("warn", "round-media", job.id, errorMessage(error));
+        log("warn", "round-media", job.id, errorMessage(error));
         new Job(job).markCode("E4001");
         this.appendLog({
           event: "delivery-degraded",

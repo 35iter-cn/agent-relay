@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { log as defaultLog } from "../logging/log.ts";
 import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
 import type { BotConfig, GroupConfig } from "../../application/contracts/config.ts";
@@ -173,6 +172,5 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
     cli: "agent-relay",
     stateDb: () => join(configDir, `relay-${PLATFORM}.db`),
     commandDir: () => join(configDir, `relay-${PLATFORM}.cmd`),
-    log: defaultLog,
   };
 }

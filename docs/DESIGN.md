@@ -142,7 +142,9 @@ implementations depend on SQLite and query helpers; no use case imports
   constructor dependency just to make it testable: test the function directly,
   or call the real implementation from the class. Only side-effecting or
   replaceable boundaries (repositories, file/process/platform I/O, clocks,
-  loggers, collaborators) belong in constructor dependencies.
+  collaborators) belong in constructor dependencies. Logging is the exception:
+  code calls the shared `log` sink in `src/application/shared/log.ts`, and a
+  composition root or test installs the concrete implementation with `setLog`.
 - **Repositories own persistence.** A repository port is implemented in
   `src/adapters/persistence/` and is constructed with `db` there. Its methods
   speak domain records and row addresses, not SQL statements or table rows.

@@ -400,7 +400,6 @@ test("TC-SJ14 slack keeps the conversation key and says which keys are already m
       bots: { pi: { name: "pi", appToken: "xapp", botToken: "xoxb", botUser: "UPI", agent: "pi" } },
       groups: [{ name: "system", channel: "C1" }],
     },
-    log: () => {},
   });
   assert.deepEqual(slack.selfContext("1793850902.242119"), {
     channel: "C1",

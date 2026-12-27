@@ -2,7 +2,8 @@ import { mentionedUserIds } from "./route.ts";
 import { replyText } from "../../domain/replies.ts";
 import { MAX_RELAY_HOPS } from "../../application/shared/limits.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
+import type { BotConfig } from "../../application/contracts/config.ts";
 import type { Repositories } from "../persistence/repositories.ts";
 import type { SlackApiFn, SlackContext, SlackEvent } from "./types.ts";
 import type { createBotDirectory } from "./membership.ts";
@@ -12,7 +13,6 @@ export interface PlatformHopsDeps {
   apiFor: (token: string) => SlackApiFn;
   botIds: string[];
   bots: Record<string, BotConfig>;
-  log: Log;
   botDirectory: ReturnType<typeof createBotDirectory>;
   runtimeFor: (ctx: SlackContext) => ReturnType<typeof createRuntime>;
   crossHostNotices: () => Record<string, number>;
@@ -27,7 +27,6 @@ export function createPlatformHops(ctx: PlatformHopsDeps) {
     apiFor,
     botIds,
     bots,
-    log,
     botDirectory,
     runtimeFor,
     crossHostNotices,

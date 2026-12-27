@@ -4,6 +4,7 @@ import type { JobRecord, TurnInbound } from "../contracts/runtime.ts";
 import type { JobStore } from "../contracts/runtime.ts";
 import type { RoundLoop } from "../../domain/loops/types.ts";
 import type { Timers } from "../contracts/clock.ts";
+import { log } from "../shared/log.ts";
 
 export interface ActorSupervisorDeps {
   create(key: string): ConversationActor;
@@ -14,7 +15,6 @@ export interface ActorSupervisorDeps {
   timers?: Timers;
   now?: () => number;
   stallGraceMs?: number;
-  log?: (level: string, ...args: unknown[]) => void;
 }
 
 export class ActorSupervisor {
@@ -174,7 +174,6 @@ export class ActorSupervisor {
     const kill = this.deps.kill;
     const timers = this.deps.timers;
     const now = this.deps.now;
-    const log = this.deps.log;
     if (!probeAlive || !kill || !timers || !now) return "absent";
     if (!target || !probeAlive(target)) return "absent";
     try {
@@ -192,7 +191,7 @@ export class ActorSupervisor {
     try {
       kill(-target, "SIGKILL");
     } catch {
-      log?.("warn", "reap-worker", String(target));
+      log("warn", "reap-worker", String(target));
     }
     return "hard";
   }

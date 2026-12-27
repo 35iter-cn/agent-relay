@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import type { InterruptFn, JobRecord, TurnInbound } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
@@ -76,7 +77,6 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
       addresses: input.bindings.addresses,
       attachments: input.platform.attachments,
       prompts: input.platform.prompts,
-      log: input.platform.log,
       appendLog: input.platform.appendLog,
     },
   });
@@ -109,11 +109,11 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
       inbound.relayed || explicit ? null : input.platform.notices.match(inbound.replyIds ?? []);
     const existing = known ? input.stores.jobs.get(known) : null;
     if (existing && !isFinished(existing)) {
-      input.platform.log("ignore", "duplicate-in-flight", existing.id);
+      log("ignore", "duplicate-in-flight", existing.id);
       return "accepted";
     }
     if (known) {
-      input.platform.log("ignore", "duplicate", inbound.dedupeId);
+      log("ignore", "duplicate", inbound.dedupeId);
       return "duplicate";
     }
     if (notice) return steer.handleNoticeReply(inbound, notice);
@@ -142,7 +142,7 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
     worker
       .execute(job, entry)
       .catch((error) => {
-        input.platform.log("error", "execute", errorMessage(error));
+        log("error", "execute", errorMessage(error));
         input.bindings.jobService.fail(job, errorMessage(error));
       })
       .finally(async () => {

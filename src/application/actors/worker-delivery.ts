@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import type { InteractionRecord, JobInboundRecord, WorkerHandle } from "../contracts/runtime.ts";
@@ -14,7 +15,7 @@ export class WorkerDelivery {
 
   attachSessionDelivery = (key: string, worker: WorkerHandle): void => {
     const { drainInbox, releaseWaiter } = this.input.ops;
-    const { log, appendLog } = this.input.platform;
+    const { appendLog } = this.input.platform;
     const { runtime } = this.input.stores;
     const previous = runtime.deliveryFor(key);
     if (previous?.worker === worker) return;

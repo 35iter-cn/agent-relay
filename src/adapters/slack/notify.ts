@@ -1,7 +1,8 @@
 import { chunkText } from "../../domain/shared/chunk.ts";
 import { groupChannel } from "../../application/contracts/config.ts";
 import { CHUNK_LIMIT, sendMarkdown } from "./api.ts";
-import type { BotConfig, Log, RelayConfig } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
+import type { BotConfig, RelayConfig } from "../../application/contracts/config.ts";
 import type { Repositories } from "../persistence/repositories.ts";
 import type { SlackApiFn } from "./types.ts";
 
@@ -20,10 +21,8 @@ export function alertAllowed(
 
 export function createAlerter({
   repos,
-  log,
 }: {
   repos: Repositories | null;
-  log: Log;
 }): (kind: string, text: string) => void {
   function alertOnce(kind: string, text: string): void {
     const now = Date.now();
@@ -39,7 +38,6 @@ export function createAlerter({
 
 export interface NoticeSenderDeps {
   config: RelayConfig;
-  log: Log;
   botOf: (botId: string | null | undefined) => BotConfig | null | undefined;
   primaryId: string | null;
   defaultChannel: string | null;
@@ -49,7 +47,6 @@ export interface NoticeSenderDeps {
 
 export function createNoticeSender({
   config,
-  log,
   botOf,
   primaryId,
   defaultChannel,
@@ -84,12 +81,11 @@ export function createNoticeSender({
     ): Promise<{ messageId: string | null; channel: string }> => {
       let last: string | null = null;
       for (const part of chunkText(text, CHUNK_LIMIT)) {
-        const res = await sendMarkdown(
-          api,
-          "chat.postMessage",
-          { channel, text: part, ...(replyTo ? { thread_ts: replyTo } : {}) },
-          log,
-        );
+        const res = await sendMarkdown(api, "chat.postMessage", {
+          channel,
+          text: part,
+          ...(replyTo ? { thread_ts: replyTo } : {}),
+        });
         if (!res.ok) {
           const error = Object.assign(new Error(`postNotice ${res.error}`), {
             slackError: res.error,

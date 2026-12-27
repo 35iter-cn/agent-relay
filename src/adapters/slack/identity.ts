@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { BotConfig, Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
+import type { BotConfig } from "../../application/contracts/config.ts";
 import type { FetchLike } from "./thread-reader.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -35,12 +36,10 @@ export function createIdentityResolver({
   bots = {},
   configDir = null,
   fetchFn = fetch,
-  log = () => {},
 }: {
   bots?: Record<string, BotConfig>;
   configDir?: string | null;
   fetchFn?: FetchLike;
-  log?: Log;
 } = {}) {
   const byUser = new Map<string, string>();
   for (const [botId, bot] of Object.entries(bots)) {

@@ -12,7 +12,8 @@ import type {
   LoopStore,
   RoundLoop,
 } from "../contracts/runtime.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 
 export interface LoopTrackerRuntimePort {
   loopFor(job: JobRecord): RoundLoop | null;
@@ -43,7 +44,6 @@ export interface LoopTrackerDepsStores {
 export interface LoopTrackerDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  log: Log;
   loopHistoryDir: string;
   notices: NoticePort;
   prompts: PromptRepositoryPort;
@@ -101,7 +101,7 @@ export class LoopRoundTracker {
   finishRound = async (job: JobRecord): Promise<void> => {
     const { loops, loopService, convs, jobs, history } = this.deps.stores;
     const { now, isoNow } = this.deps.clock;
-    const { notices, log, loopHistoryDir } = this.deps.platform;
+    const { notices, loopHistoryDir } = this.deps.platform;
     const jobLoop = job.loop ?? this.deps.stores.runtime.loopFor(job);
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);

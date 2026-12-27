@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import type { TurnWorkerDeps } from "./turn-deps.ts";
 import type {
   InteractionRecord,
@@ -23,7 +24,7 @@ export class TurnInteraction {
     record: InteractionRecord,
   ): Promise<number> => {
     const { runtime } = this.input.flow;
-    const { appendLog, prompts, log } = this.input.platform;
+    const { appendLog, prompts } = this.input.platform;
     const { isoNow } = this.input.clock;
     const job = this.input.stores.jobs.get(String(passed.id)) ?? passed;
     const worker = runtime.childFor(key);
@@ -94,7 +95,7 @@ export class TurnInteraction {
 
   drainUnconsumedSteers = async (passed: JobRecord, worker: WorkerHandle): Promise<void> => {
     const { steers, jobs } = this.input.stores;
-    const { log, appendLog } = this.input.platform;
+    const { appendLog } = this.input.platform;
     const { dropReceipts, drainInbox } = this.input.flow;
     const { isoNow } = this.input.clock;
     const job = jobs.get(String(passed.id)) ?? passed;

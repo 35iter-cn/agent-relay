@@ -18,7 +18,8 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { LOOP_THROTTLE_MS } from "../shared/limits.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -63,7 +64,6 @@ export interface LoopRunnerDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  log: Log;
   loopHistoryDir: string;
   loopThrottleMs?: number;
   notices: NoticePort;
@@ -86,7 +86,6 @@ export class LoopRunner {
   private prompts;
   private adapter;
   private notices;
-  private log;
   private appendLog;
   private isoNow;
   private now;
@@ -108,7 +107,6 @@ export class LoopRunner {
     this.prompts = this.deps.platform.prompts;
     this.adapter = this.deps.platform.adapter;
     this.notices = this.deps.platform.notices;
-    this.log = this.deps.platform.log;
     this.appendLog = this.deps.platform.appendLog;
     this.isoNow = this.deps.clock.isoNow;
     this.now = this.deps.clock.now;
@@ -242,7 +240,7 @@ export class LoopRunner {
         group: SYSTEM_GROUP,
         at: noticedAt,
       })
-      .catch((error) => this.log("warn", "loop-throttle-notice", errorMessage(error)));
+      .catch((error) => log("warn", "loop-throttle-notice", errorMessage(error)));
   };
   startDueLoops = async () => {
     const at = this.now();

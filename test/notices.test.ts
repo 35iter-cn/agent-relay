@@ -1,4 +1,5 @@
 import test from "node:test";
+import { setLog } from "../src/application/shared/log.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -189,12 +190,12 @@ test("emit posts the text, keeps the prompt and survives a restart", async () =>
 
 test("emit without text is rejected and an over-long prompt is truncated and logged", async () => {
   const logs = [];
+  setLog((level, ...parts) => logs.push([level, ...parts].join(" ")));
   const adapter = { name: "fake", postNotice: async () => ({ messageId: "m-1" }) };
   const service = new NoticeService({
     store: store(),
     adapter,
     now,
-    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
   });
   await assert.rejects(() => service.emit({ text: "   " }), /needs head or text/);
   const notice = await service.emit({

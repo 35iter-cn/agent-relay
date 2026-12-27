@@ -1,5 +1,5 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
-import type { Log } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type {
@@ -38,7 +38,6 @@ export class RpcWorker implements WorkerHandle {
   readonly pid: number | null;
   readonly session: unknown;
   private readonly child: ChildProcessWithoutNullStreams;
-  private readonly log: Log;
   private readonly handshakeMs: number;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly eventListeners = new Set<WorkerListener>();
@@ -53,13 +52,11 @@ export class RpcWorker implements WorkerHandle {
     session,
     cwd,
     env = {},
-    log = () => {},
     deps = {},
     handshakeMs = HANDSHAKE_MS,
     args,
   }: RpcWorkerOptions) {
     if (!bin) throw new Error("rpc worker requires bin");
-    this.log = log;
     this.handshakeMs = handshakeMs;
     this.session = session;
     const spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
@@ -89,10 +86,10 @@ export class RpcWorker implements WorkerHandle {
       this.stderr = `${this.stderr}${String(chunk)}`.slice(-STDERR_CAP);
     });
     this.child.stdin?.on?.("error", (error: unknown) =>
-      this.log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)),
+      log("warn", "rpc-stdin", String(error instanceof Error ? error.message : error)),
     );
     this.child.on("error", (error: unknown) =>
-      this.log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)),
+      log("warn", "rpc-spawn", String(error instanceof Error ? error.message : error)),
     );
     this.child.on("exit", (code: number | null, signal: string | null) => {
       const exited: WorkerExit = { code, signal };
@@ -117,7 +114,7 @@ export class RpcWorker implements WorkerHandle {
       try {
         listener(record);
       } catch (error) {
-        this.log("warn", "rpc-listener", errorMessage(error));
+        log("warn", "rpc-listener", errorMessage(error));
       }
     }
   }
@@ -159,7 +156,7 @@ export class RpcWorker implements WorkerHandle {
     try {
       record = JSON.parse(text);
     } catch (error) {
-      this.log("warn", "rpc-frame", errorMessage(error));
+      log("warn", "rpc-frame", errorMessage(error));
       return;
     }
     if (record && typeof record === "object") this.handleRecord(record as WorkerRecord);

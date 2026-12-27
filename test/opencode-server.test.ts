@@ -1101,7 +1101,6 @@ test(
       bin: "opencode",
       cwd: process.cwd(),
       idleMs: 0,
-      log: () => {},
     });
     const parentId = manager.newSessionId();
     const parent = manager.sessionWorker(parentId, "e2e-parent");

@@ -14,9 +14,9 @@ import {
   ConfigError,
   groupChannel,
   type BotConfig,
-  type Log,
   type RelayConfig,
 } from "../../application/contracts/config.ts";
+import { log } from "../../application/shared/log.ts";
 import type {
   InboundDelivery,
   PlatformAdapter,
@@ -58,11 +58,9 @@ export interface PlatformDeps {
 
 export function createPlatform({
   config,
-  log: baseLog,
   deps = {},
 }: {
   config: RelayConfig;
-  log: Log;
   deps?: PlatformDeps;
 }): PlatformAdapter {
   const bots: Record<string, BotConfig> = config.bots ?? {};
@@ -76,13 +74,11 @@ export function createPlatform({
       .filter((value): value is string => Boolean(value)),
   );
   const botIdByUser = new Map(Object.entries(bots).map(([id, b]) => [b.botUser, id]));
-  const log = baseLog;
   const fetchFn: SlackFetch = deps.fetch ?? fetch;
   const identity = createIdentityResolver({
     bots,
     configDir: config.configDir ?? null,
     fetchFn,
-    log,
   });
   const Socket: SocketCtor = deps.WebSocket ?? (WebSocket as unknown as SocketCtor);
   const abortSignal = deps.abortSignal ?? null;
@@ -122,7 +118,6 @@ export function createPlatform({
         if (!token) throw new Error("no bot token for users.list");
         return listWorkspaceUsers(apiFormFor(token));
       },
-      log,
     });
 
   const membership = createMemberCache({
@@ -133,7 +128,6 @@ export function createPlatform({
       if (!token) throw new Error("no bot token for conversations.members");
       return listConversationMembers(apiFormFor(token), channel);
     },
-    log,
   });
 
   const {
@@ -144,14 +138,13 @@ export function createPlatform({
     resetRelayHops,
     crossHostNotices,
     clearCrossHostNotices,
-  } = createThreadState({ repos, bots, botIds, log });
+  } = createThreadState({ repos, bots, botIds });
 
   const { notifyCrossHostHandoff, postHopNotice, firstDelivery, resolveSlackBotIds } =
     createPlatformHops({
       apiFor,
       botIds,
       bots,
-      log,
       botDirectory,
       runtimeFor,
       crossHostNotices,
@@ -161,9 +154,9 @@ export function createPlatform({
       DUP_EVENT_TTL_MS,
     });
 
-  const alertOnce = createAlerter({ repos, log });
+  const alertOnce = createAlerter({ repos });
 
-  const { openSocket, connect } = createSocketClient({ Socket, fetchFn, log, alertOnce });
+  const { openSocket, connect } = createSocketClient({ Socket, fetchFn, alertOnce });
 
   const runtimes = new Map<string, ReturnType<typeof createRuntime>>();
   const mediaUploaders = new Map<string, ReturnType<typeof createMediaUploader>>();
@@ -173,7 +166,6 @@ export function createPlatform({
       id,
       createRuntime({
         api: bot.botToken ? apiFor(bot.botToken) : null,
-        log,
         defaultChannel,
         emoji: bot.icon ?? PROGRESS_EMOJI,
       }),
@@ -183,7 +175,6 @@ export function createPlatform({
       createMediaUploader({
         defaultChannel,
         token: bot.botToken ?? null,
-        log,
         reply: (ctx, text) => runtimeFor(ctx).reply(ctx, text),
         alertOnce,
         fetchFn,
@@ -207,7 +198,6 @@ export function createPlatform({
     const bot = botOf(botId);
     return createAttachmentDownloader({
       config,
-      log,
       defaultChannel,
       token: bot?.botToken ?? null,
       api: bot?.botToken ? apiFor(bot.botToken) : null,
@@ -504,7 +494,6 @@ export function createPlatform({
     locateReply: createReplyLocator({
       defaultChannel,
       tokenFor: (ctx) => botOf(ctx?.botId)?.botToken ?? null,
-      log,
     }),
 
     async edit(ctx: ReplyTarget, messageId: string | null, text: string) {
@@ -535,7 +524,6 @@ export function createPlatform({
 
     postNotice: createNoticeSender({
       config,
-      log,
       botOf,
       primaryId,
       defaultChannel,

@@ -12,7 +12,7 @@ import type {
 } from "../contracts/runtime.ts";
 import type { ActorState } from "./actor-state.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { RelayConfig } from "../contracts/config.ts";
 import type { WorkerRuntimePort } from "../contracts/worker-runtime.ts";
 
 import type { Timers } from "../contracts/clock.ts";
@@ -53,7 +53,6 @@ export interface WorkersDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   config: RelayConfig;
-  log: Log;
   isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
 }
 

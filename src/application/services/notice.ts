@@ -1,6 +1,6 @@
 import { isoAt } from "../../domain/shared/time.ts";
 import { utf8Bytes } from "../../domain/shared/bytes.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Notice, NoticeEmitInput, NoticeMap } from "../../domain/notices/types.ts";
 import { withHead } from "../../domain/notices/title.ts";
@@ -48,20 +48,17 @@ export interface NoticeServiceDeps {
   store: NoticeStore;
   adapter: PlatformAdapter;
   now: () => number;
-  log?: Log;
 }
 
 export class NoticeService {
   private readonly store: NoticeStore;
   private readonly adapter: PlatformAdapter;
   private readonly now: () => number;
-  private readonly log: Log;
 
-  constructor({ store, adapter, now, log = () => {} }: NoticeServiceDeps) {
+  constructor({ store, adapter, now }: NoticeServiceDeps) {
     this.store = store;
     this.adapter = adapter;
     this.now = now;
-    this.log = log;
   }
 
   async emit({
@@ -79,7 +76,7 @@ export class NoticeService {
     const sentAtMs = at ?? this.now();
     const shown = withHead(head, body);
     const kept = truncatePrompt(prompt);
-    if (kept.truncated) this.log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
+    if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = botId ? String(botId).trim() : null;
     const sent = await this.adapter.postNotice(shown, {
       ...(channel ? { channel } : {}),
@@ -100,7 +97,7 @@ export class NoticeService {
       prompt: kept.prompt,
     };
     this.store.insert(notice, sentAtMs);
-    this.log(
+    log(
       "info",
       "notice",
       notice.id,

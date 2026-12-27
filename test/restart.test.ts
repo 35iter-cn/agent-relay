@@ -368,7 +368,7 @@ test("TC-RS23 op stop flushes and exits 0: down without a supervisor leaves thro
 
 async function runCli(argv, config, deps) {
   const cli = makeCliIo();
-  await restart.handle(argv, config, () => {}, { ...deps, io: cli.io });
+  await restart.handle(argv, config, { ...deps, io: cli.io });
   return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 

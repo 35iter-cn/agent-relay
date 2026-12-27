@@ -114,14 +114,9 @@ writeFileSync(promptFile, "check CI\n");
 
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
-  await loop.handle(
-    ["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"],
-    config,
-    () => {},
-    {
-      env: { AGENT_RELAY_PLATFORM: "slack" },
-    },
-  );
+  await loop.handle(["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"], config, {
+    env: { AGENT_RELAY_PLATFORM: "slack" },
+  });
 } finally {
   clearInterval(drainer);
 }
@@ -178,7 +173,7 @@ process.stdout.write = (chunk) => (listCli.push(String(chunk)), true);
 const showDrainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
   // show goes through liveLoops → loop-list; without drain it falls back to empty JSON, and in DB mode it must be not-found
-  await loop.handle(["show", "probe-slack"], config, () => {});
+  await loop.handle(["show", "probe-slack"], config);
 } finally {
   clearInterval(showDrainer);
   process.stdout.write = stdout;

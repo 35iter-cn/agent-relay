@@ -29,7 +29,7 @@ function configFor(dir) {
 
 async function invoke(handler, argv, config, deps = {}) {
   const cli = makeCliIo();
-  await handler(argv, config, () => {}, { ...deps, io: cli.io });
+  await handler(argv, config, { ...deps, io: cli.io });
   return { code: cli.code(), out: cli.out.join(""), err: cli.err.join("") };
 }
 

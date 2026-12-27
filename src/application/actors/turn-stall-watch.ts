@@ -2,7 +2,7 @@ import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
 import type { Notice } from "../../domain/notices/types.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
@@ -18,7 +18,6 @@ export interface StallWatchDeps {
   botIdOfJob: JobCallback;
   isoNow: () => string;
   jobs: JobStore;
-  log: Log;
   notices: NoticePort;
   now: () => number;
   timings: Record<string, number>;
@@ -35,7 +34,6 @@ export class StallWatch {
       isoNow,
       appendLog,
       notices,
-      log,
       botIdOfJob,
     } = this.deps;
     const job = this.deps.jobs.get(String(passed.id)) ?? passed;

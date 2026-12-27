@@ -1,7 +1,7 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import type { ConversationStore, JobRecord, JobStore, WorkerHandle } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -16,7 +16,6 @@ export class BusySupport {
       convs: ConversationStore;
       isoNow: () => string;
       jobs: JobStore;
-      log: Log;
       runtime: { workerFor(key: string): WorkerHandle | undefined };
     },
   ) {}
@@ -59,7 +58,7 @@ export class BusySupport {
   };
 
   dropReceipts = async (passed: JobRecord): Promise<void> => {
-    const { jobs, adapter, log } = this.deps;
+    const { jobs, adapter } = this.deps;
     const job = jobs.get(String(passed.id)) ?? passed;
     const receipts = job.receipts ?? [];
     new Job(job).clearReceipts();

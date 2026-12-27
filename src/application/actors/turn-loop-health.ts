@@ -1,7 +1,7 @@
 import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { JobCallback, JobRecord, JobStore } from "../contracts/runtime.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -17,7 +17,6 @@ export interface LoopHealthDeps {
   botIdOfJob: JobCallback;
   isoNow: () => string;
   jobs: JobStore;
-  log: Log;
   notices: NoticePort;
   now: () => number;
   terminate: (key: string, code: string, job: JobRecord) => Promise<unknown>;
@@ -28,7 +27,7 @@ export class LoopHealth {
   constructor(private readonly deps: LoopHealthDeps) {}
 
   async checkLoopHealth(passed: JobRecord): Promise<string | null> {
-    const { timings, now, isoNow, appendLog, notices, log, botIdOfJob } = this.deps;
+    const { timings, now, isoNow, appendLog, notices, botIdOfJob } = this.deps;
     const job = this.deps.jobs.get(String(passed.id)) ?? passed;
     if (kindOf(job) !== "loop" || job.status !== "running") return null;
     const elapsed = now() - roundStartedAt(job);

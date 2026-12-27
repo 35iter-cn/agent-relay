@@ -11,7 +11,7 @@ import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
-import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { ServiceStatus } from "../../service/types.ts";
 import type { WaitLockDeps } from "../../shared/instance-lock.ts";
 import type { CommandDeps, ParsedCommand } from "../types.ts";
@@ -157,7 +157,6 @@ export async function statusCommand(config: RelayConfig, deps: CommandDeps = {})
 async function serviceCommand(
   { verb }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ): Promise<void> {
   const io = ioOf(deps);
@@ -306,7 +305,7 @@ export class UpCommand extends CliCommand {
       page: UP_PAGE,
     });
   }
-  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+  run(_parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
     return upCommand(config, { ...(deps.up ?? {}), io: deps.io } as CommandDeps);
   }
 }
@@ -320,7 +319,7 @@ export class DownCommand extends CliCommand {
       page: DOWN_PAGE,
     });
   }
-  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+  run(_parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
     return downCommand(config, { ...(deps.down ?? {}), io: deps.io } as CommandDeps);
   }
 }
@@ -334,7 +333,7 @@ export class StatusCommand extends CliCommand {
       page: STATUS_PAGE,
     });
   }
-  run(_parsed: ParsedCommand, config: RelayConfig, _log: Log, deps: CommandDeps) {
+  run(_parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
     return statusCommand(config, { ...(deps.status ?? {}), io: deps.io } as CommandDeps);
   }
 }
@@ -350,8 +349,8 @@ export class ServiceCommand extends CliCommand {
       options: [],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return serviceCommand(parsed, config, log, {
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return serviceCommand(parsed, config, {
       ...(deps.service ?? {}),
       io: deps.io,
     } as CommandDeps);
@@ -365,10 +364,9 @@ export const service = new ServiceCommand();
 export async function handleServiceCommand(
   rest: string[],
   config: RelayConfig,
-  log: Log,
   deps: CommandDeps = {},
 ): Promise<void> {
   const parsed = service.parse(rest, deps);
   if (!parsed) return;
-  return serviceCommand(parsed, config, log, deps);
+  return serviceCommand(parsed, config, deps);
 }

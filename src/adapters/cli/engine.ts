@@ -2,7 +2,7 @@ import { Command, CommanderError } from "commander";
 import { HELP_HINT } from "./refuse.ts";
 import { ioOf, refuse, type CliIo } from "./io.ts";
 import { errorCode } from "../../domain/shared/errors.ts";
-import type { Log, RelayConfig } from "../../application/contracts/config.ts";
+import type { RelayConfig } from "../../application/contracts/config.ts";
 import type { CliFlags, CommandDeps, ParsedCommand } from "./types.ts";
 
 export const EXIT_CODES: Record<string, number> = {
@@ -52,7 +52,7 @@ export abstract class CliCommand {
     return typeof this.page === "function" ? this.page() : this.page;
   }
 
-  abstract run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps): unknown;
+  abstract run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps): unknown;
 
   parse(rest: string[] = [], deps: CommandDeps = {}): ParsedCommand | null {
     const io = ioOf(deps);
@@ -76,15 +76,10 @@ export abstract class CliCommand {
     return program.captured ?? { verb: "", positional: [], flags: {} };
   }
 
-  async handle(
-    rest: string[],
-    config: RelayConfig,
-    log: Log,
-    deps: CommandDeps = {},
-  ): Promise<unknown> {
+  async handle(rest: string[], config: RelayConfig, deps: CommandDeps = {}): Promise<unknown> {
     const parsed = this.parse(rest, deps);
     if (!parsed) return undefined;
-    return this.run(parsed, config, log, deps);
+    return this.run(parsed, config, deps);
   }
 }
 
@@ -107,7 +102,6 @@ function flagsFromOpts(opts: Record<string, unknown> = {}): CliFlags {
 
 interface AddContext {
   config?: RelayConfig;
-  log?: Log;
   deps?: CommandDeps;
   capture?: boolean;
   io: CliIo;
@@ -116,11 +110,11 @@ interface AddContext {
 function addOne(
   program: ProgramWithCapture,
   command: CliCommand,
-  { config, log, deps, capture = false, io }: AddContext,
+  { config, deps, capture = false, io }: AddContext,
 ): Command {
   const node = program.command(command.name);
   const invoke = (parsed: ParsedCommand): Promise<void> | undefined => {
-    const result = command.run(parsed, config as RelayConfig, log as Log, {
+    const result = command.run(parsed, config as RelayConfig, {
       ...(deps ?? {}),
       io,
     });
@@ -161,7 +155,6 @@ function addOne(
 export interface CliOptions {
   commands: CliCommand[];
   config: RelayConfig;
-  log: Log;
   deps?: CommandDeps;
   io?: Partial<CliIo>;
   version?: string;
@@ -195,7 +188,7 @@ export class Cli {
   }
 
   program(): ProgramWithCapture {
-    const { config, log, deps, version } = this.options;
+    const { config, deps, version } = this.options;
     const program = new Command("agent-relay")
       .helpCommand(false)
       .showHelpAfterError(HELP_HINT)
@@ -216,7 +209,7 @@ export class Cli {
       return this.help({ error: false });
     });
     for (const command of this.commands) {
-      addOne(program, command, { config, log, deps, io: this.resolvedIo });
+      addOne(program, command, { config, deps, io: this.resolvedIo });
     }
     return program;
   }

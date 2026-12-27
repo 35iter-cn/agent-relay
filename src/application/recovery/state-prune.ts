@@ -1,7 +1,7 @@
 import type { ConversationStore } from "../contracts/runtime.ts";
 import type { StatePrunePort } from "../contracts/state-prune.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { THREAD_RETENTION_MS } from "../shared/limits.ts";
 
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -13,7 +13,6 @@ export interface StatePruneDeps {
   adapter: PlatformAdapter;
   commandDir: string;
   convs: ConversationStore;
-  log: Log;
   logDir: string;
   loopHistoryDir: string;
   now: () => number;
@@ -25,7 +24,7 @@ export class StatePrune {
   constructor(private readonly deps: StatePruneDeps) {}
 
   pruneLogs(): { logs: string[]; jobs: number; roundsHistory: number } {
-    const { prune, now, logDir, commandDir, loopHistoryDir, convs, adapter, log } = this.deps;
+    const { prune, now, logDir, commandDir, loopHistoryDir, convs, adapter } = this.deps;
     const retentionMs = Number.isFinite(this.deps.threadRetentionMs)
       ? Number(this.deps.threadRetentionMs)
       : THREAD_RETENTION_MS;

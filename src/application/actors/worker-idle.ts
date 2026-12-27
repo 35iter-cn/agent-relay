@@ -1,6 +1,7 @@
 import type { WorkersDeps } from "./workers-deps.ts";
 import type { JobRecord } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { log } from "../shared/log.ts";
 
 export class WorkerIdleController {
   constructor(private readonly input: WorkersDeps) {}
@@ -25,7 +26,6 @@ export class WorkerIdleController {
     const { workerIdleMs, timers } = this.input.clock;
     const { probe, keyIsBusy } = this.input.ops;
     const { runtime } = this.input.stores;
-    const { log } = this.input.platform;
     this.clearIdleTimer(key);
     const timer = timers.setTimeout(async () => {
       runtime.dropIdleTimer(key);

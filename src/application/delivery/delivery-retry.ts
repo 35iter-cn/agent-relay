@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import { parseAt } from "../../domain/shared/time.ts";
 import {
   DELIVERY_RETRY_INTERVAL_MS,
@@ -66,7 +67,7 @@ export class DeliveryRetry {
   };
 
   postUndelivered = async (job: JobRecord): Promise<"thread" | "system" | "none"> => {
-    const { adapter, notices, log, botIdOfJob } = this.deps.platform;
+    const { adapter, notices, botIdOfJob } = this.deps.platform;
     const { now } = this.deps.clock;
     const { jobs } = this.deps.stores;
     const at = now();

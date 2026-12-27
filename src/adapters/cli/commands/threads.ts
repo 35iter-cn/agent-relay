@@ -16,7 +16,8 @@ import {
 import { fetchConversationMembers, fetchThreadReplies } from "../../slack/thread-reader.ts";
 import { createIdentityResolver } from "../../slack/identity.ts";
 import { errorMessage } from "../../../domain/shared/errors.ts";
-import type { BotConfig, Log, RelayConfig } from "../../../application/contracts/config.ts";
+import { log } from "../../../application/shared/log.ts";
+import type { BotConfig, RelayConfig } from "../../../application/contracts/config.ts";
 import type { FetchLike } from "../../slack/thread-reader.ts";
 import type { CliFlags, CommandDeps, ParsedCommand } from "../types.ts";
 
@@ -80,7 +81,6 @@ export interface ReadThreadOptions {
   fetchFn?: FetchLike;
   through?: string | null;
   all?: boolean;
-  log?: Log;
 }
 
 export async function readThread({
@@ -92,7 +92,6 @@ export async function readThread({
   fetchFn = undefined,
   through = null,
   all = false,
-  log = () => {},
 }: ReadThreadOptions) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
@@ -122,7 +121,7 @@ export async function readThread({
       .map((bot) => bot?.botUser)
       .filter(Boolean),
   );
-  const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn, log });
+  const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn });
   // `--all` is for a session that has just lost its context: the cursor it still holds
   // belongs to a context that no longer exists, so the whole cached thread is the window.
   // It is a read, not a rewind: the cursor still advances to the newest message seen.
@@ -187,7 +186,6 @@ export async function readThread({
 async function threadCommand(
   { verb, flags }: ParsedCommand,
   config: RelayConfig,
-  log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -221,7 +219,6 @@ async function threadCommand(
     config,
     through,
     all,
-    log,
     ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
   });
   io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -244,8 +241,8 @@ export class ThreadCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return threadCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return threadCommand(parsed, config, deps);
   }
 }
 

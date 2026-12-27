@@ -6,7 +6,7 @@ import type { NoticePort } from "../contracts/notice.ts";
 import type { JobRecord, JobStore, SeenStore, TurnInbound } from "../contracts/runtime.ts";
 import type { ConversationStore } from "../contracts/runtime.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 
 export interface TurnAdmissionDeps {
@@ -18,7 +18,6 @@ export interface TurnAdmissionDeps {
   now: () => number;
   backlogLimit: number;
   notices: NoticePort;
-  log: Log;
   appendLog: (record: Record<string, unknown>) => void;
   pruneSeen: () => void;
 }
@@ -45,7 +44,7 @@ export class TurnAdmission {
       const at = this.deps.now();
       void this.deps.notices
         .emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at })
-        .catch((error) => this.deps.log("warn", "queue-backlog-notice", errorMessage(error)));
+        .catch((error) => log("warn", "queue-backlog-notice", errorMessage(error)));
     }
     return true;
   };

@@ -1,7 +1,7 @@
 import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
 import { Restart } from "../../domain/restart/entity.ts";
 import type { NoticePort } from "../contracts/notice.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import type { Timers } from "../contracts/clock.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
@@ -17,7 +17,6 @@ export interface RestartDeps {
   timers: Timers;
   isoNow: () => string;
   jobs: JobStore;
-  log: Log;
   notices: NoticePort;
   now: () => number;
   restartOpts: Record<string, number>;
@@ -28,7 +27,6 @@ export class RestartService {
   private readonly jobs: JobStore;
   private readonly restartRepo: RestartRepoOps;
   private readonly notices: NoticePort;
-  private readonly log: Log;
   private readonly appendLog: (record: Record<string, unknown>) => void;
   private readonly now: () => number;
   private readonly isoNow: () => string;
@@ -40,7 +38,6 @@ export class RestartService {
     this.jobs = deps.jobs;
     this.restartRepo = deps.restartRepo;
     this.notices = deps.notices;
-    this.log = deps.log;
     this.appendLog = deps.appendLog;
     this.now = deps.now;
     this.isoNow = deps.isoNow;
@@ -86,7 +83,7 @@ export class RestartService {
       const at = this.now();
       await this.notices.emit({ head: messageText(code, at), group: SYSTEM_GROUP, at });
     } catch (error) {
-      this.log("warn", "restart-notice", errorMessage(error));
+      log("warn", "restart-notice", errorMessage(error));
     }
   };
 
@@ -207,7 +204,7 @@ export class RestartService {
         at,
       });
     } catch (error) {
-      this.log("warn", "restart-done-notice", errorMessage(error));
+      log("warn", "restart-done-notice", errorMessage(error));
     }
     return req;
   };

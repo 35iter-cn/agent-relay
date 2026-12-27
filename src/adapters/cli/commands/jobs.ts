@@ -1,4 +1,4 @@
-import { PLATFORM, type Log, type RelayConfig } from "../../../application/contracts/config.ts";
+import { PLATFORM, type RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, CommandPayload, ParsedCommand } from "../types.ts";
 import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
@@ -168,7 +168,6 @@ const STALL_PAGE = [
 async function jobCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -213,7 +212,6 @@ async function jobCommand(
 async function scheduleCommand(
   { verb, positional, flags }: ParsedCommand,
   config: RelayConfig,
-  _log: Log,
   deps: CommandDeps = {},
 ) {
   const io = ioOf(deps);
@@ -282,12 +280,7 @@ async function scheduleCommand(
 
 // The tombstone stays: an older prompt told agents to run `agent-relay stall`, and a
 // wrong command should point at the right one.
-function stallCommand(
-  _parsed: ParsedCommand,
-  _config: RelayConfig,
-  _log: Log,
-  deps: CommandDeps = {},
-) {
+function stallCommand(_parsed: ParsedCommand, _config: RelayConfig, deps: CommandDeps = {}) {
   const io = ioOf(deps);
   io.stderr.write("refused: unknown-command\n");
   io.stderr.write(
@@ -310,8 +303,8 @@ export class JobCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return jobCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return jobCommand(parsed, config, deps);
   }
 }
 
@@ -333,8 +326,8 @@ export class ScheduleCommand extends CliCommand {
       ],
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return scheduleCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return scheduleCommand(parsed, config, deps);
   }
 }
 
@@ -347,8 +340,8 @@ export class StallCommand extends CliCommand {
       page: STALL_PAGE,
     });
   }
-  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
-    return stallCommand(parsed, config, log, deps);
+  run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
+    return stallCommand(parsed, config, deps);
   }
 }
 

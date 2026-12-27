@@ -35,7 +35,7 @@ async function run(
     sent.push(command),
     { delivered: true, result: typeof result === "function" ? result(command) : result }
   );
-  await soul.handle(rest, config, () => {}, {
+  await soul.handle(rest, config, {
     sendCommand: dispatch,
     env,
     stdin,

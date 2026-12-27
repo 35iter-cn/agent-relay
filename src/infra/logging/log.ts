@@ -1,10 +1,11 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { localDay } from "../../domain/shared/time.ts";
+import type { Log } from "../../application/shared/log.ts";
 
 export function createLog({
   write = (line: string) => process.stderr.write(line),
   now = () => Date.now(),
-}: { write?: (line: string) => void; now?: () => number } = {}) {
+}: { write?: (line: string) => void; now?: () => number } = {}): Log {
   return function log(level: string, ...parts: unknown[]) {
     const line = JSON.stringify({
       ts: new Date(now()).toISOString(),
@@ -16,8 +17,6 @@ export function createLog({
     } catch {}
   };
 }
-
-export const log = createLog();
 
 export function appendDailyJsonl(
   dir: string,

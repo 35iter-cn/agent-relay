@@ -23,7 +23,7 @@ function makeConfig() {
 async function run(argv, config, sent = []) {
   const cli = makeCliIo();
   const dispatch = async (cfg, command) => (sent.push({ command }), { delivered: true });
-  await loop.handle(argv, config, () => {}, { sendCommand: dispatch, env: {}, io: cli.io });
+  await loop.handle(argv, config, { sendCommand: dispatch, env: {}, io: cli.io });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 

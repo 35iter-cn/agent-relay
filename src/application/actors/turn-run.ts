@@ -1,3 +1,4 @@
+import { log } from "../shared/log.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import { isConversationCategory, kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
@@ -62,7 +63,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
   } = input.delivery;
   const { isAnswerSegment, isScheduledLike, sessionBound, readStartTicks } = input.rules;
   const { markTurnStarted, markTurnWaiting, startProgress, probe } = input.flow;
-  const { attachments, adapter, log, prompts, appendLog } = input.platform;
+  const { attachments, adapter, prompts, appendLog } = input.platform;
   const { now, instanceId, isoNow } = input.clock;
   const { convs, jobs } = input.stores;
   const promptTools = new TurnPrompt(input, {

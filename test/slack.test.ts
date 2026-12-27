@@ -1,4 +1,5 @@
 import test from "node:test";
+import { setLog } from "../src/application/shared/log.ts";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -208,9 +209,9 @@ function fakeApi(handlers = {}) {
 function harness({ handlers, api, emoji } = {}) {
   const logs = [];
   const fake = api === undefined ? fakeApi(handlers) : { api, calls: [] };
+  setLog((level, ...args) => logs.push([level, ...args]));
   const runtime = createRuntime({
     api: fake.api,
-    log: (level, ...args) => logs.push([level, ...args]),
     defaultChannel: "CTESTCHANNEL",
     emoji,
   });
@@ -547,10 +548,10 @@ test("TC-19 the locator never claims a message it cannot match exactly", async (
 
 test("TC-19 a bot with no token means no dedupe, not a failed reply", async () => {
   const logs = [];
+  setLog((level, ...rest) => logs.push([level, ...rest].join(" ")));
   const locateReply = createReplyLocator({
     defaultChannel: "CTESTCHANNEL",
     tokenFor: () => null,
-    log: (level, ...rest) => logs.push([level, ...rest].join(" ")),
   });
   assert.equal(
     await locateReply(
@@ -592,9 +593,9 @@ test("slack refuses to start with a bad config", async () => {
     throw new Error(`exit ${code}`);
   };
   try {
+    setLog((...parts) => logs.push(parts.map(String).join(" ")));
     const missingChannel = createPlatform({
       config: slackConfig({ groups: [] }),
-      log: (...parts) => logs.push(parts.map(String).join(" ")),
     });
     await assert.rejects(() => missingChannel.start({ onMessage: async () => {} }), /bad-config/);
   } finally {
@@ -610,9 +611,9 @@ function attachmentHarness({ files, response, info } = {}) {
   const logs = [];
   const fetches = [];
   const infos = [];
+  setLog((level, ...args) => logs.push([level, ...args]));
   const download = createAttachmentDownloader({
     config: { configDir: dir },
-    log: (level, ...args) => logs.push([level, ...args]),
     defaultChannel: "CTESTCHANNEL",
     token: "xoxb-test",
     api: async (method, params) => {
@@ -830,12 +831,11 @@ export function slackConfig(overrides = {}) {
     bots: normalized.bots,
     groups: normalized.groups,
     uploadsDir: "/tmp/uploads",
-    log: () => {},
   };
 }
 
 function slackPlatform(section = {}) {
-  return createPlatform({ config: slackConfig(section), log: () => {} });
+  return createPlatform({ config: slackConfig(section) });
 }
 
 test("TC-16 the adapter chunks a long answer into 8000 character messages and every piece fits", () => {
@@ -878,7 +878,6 @@ function mediaRig({
     postMedia: createMediaUploader({
       defaultChannel: "CTEST",
       token,
-      log: () => {},
       reply,
       fetchFn: (url, init) => (posts.push({ url, init }), (fetchFn ?? defaultFetch)(url, init)),
       alertOnce,
@@ -968,7 +967,6 @@ test("TC-MEDIA3 a missing bot token degrades instead of throwing", async () => {
   const postMedia = createMediaUploader({
     defaultChannel: "CTEST",
     token: null,
-    log: () => {},
     reply: async (ctx, text) => replies.push(text),
     alertOnce: (kind) => alerts.push(kind),
   });
@@ -1075,11 +1073,11 @@ test("TC-MB5 one process opens one Socket Mode connection per bot", async () => 
     }
     return { ok: true, json: async () => ({ ok: false, error: "unexpected" }) };
   };
+  setLog((level, event, ...rest) => {
+    if (event === "socket-hello") hellos.push(String(rest[0]));
+  });
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: (level, event, ...rest) => {
-      if (event === "socket-hello") hellos.push(String(rest[0]));
-    },
     deps: {
       repos: testCore().repos,
       fetch: fetchFn,
@@ -1113,7 +1111,6 @@ test("TC-MB6 reply and postNotice use the bot token that owns the turn", async (
   };
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: { fetch: fetchFn },
   });
   await adapter.reply({ botId: "pi", channel: "CTEST", replyTo: "1.1" }, "from-pi");
@@ -1142,7 +1139,6 @@ test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back
   section.bots.push({ name: "omp", appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" });
   const adapter = createPlatform({
     config: slackConfig(section),
-    log: () => {},
     deps: { fetch: fetchFn },
   });
 
@@ -1177,7 +1173,6 @@ test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
   section.bots[1].icon = "grok";
   const adapter = createPlatform({
     config: slackConfig(section),
-    log: () => {},
     deps: { fetch: fetchFn },
   });
 
@@ -1274,7 +1269,6 @@ test("TC-MB6b inbound events carry botId in the session key", async () => {
   };
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: testCore().repos,
       fetch: fetchFn,
@@ -1367,7 +1361,6 @@ test("TC-MB15 a relayed bot message carries authorBotId into onMessage", async (
   };
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: testCore().repos,
       fetch: fetchFn,
@@ -1459,7 +1452,6 @@ test("TC-MB54 a direct message wakes the bot it is with, without a mention", asy
   };
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: testCore().repos,
       fetch: fetchFn,
@@ -1500,7 +1492,6 @@ test("TC-MB40 a root notice seeds threadSpeak for every chunk with the posting b
   const core = testCore();
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: core.repos,
       fetch: fetchFn,
@@ -1544,7 +1535,6 @@ test("TC-MB40b a root notice without an owner does not seed threadSpeak", async 
   const core = testCore();
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: core.repos,
       fetch: fetchFn,
@@ -1635,7 +1625,6 @@ test("TC-MB46 a notice posted into an existing thread neither threads itself nor
   const core = testCore();
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: {
       repos: core.repos,
       fetch: fetchFn,
@@ -1711,7 +1700,6 @@ async function runSocketTest(events, fetchFn, { wait = 1_000 } = {}) {
       ...dualBotSection(),
       bots: [{ name: "pi", appToken: "xapp-pi", botToken: "xoxb-pi", botUser: "UPI" }],
     }),
-    log: () => {},
     deps: {
       repos: testCore().repos,
       fetch: fetchFn,
@@ -1806,7 +1794,6 @@ test("TC-NT16 an explicit channel wins over the group and carries the thread", a
         { name: "hours", channel: "CCHANHOURS" },
       ],
     }),
-    log: () => {},
     deps: { fetch: fetchFn, WebSocket: FakeSocket, abortSignal: controller.signal },
   });
   const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
@@ -1913,7 +1900,6 @@ async function runHostEvents({
   }
   const adapter = createPlatform({
     config: slackConfig(section),
-    log: () => {},
     deps: {
       repos: core.repos,
       fetch: fetchFn,
@@ -2077,7 +2063,6 @@ test("TC-MB64 mentioning a remote bot posts N5001 once per thread and never echo
   };
   const adapter = createPlatform({
     config: slackConfig(HOST_PI),
-    log: () => {},
     deps: { fetch: fetchFn },
   });
   const ctx = {
@@ -2124,7 +2109,6 @@ test("TC-MB65 mentioning another local bot does not post N5001", async () => {
   };
   const adapter = createPlatform({
     config: slackConfig(dualBotSection()),
-    log: () => {},
     deps: { fetch: fetchFn },
   });
   await adapter.reply(

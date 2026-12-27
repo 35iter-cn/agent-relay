@@ -20,7 +20,7 @@ import type {
 import type { ActorState } from "./actor-state.ts";
 import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
-import type { Log } from "../contracts/config.ts";
+import { log } from "../shared/log.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -57,7 +57,6 @@ export interface StopDepsOps {
 export interface StopDepsPlatform {
   adapter: PlatformAdapter;
   kill: (pid: number, signal?: NodeJS.Signals) => void;
-  log: Log;
   appendLog: (record: Record<string, unknown>) => void;
   notices: NoticePort;
   prompts: PromptLibrary;
@@ -135,7 +134,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         try {
           await child.abort?.();
         } catch (error) {
-          deps.platform.log("warn", "pool-abort", errorMessage(error));
+          log("warn", "pool-abort", errorMessage(error));
         }
         const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(
           () => false,
@@ -308,7 +307,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     const activeId = deps.stores.convs.get(key)?.activeJob;
     const job = activeId ? deps.stores.jobs.get(activeId) : deps.ops.latestJobFor(key);
     terminate(key, terminationCode(job), job).catch((error) =>
-      deps.platform.log("warn", "cancel-stop", errorMessage(error)),
+      log("warn", "cancel-stop", errorMessage(error)),
     );
     return true;
   };
@@ -356,7 +355,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         }
         new Job(job).markCode(code);
       } catch (error) {
-        deps.platform.log(
+        log(
           "error",
           kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply",
           errorMessage(error),
