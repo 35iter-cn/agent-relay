@@ -664,7 +664,6 @@ export function createCore({
       try {
         await notices.emit({
           head: messageText(code, now()),
-          text: record ? identifierLine(record, registry.loopFor(record.id) ?? record.loop) : subject,
           text: record
             ? identifierLine(record, registry.loopFor(record.id) ?? record.loop)
             : subject,

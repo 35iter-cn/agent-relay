@@ -9,9 +9,6 @@ export class TurnPrompt {
   constructor(
     private readonly input: TurnWorkerDeps,
     private readonly deps: {
-    runtimeInbound: (job: JobRecord) => JobInboundRecord;
-    runtime: RuntimeState;
-  },
       runtimeInbound: (job: JobRecord) => JobInboundRecord;
       runtime: RuntimeState;
     },
