@@ -85,6 +85,8 @@ export interface LoopRepositoryPort {
     jobId: string;
     sessionId?: string | null;
     startedAt?: number;
+    trigger?: string | null;
+    lateMs?: number | null;
   }): number;
   roundFor(loopId: string, round: number): RoundRow | null;
   roundById(id: number): RoundRow | null;

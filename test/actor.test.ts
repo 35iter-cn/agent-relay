@@ -9,31 +9,46 @@ import type {
 import { ActorEffects } from "../src/application/actors/actor-effects.ts";
 import type { EffectHandlerMap } from "../src/application/actors/actor-effects.ts";
 import { ActorSupervisor } from "../src/application/actors/actor-supervisor.ts";
+import { ActorState } from "../src/application/actors/actor-state.ts";
 import { turnEffects } from "../src/application/actors/turn-effects.ts";
 import type { TurnEffectPorts } from "../src/application/actors/turn-effects.ts";
+import type { ActorTurnOps } from "../src/application/actors/inbound-accept.ts";
+import type { TurnStopOps } from "../src/application/actors/turn-stop.ts";
 import type { JobAggregateShape } from "../src/domain/jobs/entity.ts";
 import type { TurnEffect } from "../src/domain/jobs/turn-machine.ts";
 import { isoAt } from "../src/domain/shared/time.ts";
+import type { AddressRepository } from "../src/application/contracts/persistence.ts";
 
 const NOW = 1_000;
 
 type Stored = Record<string, unknown> & { id: string; key: string; status: string };
 
+function fakeAddresses(): AddressRepository {
+  return {
+    slotFor: (key: string) => key,
+    addressOfJob: () => null,
+    jobAddress: () => null,
+    addressBusy: () => false,
+    roundIdFor: () => null,
+  };
+}
+
 function fakeJobs(seed: Stored[]) {
   const rows = new Map<string, Stored>();
-  for (const row of seed) rows.set(String(row.id), row);
+  for (const row of seed) rows.set(String(row.id), { ...row });
   return {
     get(id: string) {
-      return rows.get(String(id)) ?? null;
+      const row = rows.get(String(id));
+      return row ? ({ ...row } as unknown as JobAggregateShape) : null;
     },
     save(job: Stored) {
-      rows.set(String(job.id), job);
+      rows.set(String(job.id), { ...job });
       return 1;
     },
     latestForKey(key: string) {
       let hit: Stored | null = null;
       for (const row of rows.values()) if (row.key === key) hit = row;
-      return hit;
+      return hit ? ({ ...hit } as unknown as JobAggregateShape) : null;
     },
     rows,
   };
@@ -62,33 +77,85 @@ function fakeTimers() {
   return { timers: timers as unknown as Timers, scheduled };
 }
 
+function fakeTurn(executed: string[], accepted: string[] = []): ActorTurnOps {
+  return {
+    handle: async (inbound) => {
+      accepted.push(inbound.text ?? "");
+      return "accepted";
+    },
+    executeWorker: (job) => {
+      executed.push(String(job.id));
+    },
+    steerIntoRunning: async () => null,
+    probe: async () => ({ kind: "absent", pending: 0 }),
+    releaseWaiter: () => false,
+    keyIsBusy: () => false,
+    dropReceipts: async () => {},
+    runner: () => {
+      throw new Error("runner not used in actor unit tests");
+    },
+  };
+}
+
+function fakeStop(): TurnStopOps {
+  return {
+    terminationCode: () => "E5001",
+    jobById: () => null,
+    finishStalled: async () => false,
+    spawnSuccessor: () => {
+      throw new Error("not used");
+    },
+    cancelJob: async () => ({ rejected: "unknown" }),
+    restartJob: async () => ({ rejected: "unknown" }),
+    terminate: async () => "absent",
+    cancel: () => false,
+    reapWorker: async () => "absent",
+    interrupt: async () => {},
+  };
+}
+
 function harness(seed: Stored[]) {
   const jobs = fakeJobs(seed);
   let nowValue = NOW;
   const clock = { now: () => nowValue };
   const { timers, scheduled } = fakeTimers();
   const effects: TurnEffect[][] = [];
-  const deps = {
-    jobs: jobs as never,
+  const executed: string[] = [];
+  const accepted: string[] = [];
+  const state = new ActorState(fakeAddresses());
+  const deps: ConversationActorDeps = {
+    state,
+    jobs: jobs as unknown as ConversationActorDeps["jobs"],
+    turn: fakeTurn(executed, accepted),
+    stop: fakeStop(),
     clock,
     timers,
+    instanceId: "inst-test",
     effects: {
       async execute(_job: JobAggregateShape, list: TurnEffect[]) {
         effects.push(list);
         return [];
       },
     } satisfies EffectSink,
-    facts: (() => ({
+    facts: () => ({
       now: nowValue,
       prompt: "hello",
       chunkLimit: 4000,
       retryIntervalMs: 100,
-    })) as never,
-  } as unknown as ConversationActorDeps;
-  return { deps, jobs, scheduled, effects, advance: (ms: number) => (nowValue += ms) };
+    }),
+  };
+  return {
+    deps,
+    jobs,
+    scheduled,
+    effects,
+    executed,
+    accepted,
+    advance: (ms: number) => (nowValue += ms),
+  };
 }
 
-test("AC-1 mailbox serializes overlapping sends: the later event runs only after the earlier effect completes", async () => {
+test("TC-AR1 mailbox serializes overlapping sends: later event waits for the earlier effect", async () => {
   const seed: Stored[] = [{ id: "j1", key: "k1", status: "queued" }];
   const { deps } = harness(seed);
   let release!: () => void;
@@ -117,50 +184,50 @@ test("AC-1 mailbox serializes overlapping sends: the later event runs only after
   ]);
 });
 
-test("AC-2 queued job plus worker-started persists running and emits prompt-worker", async () => {
+test("TC-AR2 worker-started persists running and emits prompt-worker", async () => {
   const seed: Stored[] = [{ id: "j1", key: "k1", status: "queued" }];
   const { deps, jobs, effects } = harness(seed);
   const actor = new ConversationActor("k1", deps);
   await actor.send({ type: "worker-started", startedAt: NOW });
-  assert.equal(jobs.rows.get("j1")?.status, "running");
+  assert.equal(jobs.get("j1")?.status, "running");
   assert.deepEqual(effects.at(-1), [{ type: "prompt-worker", jobId: "j1", prompt: "hello" }]);
 });
 
-test("AC-3 cancel on queued job cancels with clear-progress effect", async () => {
+test("TC-AR3 cancel on queued job cancels with clear-progress effect", async () => {
   const seed: Stored[] = [{ id: "j1", key: "k1", status: "queued" }];
   const { deps, jobs, effects } = harness(seed);
   const actor = new ConversationActor("k1", deps);
   await actor.send({ type: "cancel", reason: "user" });
-  assert.equal(jobs.rows.get("j1")?.status, "cancelled");
+  assert.equal(jobs.get("j1")?.status, "cancelled");
   assert.deepEqual(effects.at(-1), [{ type: "clear-progress", jobId: "j1" }]);
 });
 
-test("AC-4 delivery-settled finishes an answered job without effects", async () => {
+test("TC-AR4 delivery-settled finishes an answered job without effects", async () => {
   const seed: Stored[] = [{ id: "j1", key: "k1", status: "answered" }];
   const { deps, jobs, effects } = harness(seed);
   const actor = new ConversationActor("k1", deps);
   await actor.send({ type: "delivery-settled" });
-  assert.equal(jobs.rows.get("j1")?.status, "done");
+  assert.equal(jobs.get("j1")?.status, "done");
   assert.deepEqual(effects.at(-1), []);
 });
 
-test("AC-5 retryable delivery failure schedules a wake timer that redelivers when due", async () => {
+test("TC-AR5 retryable delivery failure schedules an actor-owned wake timer", async () => {
   const seed: Stored[] = [{ id: "j1", key: "k1", status: "answered" }];
   const { deps, jobs, scheduled, effects, advance } = harness(seed);
   const actor = new ConversationActor("k1", deps);
   await actor.send({ type: "delivery-failed", retryable: true });
-  assert.equal(jobs.rows.get("j1")?.status, "retrying");
-  assert.equal(jobs.rows.get("j1")?.deliveryRetryAt, isoAt(NOW + 100));
+  assert.equal(jobs.get("j1")?.status, "retrying");
+  assert.equal(jobs.get("j1")?.deliveryRetryAt, isoAt(NOW + 100));
   assert.equal(scheduled.length, 1);
   assert.equal(scheduled[0]?.ms, 100);
   advance(100);
   scheduled[0]?.fn();
   await actor.idle();
-  assert.equal(jobs.rows.get("j1")?.status, "answered");
+  assert.equal(jobs.get("j1")?.status, "answered");
   assert.deepEqual(effects.at(-1), [{ type: "deliver-parts", jobId: "j1" }]);
 });
 
-test("AC-6 events for an unknown key are ignored without touching the store", async () => {
+test("TC-AR6 events for an unknown key are ignored without touching the store", async () => {
   const { deps, jobs, effects } = harness([]);
   const actor = new ConversationActor("ghost", deps);
   await actor.send({ type: "cancel", reason: "user" });
@@ -168,7 +235,27 @@ test("AC-6 events for an unknown key are ignored without touching the store", as
   assert.equal(effects.length, 0);
 });
 
-test("AC-7 effects executor dispatches in order and fails loudly on unmapped types", async () => {
+test("TC-AR7 ActorState is private per actor and closeAll releases its timers and listeners", async () => {
+  const { deps, scheduled } = harness([]);
+  const actor = new ConversationActor("k1", deps);
+  const { timers } = deps;
+  const idle = timers.setTimeout(() => {}, 1000);
+  actor.state.setIdleTimer("k1", idle);
+  let off = 0;
+  actor.state.setDelivery("k1", {
+    worker: { close: async () => {} } as never,
+    off: () => {
+      off += 1;
+    },
+  });
+  actor.close();
+  assert.equal(idle.cleared, true);
+  assert.equal(off, 1);
+  assert.equal(actor.state.workerFor("k1"), undefined);
+  assert.ok(scheduled.length >= 1);
+});
+
+test("TC-AR8 ActorEffects dispatches in order and fails loudly on unmapped types", async () => {
   const calls: string[] = [];
   const handlers: EffectHandlerMap = {
     "clear-progress": (_job, effect) => {
@@ -186,14 +273,51 @@ test("AC-7 effects executor dispatches in order and fails loudly on unmapped typ
   ]);
   assert.deepEqual(calls, ["clear:j1", "close:k1"]);
   await assert.rejects(
-    executor.execute(job, [{ type: "spawn-worker", jobId: "j1" }]),
-    /unhandled-effect:spawn-worker/,
+    executor.execute(job, [{ type: "prompt-worker", jobId: "j1", prompt: "x" }]),
+    /unhandled-effect:prompt-worker/,
   );
 });
 
-test("AC-8 supervisor routes each key to exactly one actor and reuses it", async () => {
+test("TC-AR9 turnEffects maps every machine effect onto its port call", async () => {
+  const calls: string[] = [];
+  const ports: TurnEffectPorts = {
+    promptWorker: async (job, prompt) => void calls.push(`prompt:${job.id}:${prompt}`),
+    steerWorker: async (job) => void calls.push(`steer:${job.id}`),
+    deliverParts: async (job) => void calls.push(`parts:${job.id}`),
+    clearProgress: async (job) => void calls.push(`clear:${job.id}`),
+    emitNotice: async (code, subject) => void calls.push(`notice:${code}:${subject}`),
+    finishLoopRound: async (job) => void calls.push(`round:${job.id}`),
+    drainInbox: () => void calls.push("drain"),
+    closeSession: async (key) => void calls.push(`close:${key}`),
+  };
+  const executor = new ActorEffects(turnEffects(ports));
+  const job = { id: "j1", key: "k1", status: "running" } as never;
+  await executor.execute(job, [
+    { type: "prompt-worker", jobId: "j1", prompt: "hi" },
+    { type: "steer-worker", jobId: "j1", inbound: {} as never },
+    { type: "deliver-parts", jobId: "j1" },
+    { type: "clear-progress", jobId: "j1" },
+    { type: "emit-notice", code: "E1", subject: "k1" },
+    { type: "finish-loop-round", jobId: "j1" },
+    { type: "drain-inbox", jobId: "j1" },
+    { type: "close-session", key: "k1" },
+  ]);
+  assert.deepEqual(calls, [
+    "prompt:j1:hi",
+    "steer:j1",
+    "parts:j1",
+    "clear:j1",
+    "notice:E1:k1",
+    "round:j1",
+    "drain",
+    "close:k1",
+  ]);
+});
+
+test("TC-AR10 supervisor routes each key to one actor and reuses it", async () => {
   const created: string[] = [];
   const supervisor = new ActorSupervisor({
+    jobs: { get: () => null },
     create(key) {
       created.push(key);
       return new ConversationActor(key, harness([{ id: `j-${key}`, key, status: "queued" }]).deps);
@@ -206,13 +330,14 @@ test("AC-8 supervisor routes each key to exactly one actor and reuses it", async
   assert.equal(supervisor.size, 2);
 });
 
-test("AC-9 cap eviction only drops idle actors and never a busy one", async () => {
+test("TC-AR11 cap eviction only drops idle actors and never a busy one", async () => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const created: string[] = [];
   const supervisor = new ActorSupervisor({
+    jobs: { get: () => null },
     maxActors: 2,
     create(key) {
       created.push(key);
@@ -241,64 +366,9 @@ test("AC-9 cap eviction only drops idle actors and never a busy one", async () =
   assert.equal(supervisor.size, 2);
 });
 
-test("AC-10 recover replays one event per unfinished job and reports the count", async () => {
-  const supervisor = new ActorSupervisor({
-    create(key) {
-      return new ConversationActor(key, harness([{ id: "j1", key, status: "queued" }]).deps);
-    },
-  });
-  const routed = await supervisor.recover([{ id: "j1", key: "k1" }], () => ({ type: "recover" }));
-  assert.equal(routed, 1);
-  assert.equal(supervisor.size, 1);
-});
-
-test("AC-11 turn effects map every machine effect onto its port call", async () => {
-  const calls: string[] = [];
-  const ports: TurnEffectPorts = {
-    spawnWorker: async (job) => void calls.push(`spawn:${job.id}`),
-    promptWorker: async (job, prompt) => void calls.push(`prompt:${job.id}:${prompt}`),
-    steerWorker: async (job) => void calls.push(`steer:${job.id}`),
-    deliverSegment: async (job, text) => void calls.push(`segment:${job.id}:${text}`),
-    deliverParts: async (job) => void calls.push(`parts:${job.id}`),
-    clearProgress: async (job) => void calls.push(`clear:${job.id}`),
-    emitNotice: async (code, subject) => void calls.push(`notice:${code}:${subject}`),
-    finishLoopRound: async (job) => void calls.push(`round:${job.id}`),
-    drainInbox: () => void calls.push("drain"),
-    closeSession: async (key) => void calls.push(`close:${key}`),
-  };
-  const executor = new ActorEffects(turnEffects(ports));
-  const job = { id: "j1", key: "k1", status: "running" } as never;
-  await executor.execute(job, [
-    { type: "spawn-worker", jobId: "j1" },
-    { type: "prompt-worker", jobId: "j1", prompt: "hi" },
-    { type: "deliver-segment", jobId: "j1", segment: { text: "seg" } as never },
-    { type: "deliver-parts", jobId: "j1" },
-    { type: "clear-progress", jobId: "j1" },
-    { type: "emit-notice", code: "E1", subject: "k1" },
-    { type: "finish-loop-round", jobId: "j1" },
-    { type: "drain-inbox", jobId: "j1" },
-    { type: "close-session", key: "k1" },
-  ]);
-  assert.deepEqual(calls, [
-    "spawn:j1",
-    "prompt:j1:hi",
-    "segment:j1:seg",
-    "parts:j1",
-    "clear:j1",
-    "notice:E1:k1",
-    "round:j1",
-    "drain",
-    "close:k1",
-  ]);
-});
-
-test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () => {
+test("TC-AR12 supervisor shutdownIdle closes timers and evicts only idle actors", async () => {
   const h1 = harness([{ id: "j1", key: "k1", status: "answered" }]);
   const a1 = new ConversationActor("k1", h1.deps);
-  const supervisor = new ActorSupervisor({ create: (key) => (key === "k1" ? a1 : a2) });
-  await supervisor.send("k1", { type: "delivery-failed", retryable: true });
-  assert.equal(h1.scheduled.length, 1);
-
   const h2 = harness([{ id: "j2", key: "k2", status: "queued" }]);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -311,6 +381,12 @@ test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () =>
     },
   };
   const a2 = new ConversationActor("k2", h2.deps);
+  const supervisor = new ActorSupervisor({
+    jobs: { get: () => null },
+    create: (key) => (key === "k1" ? a1 : a2),
+  });
+  await supervisor.send("k1", { type: "delivery-failed", retryable: true });
+  assert.equal(h1.scheduled.length, 1);
   const blocked = supervisor.send("k2", { type: "worker-started", startedAt: NOW });
   assert.equal(supervisor.shutdownIdle(), 1);
   assert.equal(h1.scheduled[0]?.cleared, true);
@@ -321,27 +397,24 @@ test("AC-12 shutdownIdle closes timers and evicts only idle actors", async () =>
   assert.equal(supervisor.size, 0);
 });
 
-test("AC-13 inbound without a stored job creates one through the injected factory", async () => {
-  const h = harness([]);
-  const created = { id: "j-new", key: "k1", status: "queued" };
-  h.deps.createInbound = ((inbound: unknown) => {
-    assert.ok(inbound);
-    h.jobs.rows.set("j-new", created as never);
-    return created as never;
-  }) as never;
+test("TC-AR13 startJob marks running and routes worker-started through the mailbox", async () => {
+  const h = harness([{ id: "j1", key: "k1", status: "queued" }]);
   const actor = new ConversationActor("k1", h.deps);
-  await actor.send({ type: "inbound" }, { text: "hi" } as never);
-  assert.equal(h.jobs.rows.get("j-new")?.status, "queued");
-  assert.deepEqual(h.effects.at(-1), []);
-  assert.equal(h.scheduled.length, 0);
+  actor.startJob(h.jobs.get("j1") as never);
+  await actor.idle();
+  assert.equal(actor.runningCount(), 1);
+  assert.equal(h.jobs.get("j1")?.status, "running");
+  assert.deepEqual(h.effects.at(-1), [{ type: "prompt-worker", jobId: "j1", prompt: "hello" }]);
 });
 
-test("AC-14 inbound without payload or factory record is dropped silently", async () => {
+test("TC-AR14 accept routes inbound policy through the actor mailbox", async () => {
   const h = harness([]);
-  h.deps.createInbound = (() => null) as never;
   const actor = new ConversationActor("k1", h.deps);
-  await actor.send({ type: "inbound" });
-  await actor.send({ type: "inbound" }, { text: "hi" } as never);
-  assert.equal(h.jobs.rows.size, 0);
-  assert.equal(h.effects.length, 0);
+  const result = await actor.accept({
+    key: "k1",
+    text: "hi",
+    dedupeId: "d1",
+  } as never);
+  assert.equal(result, "accepted");
+  assert.deepEqual(h.accepted, ["hi"]);
 });

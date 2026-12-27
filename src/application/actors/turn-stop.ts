@@ -16,8 +16,8 @@ import type {
   JobVoidCallback,
   LatestJobLookup,
   RoundLoop,
-  RuntimeState,
 } from "../contracts/runtime.ts";
+import type { ActorState } from "./actor-state.ts";
 import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
@@ -38,7 +38,7 @@ export interface StopDepsClock {
 export interface StopDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
-  runtime: RuntimeState;
+  runtime: ActorState;
 }
 
 export interface StopDepsOps {

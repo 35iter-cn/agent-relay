@@ -4,18 +4,18 @@ import type {
   KeyBusy,
   JobCallback,
   JobRecord,
-  RuntimeState,
   DeliverySegment,
   TurnRunRecord,
   ProbeResult,
   RuntimeDeps,
   SpawnFn,
-} from "./runtime.ts";
-import type { PlatformAdapter } from "./messaging.ts";
-import type { Log, RelayConfig } from "./config.ts";
-import type { WorkerRuntimePort } from "./worker-runtime.ts";
+} from "../contracts/runtime.ts";
+import type { ActorState } from "./actor-state.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
+import type { WorkerRuntimePort } from "../contracts/worker-runtime.ts";
 
-import type { Timers } from "./clock.ts";
+import type { Timers } from "../contracts/clock.ts";
 
 export interface WorkersDepsClock {
   timers: Timers;
@@ -30,7 +30,7 @@ export interface WorkersDepsClock {
 export interface WorkersDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
-  runtime: RuntimeState;
+  runtime: ActorState;
   db: unknown;
   deps: RuntimeDeps;
 }

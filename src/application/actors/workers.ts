@@ -14,8 +14,8 @@ import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 
-export type { WorkersDeps } from "../contracts/workers-deps.ts";
-import type { WorkersDeps } from "../contracts/workers-deps.ts";
+export type { WorkersDeps } from "./workers-deps.ts";
+import type { WorkersDeps } from "./workers-deps.ts";
 import { WorkerIdleController } from "./worker-idle.ts";
 import { WorkerDelivery } from "./worker-delivery.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";

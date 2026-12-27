@@ -153,6 +153,44 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     ...(row.ask_declined_at ? { askDeclinedAt: iso(row.ask_declined_at) } : {}),
     ...(row.run_started_at != null ? { startedAt: num(row.run_started_at) } : {}),
   };
+  if (job.kind === "loop") {
+    const parsed = /^(.*)-r(\d+)$/.exec(jobKey);
+    const byId = db
+      .query(
+        "SELECT r.*, l.id AS loop_id_join, l.title AS loop_title, l.bot_id AS loop_bot_id FROM loop_rounds r JOIN loops l ON l.id = r.loop_id WHERE r.job_id = ?",
+      )
+      .get(num(row.id));
+    const round =
+      byId ??
+      (parsed
+        ? (db
+            .query("SELECT * FROM loop_rounds WHERE loop_id = ? AND round = ?")
+            .get(parsed[1], Number(parsed[2])) ?? null)
+        : null);
+    const loopRow = byId
+      ? {
+          id: byId.loop_id_join,
+          title: byId.loop_title,
+          bot_id: byId.loop_bot_id,
+        }
+      : parsed
+        ? db.query("SELECT * FROM loops WHERE id = ?").get(parsed[1])
+        : null;
+    if (round && loopRow) {
+      job.loop = {
+        id: String(loopRow.id),
+        title: loopRow.title == null ? null : String(loopRow.title),
+        round: Number(round.round ?? 0),
+        prompt: "",
+        promptFile: "",
+        dir: "",
+        last: round.last_line == null ? "" : String(round.last_line),
+        trigger: round.trigger == null ? "tick" : String(round.trigger),
+        lateMs: Number(round.late_ms ?? 0),
+        botId: job.inbound?.botId ?? (loopRow.bot_id == null ? undefined : String(loopRow.bot_id)),
+      };
+    }
+  }
   const runtime = db.query("SELECT * FROM job_runtime WHERE job_id = ?").get(num(row.id));
   if (runtime) {
     if (

@@ -2,7 +2,7 @@ import type { JobInboundInput } from "../../domain/jobs/types.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import type { InteractionRecord, JobInboundRecord, WorkerHandle } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
-import type { WorkersDeps } from "../contracts/workers-deps.ts";
+import type { WorkersDeps } from "./workers-deps.ts";
 
 export class WorkerDelivery {
   constructor(

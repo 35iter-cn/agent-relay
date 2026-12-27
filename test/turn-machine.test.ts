@@ -87,25 +87,24 @@ test("TC-TM3 worker-started moves queued to running and prompts", () => {
   assert.deepEqual(next.effects, [{ type: "prompt-worker", jobId: "job-1", prompt: "hello" }]);
 });
 
-test("TC-TM4 worker-started with empty prompt fails the job", () => {
+test("TC-TM4 worker-started always enters running and lets the executor resolve the prompt", () => {
   const next = transitionTurn(
     job(),
     { type: "worker-started", startedAt: NOW },
     facts({ prompt: "  " }),
   );
-  assert.equal(next.job.status, "failed");
-  assert.equal(next.job.error, "empty-prompt");
-  assert.deepEqual(next.effects, []);
+  assert.equal(next.job.status, "running");
+  assert.deepEqual(next.effects, [{ type: "prompt-worker", jobId: "job-1", prompt: "  " }]);
 });
 
-test("TC-TM5 worker-started empty prompt on loop marks round failed", () => {
+test("TC-TM5 worker-started with null facts prompt still enters running", () => {
   const next = transitionTurn(
     job({ kind: "loop" }),
     { type: "worker-started", startedAt: NOW },
     facts({ prompt: null }),
   );
-  assert.equal(next.job.status, "failed");
-  assert.equal(next.job.loopRoundStatus, "failed");
+  assert.equal(next.job.status, "running");
+  assert.deepEqual(next.effects, [{ type: "prompt-worker", jobId: "job-1", prompt: "" }]);
 });
 
 test("TC-TM6 worker-started is ignored once finished or not queued", () => {

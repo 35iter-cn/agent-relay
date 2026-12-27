@@ -1,9 +1,4 @@
-import type {
-  MediaPayload,
-  JobInboundInput,
-  JobInboundRecord,
-  JobRecord,
-} from "../../domain/jobs/types.ts";
+import type { MediaPayload, JobInboundInput, JobRecord } from "../../domain/jobs/types.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
@@ -244,9 +239,6 @@ export interface RoundState {
 import type { TimerHandle } from "./clock.ts";
 
 export type { TimerHandle };
-export type IdleTimerMap = Map<unknown, TimerHandle>;
-export type StallTimerMap = Map<unknown, TimerHandle>;
-export type StringMap = Map<unknown, string>;
 export type SyntheticBuffer = {
   text?: string;
   timer?: TimerHandle | null;
@@ -255,67 +247,7 @@ export type SyntheticBuffer = {
   deadline?: number;
   run?: TurnRunRecord;
 };
-export type SyntheticBufferMap = Map<unknown, SyntheticBuffer>;
 export type SessionDelivery = { worker: WorkerHandle; off: () => void };
-export type SessionDeliveryMap = Map<unknown, SessionDelivery>;
-export type SessionJobHandlers = Map<unknown, (record: InteractionRecord) => void>;
-export type ProgressPromises = Map<unknown, Promise<unknown>>;
-export type RuntimeInboundMap = Map<unknown, JobInboundRecord>;
-export type NoticeMap = Map<unknown, string>;
-export type WorkerRegistry = Map<unknown, WorkerHandle>;
-export type RunningSet = Set<unknown>;
-
-export interface RuntimeWorkers {
-  slotFor(key: string, job?: object | null): string;
-  workerFor(key: string, job?: object | null): WorkerHandle | undefined;
-  storeWorker(key: string, worker: WorkerHandle, job?: object | null): void;
-  dropWorker(key: string, job?: object | null): void;
-  childFor(key: string, job?: object | null): WorkerHandle | undefined;
-  hasChild(key: string, job?: object | null): boolean;
-  storeChild(key: string, worker: WorkerHandle, job?: object | null): void;
-  dropChild(key: string, job?: object | null): void;
-  loopFor(jobId: unknown): RoundLoop | undefined;
-  setLoop(jobId: unknown, loop: RoundLoop): void;
-  clearLoop(jobId: unknown): void;
-}
-
-export interface RuntimeIdleTimers {
-  idleTimerFor(key: string, job?: object | null): TimerHandle | undefined;
-  setIdleTimer(key: string, timer: TimerHandle, job?: object | null): void;
-  dropIdleTimer(key: string, job?: object | null): void;
-}
-
-export interface RuntimeBuffers {
-  deliveryFor(key: unknown): SessionDelivery | undefined;
-  setDelivery(key: unknown, delivery: SessionDelivery): void;
-  dropDelivery(key: unknown): void;
-  syntheticFor(key: unknown): SyntheticBuffer | undefined;
-  setSynthetic(key: unknown, buffer: SyntheticBuffer): void;
-  dropSynthetic(key: unknown): void;
-  lastTextFor(key: unknown): string | undefined;
-  rememberText(key: unknown, text: string): void;
-}
-
-export interface RuntimeRecords {
-  setNote(jobId: unknown, code: string): void;
-  takeNote(jobId: unknown): string | undefined;
-  clearNote(jobId: unknown): void;
-  handlerFor(key: string): ((record: InteractionRecord) => void) | undefined;
-  setHandler(key: string, handler: (record: InteractionRecord) => void): void;
-  clearHandler(key: string): void;
-  inboundFor(jobId: unknown): JobInboundRecord | undefined;
-  setInbound(jobId: unknown, inbound: JobInboundRecord): void;
-  clearInbound(jobId: unknown): void;
-}
-
-export interface RunningSetView {
-  markRunning(jobId: unknown): void;
-  unmarkRunning(jobId: unknown): void;
-  runningCount(): number;
-}
-
-export interface RuntimeState
-  extends RuntimeWorkers, RuntimeIdleTimers, RuntimeBuffers, RuntimeRecords, RunningSetView {}
 export type LatestJobLookup = (key: string) => JobRecord | null;
 export interface KeyBusy {
   (key: string, job?: JobRecord | null): boolean;
@@ -352,7 +284,7 @@ export interface ScheduleOps {
   purgeLoopEverywhere(id: string): void;
 }
 export interface StopOps {
-  interrupt(job: JobRecord, opts?: unknown): Promise<unknown> | unknown;
+  interrupt(job: JobRecord, opts?: { notice?: boolean }): Promise<unknown> | unknown;
   reapWorker(pid: unknown): Promise<unknown>;
   spawnSuccessor(job: JobRecord, key: string, raw: string): JobRecord;
 }

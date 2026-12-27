@@ -4,10 +4,8 @@ import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { EffectHandlerMap } from "./actor-effects.ts";
 
 export interface TurnEffectPorts {
-  spawnWorker(job: JobAggregateShape): Promise<void>;
   promptWorker(job: JobAggregateShape, prompt: string): Promise<void>;
   steerWorker(job: JobAggregateShape, inbound: Inbound): Promise<void>;
-  deliverSegment(job: JobAggregateShape, text: string): Promise<void>;
   deliverParts(job: JobAggregateShape, delivered?: boolean): Promise<TurnEvent | null | undefined>;
   clearProgress(job: JobAggregateShape): Promise<void>;
   emitNotice(code: string, subject: string): Promise<void>;
@@ -18,11 +16,8 @@ export interface TurnEffectPorts {
 
 export function turnEffects(ports: TurnEffectPorts): EffectHandlerMap {
   return {
-    "spawn-worker": (job) => ports.spawnWorker(job),
     "prompt-worker": (job, effect) => ports.promptWorker(job, effect.prompt),
     "steer-worker": (job, effect) => ports.steerWorker(job, effect.inbound),
-    "deliver-segment": (job, effect) =>
-      ports.deliverSegment(job, String(effect.segment.text ?? "")),
     "deliver-parts": (job, effect) => ports.deliverParts(job, effect.delivered),
     "clear-progress": (job) => ports.clearProgress(job),
     "emit-notice": (_job, effect) => ports.emitNotice(effect.code, effect.subject),

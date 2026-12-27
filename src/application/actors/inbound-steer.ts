@@ -8,10 +8,10 @@ import type {
   JobRecord,
   JobStore,
   JobVoidCallback,
-  RuntimeState,
   SeenStore,
   TurnInbound,
 } from "../contracts/runtime.ts";
+import type { ActorState } from "./actor-state.ts";
 import type { WorkerHandle } from "../contracts/runtime.ts";
 import type { Receipt } from "../contracts/messaging.ts";
 import type { Notice } from "../../domain/notices/types.ts";
@@ -32,7 +32,7 @@ export interface TurnSteerDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
   seen: SeenStore;
-  runtime: RuntimeState;
+  runtime: ActorState;
 }
 
 export interface TurnSteerDepsFns {

@@ -12,9 +12,15 @@ import type {
   KeyBusy,
   LatestJobLookup,
   NoticeRepositoryPort,
-  RuntimeState,
 } from "./runtime.ts";
 import type { NoticePort } from "./notice.ts";
+import type { RoundLoop } from "../../domain/loops/types.ts";
+
+export interface DeliveryRuntimePort {
+  rememberText(key: string, text: string): void;
+  lastTextFor(key: string): string | undefined;
+  loopFor(job: JobRecord): RoundLoop | null;
+}
 
 export interface DeliveryDepsClock {
   now: () => number;
@@ -25,7 +31,7 @@ export interface DeliveryDepsClock {
 export interface DeliveryDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
-  runtime: RuntimeState;
+  runtime: DeliveryRuntimePort;
   loops: LoopRepositoryPort;
   noticeRepo: NoticeRepositoryPort;
 }

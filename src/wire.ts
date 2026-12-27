@@ -22,7 +22,7 @@ import {
   THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
-import { isoAt } from "./domain/shared/time.ts";
+import { isoAt, parseAt } from "./domain/shared/time.ts";
 import { ensurePrivateDir, fileMtimeMs } from "./infra/fs/fs.ts";
 import { readSessionSignal } from "./adapters/workers/signals.ts";
 import { readBootId } from "./infra/process/boot.ts";
@@ -44,7 +44,6 @@ import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
 import { pruneHistory } from "./adapters/persistence/loop-history.ts";
 import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { pruneStateDb } from "./infra/sqlite/prune.ts";
-import { WorkerRuntime } from "./application/workers/worker-runtime.ts";
 import { NoticeService } from "./application/services/notice.ts";
 import { JobService } from "./application/services/jobs.ts";
 import { BusySupport } from "./application/services/busy.ts";
@@ -56,12 +55,13 @@ import { SoulService } from "./application/services/souls.ts";
 import { loopBotId } from "./domain/loops/model.ts";
 import { PromptLibraryService } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
-import { SessionRegistry } from "./application/actors/session-registry.ts";
+import { ActorState } from "./application/actors/actor-state.ts";
 import { ActorSupervisor } from "./application/actors/actor-supervisor.ts";
 import { ActorEffects } from "./application/actors/actor-effects.ts";
 import { turnEffects } from "./application/actors/turn-effects.ts";
 import type { TurnEffectPorts } from "./application/actors/turn-effects.ts";
 import { ConversationActor } from "./application/actors/conversation-actor.ts";
+import { TurnAdmission } from "./application/actors/admission.ts";
 import { DELIVERY_BACKOFF_MS, SYSTEM_GROUP } from "./application/shared/consts.ts";
 import { identifierLine, roundStartedAt } from "./application/shared/job-labels.ts";
 import { isConversationCategory, isFinished, kindOf } from "./domain/jobs/model.ts";
@@ -73,15 +73,15 @@ import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
 import { LoopRunner } from "./application/schedule/loop-run.ts";
 import { ScheduleRuntime } from "./application/schedule/schedule-job.ts";
-import { makeTurnStop } from "./application/turns/turn-stop.ts";
-import { makeTurnRuntime } from "./application/turns/inbound-accept.ts";
-import type { TimerHandle } from "./application/contracts/clock.ts";
-import { TurnActivity } from "./application/turns/turn-activity.ts";
-import { TurnProgress } from "./application/turns/turn-progress.ts";
-import { TurnState } from "./application/turns/turn-state.ts";
-import { StallWatch } from "./application/turns/turn-stall-watch.ts";
-import { LoopHealth } from "./application/turns/turn-loop-health.ts";
-import { WorkersRuntime } from "./application/workers/workers.ts";
+import { makeTurnStop } from "./application/actors/turn-stop.ts";
+import { makeActorTurn } from "./application/actors/inbound-accept.ts";
+import { TurnActivity } from "./application/actors/turn-activity.ts";
+import { TurnProgress } from "./application/actors/turn-progress.ts";
+import { TurnState } from "./application/actors/turn-state.ts";
+import { StallWatch } from "./application/actors/turn-stall-watch.ts";
+import { LoopHealth } from "./application/actors/turn-loop-health.ts";
+import { WorkersRuntime } from "./application/actors/workers.ts";
+import { WorkerRuntime } from "./application/actors/worker-runtime.ts";
 import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
@@ -259,7 +259,7 @@ export function createCore({
   const attachmentsPort = { expandAttachments };
   const mediaPort = { extractMedia };
 
-  const registry = new SessionRegistry(addressesPort);
+  let supervisors: ActorSupervisor | null = null;
 
   const restart = new RestartService({
     jobs,
@@ -274,7 +274,6 @@ export function createCore({
     timers,
   });
 
-  const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log });
   const turnState = new TurnState({ appendLog, isoNow, jobs, now });
   const busy = new BusySupport({
     adapter,
@@ -283,7 +282,7 @@ export function createCore({
     isoNow,
     jobs,
     log,
-    runtime: registry,
+    runtime: { workerFor: (key) => supervisors?.workerFor(key) },
   });
   const delivery = new DeliveryRuntime({
     loops,
@@ -297,10 +296,14 @@ export function createCore({
     timers,
     route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
     latestJobFor,
-    runtime: registry,
+    runtime: {
+      rememberText: (key, text) => supervisors?.rememberText(key, text),
+      lastTextFor: (key) => supervisors?.lastTextFor(key),
+      loopFor: (job) => supervisors?.loopFor(job) ?? job.loop ?? null,
+    },
     deliveryBackoff,
     botIdOfJob,
-    clearProgress: (job) => turnProgress.clearProgress(job),
+    clearProgress: (job) => supervisors?.peek(job.key)?.clearProgress(job),
     keyIsBusy: busy.keyIsBusy,
     jobs,
     convs,
@@ -310,40 +313,12 @@ export function createCore({
     sessions: repos.workerSessions,
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
-  let drainHook: (() => void) | null = null;
-  const drainInbox = (): void => {
-    drainHook?.();
-  };
-  const workersModule: WorkersRuntime = new WorkersRuntime({
-    workerRuntime,
-    drainInbox,
-    isAnswerSegment: delivery.isAnswerSegment,
-    keyIsBusy: busy.keyIsBusy,
-    probe: busy.probe,
-    releaseWaiter: busy.releaseWaiter,
-    sendAnswerSegment: delivery.sendAnswerSegment,
-    adapter,
-    config,
-    deps,
-    now,
-    timers,
-    spawn,
-    log,
-    timings,
-    db,
-    runtime: registry,
-    workerIdleMs,
-    syntheticSettleMs,
-    isoNow,
-    appendLog,
-    botIdOfJob,
-    instanceId,
-    jobs,
-    convs,
-  });
   const support = new ScheduleSupport({ prompts: promptPort, seen });
   const tracker = new LoopRoundTracker({
-    runtime: registry,
+    runtime: {
+      loopFor: (job) => supervisors?.loopFor(job) ?? job.loop ?? null,
+      clearLoop: (job) => supervisors?.clearLoop(job),
+    },
     appendLog,
     config,
     convs,
@@ -357,35 +332,6 @@ export function createCore({
     notices,
     now,
     prompts: promptPort,
-  });
-  const stop = makeTurnStop({
-    addresses: addressesPort,
-    clearProgress: (job) => turnProgress.clearProgress(job),
-    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
-    dropQueued: delivery.dropQueued,
-    dropReceipts: busy.dropReceipts,
-    isScheduled: support.isScheduled,
-    latestJobFor,
-    loopOfRound: tracker.loopOfRound,
-    notRunningText: delivery.notRunningText,
-    replyToJob: delivery.replyToJob,
-    sendContext: delivery.sendContext,
-    runtime: registry,
-    kill,
-    probeAlive,
-    timers,
-    appendLog,
-    log,
-    isoNow,
-    now,
-    notices,
-    prompts,
-    stallGraceMs,
-    botIdOfJob,
-    adapter,
-    jobs,
-    convs,
   });
   const turnActivity = new TurnActivity({
     conversations: convs,
@@ -411,86 +357,316 @@ export function createCore({
     log,
     notices,
     now,
-    terminate: stop.terminate,
+    terminate: (key, code, job) =>
+      supervisors ? supervisors.terminate(key, code, job) : Promise.resolve("absent"),
     timings,
   });
-  const stallTimers = new Map<unknown, TimerHandle>();
-  const armStallTimer = (job: JobRecord, key: string): void => {
-    const timer = timers.setInterval(() => {
-      stallWatch
-        .checkStall(job)
-        .then(() => loopHealth.checkLoopHealth(job))
-        .catch((error) => log("warn", "stall", errorMessage(error)));
-    }, timings.checkMs);
-    timer.unref?.();
-    stallTimers.set(key, timer);
-  };
-  const disarmStallTimer = (key: string): void => {
-    const handle = stallTimers.get(key);
-    if (handle) timers.clearInterval(handle);
-    stallTimers.delete(key);
-  };
-  const turn = makeTurnRuntime({
-    addresses: addressesPort,
-    emitResult: (key, jobId, event) => routeEvent(key, jobId, event),
-    unitOfWork,
-    jobService,
-    threadService,
-    attachments: attachmentsPort,
-    conversations: conversationsPort,
-    souls: soulService,
-    steers: steersPort,
-    acquireWorker: workersModule.acquireWorker,
-    armStallTimer,
-    clearProgress: (job) => turnProgress.clearProgress(job),
-    clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
-    clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
-    deliver: delivery.deliver,
-    deliverRound: delivery.deliverRound,
-    deliverRoundMessage: delivery.deliverRoundMessage,
-    disarmStallTimer,
-    finishRound: tracker.finishRound,
-    interrupt: stop.interrupt,
-    isAnswerSegment: delivery.isAnswerSegment,
-    isScheduledLike: support.isScheduledLike,
-    loopOfRound: tracker.loopOfRound,
-    markTurnStarted: (job: JobRecord) => turnState.markTurnStarted(job),
-    markTurnWaiting: (job: JobRecord) => turnState.markTurnWaiting(job),
-    pruneSeen: support.pruneSeen,
-    rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
-    roundTargetOf: tracker.roundTargetOf,
-    scheduleIdleClose: workersModule.scheduleIdleClose,
-    scheduledBrief: support.scheduledBrief,
-    scheduledFields: support.scheduledFields,
-    sendAnswerSegment: delivery.sendAnswerSegment,
-    settleRoundDelivery: delivery.settleRoundDelivery,
-    startProgress: (job) => turnProgress.startProgress(job),
-    adapter,
-    config,
-    deps,
-    now,
-    timers,
-    instanceId,
-    log,
-    timings,
-    notices,
-    prompts,
-    runtime: registry,
-    hasProgress: (jobId) => turnProgress.has(jobId),
-    workerIdleMs,
-    syntheticSettleMs,
-    isoNow,
-    appendLog,
-    botIdOfJob,
-    sessionBound,
-    readStartTicks,
-    reloadIdleMs,
-    backlogLimit,
+  const admission = new TurnAdmission({
     jobs,
     convs,
     seen,
+    unitOfWork,
+    isoNow,
+    now,
+    backlogLimit,
+    notices,
+    log,
+    appendLog,
+    pruneSeen: support.pruneSeen,
   });
-  drainHook = turn.drainInbox;
+
+  function routeEvent(key: string, jobId: unknown, event: TurnEvent): Promise<void> {
+    return supervisors!.sendForJob(String(jobId), key, event);
+  }
+
+  function requestDrain(): void {
+    if (!supervisors) return;
+    while (supervisors.runningCount() < adapter.maxWorkers) {
+      const pick = jobs.queued(now()).find((job) => {
+        if (job.waitFor === "settled") return false;
+        if (supervisors!.isJobRunning(job.id)) return false;
+        if (supervisors!.isKeyRunning(job.key)) return false;
+        const retryAt = parseAt(job.retryAt);
+        if (retryAt != null && retryAt > now()) return false;
+        return !busy.keyIsBusy(job.key, job);
+      });
+      if (!pick) return;
+      supervisors.startJob(pick);
+    }
+  }
+
+  const createActor = (key: string): ConversationActor => {
+    const state = new ActorState(addressesPort);
+    const progress = new TurnProgress({ adapter, isoNow, jobs, log });
+    const workersModule = new WorkersRuntime({
+      workerRuntime,
+      drainInbox: requestDrain,
+      isAnswerSegment: delivery.isAnswerSegment,
+      keyIsBusy: busy.keyIsBusy,
+      probe: busy.probe,
+      releaseWaiter: busy.releaseWaiter,
+      sendAnswerSegment: delivery.sendAnswerSegment,
+      adapter,
+      config,
+      deps,
+      now,
+      timers,
+      spawn,
+      log,
+      timings,
+      db,
+      runtime: state,
+      workerIdleMs,
+      syntheticSettleMs,
+      isoNow,
+      appendLog,
+      botIdOfJob,
+      instanceId,
+      jobs,
+      convs,
+    });
+    const armStallTimer = (job: JobRecord): void => {
+      const timer = timers.setInterval(() => {
+        stallWatch
+          .checkStall(job)
+          .then(() => loopHealth.checkLoopHealth(job))
+          .catch((error) => log("warn", "stall", errorMessage(error)));
+      }, timings.checkMs);
+      timer.unref?.();
+      state.setStallTimer(key, timer);
+    };
+    const disarmStallTimer = (): void => {
+      const handle = state.stallTimerFor(key);
+      if (handle) timers.clearInterval(handle);
+      state.clearStallTimer(key);
+    };
+    const stop = makeTurnStop({
+      addresses: addressesPort,
+      clearProgress: (job) => progress.clearProgress(job),
+      clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
+      clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
+      dropQueued: delivery.dropQueued,
+      dropReceipts: busy.dropReceipts,
+      isScheduled: support.isScheduled,
+      latestJobFor,
+      loopOfRound: tracker.loopOfRound,
+      notRunningText: delivery.notRunningText,
+      replyToJob: delivery.replyToJob,
+      sendContext: delivery.sendContext,
+      runtime: state,
+      kill,
+      probeAlive,
+      timers,
+      appendLog,
+      log,
+      isoNow,
+      now,
+      notices,
+      prompts,
+      stallGraceMs,
+      botIdOfJob,
+      adapter,
+      jobs,
+      convs,
+    });
+    const turn = makeActorTurn({
+      addresses: addressesPort,
+      emitResult: (resultKey, jobId, event) => routeEvent(resultKey, jobId, event),
+      acceptJob: admission.acceptJob,
+      guardBacklog: admission.guardBacklog,
+      unitOfWork,
+      jobService,
+      threadService,
+      admission,
+      requestDrain,
+      attachments: attachmentsPort,
+      conversations: conversationsPort,
+      souls: soulService,
+      steers: steersPort,
+      acquireWorker: workersModule.acquireWorker,
+      armStallTimer,
+      clearProgress: (job) => progress.clearProgress(job),
+      clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
+      clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
+      deliver: delivery.deliver,
+      deliverRound: delivery.deliverRound,
+      deliverRoundMessage: delivery.deliverRoundMessage,
+      disarmStallTimer,
+      finishRound: tracker.finishRound,
+      interrupt: stop.interrupt,
+      isAnswerSegment: delivery.isAnswerSegment,
+      isScheduledLike: support.isScheduledLike,
+      loopOfRound: tracker.loopOfRound,
+      markTurnStarted: (job) => turnState.markTurnStarted(job),
+      markTurnWaiting: (job) => turnState.markTurnWaiting(job),
+      pruneSeen: support.pruneSeen,
+      rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
+      roundTargetOf: tracker.roundTargetOf,
+      scheduleIdleClose: workersModule.scheduleIdleClose,
+      scheduledBrief: support.scheduledBrief,
+      scheduledFields: support.scheduledFields,
+      sendAnswerSegment: delivery.sendAnswerSegment,
+      settleRoundDelivery: delivery.settleRoundDelivery,
+      startProgress: (job) => progress.startProgress(job),
+      adapter,
+      config,
+      deps,
+      now,
+      timers,
+      instanceId,
+      log,
+      timings,
+      notices,
+      prompts,
+      runtime: state,
+      hasProgress: (jobId) => progress.has(jobId),
+      workerIdleMs,
+      syntheticSettleMs,
+      isoNow,
+      appendLog,
+      botIdOfJob,
+      sessionBound,
+      readStartTicks,
+      reloadIdleMs,
+      backlogLimit,
+      jobs,
+      convs,
+      seen,
+    } as Parameters<typeof makeActorTurn>[0]);
+    const settleCleanup = (job: { id: unknown; key: string }): void => {
+      disarmStallTimer();
+      state.dropChild(job.key);
+      state.clearNote(job.id);
+      state.clearInbound(job.id);
+    };
+    const closeSession = (): void => {
+      disarmStallTimer();
+      const worker = state.workerFor(key);
+      if (worker && !worker.exited()) void worker.close().catch(() => {});
+      state.dropWorker(key);
+      state.dropChild(key);
+      state.clearHandler(key);
+      state.deliveryFor(key)?.off?.();
+      state.dropDelivery(key);
+    };
+    const effectPorts: TurnEffectPorts = {
+      promptWorker: async (job) => {
+        const record = jobs.get(String(job.id));
+        if (record && !isFinished(record)) turn.executeWorker(record);
+      },
+      steerWorker: async (job, inbound) => {
+        const record = jobs.get(String(job.id));
+        if (!record) return;
+        await turn.steerIntoRunning(
+          { ...inbound, key: record.key, dedupeId: inbound.dedupeId },
+          kindOf(record),
+        );
+      },
+      deliverParts: async (job, delivered) => {
+        const record = jobs.get(String(job.id));
+        if (!record) return;
+        settleCleanup(record);
+        appendLog({
+          event: "done",
+          job: record.id,
+          key: record.key,
+          session: record.session,
+          code: record.code ?? null,
+          elapsedMs: now() - roundStartedAt(record),
+        });
+        if (tracker.roundTargetOf(record))
+          await delivery.settleRoundDelivery(record, delivered ?? false);
+        else if (isConversationCategory(record)) {
+          const outcome = await delivery.deliver(record);
+          await busy.dropReceipts(record);
+          if (!outcome.failed) return { type: "delivery-settled" };
+          return { type: "delivery-failed", retryable: outcome.retryable };
+        } else await delivery.deliverRound(record);
+        await busy.dropReceipts(record);
+        if (kindOf(record) === "loop") await tracker.finishRound(record);
+      },
+      clearProgress: async (job) => {
+        const record = jobs.get(String(job.id));
+        if (!record) return;
+        settleCleanup(record);
+        appendLog({
+          event: "done",
+          job: record.id,
+          key: record.key,
+          session: record.session,
+          code: record.code ?? null,
+          elapsedMs: now() - roundStartedAt(record),
+          handled: true,
+        });
+        await progress.clearProgress(record);
+      },
+      emitNotice: async (code, subject) => {
+        const record = latestJobFor(subject);
+        try {
+          await notices.emit({
+            head: messageText(code, now()),
+            text: record
+              ? identifierLine(record, state.loopFor(record.id) ?? record.loop)
+              : subject,
+            group: SYSTEM_GROUP,
+            botId: botIdOfJob(record),
+            at: now(),
+          });
+        } catch (error) {
+          log("warn", "round-terminated-notice", errorMessage(error));
+        }
+      },
+      finishLoopRound: async (job) => {
+        const record = jobs.get(String(job.id));
+        if (!record) return;
+        settleCleanup(record);
+        await tracker.finishRound(record);
+      },
+      drainInbox: () => requestDrain(),
+      closeSession: async () => closeSession(),
+    };
+    return new ConversationActor(key, {
+      state,
+      jobs,
+      turn,
+      stop,
+      facts: (job) => ({
+        now: now(),
+        prompt: null,
+        chunkLimit: adapter.chunkLimit,
+        retryIntervalMs: delivery.retryPolicy(job).intervalMs,
+        retryWindowLeftMs: delivery.deliveryRetryWindowLeft(job),
+      }),
+      observe: (job) => {
+        if (job.status === "retrying" && job.deliveryRetryAt)
+          appendLog({
+            event: "delivery-retry-scheduled",
+            job: job.id,
+            key: job.key,
+            at: job.deliveryRetryAt,
+          });
+        else if (job.status === "failed" && job.error === "reply-failed")
+          return delivery.announceUndelivered(job);
+      },
+      clock: { now },
+      timers,
+      effects: new ActorEffects(turnEffects(effectPorts)),
+      instanceId,
+      clearProgress: (job) => progress.clearProgress(job),
+    });
+  };
+
+  supervisors = new ActorSupervisor({
+    create: createActor,
+    jobs,
+    kill,
+    probeAlive,
+    timers,
+    now,
+    stallGraceMs,
+    log,
+  });
+
   const scheduleDeps = {
     conversations: conversationsPort,
     history: historyPort,
@@ -500,9 +676,12 @@ export function createCore({
     support,
     prompts: promptPort,
     selfChain: () => process.env.AGENT_RELAY_SELF_CHAIN,
-    acceptJob: turn.acceptJob,
+    acceptJob: admission.acceptJob,
     keyIsBusy: busy.keyIsBusy,
-    steerIntoRunning: turn.steerIntoRunning,
+    steerIntoRunning: (
+      inbound: TurnInbound,
+      kind: Parameters<ActorSupervisor["steerIntoRunning"]>[1],
+    ) => supervisors!.steerIntoRunning(inbound, kind),
     db,
     adapter,
     notices,
@@ -511,7 +690,11 @@ export function createCore({
     isoNow,
     now,
     config,
-    runtime: registry,
+    runtime: {
+      runningCount: () => supervisors?.runningCount() ?? 0,
+      setLoop: (job: JobRecord, loop: NonNullable<JobRecord["loop"]>) =>
+        supervisors?.rememberLoop(job, loop),
+    },
     sessionBound,
     botIdOfJob,
     loopHistoryDir,
@@ -533,8 +716,8 @@ export function createCore({
     noticeTargets: noticeTargetPort,
     prompts: promptPort,
     souls: soulService,
-    cancelJob: stop.cancelJob,
-    restartJob: stop.restartJob,
+    cancelJob: (input) => supervisors!.cancelJob({ job: input.job ?? null }),
+    restartJob: (input) => supervisors!.restartJob({ job: input.job ?? null, text: input.text }),
     cancelRestart: restart.cancelRestart,
     requestRestart: restart.requestRestart,
     redeliver: delivery.redeliver,
@@ -565,9 +748,13 @@ export function createCore({
       loopBusy: (id) => loopRunner.loopBusy(id),
       purgeLoopEverywhere: (id) => loopRunner.purgeLoopEverywhere(id),
     },
-    turn,
+    turn: { dropReceipts: busy.dropReceipts, drainInbox: requestDrain },
     route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
-    stop,
+    stop: {
+      interrupt: (job, opts) => supervisors!.interrupt(job, opts),
+      reapWorker: (pid) => supervisors!.reapWorker(pid),
+      spawnSuccessor: (job, key, text) => supervisors!.spawnSuccessor(job, key, text),
+    },
     delivery,
     restart,
     jobs,
@@ -600,128 +787,14 @@ export function createCore({
       pruneStateDb: (nowMs, options) => pruneStateDb(db, nowMs, options),
     },
   });
-  const settleCleanup = (job: { id: unknown; key: string }): void => {
-    disarmStallTimer(job.key);
-    registry.dropChild(job.key);
-    registry.clearNote(job.id);
-    registry.clearInbound(job.id);
-  };
-  const routeEvent = (key: string, jobId: unknown, event: TurnEvent) =>
-    supervisors.sendForJob(String(jobId), key, event);
-  const effectPorts: TurnEffectPorts = {
-    spawnWorker: async (job) => {
-      const record = jobs.get(String(job.id));
-      if (record && !isFinished(record)) turn.startJob(record);
-    },
-    promptWorker: async () => {
-      throw new Error("effect-not-routed:prompt-worker");
-    },
-    steerWorker: async () => {
-      throw new Error("effect-not-routed:steer-worker");
-    },
-    deliverSegment: async () => {
-      throw new Error("effect-not-routed:deliver-segment");
-    },
-    deliverParts: async (job, delivered) => {
-      const record = jobs.get(String(job.id));
-      if (!record) return;
-      settleCleanup(record);
-      appendLog({
-        event: "done",
-        job: record.id,
-        key: record.key,
-        session: record.session,
-        code: record.code ?? null,
-        elapsedMs: now() - roundStartedAt(record),
-      });
-      if (tracker.roundTargetOf(record))
-        await delivery.settleRoundDelivery(record, delivered ?? false);
-      else if (isConversationCategory(record)) {
-        const outcome = await delivery.deliver(record);
-        if (!outcome.failed) return { type: "delivery-settled" };
-        return { type: "delivery-failed", retryable: outcome.retryable };
-      } else await delivery.deliverRound(record);
-      await busy.dropReceipts(record);
-      if (kindOf(record) === "loop") await tracker.finishRound(record);
-    },
-    clearProgress: async (job) => {
-      const record = jobs.get(String(job.id));
-      if (!record) return;
-      settleCleanup(record);
-      appendLog({
-        event: "done",
-        job: record.id,
-        key: record.key,
-        session: record.session,
-        code: record.code ?? null,
-        elapsedMs: now() - roundStartedAt(record),
-        handled: true,
-      });
-      await turnProgress.clearProgress(record);
-    },
-    emitNotice: async (code, subject) => {
-      const record = latestJobFor(subject);
-      try {
-        await notices.emit({
-          head: messageText(code, now()),
-          text: record
-            ? identifierLine(record, registry.loopFor(record.id) ?? record.loop)
-            : subject,
-          group: SYSTEM_GROUP,
-          botId: botIdOfJob(record),
-          at: now(),
-        });
-      } catch (error) {
-        log("warn", "round-terminated-notice", errorMessage(error));
-      }
-    },
-    finishLoopRound: async (job) => {
-      const record = jobs.get(String(job.id));
-      if (!record) return;
-      settleCleanup(record);
-      await tracker.finishRound(record);
-    },
-    drainInbox: () => turn.drainInbox(),
-    closeSession: async () => {
-      throw new Error("effect-not-routed:close-session");
-    },
-  };
-  const supervisors = new ActorSupervisor({
-    create: (key: string) =>
-      new ConversationActor(key, {
-        jobs,
-        acceptInboundPolicy: turn.handle,
-        facts: (job) => ({
-          now: now(),
-          prompt: null,
-          chunkLimit: adapter.chunkLimit,
-          retryIntervalMs: delivery.retryPolicy(job).intervalMs,
-          retryWindowLeftMs: delivery.deliveryRetryWindowLeft(job),
-        }),
-        observe: (job) => {
-          if (job.status === "retrying" && job.deliveryRetryAt)
-            appendLog({
-              event: "delivery-retry-scheduled",
-              job: job.id,
-              key: job.key,
-              at: job.deliveryRetryAt,
-            });
-          else if (job.status === "failed" && job.error === "reply-failed")
-            return delivery.announceUndelivered(job);
-        },
-        clock: { now },
-        timers,
-        effects: new ActorEffects(turnEffects(effectPorts)),
-      }),
-  });
   return {
     repos,
-    handle: (inbound: TurnInbound) => supervisors.accept(inbound.key, inbound),
+    handle: (inbound: TurnInbound) => supervisors!.accept(inbound.key, inbound),
     recover: () => bootRecovery.recover(),
     onReady: () => bootRecovery.onReady(),
-    cancel: stop.cancel,
-    cancelJob: stop.cancelJob,
-    restartJob: stop.restartJob,
+    cancel: (key: string) => supervisors!.cancel(key),
+    cancelJob: (input?: { job?: string | null }) => supervisors!.cancelJob(input),
+    restartJob: (input?: { job?: string | null; text?: string }) => supervisors!.restartJob(input),
     checkRestart: restart.checkRestart,
     drainCommands: commands.drainCommands,
     checkStall: (job: JobRecord) => stallWatch.checkStall(job),
@@ -735,7 +808,7 @@ export function createCore({
     notices,
     prompts,
     redeliver: delivery.redeliver,
-    stats: () => ({ running: registry.runningCount(), pending: jobs.queuedCount() }),
+    stats: () => ({ running: supervisors!.runningCount(), pending: jobs.queuedCount() }),
     pruneLogs: () => statePrune.pruneLogs(),
     log,
   };

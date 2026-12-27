@@ -321,17 +321,47 @@ function keysOf(db: SqliteDb, table: string, column: string, where = ""): string
     .map((row) => String(row.k));
 }
 
-function saving<T extends object>(value: T, save: (value: T) => void): T {
-  return new Proxy(value, {
-    set(target, prop, next) {
-      (target as unknown as Record<string | symbol, unknown>)[prop] = next;
-      save(target);
+function saving<T extends object>(read: () => T | null, save: (value: T) => void): T | null {
+  const fresh = () => read();
+  const target = {} as T;
+  return new Proxy(target, {
+    get(_t, prop) {
+      if (prop === "then") return undefined;
+      const value = fresh();
+      if (!value) return undefined;
+      const out = (value as Record<string | symbol, unknown>)[prop];
+      return typeof out === "function" ? out.bind(value) : out;
+    },
+    set(_t, prop, next) {
+      const value = fresh();
+      if (!value) return true;
+      (value as Record<string | symbol, unknown>)[prop] = next;
+      save(value);
       return true;
     },
-    deleteProperty(target, prop) {
-      delete (target as unknown as Record<string | symbol, unknown>)[prop];
-      save(target);
+    deleteProperty(_t, prop) {
+      const value = fresh();
+      if (!value) return true;
+      delete (value as Record<string | symbol, unknown>)[prop];
+      save(value);
       return true;
+    },
+    has(_t, prop) {
+      const value = fresh();
+      return Boolean(value) && prop in (value as object);
+    },
+    ownKeys() {
+      return Object.keys(fresh() ?? {});
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      const value = fresh();
+      if (!value || !(prop in (value as object))) return undefined;
+      return {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: (value as Record<string | symbol, unknown>)[prop],
+      };
     },
   });
 }
@@ -341,8 +371,11 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
   const jobs = new Proxy({} as Record<string, JobRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      const job = repos.jobs.get(prop);
-      return job ? saving(job, (next) => repos.jobs.save(next)) : undefined;
+      if (!repos.jobs.get(prop)) return undefined;
+      return saving(
+        () => repos.jobs.get(prop),
+        (next) => repos.jobs.save(next),
+      );
     },
     set(_t, prop, value) {
       if (typeof prop !== "string") return true;
@@ -362,16 +395,22 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
     },
     getOwnPropertyDescriptor(_t, prop) {
       if (typeof prop !== "string") return undefined;
-      const job = repos.jobs.get(prop);
-      if (!job) return undefined;
+      if (!repos.jobs.get(prop)) return undefined;
+      const job = saving(
+        () => repos.jobs.get(prop),
+        (next) => repos.jobs.save(next as JobRecord),
+      );
       return { configurable: true, enumerable: true, writable: true, value: job };
     },
   });
   const convs = new Proxy({} as Record<string, ConversationRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      const entry = repos.convs.get(prop);
-      return entry ? saving(entry, (next) => repos.convs.save(next)) : undefined;
+      if (!repos.convs.get(prop)) return undefined;
+      return saving(
+        () => repos.convs.get(prop),
+        (next) => repos.convs.save(next),
+      );
     },
     set(_t, prop, value) {
       if (typeof prop !== "string") return true;
@@ -393,8 +432,11 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
     },
     getOwnPropertyDescriptor(_t, prop) {
       if (typeof prop !== "string") return undefined;
-      const entry = repos.convs.get(prop);
-      if (!entry) return undefined;
+      if (!repos.convs.get(prop)) return undefined;
+      const entry = saving(
+        () => repos.convs.get(prop),
+        (next) => repos.convs.save(next),
+      );
       return { configurable: true, enumerable: true, writable: true, value: entry };
     },
   });
@@ -424,8 +466,11 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
   const loops = new Proxy({} as Record<string, LoopRecord>, {
     get(_t, prop) {
       if (prop === "then" || typeof prop !== "string") return undefined;
-      const loop = repos.loops.get(prop);
-      return loop ? saving(loop, (next) => repos.loops.save(next)) : undefined;
+      if (!repos.loops.get(prop)) return undefined;
+      return saving(
+        () => repos.loops.get(prop),
+        (next) => repos.loops.save(next),
+      );
     },
     set(_t, prop, value) {
       if (typeof prop !== "string" || !value) return true;
@@ -437,8 +482,11 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
     },
     getOwnPropertyDescriptor(_t, prop) {
       if (typeof prop !== "string") return undefined;
-      const loop = repos.loops.get(prop);
-      if (!loop) return undefined;
+      if (!repos.loops.get(prop)) return undefined;
+      const loop = saving(
+        () => repos.loops.get(prop),
+        (next) => repos.loops.save(next),
+      );
       return { configurable: true, enumerable: true, writable: true, value: loop };
     },
   });
@@ -534,7 +582,12 @@ export function stateView(db: SqliteDb, sharedRepos: Repositories | null = null)
     },
     get restart() {
       const req = repos.restart.get();
-      return req ? saving(req, (next) => repos.restart.save(next)) : undefined;
+      if (!req) return undefined;
+      const snapshot = req;
+      return saving(
+        () => snapshot,
+        (next) => repos.restart.save(next),
+      );
     },
   };
   return state;

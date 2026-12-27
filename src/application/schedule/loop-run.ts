@@ -7,13 +7,13 @@ import { Loop } from "../../domain/loops/entity.ts";
 import type { LoopRoundTracker } from "./loop-tracker.ts";
 import type {
   AcceptJobFn,
+  RoundLoop,
   ConversationStore,
   JobRecord,
   JobStore,
   LoopRecord,
   LoopStore,
   MetaStore,
-  RuntimeState,
 } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { Job } from "../../domain/jobs/entity.ts";
@@ -39,10 +39,15 @@ export interface LoopRunnerDepsClock {
   isoNow: () => string;
 }
 
+export interface LoopRunnerRuntimePort {
+  runningCount(): number;
+  setLoop(job: JobRecord, loop: RoundLoop): void;
+}
+
 export interface LoopRunnerDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
-  runtime: RuntimeState;
+  runtime: LoopRunnerRuntimePort;
   loops: LoopStore;
   meta: MetaStore;
   history: LoopHistoryPort;
@@ -188,8 +193,15 @@ export class LoopRunner {
       lateMs,
       botId: ownerBot,
     };
-    this.deps.runtime.setLoop(job.id, job.loop);
-    this.loopService.rememberRound({ loopId: loop.id, round, jobId: job.id, startedAt: at });
+    this.deps.runtime.setLoop(job, job.loop);
+    this.loopService.rememberRound({
+      loopId: loop.id,
+      round,
+      jobId: job.id,
+      startedAt: at,
+      trigger,
+      lateMs,
+    });
     this.loopService.touch({ loopId: loop.id, round, runId, at });
     new Loop(loop).recordRound({ round, runId, at: isoAt(at) });
     this.loopService.save(loop);

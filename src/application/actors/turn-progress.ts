@@ -46,12 +46,13 @@ export class TurnProgress {
     const pending = this.pending.get(job.id);
     if (pending) await pending.catch(() => null);
     this.pending.delete(job.id);
+    const latest = this.deps.jobs.get(String(job.id)) ?? job;
     try {
-      await this.deps.adapter.onProgressDone(ctxOf(job));
+      await this.deps.adapter.onProgressDone(ctxOf(latest));
     } catch (error) {
       this.deps.log("warn", "progress-done", errorMessage(error));
     }
-    new Job(job).dropProgress();
-    this.deps.jobs.save(job);
+    new Job(latest).dropProgress();
+    this.deps.jobs.save(latest);
   }
 }

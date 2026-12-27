@@ -9,11 +9,15 @@ import type {
   ConversationStore,
   JobRecord,
   JobStore,
-  RuntimeState,
   LoopStore,
   RoundLoop,
 } from "../contracts/runtime.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
+
+export interface LoopTrackerRuntimePort {
+  loopFor(job: JobRecord): RoundLoop | null;
+  clearLoop(job: JobRecord): void;
+}
 import { kindOf } from "../../domain/jobs/model.ts";
 import { loopBotId } from "../../domain/loops/model.ts";
 import { roundKeyFor, truncateOutput } from "../../domain/loops/round.ts";
@@ -33,7 +37,7 @@ export interface LoopTrackerDepsStores {
   history: LoopHistoryPort;
   loopService: LoopService;
   loops: LoopStore;
-  runtime: RuntimeState;
+  runtime: LoopTrackerRuntimePort;
 }
 
 export interface LoopTrackerDepsPlatform {
@@ -63,7 +67,7 @@ export class LoopRoundTracker {
 
   loopOfRound = (job: JobRecord): RoundLoop | null => {
     const { loops, prompts, config } = this.deps;
-    const blob = this.deps.runtime.loopFor(job.id);
+    const blob = this.deps.runtime.loopFor(job);
     if (blob) return blob;
     const parsed = parseRoundKey(job?.key);
     const loop = parsed ? loops.get(parsed.loopId) : null;
@@ -93,7 +97,7 @@ export class LoopRoundTracker {
   finishRound = async (job: JobRecord): Promise<void> => {
     const { loops, loopService, convs, jobs, now, notices, log, history, loopHistoryDir, isoNow } =
       this.deps;
-    const jobLoop = job.loop ?? this.deps.runtime.loopFor(job.id);
+    const jobLoop = job.loop ?? this.deps.runtime.loopFor(job);
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);
     const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
@@ -145,6 +149,6 @@ export class LoopRoundTracker {
       lateMs: jobLoop.lateMs ?? 0,
       output: truncateOutput(job.loopOutput ?? ""),
     });
-    this.deps.runtime.clearLoop(job.id);
+    this.deps.runtime.clearLoop(job);
   };
 }

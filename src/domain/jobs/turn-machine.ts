@@ -18,10 +18,8 @@ export type TurnPhase =
   | { kind: "finished"; outcome: "done" | "failed" | "cancelled" | "interrupted" };
 
 export type TurnEffect =
-  | { type: "spawn-worker"; jobId: string }
   | { type: "prompt-worker"; jobId: string; prompt: string }
   | { type: "steer-worker"; jobId: string; inbound: Inbound }
-  | { type: "deliver-segment"; jobId: string; segment: DeliveryStep }
   | { type: "deliver-parts"; jobId: string; delivered?: boolean }
   | { type: "clear-progress"; jobId: string }
   | { type: "emit-notice"; code: string; subject: string }
@@ -105,14 +103,6 @@ export function transitionTurn(
     if (isFinished(job)) return keep;
     if (job.status !== "queued") return keep;
     const prompt = facts.prompt == null ? "" : String(facts.prompt);
-    if (!prompt.trim()) {
-      const loop = kindOf(job) === "loop";
-      return touch({
-        status: "failed",
-        error: "empty-prompt",
-        ...(loop ? { loopRoundStatus: "failed" } : {}),
-      });
-    }
     return withEffects(
       touch({
         status: "running",

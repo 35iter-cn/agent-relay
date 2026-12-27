@@ -18,8 +18,8 @@ export interface TurnResultPayload {
   error?: string | null;
 }
 
-export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
-import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
+export type { TurnWorkerDeps } from "./turn-deps.ts";
+import type { TurnWorkerDeps } from "./turn-deps.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 import type {
   DeliverySegment,
@@ -122,6 +122,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       const loop = loopOfRound(job);
       if (loop) {
         job.loop = { ...loop, resume: true };
+        input.runtime.setLoop(job.id, job.loop);
         jobs.save(job);
       }
     }
@@ -264,8 +265,9 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
             segments: run.segments.length,
             emptyRetry: Boolean(job.emptyRetryAt),
           });
+          const live = jobs.get(String(job.id)) ?? job;
           settle!({
-            aborted: Boolean(record.aborted) || job.status === "interrupted",
+            aborted: Boolean(record.aborted) || live.status === "interrupted",
             stopReason: record.stopReason ?? null,
           });
           return;

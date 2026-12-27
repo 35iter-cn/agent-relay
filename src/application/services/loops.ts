@@ -22,6 +22,8 @@ export class LoopService {
     jobId: string;
     sessionId?: string | null;
     startedAt?: number;
+    trigger?: string | null;
+    lateMs?: number | null;
   }): number {
     return this.deps.loopsRepo.rememberRound(input);
   }

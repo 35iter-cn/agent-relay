@@ -45,6 +45,8 @@ export interface RememberRoundInput {
   jobId?: unknown;
   sessionId?: unknown;
   startedAt?: number;
+  trigger?: string | null;
+  lateMs?: number | null;
 }
 
 export interface AttachRoundInput {
@@ -56,41 +58,39 @@ export interface AttachRoundInput {
 }
 
 export function createRepositories(db: SqliteDb) {
-  const jobCache = new Map<number, JobRecord>();
-  const convCache = new Map<string, ConversationRecord>();
+  const jobBaselines = new WeakMap<object, Record<string, unknown>>();
+  const convBaselines = new WeakMap<object, Record<string, unknown>>();
 
-  function hydrateConv(key: string, fresh: ConversationRecord | null): ConversationRecord | null {
-    if (!fresh) return null;
-    const held = convCache.get(key);
-    if (held) {
-      for (const field of Object.keys(held))
-        delete (held as unknown as Record<string, unknown>)[field];
-      Object.assign(held, fresh);
-      return held;
+  function capture(value: object, skip: Set<string> = new Set()): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    const source = value as Record<string, unknown>;
+    for (const key of Object.keys(source)) {
+      if (skip.has(key)) continue;
+      const item = source[key];
+      if (item === undefined) continue;
+      out[key] = JSON.parse(JSON.stringify(item)) as unknown;
     }
-    convCache.set(key, fresh);
+    return out;
+  }
+
+  function clone<T>(value: T): T {
+    return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+  }
+
+  function attachJobBaseline(job: JobRecord): JobRecord {
+    jobBaselines.set(job, capture(job, new Set(["loop"])));
+    return job;
+  }
+  function hydrateConv(_key: string, fresh: ConversationRecord | null): ConversationRecord | null {
+    if (fresh) convBaselines.set(fresh, capture(fresh));
     return fresh;
   }
 
   function hydrateJob(row: DbRow): JobRecord {
-    const id = Number(row.id);
-    const fresh = jobFromRow(db, row);
-    const held = jobCache.get(id);
-    if (held) {
-      const loop = held.loop;
-      for (const key of Object.keys(held)) delete (held as unknown as Record<string, unknown>)[key];
-      Object.assign(held, fresh);
-      if (loop) held.loop = loop;
-      return held;
-    }
-    jobCache.set(id, fresh);
-    return fresh;
+    return attachJobBaseline(jobFromRow(db, row));
   }
 
-  function forgetJob(id: unknown): void {
-    const n = rowId(id);
-    if (Number.isFinite(n)) jobCache.delete(n);
-  }
+  function forgetJob(): void {}
 
   function raw<T extends object>(value: T): T {
     return value;
@@ -195,15 +195,35 @@ export function createRepositories(db: SqliteDb) {
       const loop = rawPlain.loop;
       persistJobObject(rawPlain);
       const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(rawPlain.id));
-      if (!row) return plain;
+      if (!row) return attachJobBaseline(plain);
       const saved = hydrateJob(row);
       if (loop) saved.loop = loop;
       return saved;
     },
     save(job: JobRecord): number {
-      const written = persistJobObject(raw(job));
+      const baseline = jobBaselines.get(job);
+      let target: JobRecord = job;
       const row = db.query("SELECT * FROM jobs WHERE id = ?").get(rowId(job.id));
-      if (row) hydrateJob(row);
+      if (baseline && row) {
+        const fresh = jobFromRow(db, row);
+        const incoming = capture(job, new Set(["loop"]));
+        const keys = new Set([...Object.keys(baseline), ...Object.keys(incoming)]);
+        for (const key of keys) {
+          const before = JSON.stringify(baseline[key]);
+          const after = JSON.stringify(incoming[key]);
+          if (before === after) continue;
+          (fresh as unknown as Record<string, unknown>)[key] = clone(
+            (job as unknown as Record<string, unknown>)[key],
+          );
+        }
+        if (job.loop !== undefined) fresh.loop = job.loop;
+        target = fresh;
+        jobBaselines.set(job, capture(job, new Set(["loop"])));
+      } else if (!baseline) {
+        jobBaselines.set(job, capture(job, new Set(["loop"])));
+      }
+      const written = persistJobObject(raw(target));
+      jobBaselines.set(job, capture(job, new Set(["loop"])));
       return written;
     },
     get(id: unknown): JobRecord | null {
@@ -211,7 +231,7 @@ export function createRepositories(db: SqliteDb) {
       if (!Number.isFinite(n)) return null;
       const row = db.query("SELECT * FROM jobs WHERE id = ?").get(n);
       if (!row) {
-        forgetJob(n);
+        forgetJob();
         return null;
       }
       return hydrateJob(row);
@@ -225,7 +245,7 @@ export function createRepositories(db: SqliteDb) {
     delete(id: unknown): void {
       const n = rowId(id);
       if (!Number.isFinite(n)) return;
-      forgetJob(n);
+      forgetJob();
       db.query("DELETE FROM job_runtime WHERE job_id = ?").run(n);
       db.query("DELETE FROM jobs WHERE id = ?").run(n);
     },
@@ -289,7 +309,42 @@ export function createRepositories(db: SqliteDb) {
     },
   };
 
-  const convs = createConversationRepository(db, { hydrateConv, raw, jobs, botIdFromKey });
+  const convsRepo = createConversationRepository(db, { hydrateConv, raw, jobs, botIdFromKey });
+  const convs = {
+    ...convsRepo,
+    save(target: ConversationRecord): void {
+      const baseline = convBaselines.get(target);
+      if (!baseline) {
+        convRepoPersist(target);
+        convBaselines.set(target, capture(target));
+        return;
+      }
+      const fresh = convsRepo.get(target.key);
+      if (!fresh) {
+        convRepoPersist(target);
+        convBaselines.set(target, capture(target));
+        return;
+      }
+      const incoming = capture(target);
+      const keys = new Set([...Object.keys(baseline), ...Object.keys(incoming)]);
+      for (const key of keys) {
+        const before = JSON.stringify(baseline[key]);
+        const after = JSON.stringify(incoming[key]);
+        if (before === after) continue;
+        (fresh as unknown as Record<string, unknown>)[key] = clone(
+          (target as unknown as Record<string, unknown>)[key],
+        );
+      }
+      convRepoPersist(fresh);
+      convBaselines.set(target, capture(target));
+    },
+    persist(target: ConversationRecord): void {
+      convsRepo.persist(target);
+    },
+  };
+  function convRepoPersist(target: ConversationRecord): void {
+    convsRepo.persist(target);
+  }
 
   const loops = {
     get(id: unknown): LoopRecord | null {

@@ -1,4 +1,4 @@
-import type { WorkersDeps } from "../contracts/workers-deps.ts";
+import type { WorkersDeps } from "./workers-deps.ts";
 import type { JobRecord } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 

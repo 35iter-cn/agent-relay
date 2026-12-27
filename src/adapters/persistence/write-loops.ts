@@ -21,12 +21,16 @@ export function rememberRound(
     jobId = null,
     sessionId = null,
     startedAt = Date.now(),
+    trigger = null,
+    lateMs = null,
   }: {
     loopId?: unknown;
     round?: unknown;
     jobId?: unknown;
     sessionId?: unknown;
     startedAt?: number;
+    trigger?: string | null;
+    lateMs?: number | null;
   } = {},
 ): number {
   const id = jobId == null ? null : Number(String(jobId).replace(/^job-/, ""));
@@ -36,12 +40,15 @@ export function rememberRound(
   if (held) {
     if (id != null)
       db.query("UPDATE loop_rounds SET job_id = ? WHERE id = ?").run(id, Number(held.id));
+    db.query(
+      "UPDATE loop_rounds SET trigger = COALESCE(?, trigger), late_ms = COALESCE(?, late_ms) WHERE id = ?",
+    ).run(trigger, lateMs, Number(held.id));
     return Number(held.id);
   }
   return Number(
     db
       .query(
-        "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at,trigger,late_ms) VALUES (?,?,?,?,?,?,?)",
       )
       .run(
         id,
@@ -49,6 +56,8 @@ export function rememberRound(
         Number(round),
         sessionId == null ? null : String(sessionId),
         Number(startedAt),
+        trigger,
+        lateMs,
       ).lastInsertRowid,
   );
 }

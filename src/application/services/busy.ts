@@ -2,7 +2,7 @@ import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
-import type { ConversationStore, JobRecord, JobStore, RuntimeState } from "../contracts/runtime.ts";
+import type { ConversationStore, JobRecord, JobStore, WorkerHandle } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -17,7 +17,7 @@ export class BusySupport {
       isoNow: () => string;
       jobs: JobStore;
       log: Log;
-      runtime: RuntimeState;
+      runtime: { workerFor(key: string): WorkerHandle | undefined };
     },
   ) {}
 

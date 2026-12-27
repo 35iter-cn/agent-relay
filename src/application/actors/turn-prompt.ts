@@ -1,7 +1,8 @@
-import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
+import type { TurnWorkerDeps } from "./turn-deps.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 import { Thread } from "../../domain/threads/entity.ts";
-import type { JobInboundRecord, JobRecord, RuntimeState } from "../contracts/runtime.ts";
+import type { JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
+import type { ActorState } from "./actor-state.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -10,7 +11,7 @@ export class TurnPrompt {
     private readonly input: TurnWorkerDeps,
     private readonly deps: {
       runtimeInbound: (job: JobRecord) => JobInboundRecord;
-      runtime: RuntimeState;
+      runtime: ActorState;
     },
   ) {}
 

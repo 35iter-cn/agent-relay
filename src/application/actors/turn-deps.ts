@@ -1,13 +1,13 @@
-import type { PromptLibrary } from "./prompts.ts";
-import type { Timers } from "./clock.ts";
+import type { PromptLibrary } from "../contracts/prompts.ts";
+import type { Timers } from "../contracts/clock.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
-import type { NoticePort } from "./notice.ts";
+import type { NoticePort } from "../contracts/notice.ts";
 import type {
   AttachmentPort,
   ConversationRepositoryPort,
   SoulRepositoryPort,
   SteerRepositoryPort,
-} from "./persistence.ts";
+} from "../contracts/persistence.ts";
 import type {
   BoolCallback,
   ConversationStore,
@@ -15,7 +15,6 @@ import type {
   JobCallback,
   JobVoidCallback,
   WorkerHandle,
-  RuntimeState,
   SeenStore,
   JobRecord,
   JobInboundRecord,
@@ -25,9 +24,10 @@ import type {
   RoundLoop,
   ProbeResult,
   RuntimeDeps,
-} from "./runtime.ts";
-import type { PlatformAdapter } from "./messaging.ts";
-import type { Log, RelayConfig } from "./config.ts";
+} from "../contracts/runtime.ts";
+import type { ActorState } from "./actor-state.ts";
+import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { Log, RelayConfig } from "../contracts/config.ts";
 
 export interface TurnClockDeps {
   timers: Timers;
@@ -58,7 +58,7 @@ export interface TurnFlowDeps {
   hasProgress: (jobId: unknown) => boolean;
   clearProgress: JobVoidCallback;
   dropReceipts: (job: JobRecord) => Promise<unknown>;
-  runtime: RuntimeState;
+  runtime: ActorState;
   markTurnStarted: (job: JobRecord) => Promise<void>;
   markTurnWaiting: (job: JobRecord) => void | Promise<void>;
 }

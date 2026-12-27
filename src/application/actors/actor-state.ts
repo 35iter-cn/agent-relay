@@ -11,7 +11,7 @@ import type {
 
 export type SessionFrameHandler = (record: InteractionRecord) => void;
 
-export class SessionRegistry {
+export class ActorState {
   private readonly workers = new Map<unknown, WorkerHandle>();
   private readonly children = new Map<unknown, WorkerHandle>();
   private readonly idleTimers = new Map<unknown, TimerHandle>();
@@ -23,6 +23,7 @@ export class SessionRegistry {
   private readonly lastText = new Map<unknown, string>();
   private readonly runningIds = new Set<unknown>();
   private readonly loops = new Map<unknown, RoundLoop>();
+  private readonly stallTimers = new Map<unknown, TimerHandle>();
 
   constructor(private readonly addresses: AddressRepository) {}
 
@@ -79,6 +80,18 @@ export class SessionRegistry {
 
   clearLoop(jobId: unknown): void {
     this.loops.delete(String(jobId));
+  }
+
+  stallTimerFor(key: string): TimerHandle | undefined {
+    return this.stallTimers.get(key);
+  }
+
+  setStallTimer(key: string, timer: TimerHandle): void {
+    this.stallTimers.set(key, timer);
+  }
+
+  clearStallTimer(key: string): void {
+    this.stallTimers.delete(key);
   }
 
   idleTimerFor(key: string, job: object | null = null): TimerHandle | undefined {
@@ -178,5 +191,43 @@ export class SessionRegistry {
 
   runningCount(): number {
     return this.runningIds.size;
+  }
+
+  hasRunning(jobId: unknown): boolean {
+    return this.runningIds.has(jobId);
+  }
+
+  closeAll(timers: {
+    clearTimeout(handle: TimerHandle): void;
+    clearInterval(handle: TimerHandle): void;
+  }): void {
+    for (const timer of this.idleTimers.values()) timers.clearTimeout(timer);
+    for (const timer of this.stallTimers.values()) timers.clearInterval(timer);
+    for (const buffer of this.synthetic.values()) {
+      if (buffer.timer) timers.clearTimeout(buffer.timer);
+    }
+    for (const delivery of this.deliveries.values()) delivery.off?.();
+    this.idleTimers.clear();
+    this.stallTimers.clear();
+    this.synthetic.clear();
+    this.deliveries.clear();
+    this.handlers.clear();
+    this.notes.clear();
+    this.inbounds.clear();
+    this.loops.clear();
+    this.runningIds.clear();
+  }
+
+  workerValues(): WorkerHandle[] {
+    return [...this.workers.values()];
+  }
+
+  childValues(): WorkerHandle[] {
+    return [...this.children.values()];
+  }
+
+  dropAllWorkers(): void {
+    this.workers.clear();
+    this.children.clear();
   }
 }

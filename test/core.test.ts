@@ -4204,10 +4204,17 @@ async function loopRoundJob() {
   const built = await runningJob({ spawn: closingSpawn(), adapterOverrides: { chunkLimit: 4000 } });
   const { core, job } = built;
   job.kind = "loop";
-  job.loop = { id: "daily-briefing-slack", round: 8 };
   core.state.loops = {
     "daily-briefing-slack": { id: "daily-briefing-slack", title: "daily briefing" },
   };
+  core.repos.loops.rememberRound({
+    loopId: "daily-briefing-slack",
+    round: 8,
+    jobId: String(job.id),
+    startedAt: built.clock.now,
+    trigger: "tick",
+    lateMs: 0,
+  });
   job.startedAt = Number(job.startedAt ?? built.clock.now);
   job.activity = { at: job.startedAt, open: null };
   return built;
