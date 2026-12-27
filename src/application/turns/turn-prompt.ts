@@ -37,12 +37,11 @@ export class TurnPrompt {
     entry: ConversationRecord,
     reason: string = "reset",
   ): Promise<boolean> => {
-    const { conversations, mapGet, workers, mapDelete, children, log, convs, appendLog } =
-      this.input;
+    const { conversations, runtime, log, convs, appendLog } = this.input;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return false;
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
-    const worker = mapGet(workers, job.key, job);
+    const worker = runtime.workerFor(job.key, job);
     if (worker && !worker.exited()) {
       try {
         await worker.close();
@@ -50,8 +49,8 @@ export class TurnPrompt {
         log("warn", "session-reset-close", errorMessage(error));
       }
     }
-    mapDelete(workers, job.key, job);
-    mapDelete(children, job.key, job);
+    runtime.dropWorker(job.key, job);
+    runtime.dropChild(job.key, job);
     if (entry) {
       const thread = new Thread(entry);
       thread.setSession(null);

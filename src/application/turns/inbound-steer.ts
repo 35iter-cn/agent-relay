@@ -8,11 +8,10 @@ import type {
   JobRecord,
   JobStore,
   JobVoidCallback,
+  RuntimeState,
   SeenStore,
   TurnInbound,
-  WorkerRegistry,
 } from "../contracts/runtime.ts";
-import type { MapOps } from "../../domain/shared/maps.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -36,19 +35,17 @@ export interface TurnSteerDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  mapGet: MapOps["mapGet"];
   prompts: PromptLibrary;
+  runtime: RuntimeState;
   seen: SeenStore;
   startProgress: JobVoidCallback;
-  workers: WorkerRegistry;
 }
 
 export class TurnSteer {
   constructor(private readonly deps: TurnSteerDeps) {}
 
   probe = async (key: string) => {
-    const { mapGet, workers } = this.deps;
-    const worker = mapGet(workers, key);
+    const worker = this.deps.runtime.workerFor(key);
     if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
     let snapshot = null;
     try {
@@ -132,9 +129,9 @@ export class TurnSteer {
   };
 
   steerTarget = async (inbound: TurnInbound) => {
-    const { mapGet, workers, convs, jobs } = this.deps;
+    const { convs, jobs, runtime } = this.deps;
     if (!this.allowsJoin(inbound)) return null;
-    const worker = mapGet(workers, inbound.key);
+    const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited()) return null;
     const activeId = convs.get(inbound.key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
@@ -224,8 +221,8 @@ export class TurnSteer {
   };
 
   replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
-    const { mapGet, workers, convs, jobs, appendLog, interrupt, log } = this.deps;
-    const worker = mapGet(workers, inbound.key);
+    const { convs, jobs, runtime, appendLog, interrupt, log } = this.deps;
+    const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = convs.get(inbound.key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;

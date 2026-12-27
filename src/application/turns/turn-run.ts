@@ -60,12 +60,6 @@ export class TurnRunner {
   private instanceId;
   private log;
   private prompts;
-  private children;
-  private notes;
-  private runtimeInbounds;
-  private sessionJobHandlers;
-  private progressPromises;
-  private mapSet;
   private isoNow;
   private appendLog;
   private sessionBound;
@@ -109,12 +103,6 @@ export class TurnRunner {
     this.instanceId = this.input.instanceId;
     this.log = this.input.log;
     this.prompts = this.input.prompts;
-    this.children = this.input.children;
-    this.notes = this.input.notes;
-    this.runtimeInbounds = this.input.runtimeInbounds;
-    this.sessionJobHandlers = this.input.sessionJobHandlers;
-    this.progressPromises = this.input.progressPromises;
-    this.mapSet = this.input.mapSet;
     this.isoNow = this.input.isoNow;
     this.appendLog = this.input.appendLog;
     this.sessionBound = this.input.sessionBound;
@@ -145,20 +133,18 @@ export class TurnRunner {
       });
   }
   takeNote = (job: JobRecord): string | undefined => {
-    const note = this.notes.get(job.id);
-    this.notes.delete(job.id);
-    return note;
+    return this.input.runtime.takeNote(job.id);
   };
   runtimeInbound = (job: JobRecord): JobInboundRecord => {
-    const inbound = this.runtimeInbounds.get(job.id);
-    if (inbound) return inbound;
+    const existing = this.input.runtime.inboundFor(job.id);
+    if (existing) return existing;
     const created: JobInboundRecord = {
       ...job.inbound,
       key: job.key,
       session: job.session,
       noticeId: job.noticeId ?? null,
     };
-    this.runtimeInbounds.set(job.id, created);
+    this.input.runtime.setInbound(job.id, created);
     return created;
   };
   execute = (job: JobRecord, entry: ConversationRecord): Promise<unknown> => {
@@ -445,9 +431,9 @@ export class TurnRunner {
           }
         }
       };
-      this.sessionJobHandlers.set(key, onJobEvent);
+      this.input.runtime.setHandler(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
-      this.mapSet(this.children, key, worker);
+      this.input.runtime.storeChild(key, worker);
       new Job(job).bindLease({
         pid: worker.pid ?? null,
         startTicks: worker.pid ? this.readStartTicks(worker.pid) : null,
@@ -463,7 +449,7 @@ export class TurnRunner {
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
       // get it here. Do not set waitingFirstFrame here — only turn_waiting does.
-      if (!this.progressPromises.has(job.id)) this.startProgress(job);
+      if (!this.input.hasProgress(job.id)) this.startProgress(job);
 
       let disposition = "started";
       try {
@@ -479,7 +465,7 @@ export class TurnRunner {
           this.deferJob(job);
           return;
         }
-        this.sessionJobHandlers.delete(key);
+        this.input.runtime.clearHandler(key);
         offExit();
         this.scheduleIdleClose(key);
         const note = this.takeNote(job);
@@ -570,7 +556,7 @@ export class TurnRunner {
         }
       }
       // Drop the job handler but keep the durable session delivery listener for auto-wake.
-      this.sessionJobHandlers.delete(key);
+      this.input.runtime.clearHandler(key);
       offExit();
       this.scheduleIdleClose(key);
       const note = this.takeNote(job);

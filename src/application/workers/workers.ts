@@ -34,14 +34,6 @@ export class WorkersRuntime implements WorkerPort {
   private spawn;
   private log;
   private timings;
-  private workers;
-  private children;
-  private syntheticBuffers;
-  private lastDeliveredText;
-  private running;
-  private mapGet;
-  private mapSet;
-  private mapDelete;
   private workerIdleMs;
   private syntheticSettleMs;
   private isoNow;
@@ -70,14 +62,6 @@ export class WorkersRuntime implements WorkerPort {
     this.spawn = this.input.spawn;
     this.log = this.input.log;
     this.timings = this.input.timings;
-    this.workers = this.input.workers;
-    this.children = this.input.children;
-    this.syntheticBuffers = this.input.syntheticBuffers;
-    this.lastDeliveredText = this.input.lastDeliveredText;
-    this.running = this.input.running;
-    this.mapGet = this.input.mapGet;
-    this.mapSet = this.input.mapSet;
-    this.mapDelete = this.input.mapDelete;
     this.workerIdleMs = this.input.workerIdleMs;
     this.syntheticSettleMs = this.input.syntheticSettleMs;
     this.isoNow = this.input.isoNow;
@@ -100,7 +84,7 @@ export class WorkersRuntime implements WorkerPort {
     this.scheduleIdleClose = __tmp33.scheduleIdleClose;
   }
   syntheticJobFor = (key: string): JobRecord | null => {
-    const buf = this.syntheticBuffers.get(key);
+    const buf = this.input.runtime.syntheticFor(key);
     const job = buf?.jobId ? this.jobs.get(buf.jobId) : null;
     return job && !isFinished(job) ? job : null;
   };
@@ -114,7 +98,7 @@ export class WorkersRuntime implements WorkerPort {
     if (existing) return existing;
     if (this.keyIsBusy(key)) return null;
     const inbound = this.deliveryInboundFor(key);
-    const worker = this.mapGet(this.workers, key);
+    const worker = this.input.runtime.workerFor(key);
     const created = this.jobs.build(inbound, this.isoNow, {
       ephemeral: true,
       status: "running",
@@ -135,18 +119,18 @@ export class WorkersRuntime implements WorkerPort {
       this.convs.get(key) ??
       this.convs.ensure(key, { session: key, rootText: inbound.rootText ?? "" });
     if (entry) new Thread(entry).setActiveJob(job.id);
-    this.running.add(job.id);
-    const buf = this.syntheticBuffers.get(key);
+    this.input.runtime.markRunning(job.id);
+    const buf = this.input.runtime.syntheticFor(key);
     if (buf) buf.deadline = buf.deadline ?? this.now() + this.timings.syntheticToolMaxMs;
-    this.mapGet(this.workers, key)?.setWakeBusy?.(true);
+    this.input.runtime.workerFor(key)?.setWakeBusy?.(true);
     this.appendLog({ event: "synthetic-open", job: job.id, key });
     return job;
   };
   finishSyntheticJob = async (key: string): Promise<void> => {
-    const buf = this.syntheticBuffers.get(key);
+    const buf = this.input.runtime.syntheticFor(key);
     if (!buf) return;
     if (buf.timer) this.input.timers.clearTimeout(buf.timer);
-    this.syntheticBuffers.delete(key);
+    this.input.runtime.dropSynthetic(key);
     const job = buf.jobId ? this.jobs.get(buf.jobId) : null;
     if (!job) return;
     const entry = this.convs.get(key);
@@ -166,7 +150,7 @@ export class WorkersRuntime implements WorkerPort {
         new Job(job).markQuiet({ at: this.isoNow() });
       } else {
         if (text) {
-          if (text === this.lastDeliveredText.get(key)) {
+          if (text === this.input.runtime.lastTextFor(key)) {
             this.appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
           }
           run.index += 1;
@@ -186,8 +170,8 @@ export class WorkersRuntime implements WorkerPort {
       new Job(job).fail({ error: errorMessage(error), at: this.isoNow() });
       this.appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
     } finally {
-      this.running.delete(job.id);
-      this.mapGet(this.workers, key)?.setWakeBusy?.(false);
+      this.input.runtime.unmarkRunning(job.id);
+      this.input.runtime.workerFor(key)?.setWakeBusy?.(false);
       if (entry?.activeJob === job.id) {
         new Thread(entry).setActiveJob(null);
         this.convs.save(entry);
@@ -201,7 +185,7 @@ export class WorkersRuntime implements WorkerPort {
     }
   };
   armSyntheticSettle = (key: string): void => {
-    const buf = this.syntheticBuffers.get(key);
+    const buf = this.input.runtime.syntheticFor(key);
     if (!buf || !buf.jobId) return;
     if (buf.timer) this.input.timers.clearTimeout(buf.timer);
     // An open tool pauses the silence timer, but syntheticToolMaxMs is a hard cap: an agent that
@@ -221,17 +205,17 @@ export class WorkersRuntime implements WorkerPort {
     buf.timer.unref?.();
   };
   markSyntheticTool = (key: string, open: boolean): void => {
-    const buf = this.syntheticBuffers.get(key);
+    const buf = this.input.runtime.syntheticFor(key);
     if (!buf) return; // no wake turn in flight yet
     buf.openTool = Boolean(open);
-    this.syntheticBuffers.set(key, buf);
+    this.input.runtime.setSynthetic(key, buf);
     if (buf.jobId) this.armSyntheticSettle(key);
   };
   handleSessionOrphanEvent = async (key: string, record: InteractionRecord): Promise<void> => {
     const type = record?.type;
     if (type === "session_activity") {
       // Child-session frames: activity only, never text and never a delivery.
-      if (this.syntheticBuffers.has(key)) this.armSyntheticSettle(key);
+      if (this.input.runtime.syntheticFor(key)) this.armSyntheticSettle(key);
       return;
     }
     if (type === "tool_execution_start") {
@@ -279,12 +263,16 @@ export class WorkersRuntime implements WorkerPort {
         // A tool boundary ends a message but not the turn. Substantial narration posts now
         // as its own message; short narration is dropped.
         if (reason === "toolUse") {
-          const held = this.syntheticBuffers.get(key);
+          const held = this.input.runtime.syntheticFor(key);
           if (held) held.text = "";
           if (String(body ?? "").trim().length < NARRATION_MIN_CHARS) return;
           const job = this.openSyntheticJob(key);
           if (!job) return;
-          const buf = this.syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+          const buf = this.input.runtime.syntheticFor(key) ?? {
+            text: "",
+            timer: null,
+            openTool: false,
+          };
           buf.jobId = job.id;
           buf.text = "";
           buf.run = buf.run ?? {
@@ -295,7 +283,7 @@ export class WorkersRuntime implements WorkerPort {
             sending: Promise.resolve(),
             index: 0,
           };
-          this.syntheticBuffers.set(key, buf);
+          this.input.runtime.setSynthetic(key, buf);
           const run = buf.run;
           run.index += 1;
           const segment: DeliverySegment = { index: run.index, text: body, stopReason: reason };
@@ -314,11 +302,15 @@ export class WorkersRuntime implements WorkerPort {
       }
       const job = this.openSyntheticJob(key);
       if (!job) return;
-      const buf = this.syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+      const buf = this.input.runtime.syntheticFor(key) ?? {
+        text: "",
+        timer: null,
+        openTool: false,
+      };
       buf.jobId = job.id;
       buf.text = body;
       buf.openTool = false;
-      this.syntheticBuffers.set(key, buf);
+      this.input.runtime.setSynthetic(key, buf);
       await this.finishSyntheticJob(key);
       return;
     }
@@ -329,11 +321,11 @@ export class WorkersRuntime implements WorkerPort {
     // First assistant text frame of an unowned turn: this is the synthetic job's start.
     const job = this.openSyntheticJob(key);
     if (!job) return;
-    const buf = this.syntheticBuffers.get(key) ?? { text: "", timer: null, openTool: false };
+    const buf = this.input.runtime.syntheticFor(key) ?? { text: "", timer: null, openTool: false };
     buf.jobId = job.id;
     buf.text = text;
     buf.openTool = false;
-    this.syntheticBuffers.set(key, buf);
+    this.input.runtime.setSynthetic(key, buf);
     this.armSyntheticSettle(key);
   };
   workerFactoryFor = (kind: string): WorkerFactory => {
@@ -350,9 +342,9 @@ export class WorkersRuntime implements WorkerPort {
     job: JobRecord | null = null,
   ): Promise<WorkerHandle> => {
     this.clearIdleTimer(key, job);
-    let worker = this.mapGet(this.workers, key, job);
+    let worker = this.input.runtime.workerFor(key, job);
     if (worker && !worker.exited()) return worker;
-    if (worker) this.mapDelete(this.workers, key, job);
+    if (worker) this.input.runtime.dropWorker(key, job);
     const botId = inbound?.botId ?? this.botIdOfJob({ key, inbound }) ?? "pi";
     const bot = this.adapter.bots?.[botId];
     const bin = bot?.agent ?? this.adapter.piBin;
@@ -378,8 +370,8 @@ export class WorkersRuntime implements WorkerPort {
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
     worker = created;
-    this.mapSet(this.workers, key, worker, job);
-    this.mapSet(this.children, key, worker, job);
+    this.input.runtime.storeWorker(key, worker, job);
+    this.input.runtime.storeChild(key, worker, job);
     this.attachSessionDelivery(key, worker);
     const snapshot = await worker.state();
     // Every harness leaves its own handle here; afterwards only state answers "does this session have a harness session":

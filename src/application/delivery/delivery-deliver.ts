@@ -34,7 +34,6 @@ export class DeliveryRuntime implements DeliveryPort {
   private appendLog;
   private isoNow;
   private now;
-  private lastDeliveredText;
   private deliveryBackoff;
   private botIdOfJob;
   private clearProgress;
@@ -74,7 +73,6 @@ export class DeliveryRuntime implements DeliveryPort {
     this.appendLog = this.deps.appendLog;
     this.isoNow = this.deps.isoNow;
     this.now = this.deps.now;
-    this.lastDeliveredText = this.deps.lastDeliveredText;
     this.deliveryBackoff = this.deps.deliveryBackoff;
     this.botIdOfJob = this.deps.botIdOfJob;
     this.clearProgress = this.deps.clearProgress;
@@ -351,7 +349,7 @@ export class DeliveryRuntime implements DeliveryPort {
         chars: segment.text.length,
         parts: sent,
       });
-      this.lastDeliveredText.set(job.key, segment.text);
+      this.deps.runtime.rememberText(job.key, segment.text);
     } catch (error) {
       run.undelivered.push(segment.text);
       this.appendLog({

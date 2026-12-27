@@ -1,7 +1,7 @@
 import type { ProgressMark } from "../contracts/messaging.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
-import type { JobRecord, JobStore, ProgressPromises } from "../contracts/runtime.ts";
+import type { JobRecord, JobStore } from "../contracts/runtime.ts";
 import { ctxOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -11,14 +11,18 @@ export interface TurnProgressDeps {
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
-  progressPromises: ProgressPromises;
 }
 
 export class TurnProgress {
+  private readonly pending = new Map<unknown, Promise<unknown>>();
   constructor(private readonly deps: TurnProgressDeps) {}
 
+  has(jobId: unknown): boolean {
+    return this.pending.has(jobId);
+  }
+
   startProgress(job: JobRecord): Promise<unknown> {
-    const existing = this.deps.progressPromises.get(job.id);
+    const existing = this.pending.get(job.id);
     if (existing) return existing;
     const progressPromise: Promise<unknown> = Promise.resolve(
       this.deps.adapter.onProgress(ctxOf(job)),
@@ -33,15 +37,15 @@ export class TurnProgress {
         this.deps.log("warn", "progress", errorMessage(error));
         return null;
       });
-    this.deps.progressPromises.set(job.id, progressPromise);
+    this.pending.set(job.id, progressPromise);
     void progressPromise;
     return progressPromise;
   }
 
   async clearProgress(job: JobRecord): Promise<void> {
-    const pending = this.deps.progressPromises.get(job.id);
+    const pending = this.pending.get(job.id);
     if (pending) await pending.catch(() => null);
-    this.deps.progressPromises.delete(job.id);
+    this.pending.delete(job.id);
     try {
       await this.deps.adapter.onProgressDone(ctxOf(job));
     } catch (error) {

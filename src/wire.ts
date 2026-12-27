@@ -57,7 +57,6 @@ import { loopBotId } from "./domain/loops/model.ts";
 import { PromptLibraryService } from "./application/services/prompt-library.ts";
 import { createPromptStore } from "./adapters/persistence/prompt-files.ts";
 import { SessionRegistry } from "./application/actors/session-registry.ts";
-import { RunHandles } from "./application/actors/run-handles.ts";
 import { ActorSupervisor } from "./application/actors/actor-supervisor.ts";
 import { ActorEffects } from "./application/actors/actor-effects.ts";
 import { turnEffects } from "./application/actors/turn-effects.ts";
@@ -260,23 +259,6 @@ export function createCore({
   const mediaPort = { extractMedia };
 
   const registry = new SessionRegistry(addressesPort);
-  const handles = new RunHandles();
-  const { workers, idleTimers, sessionDelivery, syntheticBuffers } = registry;
-  const slotFor = registry.slotFor.bind(registry);
-  const mapGet = registry.mapGet.bind(registry);
-  const mapHas = registry.mapHas.bind(registry);
-  const mapSet = registry.mapSet.bind(registry);
-  const mapDelete = registry.mapDelete.bind(registry);
-  const {
-    running,
-    notes,
-    runtimeInbounds,
-    children,
-    stallTimers,
-    sessionJobHandlers,
-    progressPromises,
-    lastDeliveredText,
-  } = handles;
 
   const restart = new RestartService({
     jobs,
@@ -291,7 +273,7 @@ export function createCore({
     timers,
   });
 
-  const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log, progressPromises });
+  const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log });
   const turnState = new TurnState({ appendLog, isoNow, jobs, now });
   const busy = new BusySupport({
     adapter,
@@ -300,8 +282,7 @@ export function createCore({
     isoNow,
     jobs,
     log,
-    mapGet,
-    workers,
+    runtime: registry,
   });
   const delivery = new DeliveryRuntime({
     loops,
@@ -314,7 +295,7 @@ export function createCore({
     now,
     timers,
     latestJobFor,
-    lastDeliveredText,
+    runtime: registry,
     deliveryBackoff,
     botIdOfJob,
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
@@ -345,17 +326,7 @@ export function createCore({
     log,
     timings,
     db,
-    workers,
-    idleTimers,
-    children,
-    sessionDelivery,
-    sessionJobHandlers,
-    syntheticBuffers,
-    lastDeliveredText,
-    running,
-    mapGet,
-    mapSet,
-    mapDelete,
+    runtime: registry,
     workerIdleMs,
     syntheticSettleMs,
     isoNow,
@@ -394,10 +365,7 @@ export function createCore({
     notRunningText: delivery.notRunningText,
     replyToJob: delivery.replyToJob,
     sendContext: delivery.sendContext,
-    mapGet,
-    mapHas,
-    children,
-    notes,
+    runtime: registry,
     kill,
     probeAlive,
     timers,
@@ -409,8 +377,6 @@ export function createCore({
     prompts,
     stallGraceMs,
     botIdOfJob,
-    running,
-    workers,
     adapter,
     jobs,
     convs,
@@ -445,7 +411,6 @@ export function createCore({
   const watch = new TurnWatch({
     loop: loopHealth,
     stall: stallWatch,
-    stallTimers,
     timers,
     timings,
     log,
@@ -496,22 +461,8 @@ export function createCore({
     timings,
     notices,
     prompts,
-    children,
-    workers,
-    idleTimers,
-    notes,
-    runtimeInbounds,
-    running,
-    sessionJobHandlers,
-    progressPromises,
-    sessionDelivery,
-    syntheticBuffers,
-    lastDeliveredText,
-    mapGet,
-    mapHas,
-    mapSet,
-    mapDelete,
-    slotFor,
+    runtime: registry,
+    hasProgress: (jobId) => turnProgress.has(jobId),
     workerIdleMs,
     syntheticSettleMs,
     isoNow,
@@ -546,7 +497,7 @@ export function createCore({
     isoNow,
     now,
     config,
-    running,
+    runtime: registry,
     sessionBound,
     botIdOfJob,
     loopHistoryDir,
@@ -630,9 +581,9 @@ export function createCore({
   });
   const settleCleanup = (job: { id: unknown; key: string }): void => {
     watch.disarmStallTimer(job.key);
-    mapDelete(children, job.key);
-    notes.delete(job.id);
-    runtimeInbounds.delete(job.id);
+    registry.dropChild(job.key);
+    registry.clearNote(job.id);
+    registry.clearInbound(job.id);
   };
   const effectPorts: TurnEffectPorts = {
     spawnWorker: async (job) => {
@@ -737,7 +688,7 @@ export function createCore({
     notices,
     prompts,
     redeliver: delivery.redeliver,
-    stats: () => ({ running: running.size, pending: jobs.queuedCount() }),
+    stats: () => ({ running: registry.runningCount(), pending: jobs.queuedCount() }),
     pruneLogs: () => statePrune.pruneLogs(),
     log,
   };

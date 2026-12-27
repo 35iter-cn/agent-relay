@@ -1,17 +1,26 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
-import type { MapOps } from "../../domain/shared/maps.ts";
+import type { TimerHandle } from "../contracts/clock.ts";
 import type {
-  IdleTimerMap,
-  SessionDeliveryMap,
-  SyntheticBufferMap,
-  WorkerRegistry,
+  InteractionRecord,
+  JobInboundRecord,
+  SessionDelivery,
+  SyntheticBuffer,
+  WorkerHandle,
 } from "../contracts/runtime.ts";
 
-export class SessionRegistry implements MapOps {
-  readonly workers: WorkerRegistry = new Map();
-  readonly idleTimers: IdleTimerMap = new Map();
-  readonly sessionDelivery: SessionDeliveryMap = new Map();
-  readonly syntheticBuffers: SyntheticBufferMap = new Map();
+export type SessionFrameHandler = (record: InteractionRecord) => void;
+
+export class SessionRegistry {
+  private readonly workers = new Map<unknown, WorkerHandle>();
+  private readonly children = new Map<unknown, WorkerHandle>();
+  private readonly idleTimers = new Map<unknown, TimerHandle>();
+  private readonly deliveries = new Map<unknown, SessionDelivery>();
+  private readonly synthetic = new Map<unknown, SyntheticBuffer>();
+  private readonly notes = new Map<unknown, string>();
+  private readonly handlers = new Map<unknown, SessionFrameHandler>();
+  private readonly inbounds = new Map<unknown, JobInboundRecord>();
+  private readonly lastText = new Map<unknown, string>();
+  private readonly runningIds = new Set<unknown>();
 
   constructor(private readonly addresses: AddressRepository) {}
 
@@ -19,28 +28,141 @@ export class SessionRegistry implements MapOps {
     return this.addresses.slotFor(key, job);
   }
 
-  mapGet<T>(map: Map<unknown, T>, key: string, job: object | null = null): T | undefined {
+  workerFor(key: string, job: object | null = null): WorkerHandle | undefined {
     const slot = this.slotFor(key, job);
-    if (map.has(slot)) return map.get(slot);
-    if (slot !== key && map.has(key)) return map.get(key);
-    return undefined;
+    return this.workers.get(slot) ?? (slot === key ? undefined : this.workers.get(key));
   }
 
-  mapHas<T>(map: Map<unknown, T>, key: string, job: object | null = null): boolean {
+  storeWorker(key: string, worker: WorkerHandle, job: object | null = null): void {
     const slot = this.slotFor(key, job);
-    return map.has(slot) || (slot !== key && map.has(key));
+    this.workers.set(slot, worker);
+    if (slot !== key) this.workers.delete(key);
   }
 
-  mapSet<T>(map: Map<unknown, T>, key: string, value: T, job: object | null = null): string {
+  dropWorker(key: string, job: object | null = null): void {
     const slot = this.slotFor(key, job);
-    map.set(slot, value);
-    if (slot !== key) map.delete(key);
-    return slot;
+    this.workers.delete(slot);
+    if (slot !== key) this.workers.delete(key);
   }
 
-  mapDelete<T>(map: Map<unknown, T>, key: string, job: object | null = null): void {
+  childFor(key: string, job: object | null = null): WorkerHandle | undefined {
     const slot = this.slotFor(key, job);
-    map.delete(slot);
-    if (slot !== key) map.delete(key);
+    return this.children.get(slot) ?? (slot === key ? undefined : this.children.get(key));
+  }
+
+  hasChild(key: string, job: object | null = null): boolean {
+    const slot = this.slotFor(key, job);
+    return this.children.has(slot) || (slot !== key && this.children.has(key));
+  }
+
+  storeChild(key: string, worker: WorkerHandle, job: object | null = null): void {
+    const slot = this.slotFor(key, job);
+    this.children.set(slot, worker);
+    if (slot !== key) this.children.delete(key);
+  }
+
+  dropChild(key: string, job: object | null = null): void {
+    const slot = this.slotFor(key, job);
+    this.children.delete(slot);
+    if (slot !== key) this.children.delete(key);
+  }
+
+  idleTimerFor(key: string, job: object | null = null): TimerHandle | undefined {
+    const slot = this.slotFor(key, job);
+    return this.idleTimers.get(slot) ?? (slot === key ? undefined : this.idleTimers.get(key));
+  }
+
+  setIdleTimer(key: string, timer: TimerHandle, job: object | null = null): void {
+    const slot = this.slotFor(key, job);
+    this.idleTimers.set(slot, timer);
+    if (slot !== key) this.idleTimers.delete(key);
+  }
+
+  dropIdleTimer(key: string, job: object | null = null): void {
+    const slot = this.slotFor(key, job);
+    this.idleTimers.delete(slot);
+    if (slot !== key) this.idleTimers.delete(key);
+  }
+
+  deliveryFor(key: unknown): SessionDelivery | undefined {
+    return this.deliveries.get(key);
+  }
+
+  setDelivery(key: unknown, delivery: SessionDelivery): void {
+    this.deliveries.set(key, delivery);
+  }
+
+  dropDelivery(key: unknown): void {
+    this.deliveries.delete(key);
+  }
+
+  syntheticFor(key: unknown): SyntheticBuffer | undefined {
+    return this.synthetic.get(key);
+  }
+
+  setSynthetic(key: unknown, buffer: SyntheticBuffer): void {
+    this.synthetic.set(key, buffer);
+  }
+
+  dropSynthetic(key: unknown): void {
+    this.synthetic.delete(key);
+  }
+
+  setNote(jobId: unknown, code: string): void {
+    this.notes.set(jobId, code);
+  }
+
+  takeNote(jobId: unknown): string | undefined {
+    const note = this.notes.get(jobId);
+    this.notes.delete(jobId);
+    return note;
+  }
+
+  clearNote(jobId: unknown): void {
+    this.notes.delete(jobId);
+  }
+
+  handlerFor(key: string): SessionFrameHandler | undefined {
+    return this.handlers.get(key);
+  }
+
+  setHandler(key: string, handler: SessionFrameHandler): void {
+    this.handlers.set(key, handler);
+  }
+
+  clearHandler(key: string): void {
+    this.handlers.delete(key);
+  }
+
+  inboundFor(jobId: unknown): JobInboundRecord | undefined {
+    return this.inbounds.get(jobId);
+  }
+
+  setInbound(jobId: unknown, inbound: JobInboundRecord): void {
+    this.inbounds.set(jobId, inbound);
+  }
+
+  clearInbound(jobId: unknown): void {
+    this.inbounds.delete(jobId);
+  }
+
+  lastTextFor(key: unknown): string | undefined {
+    return this.lastText.get(key);
+  }
+
+  rememberText(key: unknown, text: string): void {
+    this.lastText.set(key, text);
+  }
+
+  markRunning(jobId: unknown): void {
+    this.runningIds.add(jobId);
+  }
+
+  unmarkRunning(jobId: unknown): void {
+    this.runningIds.delete(jobId);
+  }
+
+  runningCount(): number {
+    return this.runningIds.size;
   }
 }

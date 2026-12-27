@@ -22,8 +22,8 @@ export class TurnInteraction {
     key: string,
     record: InteractionRecord,
   ): Promise<number> => {
-    const { mapGet, children, notes, appendLog, isoNow, prompts, log } = this.input;
-    const worker = mapGet(children, key);
+    const { runtime, appendLog, isoNow, prompts, log } = this.input;
+    const worker = runtime.childFor(key);
     const n = Number(job.askDeclines ?? 0) + 1;
     job.askDeclines = n;
     job.askDeclinedAt = isoNow();
@@ -31,7 +31,7 @@ export class TurnInteraction {
     this.input.jobs.save(job);
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
-      notes.set(job.id, "E3002");
+      runtime.setNote(job.id, "E3002");
       appendLog({ event: "ask-limit", job: job.id, key, n });
       try {
         await worker?.abort?.();

@@ -15,12 +15,9 @@ import type {
   JobStore,
   JobVoidCallback,
   LatestJobLookup,
-  NoticeMap,
   RoundLoop,
-  RunningSet,
-  WorkerRegistry,
+  RuntimeState,
 } from "../contracts/runtime.ts";
-import type { MapOps } from "../../domain/shared/maps.ts";
 import type { TurnInbound } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
@@ -36,7 +33,6 @@ export interface StopDeps {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
-  children: WorkerRegistry;
   clearProgress: JobVoidCallback;
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
@@ -50,21 +46,17 @@ export interface StopDeps {
   latestJobFor: LatestJobLookup;
   log: Log;
   loopOfRound: (job: JobRecord) => RoundLoop | null;
-  mapGet: MapOps["mapGet"];
-  mapHas: MapOps["mapHas"];
   notRunningText: () => string;
-  notes: NoticeMap;
   notices: NoticePort;
   now: () => number;
   timers: Timers;
   probeAlive: (pid: unknown) => boolean;
   prompts: PromptLibrary;
   replyToJob: (job: JobRecord | null, text: string) => Promise<boolean>;
-  running: RunningSet;
+  runtime: RuntimeState;
   sendContext: (job: JobRecord) => ReplyTarget;
   addresses: AddressRepository;
   stallGraceMs: number;
-  workers: WorkerRegistry;
 }
 
 export class TurnStop {
@@ -88,8 +80,6 @@ export class TurnStop {
     const {
       convs,
       jobs,
-      mapHas,
-      children,
       dropQueued,
       appendLog,
       latestJobFor,
@@ -100,7 +90,7 @@ export class TurnStop {
     } = this.deps;
     const activeId = convs.get(key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
-    const runningNow = Boolean(active) && mapHas(children, key);
+    const runningNow = Boolean(active) && this.deps.runtime.hasChild(key);
     if (!runningNow) {
       const dropped = dropQueued(key);
       if (!dropped.length) {
@@ -207,10 +197,10 @@ export class TurnStop {
     job: JobRecord | null,
     { graceMs = this.deps.stallGraceMs }: { graceMs?: number } = {},
   ): Promise<string> => {
-    const { mapGet, children, notes, kill, log, appendLog, mapHas } = this.deps;
-    const child = mapGet(children, key);
+    const { runtime, kill, log, appendLog } = this.deps;
+    const child = runtime.childFor(key);
     if (!child) return Promise.resolve("absent");
-    if (job?.id) notes.set(job.id, code);
+    if (job?.id) runtime.setNote(job.id, code);
     const killChild = (signal: NodeJS.Signals) => {
       const pid = Number(child.pid);
       if (Number.isInteger(pid) && pid > 0) {
@@ -256,10 +246,10 @@ export class TurnStop {
       resolve(result);
     };
     const watch = this.deps.timers.setInterval(() => {
-      if (!mapHas(children, key)) finish("soft");
+      if (!runtime.hasChild(key)) finish("soft");
     }, 250);
     const timer = this.deps.timers.setTimeout(() => {
-      if (!mapHas(children, key)) return finish("soft");
+      if (!runtime.hasChild(key)) return finish("soft");
       killChild("SIGKILL");
       finish("hard");
     }, graceMs);
@@ -270,8 +260,8 @@ export class TurnStop {
   };
 
   cancel = (key: string): boolean => {
-    const { mapHas, children, convs, jobs, latestJobFor, log } = this.deps;
-    if (!mapHas(children, key)) return false;
+    const { runtime, convs, jobs, latestJobFor, log } = this.deps;
+    if (!runtime.hasChild(key)) return false;
     const activeId = convs.get(key)?.activeJob;
     const job = activeId ? jobs.get(activeId) : latestJobFor(key);
     this.terminate(key, this.terminationCode(job), job).catch((error) =>
@@ -316,9 +306,7 @@ export class TurnStop {
       clearProgress,
       clearTurnWaiting,
       clearSyntheticBuffer,
-      running,
-      mapGet,
-      workers,
+      runtime,
       convs,
       dropReceipts,
       isoNow,
@@ -358,8 +346,8 @@ export class TurnStop {
     clearTurnWaiting(job);
     clearSyntheticBuffer(job.key);
     if (job.ephemeral) {
-      running.delete(job.id);
-      mapGet(workers, job.key)?.setWakeBusy?.(false);
+      runtime.unmarkRunning(job.id);
+      runtime.workerFor(job.key)?.setWakeBusy?.(false);
       const entry = convs.get(job.key);
       if (entry?.activeJob === job.id) {
         new Thread(entry).setActiveJob(null);

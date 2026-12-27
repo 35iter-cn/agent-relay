@@ -13,27 +13,19 @@ export class WorkerDelivery {
   ) {}
 
   attachSessionDelivery = (key: string, worker: WorkerHandle): void => {
-    const {
-      drainInbox,
-      releaseWaiter,
-      log,
-      appendLog,
-      sessionDelivery,
-      sessionJobHandlers,
-      syntheticBuffers,
-    } = this.input;
-    const previous = sessionDelivery.get(key);
+    const { drainInbox, releaseWaiter, log, appendLog, runtime } = this.input;
+    const previous = runtime.deliveryFor(key);
     if (previous?.worker === worker) return;
     previous?.off?.();
     const off = worker.onEvent((record: InteractionRecord) => {
-      const current = sessionDelivery.get(key);
+      const current = runtime.deliveryFor(key);
       if (!current || current.worker !== worker) return;
       if (record?.type === "acp_wire") {
         const { type: _t, ...fields } = record;
         void _t;
         if (
-          !sessionJobHandlers.get(key) ||
-          syntheticBuffers.has(key) ||
+          !runtime.handlerFor(key) ||
+          runtime.syntheticFor(key) ||
           fields.method === "session/request_permission"
         ) {
           appendLog({ event: "acp-wire", key, ...fields });
@@ -42,7 +34,7 @@ export class WorkerDelivery {
       }
       if (record?.type === "agent_settled" && releaseWaiter(key))
         this.input.timers.setTimeout(drainInbox, 0);
-      const handler = sessionJobHandlers.get(key);
+      const handler = runtime.handlerFor(key);
       if (handler) {
         handler(record);
         return;
@@ -51,7 +43,7 @@ export class WorkerDelivery {
         .handleSessionOrphanEvent(key, record)
         .catch((error) => log("warn", "session-orphan", errorMessage(error)));
     });
-    sessionDelivery.set(key, { worker, off });
+    runtime.setDelivery(key, { worker, off });
   };
 
   rememberDeliveryCtx = (key: string, inbound: JobInboundRecord | null | undefined): void => {

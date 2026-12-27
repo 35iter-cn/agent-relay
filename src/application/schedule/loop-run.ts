@@ -13,7 +13,7 @@ import type {
   LoopRecord,
   LoopStore,
   MetaStore,
-  RunningSet,
+  RuntimeState,
 } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { Job } from "../../domain/jobs/entity.ts";
@@ -49,7 +49,7 @@ export interface LoopRunnerDeps {
   meta: MetaStore;
   notices: NoticePort;
   now: () => number;
-  running: RunningSet;
+  runtime: RuntimeState;
   history: LoopHistoryPort;
   loopService: LoopService;
   tracker: LoopRoundTracker;
@@ -70,7 +70,6 @@ export class LoopRunner {
   private isoNow;
   private now;
   private config;
-  private running;
   private loopHistoryDir;
   private jobs;
   private loops;
@@ -93,7 +92,6 @@ export class LoopRunner {
     this.isoNow = this.deps.isoNow;
     this.now = this.deps.now;
     this.config = this.deps.config;
-    this.running = this.deps.running;
     this.loopHistoryDir = this.deps.loopHistoryDir;
     this.jobs = this.deps.jobs;
     this.loops = this.deps.loops;
@@ -224,7 +222,7 @@ export class LoopRunner {
         loop,
         nowMs: at,
         openJob: this.openRoundJob(loop),
-        running: this.running.size,
+        running: this.deps.runtime.runningCount(),
         maxWorkers: this.adapter.maxWorkers,
         roundsLastHour: roundsInLastHour(this.meta.roundStamps(), at) + started,
         hourLimit: LOOP_ROUNDS_PER_HOUR,

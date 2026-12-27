@@ -2,13 +2,7 @@ import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
-import type {
-  ConversationStore,
-  JobRecord,
-  JobStore,
-  WorkerRegistry,
-} from "../contracts/runtime.ts";
-import type { MapOps } from "../../domain/shared/maps.ts";
+import type { ConversationStore, JobRecord, JobStore, RuntimeState } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -23,13 +17,12 @@ export class BusySupport {
       isoNow: () => string;
       jobs: JobStore;
       log: Log;
-      mapGet: MapOps["mapGet"];
-      workers: WorkerRegistry;
+      runtime: RuntimeState;
     },
   ) {}
 
   probe = async (key: string) => {
-    const worker = this.deps.mapGet(this.deps.workers, key);
+    const worker = this.deps.runtime.workerFor(key);
     if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
     let snapshot = null;
     try {

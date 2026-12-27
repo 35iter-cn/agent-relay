@@ -264,6 +264,40 @@ export type RuntimeInboundMap = Map<unknown, JobInboundRecord>;
 export type NoticeMap = Map<unknown, string>;
 export type WorkerRegistry = Map<unknown, WorkerHandle>;
 export type RunningSet = Set<unknown>;
+
+export interface RuntimeState {
+  slotFor(key: string, job?: object | null): string;
+  workerFor(key: string, job?: object | null): WorkerHandle | undefined;
+  storeWorker(key: string, worker: WorkerHandle, job?: object | null): void;
+  dropWorker(key: string, job?: object | null): void;
+  childFor(key: string, job?: object | null): WorkerHandle | undefined;
+  hasChild(key: string, job?: object | null): boolean;
+  storeChild(key: string, worker: WorkerHandle, job?: object | null): void;
+  dropChild(key: string, job?: object | null): void;
+  idleTimerFor(key: string, job?: object | null): TimerHandle | undefined;
+  setIdleTimer(key: string, timer: TimerHandle, job?: object | null): void;
+  dropIdleTimer(key: string, job?: object | null): void;
+  deliveryFor(key: unknown): SessionDelivery | undefined;
+  setDelivery(key: unknown, delivery: SessionDelivery): void;
+  dropDelivery(key: unknown): void;
+  syntheticFor(key: unknown): SyntheticBuffer | undefined;
+  setSynthetic(key: unknown, buffer: SyntheticBuffer): void;
+  dropSynthetic(key: unknown): void;
+  setNote(jobId: unknown, code: string): void;
+  takeNote(jobId: unknown): string | undefined;
+  clearNote(jobId: unknown): void;
+  handlerFor(key: string): ((record: InteractionRecord) => void) | undefined;
+  setHandler(key: string, handler: (record: InteractionRecord) => void): void;
+  clearHandler(key: string): void;
+  inboundFor(jobId: unknown): JobInboundRecord | undefined;
+  setInbound(jobId: unknown, inbound: JobInboundRecord): void;
+  clearInbound(jobId: unknown): void;
+  lastTextFor(key: unknown): string | undefined;
+  rememberText(key: unknown, text: string): void;
+  markRunning(jobId: unknown): void;
+  unmarkRunning(jobId: unknown): void;
+  runningCount(): number;
+}
 export type LatestJobLookup = (key: string) => JobRecord | null;
 export interface KeyBusy {
   (key: string, job?: JobRecord | null): boolean;

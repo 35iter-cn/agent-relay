@@ -10,7 +10,7 @@ import type {
   KeyBusy,
   LatestJobLookup,
   NoticeRepositoryPort,
-  StringMap,
+  RuntimeState,
 } from "./runtime.ts";
 import type { NoticePort } from "./notice.ts";
 
@@ -25,7 +25,7 @@ export interface DeliveryDeps {
   isoNow: () => string;
   jobs: JobStore;
   keyIsBusy: KeyBusy;
-  lastDeliveredText: StringMap;
+  runtime: RuntimeState;
   latestJobFor: LatestJobLookup;
   log: Log;
   noticeRepo: NoticeRepositoryPort;

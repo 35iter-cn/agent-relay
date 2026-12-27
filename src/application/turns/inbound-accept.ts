@@ -45,8 +45,7 @@ export class TurnRuntime {
       jobs: input.jobs,
       convs: input.convs,
       seen: input.seen,
-      workers: input.workers,
-      mapGet: input.mapGet,
+      runtime: input.runtime,
       interrupt: input.interrupt,
       acceptJob: (...args) => this.acceptJob(...args),
       guardBacklog: (job) => this.guardBacklog(job),
@@ -80,10 +79,10 @@ export class TurnRuntime {
   };
 
   startJob = (job: JobRecord): void => {
-    const { instanceId, now, running, runtimeInbounds } = this.input;
+    const { instanceId, now, runtime } = this.input;
     const entry = this.input.threadService.start(job);
     this.input.jobService.start(job, instanceId, now());
-    running.add(job.id);
+    runtime.markRunning(job.id);
     this.worker
       .execute(job, entry)
       .catch((error) => {
@@ -91,21 +90,21 @@ export class TurnRuntime {
         this.input.jobService.fail(job, errorMessage(error));
       })
       .finally(async () => {
-        this.input.running.delete(job.id);
+        this.input.runtime.unmarkRunning(job.id);
         const latest = this.input.jobs.get(job.id) ?? job;
         latest.elapsedMs = this.input.now() - roundStartedAt(latest);
         this.input.threadService.clearActive(entry, job.id);
         await this.steer.dropReceipts(job);
         latest.updatedAt = this.input.isoNow();
         this.input.jobs.save(latest);
-        runtimeInbounds.delete(job.id);
+        this.input.runtime.clearInbound(job.id);
         this.drainInbox();
       });
   };
 
   drainInbox = (): void => {
-    const { running, adapter, jobs, now } = this.input;
-    while (running.size < adapter.maxWorkers) {
+    const { runtime, adapter, jobs, now } = this.input;
+    while (runtime.runningCount() < adapter.maxWorkers) {
       const pick = jobs.queued(now()).find((job) => {
         if (job.waitFor === "settled") return false;
         const retryAt = parseAt(job.retryAt);
@@ -118,7 +117,7 @@ export class TurnRuntime {
   };
 
   handle = async (inbound: TurnInbound) => {
-    const { seen, notices, jobs, log, workers, mapGet, startProgress } = this.input;
+    const { seen, notices, jobs, log, runtime, startProgress } = this.input;
     const known = seen.get(inbound.dedupeId);
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
     const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
@@ -141,7 +140,7 @@ export class TurnRuntime {
       seen.delete(inbound.dedupeId);
       return "backlog";
     }
-    const live = mapGet(workers, inbound.key);
+    const live = runtime.workerFor(inbound.key);
     const probed =
       live && !live.exited() ? await this.steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {

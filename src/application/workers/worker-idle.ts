@@ -6,52 +6,38 @@ export class WorkerIdleController {
   constructor(private readonly input: WorkersDeps) {}
 
   clearIdleTimer = (key: string, job: JobRecord | null = null): void => {
-    const { mapGet, mapDelete, idleTimers, timers } = this.input;
-    const timer = mapGet(idleTimers, key, job);
+    const { runtime, timers } = this.input;
+    const timer = runtime.idleTimerFor(key, job);
     if (timer) timers.clearTimeout(timer);
-    mapDelete(idleTimers, key, job);
+    runtime.dropIdleTimer(key, job);
   };
 
   clearSyntheticBuffer = (key: string): void => {
-    const { syntheticBuffers, timers } = this.input;
-    const buf = syntheticBuffers.get(key);
+    const { runtime, timers } = this.input;
+    const buf = runtime.syntheticFor(key);
     if (buf?.timer) timers.clearTimeout(buf.timer);
-    syntheticBuffers.delete(key);
+    runtime.dropSynthetic(key);
   };
 
   scheduleIdleClose = (key: string): void => {
-    const {
-      mapGet,
-      mapSet,
-      mapDelete,
-      idleTimers,
-      workerIdleMs,
-      timers,
-      probe,
-      keyIsBusy,
-      workers,
-      children,
-      log,
-      sessionDelivery,
-      sessionJobHandlers,
-    } = this.input;
+    const { workerIdleMs, timers, probe, keyIsBusy, runtime, log } = this.input;
     this.clearIdleTimer(key);
     const timer = timers.setTimeout(async () => {
-      mapDelete(idleTimers, key);
+      runtime.dropIdleTimer(key);
       const probed = await probe(key).catch(() => ({ kind: "stale", pending: 0 }));
       if (probed.kind === "busy") return this.scheduleIdleClose(key);
       if (keyIsBusy(key)) return this.scheduleIdleClose(key);
-      const worker = mapGet(workers, key);
+      const worker = runtime.workerFor(key);
       if (!worker) return;
-      mapDelete(workers, key);
-      mapDelete(children, key);
+      runtime.dropWorker(key);
+      runtime.dropChild(key);
       worker.close().catch((error) => log("warn", "idle-close", errorMessage(error)));
-      sessionDelivery.get(key)?.off?.();
-      sessionDelivery.delete(key);
-      sessionJobHandlers.delete(key);
+      runtime.deliveryFor(key)?.off?.();
+      runtime.dropDelivery(key);
+      runtime.clearHandler(key);
       this.clearSyntheticBuffer(key);
     }, workerIdleMs);
     timer.unref?.();
-    mapSet(idleTimers, key, timer);
+    runtime.setIdleTimer(key, timer);
   };
 }
