@@ -36,8 +36,9 @@ collaborators across that gap.
 | `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
 | `src/domain/shared/` | Chunking, time, mime, errors, hashing |
 | `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
+| `src/application/actors/` | Turn execution: `ConversationActor` (per-key mailbox), `ActorSupervisor` (key routing, cap, idle eviction), `SessionRegistry` (sole owner of in-memory running state), effect binding |
 | `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
-| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | `TurnRuntime` + action classes, `DeliveryRuntime`, `LoopScheduler` + `LoopRoundTracker`/`ScheduleSupport`, `CommandService`, `Recovery`, `WorkersRuntime` |
+| `src/application/turns/` · `delivery/` · `schedule/` · `commands/` · `recovery/` · `workers/` | turn orchestration classes reading the state machine's results, `DeliveryRuntime`, `LoopScheduler` + `LoopRoundTracker`/`ScheduleSupport`, `CommandService`, `Recovery`, worker lifecycle |
 | `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
 | `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
@@ -65,6 +66,9 @@ runtime rows. Migrations live in `src/infra/sqlite/migrations/`.
 `conversations.id` and `loop_rounds.id` are the kernel's address;
 `slack-<ts>-<bot>` / `<loopId>-r<N>` are labels for logs and CLI.
 
+Saves publish: writing a record persists it and refreshes every holder that had read
+the same id, so what one component saved is visible to its peers without re-querying.
+
 ## Inbound routing and hop cap
 
 Inbound Slack events are classified in `src/adapters/slack/route.ts`. Bot→bot
@@ -72,6 +76,24 @@ handoffs in one thread share a hop budget of `MAX_RELAY_HOPS` (60,
 `src/application/shared/limits.ts`). A person's message clears the budget; past
 the cap the relay refuses further handoff and posts a notice. Bot authors cannot
 inherit the human speaker or the single-bot fallback.
+
+## Turn execution
+
+A job's lifecycle lives in one pure state machine: `transitionTurn(job, event, facts)`
+(`src/domain/jobs/turn-machine.ts`) returns the next record plus effects; it never
+touches I/O or timers. Each conversation key routes through exactly one
+`ConversationActor` (`src/application/actors/conversation-actor.ts`), whose mailbox
+serializes events — inbound turns, worker results, delivery outcomes, cancel. Worker
+results arrive as `worker-result` events through `ActorSupervisor.sendForJob`; effects
+are executed by ports bound in `wire.ts`, and delivery terminals feed back as
+`delivery-settled` / `delivery-failed` events applied inline after effects. Timers the
+machine schedules (delivery retry) are armed from persisted state after each step.
+
+In-memory running state — live workers, child sessions, idle timers, synthetic
+buffers, notes, handlers, receipts — has a single owner, `SessionRegistry`
+(`src/application/actors/session-registry.ts`), exposed to collaborators as the named
+`RuntimeState` port. Components do not share raw maps or reach into each other's
+collections.
 
 ## Delivery semantics
 
