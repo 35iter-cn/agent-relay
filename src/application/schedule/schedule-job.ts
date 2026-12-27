@@ -19,6 +19,7 @@ import type {
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -244,10 +245,7 @@ export class ScheduleRuntime {
     };
   };
   failScheduledRound = async (job: JobRecord, code: string) => {
-    job.status = "failed";
-    job.code = code;
-    job.error = code;
-    job.updatedAt = this.isoNow();
+    new Job(job).fail({ error: code, code, at: this.isoNow() });
     this.jobs.save(job);
     this.appendLog({ event: "scheduled-failed", code, job: job.id, key: job.key });
     try {
@@ -275,10 +273,8 @@ export class ScheduleRuntime {
         "wake",
       );
       if (steered) {
-        job.status = "done";
-        job.answer = null;
+        new Job(job).markDelivered({ at: this.isoNow(), answer: null });
         job.mergedInto = steered.job;
-        job.updatedAt = this.isoNow();
         this.jobs.save(job);
         this.appendLog({ event: "job-merged", job: job.id, key: job.key, into: steered.job });
         return "merged";
@@ -311,10 +307,9 @@ export class ScheduleRuntime {
       }
       return "waiting";
     }
-    job.status = "queued";
+    new Job(job).markQueued(this.isoNow());
     job.lateMs = this.now() - Date.parse(job.dueAt ?? "");
     job.waitLoggedAt = undefined;
-    job.updatedAt = this.isoNow();
     this.jobs.save(job);
     this.appendLog({
       event: "job-due",
@@ -431,9 +426,7 @@ export class ScheduleRuntime {
     const job = this.findJobByName(String(name ?? ""));
     if (!job) return { rejected: "unknown" };
     if (job.status !== "scheduled") return { rejected: "already-started", job: job.id };
-    job.status = "cancelled";
-    job.error = "cancelled";
-    job.updatedAt = this.isoNow();
+    new Job(job).cancel({ error: "cancelled", at: this.isoNow() });
     this.jobs.save(job);
     this.appendLog({ event: "job-cancelled", job: job.id, key: job.key, name });
     return { job: job.id };
@@ -445,9 +438,7 @@ export class ScheduleRuntime {
       const due = Date.parse(job.dueAt ?? "");
       if (!Number.isFinite(due) || due > this.now()) continue;
       if (Date.parse(job.expiresAt ?? "") < this.now()) {
-        job.status = "cancelled";
-        job.error = "expired";
-        job.updatedAt = this.isoNow();
+        new Job(job).cancel({ error: "expired", at: this.isoNow() });
         this.jobs.save(job);
         this.appendLog({ event: "job-expired", job: job.id, key: job.key, due: job.dueAt });
         touched += 1;

@@ -7,6 +7,7 @@ import type {
   WorkerHandle,
 } from "../contracts/runtime.ts";
 import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -68,12 +69,7 @@ export class TurnInteraction {
 
   deferJob = (job: JobRecord) => {
     const { now, isoNow, jobs, convs, appendLog, drainInbox } = this.input;
-    job.status = "queued";
-    delete job.waitFor;
-    job.attempts = Number(job.attempts ?? 0) + 1;
-    job.retryAt = isoAt(now() + DEFER_RETRY_MS);
-    job.lease = null;
-    job.updatedAt = isoNow();
+    new Job(job).defer({ retryAt: isoAt(now() + DEFER_RETRY_MS), at: isoNow() });
     jobs.save(job);
     const entry = convs.get(job.key);
     if (entry?.activeJob === job.id) {

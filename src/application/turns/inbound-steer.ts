@@ -18,6 +18,7 @@ import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
@@ -65,8 +66,7 @@ export class TurnSteer {
     let touched = false;
     for (const job of jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
-      delete job.waitFor;
-      job.updatedAt = isoNow();
+      new Job(job).releaseWait({ at: isoNow() });
       jobs.save(job);
       touched = true;
     }
@@ -121,9 +121,7 @@ export class TurnSteer {
     }
     const job = acceptJob(keyed, { notice });
     if (guardBacklog(job)) {
-      job.status = "failed";
-      job.error = "queue-backlog";
-      job.updatedAt = isoNow();
+      new Job(job).fail({ error: "queue-backlog", at: isoNow() });
       jobs.save(job);
       seen.delete(keyed.dedupeId);
       return "backlog";

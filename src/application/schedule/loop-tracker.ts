@@ -1,4 +1,5 @@
 import type { NoticePort } from "../contracts/notice.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
 import { parseRoundKey } from "../shared/round-key.ts";
@@ -88,11 +89,13 @@ export class LoopRoundTracker {
     const delivered = job.status === "done" && !noop;
     const outcome = noop && roundOk ? "noop" : roundOk && delivered && messageId ? "ok" : "failed";
     if (outcome === "failed" && !job.error) {
-      job.error = roundOk
-        ? delivered
-          ? "no-message-id"
-          : "reply-failed"
-        : (job.loopRoundStatus ?? "failed");
+      new Job(job).noteError(
+        roundOk
+          ? delivered
+            ? "no-message-id"
+            : "reply-failed"
+          : (job.loopRoundStatus ?? "failed"),
+      );
       jobs.save(job);
     }
     if (loop) {

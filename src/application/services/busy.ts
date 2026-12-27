@@ -1,4 +1,5 @@
 import type { AddressRepository } from "../contracts/persistence.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import type {
@@ -45,8 +46,7 @@ export class BusySupport {
     let touched = false;
     for (const job of this.deps.jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
-      delete job.waitFor;
-      job.updatedAt = this.deps.isoNow();
+      new Job(job).releaseWait({ at: this.deps.isoNow() });
       this.deps.jobs.save(job);
       touched = true;
     }

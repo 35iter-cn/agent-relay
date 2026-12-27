@@ -10,6 +10,7 @@ import type {
   WorkerHandle,
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 
 export type { WorkersDeps } from "../contracts/workers-deps.ts";
@@ -159,8 +160,7 @@ export class WorkersRuntime {
       await run.sending;
       if (!text && !run.index) {
         this.appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
-        job.status = "done";
-        job.noop = true;
+        new Job(job).markQuiet({ at: this.isoNow() });
       } else {
         if (text) {
           if (text === this.lastDeliveredText.get(key)) {
@@ -170,17 +170,17 @@ export class WorkersRuntime {
           await this.sendAnswerSegment(job, { index: run.index, text, stopReason: "stop" }, run);
         }
         if (run.undelivered.length) {
-          job.answer = run.undelivered.join("\n\n");
-          job.status = "failed";
-          job.error = "synthetic-delivery";
+          new Job(job).fail({
+            error: "synthetic-delivery",
+            answer: run.undelivered.join("\n\n"),
+            at: this.isoNow(),
+          });
         } else {
-          job.status = "done";
-          job.answer = text || null;
+          new Job(job).markDelivered({ at: this.isoNow(), answer: text || null });
         }
       }
     } catch (error) {
-      job.status = "failed";
-      job.error = errorMessage(error);
+      new Job(job).fail({ error: errorMessage(error), at: this.isoNow() });
       this.appendLog({ event: "synthetic-failed", job: job.id, key, error: job.error });
     } finally {
       this.running.delete(job.id);

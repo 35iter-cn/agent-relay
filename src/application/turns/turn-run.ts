@@ -1,5 +1,6 @@
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
 import { isConversationCategory, kindOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { TurnPrompt } from "./turn-prompt.ts";
@@ -158,10 +159,11 @@ export class TurnRunner {
       const render = (prompt: string) => {
         if (kindOf(job) === "loop" && !String(prompt ?? "").trim()) {
           this.appendLog({ event: "empty-prompt", job: job.id, key: inbound.key });
-          job.status = "failed";
-          job.error = "empty-prompt";
-          job.loopRoundStatus = "failed";
-          job.updatedAt = this.isoNow();
+          new Job(job).fail({
+            error: "empty-prompt",
+            loopRoundStatus: "failed",
+            at: this.isoNow(),
+          });
           this.jobs.save(job);
           return this.finishRound(job);
         }
@@ -181,11 +183,11 @@ export class TurnRunner {
     const run = (prompt: string) => {
       if (String(prompt ?? "").trim()) return this.spawnWorker(job, entry, inbound, prompt, true);
       this.appendLog({ event: "empty-prompt", job: job.id, key: inbound.key });
-      job.error = "empty-prompt";
       return this.applyWorkerResult(job, entry, inbound, {
         code: "E1001",
         raw: "empty-prompt",
         status: "failed",
+        error: "empty-prompt",
         started: this.now(),
         mode: "print",
       });
@@ -430,14 +432,14 @@ export class TurnRunner {
       this.sessionJobHandlers.set(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
       this.mapSet(this.children, key, worker);
-      job.lease = {
+      new Job(job).bindLease({
         pid: worker.pid ?? null,
         startTicks: worker.pid ? this.readStartTicks(worker.pid) : null,
         startedAt: this.now(),
         poolId: worker.poolId ?? null,
         sessionId: worker.acpSessionId ?? null,
         instanceId: this.instanceId,
-      };
+      });
       job.startedAt = started;
       job.updatedAt = this.isoNow();
       this.jobs.save(job);
@@ -532,8 +534,7 @@ export class TurnRunner {
           }
         }
         if (retry) {
-          job.emptyRetryAt = this.isoNow();
-          job.updatedAt = job.emptyRetryAt;
+          new Job(job).markEmptyRetry({ at: this.isoNow() });
           this.jobs.save(job);
           this.appendLog({
             event: "empty-retry",

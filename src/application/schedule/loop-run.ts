@@ -14,6 +14,7 @@ import type {
   RunningSet,
 } from "../contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
@@ -188,10 +189,7 @@ export class LoopRunner {
     this.jobs.save(job);
     this.appendLog({ event: "loop-round", loop: loop.id, runId, job: job.id, trigger, lateMs });
     if (source.error) {
-      job.status = "failed";
-      job.error = source.error;
-      job.loopRoundStatus = "failed";
-      job.updatedAt = this.isoNow();
+      new Job(job).fail({ error: source.error, loopRoundStatus: "failed", at: this.isoNow() });
       this.jobs.save(job);
       this.appendLog({
         event: "prompt-source",

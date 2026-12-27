@@ -15,6 +15,7 @@ import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Log } from "../contracts/config.ts";
 import { isoAt } from "../../domain/shared/time.ts";
 import { ctxOf, isFinished } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { nextAction } from "../../domain/jobs/next-action.ts";
 import { messageText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
@@ -98,7 +99,7 @@ export class BootRecovery {
               } catch (error) {
                 log("warn", "progress-done", errorMessage(error));
               }
-              job.progress = null;
+              new Job(job).dropProgress();
               jobs.save(job);
             }
             await turn.dropReceipts(job);
@@ -116,7 +117,7 @@ export class BootRecovery {
         });
         if (action.type === "none") continue;
         if (action.type === "rerun") {
-          job.status = "queued";
+          new Job(job).markQueued();
           jobs.save(job);
           touched += 1;
           continue;
@@ -147,14 +148,13 @@ export class BootRecovery {
           continue;
         }
         if (action.type === "retry-delivery") {
-          job.status = "answered";
+          new Job(job).resumeDelivery();
           jobs.save(job);
           await delivery.deliver(job);
           touched += 1;
           continue;
         }
-        job.answer = null;
-        job.progress = null;
+        new Job(job).clearPending();
         jobs.save(job);
         touched += 1;
       } catch (error) {

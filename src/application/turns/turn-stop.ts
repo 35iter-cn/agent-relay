@@ -2,6 +2,7 @@ import type { ReplyTarget } from "../contracts/messaging.ts";
 import type { PromptLibrary } from "../contracts/prompts.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
@@ -169,9 +170,7 @@ export class TurnStop {
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
     const { isoNow, jobs, clearProgress, replyToJob, now } = this.deps;
     if (job.status === "queued") {
-      job.status = "cancelled";
-      job.error = "cancelled";
-      job.updatedAt = isoNow();
+      new Job(job).cancel({ error: "cancelled", at: isoNow() });
       jobs.save(job);
       await clearProgress(job);
       await replyToJob(job, replyText("E1003", now()));
@@ -320,7 +319,7 @@ export class TurnStop {
       botIdOfJob,
     } = this.deps;
     if (!job.noticeSent && isScheduled(job)) {
-      job.noticeSent = true;
+      new Job(job).markNoticeSent();
     }
     if (notice && !job.noticeSent && !job.ephemeral) {
       const at = now();
@@ -345,7 +344,7 @@ export class TurnStop {
           errorMessage(error),
         );
       }
-      job.noticeSent = true;
+      new Job(job).markNoticeSent();
     }
     await clearProgress(job);
     clearTurnWaiting(job);
@@ -360,12 +359,7 @@ export class TurnStop {
       }
     }
     await dropReceipts(job);
-    job.status = isScheduled(job) ? "cancelled" : "interrupted";
-    job.error = isScheduled(job) ? "interrupted" : job.error;
-    job.lease = null;
-    job.answer = undefined;
-    job.progress = null;
-    job.updatedAt = isoNow();
+    new Job(job).interrupt({ scheduled: isScheduled(job), at: isoNow() });
     jobs.save(job);
     appendLog({ event: "interrupted", job: job.id, key: job.key });
   };

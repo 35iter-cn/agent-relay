@@ -1,4 +1,5 @@
 import { isConversationCategory, isFinished, kindOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
@@ -24,6 +25,7 @@ export class TurnResultApplier {
       killed = false,
       delivered = false,
       handled = false,
+      error = null,
     }: {
       code?: string | null;
       raw?: string | null;
@@ -35,6 +37,7 @@ export class TurnResultApplier {
       killed?: boolean;
       delivered?: boolean;
       handled?: boolean;
+      error?: string | null;
     },
   ): Promise<void> => {
     const {
@@ -90,10 +93,7 @@ export class TurnResultApplier {
     });
     if (handled) {
       await clearProgress(job);
-      job.answer = null;
-      job.status = "done";
-      job.lease = null;
-      job.updatedAt = isoNow();
+      new Job(job).markDelivered({ at: isoNow(), answer: null });
       jobs.save(job);
       appendLog({ event: "job-empty", job: job.id, key: inbound.key, quiet: false, handled: true });
       runtimeInbounds.delete(job.id);
@@ -101,14 +101,7 @@ export class TurnResultApplier {
     }
     if (kindOf(job) === "loop" && code) {
       await clearProgress(job);
-      job.answer = null;
-      job.raw = record || job.raw || null;
-      job.code = code;
-      job.status = status;
-      job.lease = null;
-      job.loopOutput = null;
-      job.loopRoundStatus = status;
-      job.updatedAt = isoNow();
+      new Job(job).endRound({ status, code, raw: record || job.raw || null, at: isoNow() });
       jobs.save(job);
       try {
         const at = now();
@@ -126,17 +119,16 @@ export class TurnResultApplier {
       await finishRound(job);
       return;
     }
-    job.answer = code ? replyText(code, now()) : text;
-    job.raw = record || null;
-    if (code) job.code = code;
-    job.status = status;
-    job.lease = null;
-    job.updatedAt = isoNow();
+    new Job(job).applyResult({
+      status,
+      answer: code ? replyText(code, now()) : text,
+      raw: record || null,
+      ...(code ? { code } : {}),
+      loop: kindOf(job) === "loop" ? { output: text, roundStatus: status } : undefined,
+      ...(error !== null ? { error } : {}),
+      at: isoNow(),
+    });
     jobs.save(job);
-    if (kindOf(job) === "loop") {
-      job.loopOutput = text;
-      job.loopRoundStatus = status;
-    }
     if (roundTargetOf(job)) await settleRoundDelivery(job, delivered);
     else if (isConversationCategory(job)) await deliver(job);
     else await deliverRound(job);

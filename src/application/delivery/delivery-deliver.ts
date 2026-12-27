@@ -7,6 +7,7 @@ import type {
   TurnRunRecord,
 } from "../contracts/runtime.ts";
 import { deliveryError, hashOf, isRetryable, planParts } from "../../domain/jobs/delivery.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
 import { isoAt } from "../../domain/shared/time.ts";
@@ -281,10 +282,11 @@ export class DeliveryRuntime {
     if (failed && job.status === "answered") {
       const windowLeft = this.deliveryRetryWindowLeft(job);
       if (isRetryable(failure) && windowLeft > 0) {
-        job.status = "retrying";
-        job.deliveryRetryAt = isoAt(
-          this.now() + Math.min(this.retryPolicy(job).intervalMs, windowLeft),
-        );
+        new Job(job).retryDelivery({
+          deliveryRetryAt: isoAt(
+            this.now() + Math.min(this.retryPolicy(job).intervalMs, windowLeft),
+          ),
+        });
         this.appendLog({
           event: "delivery-retry-scheduled",
           job: job.id,
@@ -292,13 +294,11 @@ export class DeliveryRuntime {
           at: job.deliveryRetryAt,
         });
       } else {
-        job.status = "failed";
-        job.error = "reply-failed";
+        new Job(job).fail({ error: "reply-failed", at: this.isoNow() });
         await this.announceUndelivered(job);
       }
     } else if (!failed && job.status === "answered") {
-      job.status = "done";
-      job.answer = undefined;
+      new Job(job).settleDelivery({});
     }
     job.updatedAt = this.isoNow();
     this.jobs.save(job);
@@ -525,9 +525,7 @@ export class DeliveryRuntime {
   };
   settleRoundDelivery = async (job: JobRecord, delivered: unknown) => {
     if (delivered) {
-      if (job.status !== "failed") job.status = "done";
-      job.answer = undefined;
-      job.updatedAt = this.isoNow();
+      new Job(job).settleDelivery({ at: this.isoNow(), keepFailed: true });
       this.jobs.save(job);
       return job.status;
     }
@@ -578,9 +576,7 @@ export class DeliveryRuntime {
         landed: sent ? "thread" : "none",
       });
     }
-    if (job.status !== "failed") job.status = "done";
-    job.answer = undefined;
-    job.updatedAt = this.isoNow();
+    new Job(job).settleDelivery({ at: this.isoNow(), keepFailed: true });
     this.jobs.save(job);
     return job.status;
   };
@@ -590,10 +586,7 @@ export class DeliveryRuntime {
     const text = media.text.trim();
     const files = media.files;
     if (isQuietBody(text) && !files.length) {
-      job.status = "done";
-      job.noop = true;
-      job.answer = undefined;
-      job.updatedAt = this.isoNow();
+      new Job(job).settleDelivery({ at: this.isoNow(), noop: true });
       this.jobs.save(job);
       this.appendLog({
         event: "round-noop",
@@ -630,9 +623,7 @@ export class DeliveryRuntime {
       }
     }
     if (!notice) {
-      job.status = "failed";
-      job.error = job.error ?? "reply-failed";
-      job.updatedAt = this.isoNow();
+      new Job(job).fail({ error: job.error ?? "reply-failed", at: this.isoNow() });
       this.jobs.save(job);
       return job.status;
     }
@@ -692,9 +683,7 @@ export class DeliveryRuntime {
         });
       }
     }
-    job.status = "done";
-    job.answer = undefined;
-    job.updatedAt = this.isoNow();
+    new Job(job).settleDelivery({ at: this.isoNow() });
     this.jobs.save(job);
     return job.status;
   };
@@ -704,8 +693,7 @@ export class DeliveryRuntime {
       const due = Date.parse(job.deliveryRetryAt ?? "");
       if (Number.isFinite(due) && due > this.now()) continue;
       if (this.keyIsBusy(job.key, job)) continue;
-      job.status = "answered";
-      job.updatedAt = this.isoNow();
+      new Job(job).resumeDelivery(this.isoNow());
       this.jobs.save(job);
       await this.deliver(job);
       return 1;

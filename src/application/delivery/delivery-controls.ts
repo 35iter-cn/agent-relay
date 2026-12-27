@@ -1,4 +1,5 @@
 import { ctxOf } from "../../domain/jobs/model.ts";
+import { Job } from "../../domain/jobs/entity.ts";
 import { replyText } from "../../domain/replies.ts";
 import type { JobRecord } from "../contracts/runtime.ts";
 import { errorCode, errorMessage } from "../../domain/shared/errors.ts";
@@ -23,10 +24,7 @@ export class DeliveryControls {
         job: target?.id ?? null,
         key: String(key || jobId || ""),
       };
-    target.status = "answered";
-    target.error = null;
-    target.deliveryAttempts = 0;
-    target.updatedAt = isoNow();
+    new Job(target).redeliver({ at: isoNow() });
     const status = await this.hooks.deliver(target);
     if (status === "failed")
       return { rejected: "delivery-failed", job: target.id, key: target.key };
@@ -38,9 +36,7 @@ export class DeliveryControls {
     const dropped: string[] = [];
     for (const job of jobs.list()) {
       if (!job || job.key !== key || job.status !== "queued") continue;
-      job.status = "cancelled";
-      job.error = "stopped";
-      job.updatedAt = isoNow();
+      new Job(job).cancel({ error: "stopped", at: isoNow() });
       jobs.save(job);
       dropped.push(job.id);
     }
