@@ -4,6 +4,7 @@ import type { NoticePort } from "../contracts/notice.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
+import type { Timers } from "../contracts/clock.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
@@ -54,6 +55,7 @@ export interface StopDeps {
   notes: NoticeMap;
   notices: NoticePort;
   now: () => number;
+  timers: Timers;
   probeAlive: (pid: unknown) => boolean;
   prompts: PromptLibrary;
   replyToJob: (job: JobRecord | null, text: string) => Promise<boolean>;
@@ -242,27 +244,27 @@ export class TurnStop {
         return "hard";
       })();
     }
-    return new Promise<string>((resolve) => {
-      let done = false;
-      const finish = (result: string) => {
-        if (done) return;
-        done = true;
-        clearInterval(watch);
-        clearTimeout(timer);
-        resolve(result);
-      };
-      const watch = setInterval(() => {
-        if (!mapHas(children, key)) finish("soft");
-      }, 250);
-      const timer = setTimeout(() => {
-        if (!mapHas(children, key)) return finish("soft");
-        killChild("SIGKILL");
-        finish("hard");
-      }, graceMs);
-      watch.unref?.();
-      timer.unref?.();
-      killChild("SIGTERM");
-    });
+    const { promise, resolve } = Promise.withResolvers<string>();
+    let done = false;
+    const finish = (result: string) => {
+      if (done) return;
+      done = true;
+      this.deps.timers.clearInterval(watch);
+      this.deps.timers.clearTimeout(timer);
+      resolve(result);
+    };
+    const watch = this.deps.timers.setInterval(() => {
+      if (!mapHas(children, key)) finish("soft");
+    }, 250);
+    const timer = this.deps.timers.setTimeout(() => {
+      if (!mapHas(children, key)) return finish("soft");
+      killChild("SIGKILL");
+      finish("hard");
+    }, graceMs);
+    watch.unref?.();
+    timer.unref?.();
+    killChild("SIGTERM");
+    return promise;
   };
 
   cancel = (key: string): boolean => {
@@ -277,7 +279,7 @@ export class TurnStop {
   };
 
   reapWorker = async (pid: unknown): Promise<string> => {
-    const { probeAlive, kill, stallGraceMs } = this.deps;
+    const { probeAlive, kill, stallGraceMs, now, timers } = this.deps;
     const target = Number(pid);
     if (!target || !probeAlive(target)) return "absent";
     try {
@@ -285,9 +287,12 @@ export class TurnStop {
     } catch {
       return "absent";
     }
-    const deadline = Date.now() + stallGraceMs;
-    while (probeAlive(target) && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, REAP_POLL_MS));
+    const deadline = now() + stallGraceMs;
+    while (probeAlive(target) && now() < deadline) {
+      const wait = Promise.withResolvers<void>();
+      timers.setTimeout(wait.resolve, REAP_POLL_MS);
+      await wait.promise;
+    }
     if (!probeAlive(target)) return "soft";
     try {
       kill(-target, "SIGKILL");

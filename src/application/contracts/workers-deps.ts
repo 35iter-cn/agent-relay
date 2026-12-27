@@ -22,7 +22,10 @@ import type { PlatformAdapter } from "./messaging.ts";
 import type { Log, RelayConfig } from "./config.ts";
 import type { WorkerRuntimePort } from "./worker-runtime.ts";
 
+import type { Timers } from "./clock.ts";
+
 export interface WorkersDeps {
+  timers: Timers;
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;

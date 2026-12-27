@@ -26,9 +26,9 @@ export class LoopService {
     return this.deps.loopsRepo.rememberRound(input);
   }
 
-  touch(input: { loopId: string; round: number; runId: string; at?: number }): void {
+  touch(input: { loopId: string; round: number; runId: string; at: number }): void {
     this.deps.loopsRepo.touch(input);
-    this.deps.meta.addRoundStamp(Number(input.at ?? Date.now()));
+    this.deps.meta.addRoundStamp(Number(input.at));
   }
 
   setState(loop: LoopRecord, state: LoopState): LoopRecord {

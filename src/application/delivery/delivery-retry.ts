@@ -139,12 +139,12 @@ export class DeliveryRetry {
         failure = error;
         if (!isRetryable(error)) break;
         if (attempt < MAX_DELIVERY_ATTEMPTS) {
-          await new Promise((resolve) =>
-            setTimeout(
-              resolve,
-              deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
-            ),
+          const wait = Promise.withResolvers<void>();
+          this.deps.timers.setTimeout(
+            wait.resolve,
+            deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
           );
+          await wait.promise;
         }
       }
     }

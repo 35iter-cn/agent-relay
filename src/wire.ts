@@ -77,6 +77,7 @@ import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
 import type { PlatformAdapter } from "./application/contracts/messaging.ts";
 import type { Log, RelayConfig } from "./application/contracts/config.ts";
+import { systemTimers } from "./infra/time/timers.ts";
 import type { ConversationRecord } from "./domain/threads/types.ts";
 import type { JobLike, JobRecord, RuntimeDeps, SpawnFn } from "./application/contracts/runtime.ts";
 import type { PromptLibrary } from "./application/contracts/prompts.ts";
@@ -120,6 +121,7 @@ export function createCore({
   deps?: CoreDeps;
 }) {
   const now = deps.now ?? (() => Date.now());
+  const timers = systemTimers();
   const instanceId = deps.instanceId ?? randomUUID();
   const spawn = deps.spawn ?? spawnProcess;
   const readStartTicks = deps.readStartTicks ?? readProcStartTicks;
@@ -272,6 +274,7 @@ export function createCore({
     isoNow,
     exitProcess,
     restartOpts,
+    timers,
   });
 
   const turnProgress = new TurnProgress({ adapter, isoNow, jobs, log, progressPromises });
@@ -295,6 +298,7 @@ export function createCore({
     appendLog,
     isoNow,
     now,
+    timers,
     latestJobFor,
     lastDeliveredText,
     deliveryBackoff,
@@ -322,6 +326,7 @@ export function createCore({
     config,
     deps,
     now,
+    timers,
     spawn,
     log,
     timings,
@@ -381,6 +386,7 @@ export function createCore({
     notes,
     kill,
     probeAlive,
+    timers,
     appendLog,
     log,
     isoNow,
@@ -422,7 +428,14 @@ export function createCore({
     terminate: stop.terminate,
     timings,
   });
-  const watch = new TurnWatch({ loop: loopHealth, stall: stallWatch, stallTimers, timings, log });
+  const watch = new TurnWatch({
+    loop: loopHealth,
+    stall: stallWatch,
+    stallTimers,
+    timers,
+    timings,
+    log,
+  });
   const turn = new TurnRuntime({
     addresses: addressesPort,
     inbox,
@@ -462,6 +475,7 @@ export function createCore({
     config,
     deps,
     now,
+    timers,
     instanceId,
     log,
     timings,

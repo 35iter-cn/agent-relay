@@ -1,4 +1,5 @@
 import type { PromptLibrary } from "./prompts.ts";
+import type { Timers } from "./clock.ts";
 import type { NoticePort } from "./notice.ts";
 import type {
   AttachmentPort,
@@ -38,6 +39,7 @@ import type { PlatformAdapter } from "./messaging.ts";
 import type { Log, RelayConfig } from "./config.ts";
 
 export interface TurnWorkerDeps {
+  timers: Timers;
   acquireWorker: (
     key: string,
     session: string,

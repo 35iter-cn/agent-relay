@@ -24,6 +24,7 @@ import { Thread } from "../../domain/threads/entity.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import { messageText } from "../../domain/replies.ts";
 import { isoAt } from "../../domain/shared/time.ts";
+import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { ScheduleSupport } from "./schedule-support.ts";
@@ -346,7 +347,7 @@ export class ScheduleRuntime {
     } else if (!scheduleKey || !this.convs.get(scheduleKey)) return { rejected: "unknown-key" };
     const body = String(prompt ?? "").trim();
     if (!body) return { rejected: "empty-prompt" };
-    if (Buffer.byteLength(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
+    if (utf8Bytes(body) > PROMPT_MAX_BYTES) return { rejected: "too-long" };
     if (
       this.seen.has(scheduleName) ||
       this.prompts.promptFileExists(this.promptPathFor(scheduleName))

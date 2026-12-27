@@ -6,16 +6,16 @@ export class WorkerIdleController {
   constructor(private readonly input: WorkersDeps) {}
 
   clearIdleTimer = (key: string, job: JobRecord | null = null): void => {
-    const { mapGet, mapDelete, idleTimers } = this.input;
+    const { mapGet, mapDelete, idleTimers, timers } = this.input;
     const timer = mapGet(idleTimers, key, job);
-    if (timer) clearTimeout(timer);
+    if (timer) timers.clearTimeout(timer);
     mapDelete(idleTimers, key, job);
   };
 
   clearSyntheticBuffer = (key: string): void => {
-    const { syntheticBuffers } = this.input;
+    const { syntheticBuffers, timers } = this.input;
     const buf = syntheticBuffers.get(key);
-    if (buf?.timer) clearTimeout(buf.timer);
+    if (buf?.timer) timers.clearTimeout(buf.timer);
     syntheticBuffers.delete(key);
   };
 
@@ -26,6 +26,7 @@ export class WorkerIdleController {
       mapDelete,
       idleTimers,
       workerIdleMs,
+      timers,
       probe,
       keyIsBusy,
       workers,
@@ -35,7 +36,7 @@ export class WorkerIdleController {
       sessionJobHandlers,
     } = this.input;
     this.clearIdleTimer(key);
-    const timer = setTimeout(async () => {
+    const timer = timers.setTimeout(async () => {
       mapDelete(idleTimers, key);
       const probed = await probe(key).catch(() => ({ kind: "stale", pending: 0 }));
       if (probed.kind === "busy") return this.scheduleIdleClose(key);

@@ -1,4 +1,5 @@
 import { isoAt } from "../../domain/shared/time.ts";
+import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { Log } from "../contracts/config.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
 import type { Notice, NoticeEmitInput, NoticeMap } from "../../domain/notices/types.ts";
@@ -13,9 +14,9 @@ export function headCode(head: unknown): string | null {
 
 export function truncatePrompt(prompt: unknown, limit: number = MAX_PROMPT_BYTES) {
   const text = String(prompt ?? "");
-  if (Buffer.byteLength(text) <= limit) return { prompt: text, truncated: false };
+  if (utf8Bytes(text) <= limit) return { prompt: text, truncated: false };
   let length = text.length;
-  while (length > 0 && Buffer.byteLength(text.slice(0, length)) > limit) {
+  while (length > 0 && utf8Bytes(text.slice(0, length)) > limit) {
     length = Math.floor(length * 0.9);
   }
   return { prompt: text.slice(0, length), truncated: true };
@@ -46,7 +47,7 @@ export interface NoticeStore {
 export interface NoticeServiceDeps {
   store: NoticeStore;
   adapter: PlatformAdapter;
-  now?: () => number;
+  now: () => number;
   log?: Log;
 }
 
@@ -56,7 +57,7 @@ export class NoticeService {
   private readonly now: () => number;
   private readonly log: Log;
 
-  constructor({ store, adapter, now = () => Date.now(), log = () => {} }: NoticeServiceDeps) {
+  constructor({ store, adapter, now, log = () => {} }: NoticeServiceDeps) {
     this.store = store;
     this.adapter = adapter;
     this.now = now;

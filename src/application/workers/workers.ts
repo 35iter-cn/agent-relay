@@ -143,7 +143,7 @@ export class WorkersRuntime {
   finishSyntheticJob = async (key: string): Promise<void> => {
     const buf = this.syntheticBuffers.get(key);
     if (!buf) return;
-    if (buf.timer) clearTimeout(buf.timer);
+    if (buf.timer) this.input.timers.clearTimeout(buf.timer);
     this.syntheticBuffers.delete(key);
     const job = buf.jobId ? this.jobs.get(buf.jobId) : null;
     if (!job) return;
@@ -201,13 +201,13 @@ export class WorkersRuntime {
   armSyntheticSettle = (key: string): void => {
     const buf = this.syntheticBuffers.get(key);
     if (!buf || !buf.jobId) return;
-    if (buf.timer) clearTimeout(buf.timer);
+    if (buf.timer) this.input.timers.clearTimeout(buf.timer);
     // An open tool pauses the silence timer, but syntheticToolMaxMs is a hard cap: an agent that
     // never sends a terminal must not hold the conversation activeJob forever.
     const deadline = buf.deadline ?? this.now() + this.timings.syntheticToolMaxMs;
     buf.deadline = deadline;
     const delay = buf.openTool ? Math.max(1, deadline - this.now()) : this.syntheticSettleMs;
-    buf.timer = setTimeout(() => {
+    buf.timer = this.input.timers.setTimeout(() => {
       if (buf.openTool && this.now() < deadline) {
         this.armSyntheticSettle(key);
         return;

@@ -1,3 +1,4 @@
+import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
 import type {
@@ -41,6 +42,14 @@ export class DeliveryRuntime {
   redeliver;
   dropQueued;
   notRunningText;
+  waitBackoff = async (attempt: number): Promise<void> => {
+    const wait = Promise.withResolvers<void>();
+    this.deps.timers.setTimeout(
+      wait.resolve,
+      this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
+    );
+    await wait.promise;
+  };
   describeDeliveryFailure;
   mediaFor;
   conversationTarget;
@@ -262,13 +271,7 @@ export class DeliveryRuntime {
           error: errorMessage(error),
         });
         if (!isRetryable(error)) break;
-        if (attempt < MAX_DELIVERY_ATTEMPTS)
-          await new Promise((resolve) =>
-            setTimeout(
-              resolve,
-              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
-            ),
-          );
+        if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
     }
     const failed = Boolean(failure);
@@ -435,13 +438,7 @@ export class DeliveryRuntime {
         this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         job.deliveryAttempts = attempt;
         job.deliveryFailedAt = this.isoNow();
-        if (attempt < MAX_DELIVERY_ATTEMPTS)
-          await new Promise((resolve) =>
-            setTimeout(
-              resolve,
-              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
-            ),
-          );
+        if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
     }
     if (!notice) {
@@ -595,7 +592,7 @@ export class DeliveryRuntime {
         event: "round-noop",
         job: job.id,
         key: job.key,
-        bytes: Buffer.byteLength(text),
+        bytes: utf8Bytes(text),
       });
       return job.status;
     }
@@ -616,13 +613,7 @@ export class DeliveryRuntime {
         this.log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         job.deliveryAttempts = attempt;
         job.deliveryFailedAt = this.isoNow();
-        if (attempt < MAX_DELIVERY_ATTEMPTS)
-          await new Promise((resolve) =>
-            setTimeout(
-              resolve,
-              this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
-            ),
-          );
+        if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
       }
     }
     if (!notice) {

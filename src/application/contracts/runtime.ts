@@ -252,9 +252,11 @@ export interface RoundState {
   messageId: string | null;
   channel: string | null;
 }
-export type TimerHandle = ReturnType<typeof setTimeout>;
+import type { TimerHandle } from "./clock.ts";
+
+export type { TimerHandle };
 export type IdleTimerMap = Map<unknown, TimerHandle>;
-export type StallTimerMap = Map<unknown, ReturnType<typeof setInterval>>;
+export type StallTimerMap = Map<unknown, TimerHandle>;
 export type StringMap = Map<unknown, string>;
 export type SyntheticBuffer = {
   text?: string;

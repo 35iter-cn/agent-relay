@@ -40,7 +40,8 @@ export class WorkerDelivery {
         }
         return;
       }
-      if (record?.type === "agent_settled" && releaseWaiter(key)) setTimeout(drainInbox, 0);
+      if (record?.type === "agent_settled" && releaseWaiter(key))
+        this.input.timers.setTimeout(drainInbox, 0);
       const handler = sessionJobHandlers.get(key);
       if (handler) {
         handler(record);

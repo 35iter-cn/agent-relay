@@ -84,7 +84,7 @@ export class TurnInteraction {
       attempts: job.attempts,
       retryAt: job.retryAt,
     });
-    setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
+    this.input.timers.setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
     return job;
   };
 

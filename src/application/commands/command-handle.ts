@@ -1,3 +1,4 @@
+import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type {
   ConversationStore,
   JobStore,
@@ -382,7 +383,7 @@ export class CommandService {
         caller.conversationId == null ? null : this.souls.conversationSoulId(caller.conversationId);
       const rows = this.souls.listSouls().map((row) => ({
         name: row.name,
-        bytes: Buffer.byteLength(row.content),
+        bytes: utf8Bytes(row.content),
         edited: isoAt(row.updated_at),
         active: activeId != null && row.id === activeId,
       }));

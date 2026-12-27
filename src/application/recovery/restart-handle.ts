@@ -1,6 +1,7 @@
 import type { JobStore, RestartRepoOps } from "../contracts/runtime.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { Log } from "../contracts/config.ts";
+import type { Timers } from "../contracts/clock.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { messageText } from "../../domain/replies.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../shared/limits.ts";
@@ -11,6 +12,7 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 export interface RestartDeps {
   appendLog: (record: Record<string, unknown>) => void;
   exitProcess: (code: number) => void;
+  timers: Timers;
   isoNow: () => string;
   jobs: JobStore;
   log: Log;
@@ -30,6 +32,7 @@ export class RestartService {
   private readonly isoNow: () => string;
   private readonly exitProcess: (code: number) => void;
   private readonly restartOpts: Record<string, number>;
+  private readonly timers: Timers;
 
   constructor(deps: RestartDeps) {
     this.jobs = deps.jobs;
@@ -41,6 +44,7 @@ export class RestartService {
     this.isoNow = deps.isoNow;
     this.exitProcess = deps.exitProcess;
     this.restartOpts = deps.restartOpts;
+    this.timers = deps.timers;
     this.busyCounts = this.busyCounts.bind(this);
     this.finishedSince = this.finishedSince.bind(this);
     this.noticeRestart = this.noticeRestart.bind(this);
@@ -174,10 +178,12 @@ export class RestartService {
       waitedMs: req.waitedMs,
       finished: req.finishedJobs,
     });
-    setTimeout(() => {
-      this.appendLog({ event: "restart-exit", request: req.seq });
-      this.exitProcess(RESTART_EXIT_CODE);
-    }, RESTART_EXIT_DELAY_MS).unref();
+    this.timers
+      .setTimeout(() => {
+        this.appendLog({ event: "restart-exit", request: req.seq });
+        this.exitProcess(RESTART_EXIT_CODE);
+      }, RESTART_EXIT_DELAY_MS)
+      .unref?.();
     return "stopping";
   }
 
