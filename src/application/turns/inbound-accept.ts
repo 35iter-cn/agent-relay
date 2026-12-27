@@ -59,12 +59,69 @@ export function makeTurnRuntime(input: TurnDeps): TurnRuntimeOps {
     return true;
   };
 
-  startJob = (job: JobRecord): void => {
-    const { instanceId, now, runtime } = this.input;
-    const entry = this.input.threadService.start(job);
-    this.input.jobService.start(job, instanceId, now());
-    runtime.markRunning(job.id);
-    this.worker
+  const acceptJob = (
+    inbound: TurnInbound,
+    { notice = null }: { notice?: Notice | null } = {},
+    overrides: Record<string, unknown> = {},
+  ): JobRecord => {
+    const job = input.unitOfWork.run(() => {
+      const created = input.jobs.build(inbound, input.isoNow, overrides);
+      const added = input.jobs.add(created);
+      const entry = input.convs.get(added.key) ??
+        input.convs.ensure(added.key, {
+          session: added.session,
+          rootText: added.inbound.rootText,
+        }) ?? { key: added.key, session: added.session ?? added.key };
+      new Thread(entry).touch({
+        at: added.createdAt,
+        rootText: entry.rootText || added.inbound.rootText,
+      });
+      if (notice) new Thread(entry).setNoticeId(notice.id);
+      input.convs.save(entry);
+      input.pruneSeen();
+      return added;
+    });
+    input.appendLog({
+      event: "accepted",
+      job: job.id,
+      key: job.key,
+      session: job.session,
+      notice: notice?.id ?? null,
+    });
+    return job;
+  };
+
+  const steer = makeTurnSteer({
+    adapter: input.adapter,
+    addresses: input.addresses,
+    attachments: input.attachments,
+    log: input.log,
+    appendLog: input.appendLog,
+    isoNow: input.isoNow,
+    prompts: input.prompts,
+    jobs: input.jobs,
+    convs: input.convs,
+    seen: input.seen,
+    runtime: input.runtime,
+    interrupt: input.interrupt,
+    acceptJob,
+    guardBacklog,
+    startProgress: input.startProgress,
+    drainInbox: () => drainInbox(),
+  });
+
+  const worker = makeTurnRunner({
+    ...input,
+    probe: steer.probe,
+    dropReceipts: steer.dropReceipts,
+    drainInbox: () => drainInbox(),
+  });
+
+  function startJob(job: JobRecord): void {
+    const entry = input.threadService.start(job);
+    input.jobService.start(job, input.instanceId, input.now());
+    input.runtime.markRunning(job.id);
+    worker
       .execute(job, entry)
       .catch((error) => {
         input.log("error", "execute", errorMessage(error));

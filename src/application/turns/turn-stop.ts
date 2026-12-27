@@ -64,9 +64,9 @@ export interface TurnStopOps {
   jobById(id: string | null | undefined): JobRecord | null;
   finishStalled(input: { key: string; action: string; text?: string }): Promise<boolean>;
   spawnSuccessor(base: JobRecord, key: string, text: string): JobRecord;
-  cancelJob(input?: { job?: string | null }): Promise<
-    { job: string; outcome: string } | { rejected: string; job?: string }
-  >;
+  cancelJob(input?: {
+    job?: string | null;
+  }): Promise<{ job: string; outcome: string } | { rejected: string; job?: string }>;
   restartJob(input?: {
     job?: string | null;
     text?: string;
@@ -254,7 +254,9 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     }
     if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
     const ok = await finishStalled({ key: job.key, action: "cancel" });
-    return ok ? { job: job.id, outcome: "cancelled" } : { rejected: "nothing-to-cancel", job: job.id };
+    return ok
+      ? { job: job.id, outcome: "cancelled" }
+      : { rejected: "nothing-to-cancel", job: job.id };
   };
 
   const restartJob = async ({

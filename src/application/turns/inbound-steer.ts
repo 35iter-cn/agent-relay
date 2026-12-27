@@ -43,11 +43,28 @@ export interface TurnSteerDeps {
   startProgress: JobVoidCallback;
 }
 
-export class TurnSteer {
-  constructor(private readonly deps: TurnSteerDeps) {}
+export interface TurnSteerOps {
+  probe(key: string): Promise<{ kind: string; pending: number }>;
+  releaseWaiter(key: string): boolean;
+  allowsJoin(inbound: TurnInbound): boolean;
+  keyIsBusy(key: string, job?: JobRecord | null): boolean;
+  handleNoticeReply(inbound: TurnInbound, notice: Notice): Promise<string>;
+  steerTarget(inbound: TurnInbound): Promise<{ worker: WorkerHandle; job: JobRecord } | null>;
+  addReceipt(inbound: TurnInbound, key?: string): Promise<Receipt | null>;
+  dropReceipts(job: JobRecord): Promise<void>;
+  steerIntoRunning(
+    inbound: TurnInbound,
+    kind: SteerKind,
+  ): Promise<{ job: string; outcome: string } | null>;
+  replaceRunningTurn(inbound: TurnInbound): Promise<boolean>;
+  deliveredAsSteer(inbound: TurnInbound): Promise<boolean>;
+}
 
-  probe = async (key: string) => {
-    const worker = this.deps.runtime.workerFor(key);
+export type SteerKind = JobKind;
+
+export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
+  const probe = async (key: string) => {
+    const worker = deps.runtime.workerFor(key);
     if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
     let snapshot = null;
     try {
@@ -60,8 +77,8 @@ export class TurnSteer {
     return { kind: "idle", pending: Number(snapshot.pendingMessageCount ?? 0) };
   };
 
-  releaseWaiter = (key: string): boolean => {
-    const { jobs, isoNow } = this.deps;
+  const releaseWaiter = (key: string): boolean => {
+    const { jobs, isoNow } = deps;
     let touched = false;
     for (const job of jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
@@ -72,13 +89,13 @@ export class TurnSteer {
     return touched;
   };
 
-  allowsJoin = (inbound: TurnInbound): boolean => {
+  const allowsJoin = (inbound: TurnInbound): boolean => {
     const kind = kindOf({ kind: inbound.kind ?? "conversation" });
     return kind === "conversation" || kind === "wake";
   };
 
-  keyIsBusy = (key: string, job: JobRecord | null = null): boolean => {
-    const { addresses, convs, jobs } = this.deps;
+  const keyIsBusy = (key: string, job: JobRecord | null = null): boolean => {
+    const { addresses, convs, jobs } = deps;
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     const address = addresses.jobAddress(job, job?.key ?? key);
     if (address) return addresses.addressBusy(address, { excludeJobId });
@@ -89,7 +106,7 @@ export class TurnSteer {
     return !isFinished(holder) && holder.id !== job?.id;
   };
 
-  handleNoticeReply = async (inbound: TurnInbound, notice: Notice) => {
+  const handleNoticeReply = async (inbound: TurnInbound, notice: Notice) => {
     const {
       adapter,
       appendLog,
@@ -100,7 +117,7 @@ export class TurnSteer {
       jobs,
       startProgress,
       drainInbox,
-    } = this.deps;
+    } = deps;
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;
     const keyed: TurnInbound = {
       ...inbound,
@@ -109,7 +126,7 @@ export class TurnSteer {
       noticeId: notice.id,
       rootText: notice.text ?? inbound.text,
     };
-    if (!(await this.replaceRunningTurn(keyed)) && (await this.deliveredAsSteer(keyed))) {
+    if (!(await replaceRunningTurn(keyed)) && (await deliveredAsSteer(keyed))) {
       appendLog({
         event: "notice-steer",
         job: seen.get(inbound.dedupeId) ?? null,
@@ -130,20 +147,20 @@ export class TurnSteer {
     return "accepted";
   };
 
-  steerTarget = async (inbound: TurnInbound) => {
-    const { convs, jobs, runtime } = this.deps;
-    if (!this.allowsJoin(inbound)) return null;
+  const steerTarget = async (inbound: TurnInbound) => {
+    const { convs, jobs, runtime } = deps;
+    if (!allowsJoin(inbound)) return null;
     const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited()) return null;
     const activeId = convs.get(inbound.key)?.activeJob;
     const active = activeId ? jobs.get(activeId) : null;
     if (!active || isFinished(active)) return null;
-    const snapshot = await this.probe(inbound.key);
+    const snapshot = await probe(inbound.key);
     return snapshot.kind === "busy" ? { worker, job: active } : null;
   };
 
-  addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
-    const { adapter, log } = this.deps;
+  const addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
+    const { adapter, log } = deps;
     try {
       const receipt = await adapter.addReceipt({
         messageId: inbound.messageId ?? null,
@@ -160,8 +177,8 @@ export class TurnSteer {
     }
   };
 
-  dropReceipts = async (job: JobRecord) => {
-    const { adapter, jobs, log } = this.deps;
+  const dropReceipts = async (job: JobRecord) => {
+    const { adapter, jobs, log } = deps;
     const receipts = job.receipts ?? [];
     job.receipts = [];
     jobs.save(job);
@@ -181,9 +198,9 @@ export class TurnSteer {
     }
   };
 
-  steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
-    const { attachments, jobs, isoNow, appendLog, log } = this.deps;
-    const target = await this.steerTarget({ ...inbound, kind });
+  const steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
+    const { attachments, jobs, isoNow, appendLog, log } = deps;
+    const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
     const payload = attachments.expandAttachments({
       prompt: inbound.text,
@@ -222,8 +239,8 @@ export class TurnSteer {
     return { job: target.job.id, outcome: "steered" };
   };
 
-  replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
-    const { convs, jobs, runtime, appendLog, interrupt, log } = this.deps;
+  const replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
+    const { convs, jobs, runtime, appendLog, interrupt, log } = deps;
     const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = convs.get(inbound.key)?.activeJob;
@@ -239,9 +256,9 @@ export class TurnSteer {
     return true;
   };
 
-  deliveredAsSteer = async (inbound: TurnInbound): Promise<boolean> => {
-    const { attachments, prompts, adapter, log, isoNow, jobs, appendLog } = this.deps;
-    const target = await this.steerTarget(inbound);
+  const deliveredAsSteer = async (inbound: TurnInbound): Promise<boolean> => {
+    const { attachments, prompts, adapter, log, isoNow, jobs, appendLog } = deps;
+    const target = await steerTarget(inbound);
     if (!target) return false;
     const payload = attachments.expandAttachments({
       prompt: prompts.steerMessage({ adapter, inbound }),
@@ -255,7 +272,7 @@ export class TurnSteer {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return false;
-    const receipt = await this.addReceipt(inbound, target.job.key);
+    const receipt = await addReceipt(inbound, target.job.key);
     target.job.steers = [
       ...(target.job.steers ?? []),
       {
@@ -271,7 +288,7 @@ export class TurnSteer {
     if (receipt) {
       target.job.receipts = [...(target.job.receipts ?? []), receipt];
       jobs.save(target.job);
-      if (isFinished(target.job)) await this.dropReceipts(target.job);
+      if (isFinished(target.job)) await dropReceipts(target.job);
     }
     target.job.updatedAt = isoNow();
     jobs.save(target.job);
@@ -283,5 +300,19 @@ export class TurnSteer {
       disposition,
     });
     return true;
+  };
+
+  return {
+    probe,
+    releaseWaiter,
+    allowsJoin,
+    keyIsBusy,
+    handleNoticeReply,
+    steerTarget,
+    addReceipt,
+    dropReceipts,
+    steerIntoRunning,
+    replaceRunningTurn,
+    deliveredAsSteer,
   };
 }
