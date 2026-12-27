@@ -7,7 +7,7 @@ export interface TurnEffectPorts {
   promptWorker(job: JobAggregateShape, prompt: string): Promise<void>;
   steerWorker(job: JobAggregateShape, inbound: Inbound): Promise<void>;
   deliverSegment(job: JobAggregateShape, text: string): Promise<void>;
-  deliverParts(job: JobAggregateShape): Promise<void>;
+  deliverParts(job: JobAggregateShape, delivered?: boolean): Promise<void>;
   clearProgress(job: JobAggregateShape): Promise<void>;
   emitNotice(code: string, subject: string): Promise<void>;
   finishLoopRound(job: JobAggregateShape): Promise<void>;
@@ -21,7 +21,7 @@ export function turnEffects(ports: TurnEffectPorts): EffectHandlerMap {
     "steer-worker": (job, effect) => ports.steerWorker(job, effect.inbound),
     "deliver-segment": (job, effect) =>
       ports.deliverSegment(job, String(effect.segment.text ?? "")),
-    "deliver-parts": (job) => ports.deliverParts(job),
+    "deliver-parts": (job, effect) => ports.deliverParts(job, effect.delivered),
     "clear-progress": (job) => ports.clearProgress(job),
     "emit-notice": (_job, effect) => ports.emitNotice(effect.code, effect.subject),
     "finish-loop-round": (job) => ports.finishLoopRound(job),

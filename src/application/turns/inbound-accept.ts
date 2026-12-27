@@ -92,11 +92,12 @@ export class TurnRuntime {
       })
       .finally(async () => {
         this.input.running.delete(job.id);
-        job.elapsedMs = this.input.now() - roundStartedAt(job);
+        const latest = this.input.jobs.get(job.id) ?? job;
+        latest.elapsedMs = this.input.now() - roundStartedAt(latest);
         this.input.threadService.clearActive(entry, job.id);
         await this.steer.dropReceipts(job);
-        job.updatedAt = this.input.isoNow();
-        this.input.jobs.save(job);
+        latest.updatedAt = this.input.isoNow();
+        this.input.jobs.save(latest);
         runtimeInbounds.delete(job.id);
         this.drainInbox();
       });

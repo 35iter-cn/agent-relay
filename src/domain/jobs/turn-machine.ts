@@ -22,7 +22,7 @@ export type TurnEffect =
   | { type: "prompt-worker"; jobId: string; prompt: string }
   | { type: "steer-worker"; jobId: string; inbound: Inbound }
   | { type: "deliver-segment"; jobId: string; segment: DeliveryStep }
-  | { type: "deliver-parts"; jobId: string }
+  | { type: "deliver-parts"; jobId: string; delivered?: boolean }
   | { type: "clear-progress"; jobId: string }
   | { type: "emit-notice"; code: string; subject: string }
   | { type: "finish-loop-round"; jobId: string }
@@ -39,6 +39,8 @@ export type TurnEvent =
       code?: string | null;
       handled?: boolean;
       terminated?: "cancelled" | "failed" | null;
+      delivered?: boolean;
+      error?: string | null;
     }
   | { type: "worker-exit"; exit?: number | null; killed?: boolean }
   | { type: "worker-question" }
@@ -153,11 +155,14 @@ export function transitionTurn(
       raw: record || null,
       lease: null,
       ...(code ? { code } : {}),
+      ...(event.error != null ? { error: event.error } : {}),
       ...(kindOf(job) === "loop"
         ? { loopOutput: event.text ?? null, loopRoundStatus: event.terminated ?? "answered" }
         : {}),
     };
-    return withEffects(touch(patch), [{ type: "deliver-parts", jobId: job.id }]);
+    return withEffects(touch(patch), [
+      { type: "deliver-parts", jobId: job.id, ...(event.delivered ? { delivered: true } : {}) },
+    ]);
   }
 
   if (event.type === "delivery-settled") {

@@ -28,6 +28,7 @@ export class ConversationActor {
     event: ActorEvent;
     inbound: Inbound | null;
     raw: TurnInbound | null;
+    jobId: string | null;
   }>();
   private activeJobId: string | null = null;
   private readonly timers = new Map<string, TimerHandle>();
@@ -38,16 +39,29 @@ export class ConversationActor {
   ) {}
 
   send(event: ActorEvent, inbound: Inbound | null = null): Promise<void> {
-    return this.mailbox.enqueue({ event, inbound, raw: null }, (item) =>
-      this.handle(item.event, item.inbound),
+    return this.sendWithJobId(event, inbound, null);
+  }
+
+  sendForJob(jobId: string, event: ActorEvent): Promise<void> {
+    return this.sendWithJobId(event, null, String(jobId));
+  }
+
+  private sendWithJobId(
+    event: ActorEvent,
+    inbound: Inbound | null,
+    jobId: string | null,
+  ): Promise<void> {
+    return this.mailbox.enqueue({ event, inbound, raw: null, jobId }, (item) =>
+      this.handle(item.event, item.inbound, item.jobId),
     );
   }
 
   accept(inbound: TurnInbound): Promise<string> {
     const policy = this.deps.acceptInboundPolicy;
     if (!policy) throw new Error("accept-inbound-policy-missing");
-    return this.mailbox.enqueue({ event: { type: "inbound" }, inbound: null, raw: inbound }, () =>
-      policy(inbound),
+    return this.mailbox.enqueue(
+      { event: { type: "inbound" }, inbound: null, raw: inbound, jobId: null },
+      () => policy(inbound),
     );
   }
 
@@ -64,9 +78,14 @@ export class ConversationActor {
     this.timers.clear();
   }
 
-  private async handle(event: ActorEvent, inbound: Inbound | null): Promise<void> {
+  private async handle(
+    event: ActorEvent,
+    inbound: Inbound | null,
+    jobId: string | null,
+  ): Promise<void> {
+    const pinned = jobId ? this.deps.jobs.get(jobId) : null;
     const current = this.activeJobId ? this.deps.jobs.get(this.activeJobId) : null;
-    let job = current ?? this.deps.jobs.latestForKey(this.key);
+    let job = pinned ?? current ?? this.deps.jobs.latestForKey(this.key);
     if (!job) {
       if (event.type !== "inbound" || !inbound) return;
       if (!this.deps.createInbound) throw new Error("create-inbound-missing");

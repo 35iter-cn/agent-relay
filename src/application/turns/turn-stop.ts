@@ -126,9 +126,9 @@ export class TurnStop {
       job.stallCancelled = true;
       job.cutoffAt = isoAt(at);
       job.cutoffBasis = stalled ? "progress" : "stop";
-      outcome = (await this.terminate(key, this.terminationCode(job), job)) as string;
       job.updatedAt = isoNow();
       jobs.save(job);
+      outcome = (await this.terminate(key, this.terminationCode(job), job)) as string;
       appendLog({ event: "action", action, key, job: job.id, outcome });
       if (action !== "restart") return true;
     } else {

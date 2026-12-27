@@ -60,8 +60,14 @@ import { SessionRegistry } from "./application/actors/session-registry.ts";
 import { RunHandles } from "./application/actors/run-handles.ts";
 import { ActorSupervisor } from "./application/actors/actor-supervisor.ts";
 import { ActorEffects } from "./application/actors/actor-effects.ts";
+import { turnEffects } from "./application/actors/turn-effects.ts";
+import type { TurnEffectPorts } from "./application/actors/turn-effects.ts";
 import { ConversationActor } from "./application/actors/conversation-actor.ts";
-import { DELIVERY_BACKOFF_MS } from "./application/shared/consts.ts";
+import { DELIVERY_BACKOFF_MS, SYSTEM_GROUP } from "./application/shared/consts.ts";
+import { identifierLine, roundStartedAt } from "./application/shared/job-labels.ts";
+import { isConversationCategory, isFinished, kindOf } from "./domain/jobs/model.ts";
+import { messageText } from "./domain/replies.ts";
+import { errorCode, errorMessage } from "./domain/shared/errors.ts";
 import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
@@ -91,7 +97,6 @@ import type {
 } from "./application/contracts/runtime.ts";
 import type { PromptLibrary } from "./application/contracts/prompts.ts";
 import type { SqliteDb } from "./storage.ts";
-import { errorCode } from "./domain/shared/errors.ts";
 
 export interface CoreDeps extends RuntimeDeps {
   now?: () => number;
@@ -448,6 +453,7 @@ export function createCore({
   const turn = new TurnRuntime({
     addresses: addressesPort,
     inbox,
+    emitResult: (key, jobId, event) => supervisors.sendForJob(String(jobId), key, event),
     unitOfWork,
     jobService,
     threadService,
@@ -622,14 +628,93 @@ export function createCore({
       pruneStateDb: (nowMs, options) => pruneStateDb(db, nowMs, options),
     },
   });
+  const settleCleanup = (job: { id: unknown; key: string }): void => {
+    watch.disarmStallTimer(job.key);
+    mapDelete(children, job.key);
+    notes.delete(job.id);
+    runtimeInbounds.delete(job.id);
+  };
+  const effectPorts: TurnEffectPorts = {
+    spawnWorker: async (job) => {
+      const record = jobs.get(String(job.id));
+      if (record && !isFinished(record)) turn.startJob(record);
+    },
+    promptWorker: async () => {
+      throw new Error("effect-not-routed:prompt-worker");
+    },
+    steerWorker: async () => {
+      throw new Error("effect-not-routed:steer-worker");
+    },
+    deliverSegment: async () => {
+      throw new Error("effect-not-routed:deliver-segment");
+    },
+    deliverParts: async (job, delivered) => {
+      const record = jobs.get(String(job.id));
+      if (!record) return;
+      settleCleanup(record);
+      appendLog({
+        event: "done",
+        job: record.id,
+        key: record.key,
+        session: record.session,
+        code: record.code ?? null,
+        elapsedMs: now() - roundStartedAt(record),
+      });
+      if (tracker.roundTargetOf(record))
+        await delivery.settleRoundDelivery(record, delivered ?? false);
+      else if (isConversationCategory(record)) await delivery.deliver(record);
+      else await delivery.deliverRound(record);
+      await busy.dropReceipts(record);
+      if (kindOf(record) === "loop") await tracker.finishRound(record);
+    },
+    clearProgress: async (job) => {
+      const record = jobs.get(String(job.id));
+      if (!record) return;
+      settleCleanup(record);
+      appendLog({
+        event: "done",
+        job: record.id,
+        key: record.key,
+        session: record.session,
+        code: record.code ?? null,
+        elapsedMs: now() - roundStartedAt(record),
+        handled: true,
+      });
+      await turnProgress.clearProgress(record);
+    },
+    emitNotice: async (code, subject) => {
+      const record = latestJobFor(subject);
+      try {
+        await notices.emit({
+          head: messageText(code, now()),
+          text: record ? identifierLine(record) : subject,
+          group: SYSTEM_GROUP,
+          botId: botIdOfJob(record),
+          at: now(),
+        });
+      } catch (error) {
+        log("warn", "round-terminated-notice", errorMessage(error));
+      }
+    },
+    finishLoopRound: async (job) => {
+      const record = jobs.get(String(job.id));
+      if (!record) return;
+      settleCleanup(record);
+      await tracker.finishRound(record);
+    },
+    closeSession: async () => {
+      throw new Error("effect-not-routed:close-session");
+    },
+  };
   const supervisors = new ActorSupervisor({
     create: (key: string) =>
       new ConversationActor(key, {
         jobs,
         acceptInboundPolicy: turn.handle,
+        facts: () => ({ now: now(), prompt: null, chunkLimit: adapter.chunkLimit }),
         clock: { now },
         timers,
-        effects: new ActorEffects({}),
+        effects: new ActorEffects(turnEffects(effectPorts)),
       }),
   });
   return {

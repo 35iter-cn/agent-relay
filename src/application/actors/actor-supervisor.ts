@@ -20,6 +20,10 @@ export class ActorSupervisor {
     return this.actorFor(key).send(event);
   }
 
+  sendForJob(jobId: string, key: string, event: ActorEvent): Promise<void> {
+    return this.actorFor(key).sendForJob(jobId, event);
+  }
+
   accept(key: string, inbound: TurnInbound): Promise<string> {
     return this.actorFor(key).accept(inbound);
   }

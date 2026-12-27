@@ -4,10 +4,19 @@ import { Job } from "../../domain/jobs/entity.ts";
 import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { TurnPrompt } from "./turn-prompt.ts";
-import { TurnResultApplier } from "./turn-result.ts";
 import { TurnInteraction } from "./turn-interaction.ts";
 
 const NO_QUOTA_STOP = "rate_limit";
+
+export interface TurnResultPayload {
+  code?: string | null;
+  raw?: string | null;
+  text?: string | null;
+  status: "answered" | "failed" | "cancelled";
+  handled?: boolean;
+  delivered?: boolean;
+  error?: string | null;
+}
 
 export type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
@@ -72,7 +81,11 @@ export class TurnRunner {
   private noteInteractionRequest;
   private deferJob;
   private drainUnconsumedSteers;
-  private applyWorkerResult;
+  private result: (
+    job: JobRecord,
+    inbound: JobInboundRecord,
+    r: TurnResultPayload,
+  ) => Promise<void>;
   constructor(private readonly input: TurnWorkerDeps) {
     this.acquireWorker = this.input.acquireWorker;
     this.armStallTimer = this.input.armStallTimer;
@@ -119,8 +132,17 @@ export class TurnRunner {
     this.noteInteractionRequest = __tmp41.noteInteractionRequest;
     this.deferJob = __tmp41.deferJob;
     this.drainUnconsumedSteers = __tmp41.drainUnconsumedSteers;
-    const __tmp45 = new TurnResultApplier(this.input);
-    this.applyWorkerResult = __tmp45.applyWorkerResult;
+    this.result = async (job: JobRecord, inbound: JobInboundRecord, r: TurnResultPayload) =>
+      this.input.emitResult(inbound.key, job.id, {
+        type: "worker-result",
+        text: r.text ?? null,
+        raw: r.raw ?? null,
+        code: r.code ?? null,
+        ...(r.handled ? { handled: true } : {}),
+        terminated: r.status === "answered" ? null : r.status,
+        ...(r.delivered ? { delivered: true } : {}),
+        ...(r.error != null ? { error: r.error } : {}),
+      });
   }
   takeNote = (job: JobRecord): string | undefined => {
     const note = this.notes.get(job.id);
@@ -183,13 +205,11 @@ export class TurnRunner {
     const run = (prompt: string) => {
       if (String(prompt ?? "").trim()) return this.spawnWorker(job, entry, inbound, prompt, true);
       this.appendLog({ event: "empty-prompt", job: job.id, key: inbound.key });
-      return this.applyWorkerResult(job, entry, inbound, {
+      return this.result(job, inbound, {
         code: "E1001",
         raw: "empty-prompt",
         status: "failed",
         error: "empty-prompt",
-        started: this.now(),
-        mode: "print",
       });
     };
     if (isPromise(built)) return built.then(run);
@@ -240,18 +260,14 @@ export class TurnRunner {
         this.scheduleIdleClose(key);
         const note = this.takeNote(job);
         if (note)
-          return this.applyWorkerResult(job, entry, inbound, {
+          return this.result(job, inbound, {
             code: note,
             status: "cancelled",
-            started,
-            mode: "rpc",
           });
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: "E2001",
           raw: errorMessage(error),
           status: "failed",
-          started,
-          mode: "rpc",
         });
       }
       const run: TurnRunRecord = {
@@ -468,18 +484,14 @@ export class TurnRunner {
         this.scheduleIdleClose(key);
         const note = this.takeNote(job);
         if (note)
-          return this.applyWorkerResult(job, entry, inbound, {
+          return this.result(job, inbound, {
             code: note,
             status: "cancelled",
-            started,
-            mode: "rpc",
           });
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: "E3001",
           raw: errorMessage(error),
           status: "failed",
-          started,
-          mode: "rpc",
         });
       }
 
@@ -567,29 +579,21 @@ export class TurnRunner {
       // turn that died before its first frame never wrote a stopReason into the run.
       const stopReason = run.stopReason ?? outcome.stopReason ?? null;
       if (note)
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: note,
           status: "cancelled",
-          started,
-          mode: "rpc",
         });
       if (outcome.handled)
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           status: "answered",
-          started,
-          mode: "rpc",
           handled: true,
         });
       if (outcome.exit) {
         const tail = worker.stderrTail().trim().split("\n").slice(-10).join("\n");
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: "E2002",
           raw: tail || null,
           status: "failed",
-          started,
-          mode: "rpc",
-          exit: outcome.code ?? null,
-          killed: true,
         });
       }
       const pendingAnswer = run.undelivered.join("\n\n");
@@ -598,46 +602,36 @@ export class TurnRunner {
       const roundSent = roundState.sent;
       if (outcome.aborted || stopReason === "error") {
         if (pendingAnswer) {
-          return this.applyWorkerResult(job, entry, inbound, {
+          return this.result(job, inbound, {
             text: pendingAnswer,
             status: "failed",
-            started,
-            mode: "rpc",
             delivered: deliveredSegments,
           });
         }
         // What was already delivered is not followed by a code; a turn that produced
         // nothing at all ends with E3001 and keeps the reason in job.raw.
         if (deliveredSegments || roundSent) {
-          return this.applyWorkerResult(job, entry, inbound, {
+          return this.result(job, inbound, {
             text: roundSent ? run.text : null,
             status: "failed",
-            started,
-            mode: "rpc",
             delivered: true,
           });
         }
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
           raw: run.text || `stop=${stopReason ?? "aborted"}`,
           status: "failed",
-          started,
-          mode: "rpc",
         });
       }
       if (pendingAnswer)
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           text: pendingAnswer,
           status: "answered",
-          started,
-          mode: "rpc",
         });
       if (deliveredSegments)
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           text: null,
           status: "answered",
-          started,
-          mode: "rpc",
           delivered: true,
         });
       if (!run.text) {
@@ -645,33 +639,25 @@ export class TurnRunner {
         // spent its quota is not quiet though: it is a failed round, and three of them pause
         // the loop instead of burning schedule slots in silence.
         if (kindOf(job) === "loop" && stopReason !== NO_QUOTA_STOP)
-          return this.applyWorkerResult(job, entry, inbound, {
+          return this.result(job, inbound, {
             text: "",
             status: "answered",
-            started,
-            mode: "rpc",
           });
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
           raw: `stop=${stopReason ?? "stop"}`,
           status: "failed",
-          started,
-          mode: "rpc",
         });
       }
       if (roundPosted)
-        return this.applyWorkerResult(job, entry, inbound, {
+        return this.result(job, inbound, {
           text: run.text,
           status: "answered",
-          started,
-          mode: "rpc",
           delivered: true,
         });
-      return this.applyWorkerResult(job, entry, inbound, {
+      return this.result(job, inbound, {
         text: run.text,
         status: "answered",
-        started,
-        mode: "rpc",
       });
     })();
   };

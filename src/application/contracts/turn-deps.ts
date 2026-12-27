@@ -1,5 +1,6 @@
 import type { PromptLibrary } from "./prompts.ts";
 import type { Timers } from "./clock.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { NoticePort } from "./notice.ts";
 import type { MapOps } from "../../domain/shared/maps.ts";
 import type {
@@ -40,6 +41,7 @@ import type { Log, RelayConfig } from "./config.ts";
 
 export interface TurnWorkerDeps {
   timers: Timers;
+  emitResult: (key: string, jobId: unknown, event: TurnEvent) => Promise<void>;
   acquireWorker: (
     key: string,
     session: string,
