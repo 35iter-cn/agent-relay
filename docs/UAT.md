@@ -23,7 +23,9 @@ its own bots and workspace, never the local daemon serving the current session.
   was not exercised is never reported as passed.
 - Evidence per case: Slack message `ts`, job id, database row (`jobs`,
   `notices`, `job_parts`, `loop_rounds`), log event names, process pids, and a
-  screenshot for UI-visible surfaces.
+  screenshot for UI-visible surfaces. For `U-K` cases also quote the actual
+  prompt text delivered to the harness (from the harness session file/transcript
+  or daemon log), with optional/empty sections shown explicitly.
 - UAT never edits code. A failure is reported, then fixed separately with a
   `TC-` regression test and an added or updated U case here.
 - Every bug fix observable in a real Slack/daemon flow adds or extends a case
@@ -132,6 +134,23 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 | --- | --- | --- | --- |
 | U-J1 Service lifecycle | F | Install the service trigger, start the daemon, then request a restart (exit 75). | Trigger is installed and active; status reports running; the supervisor brings the daemon back after the restart exit code. |
 
+## K. Prompt assembly
+
+Capture the prompt text actually handed to the harness in each scenario. The
+expected block order below is the contract; optional blocks are absent, never
+empty tags or unresolved placeholders.
+
+| Case | Tier | Steps | Observable assertion |
+| --- | --- | --- | --- |
+| U-K1 Fresh conversation prompt | S | In a channel, @ a bot with a fresh conversation (and a soul assigned where supported), with and without an attachment. | Prompt contains, in order: `<soul>` (only when a soul is assigned) → `<message>` → `<developer kind="identity">` → `<developer kind="delivery">` → `<developer kind="conversation">`. `sender`, `ts`, `content` match the triggering message; empty `<attachments>` is omitted; identity `username`/`user_id`/`workspace`/`channel`/`thread` and the `thread_read` arguments match the real context; no `{{…}}` remains. |
+| U-K2 Warm continuation prompt | S | Send a second message in the same bot thread (session reused). | Prompt is the single `<message>` block for the new message; identity/delivery/conversation/soul blocks are not repeated; `ts`, `content` and `sender` match the follow-up; no stale values from the first turn. |
+| U-K3 Reset / idle reload prompt | F | Trigger a conversation reload (`conversation reload`) or wait past `reloadIdleMs`, then send the next message. | Prompt order is `<message>` → `<developer kind="reload">` → `<developer kind="identity">` → `<developer kind="delivery">` → `<developer kind="conversation">`; the reload note names the expected reason and does not print an empty previous session id; no `{{…}}` remains. |
+| U-K4 Notice-thread reply prompt | S | Bare-reply in a bot-owned notice thread (`N3001`/`N3002`/loop notice), then also bare-reply in a botless `N1002` root notice thread. | Bot-owned: prompt order is `<message>` → `<developer kind="notice">` → reload (if any) → identity → delivery → conversation; `notice_id` is the numeric notice primary key without `ntc-` and matches the reply job's `notice_id`. Botless: no job and no harness prompt is produced. |
+| U-K5 Loop round prompt | S | Run a loop round (including a round after a resume/park where the loop resumes). | Prompt contains `relay-loop` (`loop:` label, `round:`, `last:`, `prompt:` path) → `<developer kind="loop-delivery">` → `<developer kind="delivery">`; `prompt:` points to the loop's readable prompt file; a resumed round records its actual shape (message-only vs full loop block) and matches the assertion above when full. No `{{…}}` remains. |
+| U-K6 Schedule / wake prompt | S | Fire a one-shot schedule, a delayed schedule across restart, and a `--join` wake while its conversation is already running. | Schedule prompt is `<message kind="…">` with `name`, `at`, `late` and `brief` for the present fields only (empty optional tags omitted); `kind` matches scheduled/wake. A `--join` wake delivered as a steer records its actual prompt shape and includes the scheduled/wake context without losing the wake brief or leaving placeholder text. |
+| U-K7 Mid-turn steer prompt | S | Send a follow-up while a healthy turn is running (U-C7), and a bare reply in a notice thread whose reply job is running (U-D3 / U-F1). | Steered prompt is `<message>` followed by `<developer kind="steer">` (not bare text, not a duplicated message block); `sender`/`content`/`ts` match the follow-up; no `{{…}}` remains; the steer recorded in `job_steers` matches the delivered prompt and is consumed when the turn settles. |
+| U-K8 Restart / retry / fallback prompts | F | Interrupt a turn with a restart, then exercise empty-answer retry and the ask-unavailable fallback where reachable. | Restart continuation appends `<developer kind="restart">` after the turn's own prompt without overwriting it; empty-retry (`empty-retry.md`) and ask-unavailable (`ask-unavailable.md`) notes are delivered as standalone complete blocks with no stale prompt text or unresolved placeholders. |
+
 ## Change → required cases
 
 Run the smoke (S) rows plus the groups below for the touched area.
@@ -148,6 +167,7 @@ Run the smoke (S) rows plus the groups below for the touched area.
 | SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/adapters/persistence/*`) | H1–H2 and a real upgrade install |
 | CLI (`src/adapters/cli/*`, `src/main.ts`, `src/serve.ts` command path) | I1–I2 |
 | Service wrappers and boot (`src/adapters/service/*`, `src/serve.ts`) | C3, H2, J1 |
+| Prompt assembly (`src/application/services/prompt-library.ts`, `src/application/actors/turn-prompt.ts`, prompt templates under `src/infra/prompts/*`) | K1–K8 plus the affected scenario groups |
 
 ## Run record template
 
