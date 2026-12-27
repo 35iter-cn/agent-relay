@@ -72,7 +72,7 @@ import { CommandService } from "./application/commands/command-handle.ts";
 import { DeliveryRuntime } from "./application/delivery/delivery-deliver.ts";
 import { RestartService } from "./application/recovery/restart-handle.ts";
 import { LoopScheduler } from "./application/schedule/loop-run.ts";
-import { TurnStop } from "./application/turns/turn-stop.ts";
+import { makeTurnStop } from "./application/turns/turn-stop.ts";
 import { TurnRuntime } from "./application/turns/inbound-accept.ts";
 import type { TimerHandle } from "./application/contracts/clock.ts";
 import { TurnActivity } from "./application/turns/turn-activity.ts";
@@ -356,7 +356,7 @@ export function createCore({
     now,
     prompts: promptPort,
   });
-  const stop = new TurnStop({
+  const stop = makeTurnStop({
     addresses: addressesPort,
     clearProgress: turnProgress.clearProgress.bind(turnProgress),
     clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
