@@ -18,6 +18,7 @@ import type {
   TurnInbound,
 } from "../contracts/runtime.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
+import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
 import type { Log, RelayConfig } from "../contracts/config.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
@@ -43,7 +44,6 @@ export interface SchedulerDeps {
   botIdOfJob: JobCallback;
   config: RelayConfig;
   convs: ConversationStore;
-  drainInbox: () => void;
   isoNow: () => string;
   jobs: JobStore;
   keyIsBusy: KeyBusy;
@@ -51,6 +51,7 @@ export interface SchedulerDeps {
   noticeRepo: NoticeRepositoryPort;
   notices: NoticePort;
   now: () => number;
+  route: (job: JobRecord, event: TurnEvent) => Promise<void>;
   seen: SeenStore;
   conversations: ConversationRepositoryPort;
   loops: LoopRepositoryPort;
@@ -85,7 +86,7 @@ interface ScheduleInput {
 }
 
 export class ScheduleRuntime {
-  private drainInbox;
+  private route;
   private keyIsBusy;
   private steerIntoRunning;
   private conversations;
@@ -112,7 +113,7 @@ export class ScheduleRuntime {
   scheduledFields;
   isScheduledLike;
   constructor(deps: SchedulerDeps) {
-    this.drainInbox = deps.drainInbox;
+    this.route = deps.route;
     this.keyIsBusy = deps.keyIsBusy;
     this.steerIntoRunning = deps.steerIntoRunning;
     this.conversations = deps.conversations;
@@ -413,7 +414,7 @@ export class ScheduleRuntime {
     });
     if (at <= this.now()) {
       await this.fireDueJob(job);
-      this.drainInbox();
+      await this.route(job, { type: "start-now" });
     }
     return { job: job.id };
   };
@@ -450,7 +451,8 @@ export class ScheduleRuntime {
       const outcome = await this.fireDueJob(job);
       if (outcome !== "waiting") touched += 1;
     }
-    this.drainInbox();
+    const queued = this.jobs.list().find((job) => job.status === "queued");
+    if (queued) await this.route(queued, { type: "start-now" });
     return touched;
   };
 }

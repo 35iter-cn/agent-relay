@@ -295,7 +295,7 @@ export function createCore({
     isoNow,
     now,
     timers,
-    route: (job, event) => routeEvent(job.key, job.id, event),
+    route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
     latestJobFor,
     runtime: registry,
     deliveryBackoff,
@@ -510,6 +510,7 @@ export function createCore({
     seen,
     meta,
     noticeRepo,
+    route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
   };
   const schedule = new LoopScheduler(scheduleDeps);
 
