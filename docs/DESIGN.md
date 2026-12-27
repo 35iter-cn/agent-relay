@@ -18,9 +18,7 @@ at it.
 | `infra/` | `application`, `domain` | `adapters` |
 
 Composition lives outside the layers: `src/main.ts` (CLI entry), `src/serve.ts`
-(daemon boot), `src/wire.ts` (`createCore` — the composition root). The test also
-asserts the interim directories `src/kernel`, `src/ports`, `src/cli`, and
-`src/bootstrap` are gone.
+(daemon boot), `src/wire.ts` (`createCore` — the composition root).
 
 Adapters and infra never import each other; `wire.ts` / `serve.ts` inject
 collaborators across that gap.
@@ -40,7 +38,6 @@ collaborators across that gap.
 | `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
 | `src/application/delivery/` · `schedule/` · `commands/` · `recovery/` | delivery runtime, loop runner + schedule runtime, command service, boot recovery and restart handling |
 | `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
-| `src/application/prompts/` | Prompt assembly only |
 | `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
 | `src/adapters/slack/` | Sole platform: Socket Mode, routing, hops, API, uploads, threads |
 | `src/adapters/workers/` | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), ACP, factory, relay shim |
