@@ -21,6 +21,7 @@ export interface JobRuntimeExtras {
   }>;
   loopOutput?: string | null;
   loopRoundStatus?: string | null;
+  raw?: string | null;
   noop?: boolean;
 }
 
