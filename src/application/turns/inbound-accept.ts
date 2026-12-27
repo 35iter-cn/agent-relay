@@ -9,8 +9,8 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { roundStartedAt } from "../shared/job-labels.ts";
 import type { AddressRepository } from "../contracts/persistence.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
-import { TurnSteer } from "./inbound-steer.ts";
-import { TurnRunner } from "./turn-run.ts";
+import { makeTurnSteer, type SteerKind } from "./inbound-steer.ts";
+import { makeTurnRunner } from "./turn-run.ts";
 import type { TurnWorkerDeps } from "../contracts/turn-deps.ts";
 import type { JobService } from "../services/jobs.ts";
 import type { ThreadService } from "../services/threads.ts";
@@ -23,54 +23,38 @@ export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" 
   threadService: ThreadService;
 }
 
-export class TurnRuntime {
-  private readonly input: TurnDeps;
-  private readonly steer: TurnSteer;
-  private readonly worker: TurnRunner;
-  private backlogNotified = false;
+export interface TurnRuntimeOps {
+  guardBacklog(job: JobRecord): boolean;
+  startJob(job: JobRecord): void;
+  drainInbox(): void;
+  handle(inbound: TurnInbound): Promise<string>;
+  acceptJob(
+    inbound: TurnInbound,
+    opts?: { notice?: Notice | null },
+    overrides?: Record<string, unknown>,
+  ): JobRecord;
+  dropReceipts(job: JobRecord): Promise<unknown>;
+  keyIsBusy(key: string, job?: JobRecord | null): boolean;
+  probe(key: string): Promise<{ kind: string; pending: number }>;
+  releaseWaiter(key: string): boolean;
+  steerIntoRunning(inbound: TurnInbound, kind: SteerKind): Promise<{ job: string } | null>;
+}
 
-  constructor(input: TurnDeps) {
-    this.input = input;
-    this.steer = new TurnSteer({
-      adapter: input.adapter,
-      addresses: input.addresses,
-      attachments: input.attachments,
-      log: input.log,
-      appendLog: input.appendLog,
-      isoNow: input.isoNow,
-      prompts: input.prompts,
-      jobs: input.jobs,
-      convs: input.convs,
-      seen: input.seen,
-      runtime: input.runtime,
-      interrupt: input.interrupt,
-      acceptJob: (...args) => this.acceptJob(...args),
-      guardBacklog: (job) => this.guardBacklog(job),
-      startProgress: input.startProgress,
-      drainInbox: () => this.drainInbox(),
-    });
-    this.worker = new TurnRunner({
-      ...input,
-      probe: this.steer.probe,
-      dropReceipts: this.steer.dropReceipts,
-      drainInbox: () => this.drainInbox(),
-    });
-  }
+export function makeTurnRuntime(input: TurnDeps): TurnRuntimeOps {
+  let backlogNotified = false;
 
-  guardBacklog = (job: JobRecord): boolean => {
-    const { jobs, backlogLimit, appendLog, now, notices, log } = this.input;
-    const pending = jobs.queuedCount();
-    if (pending < backlogLimit) {
-      this.backlogNotified = false;
+  const guardBacklog = (job: JobRecord): boolean => {
+    const pending = input.jobs.queuedCount();
+    if (pending < input.backlogLimit) {
+      backlogNotified = false;
       return false;
     }
-    appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: pending });
-    if (!this.backlogNotified) {
-      this.backlogNotified = true;
-      const at = now();
-      void notices
-        .emit({ head: messageText("N4001", at), group: SYSTEM_GROUP, at })
-        .catch((error) => log("warn", "queue-backlog-notice", errorMessage(error)));
+    input.appendLog({ event: "queue-backlog", job: job.id, key: job.key, backlog: pending });
+    if (!backlogNotified) {
+      backlogNotified = true;
+      void input.notices
+        .emit({ head: messageText("N4001", input.now()), group: SYSTEM_GROUP, at: input.now() })
+        .catch((error) => input.log("warn", "queue-backlog-notice", errorMessage(error)));
     }
     return true;
   };
@@ -83,109 +67,79 @@ export class TurnRuntime {
     this.worker
       .execute(job, entry)
       .catch((error) => {
-        this.input.log("error", "execute", errorMessage(error));
-        this.input.jobService.fail(job, errorMessage(error));
+        input.log("error", "execute", errorMessage(error));
+        input.jobService.fail(job, errorMessage(error));
       })
       .finally(async () => {
-        this.input.runtime.unmarkRunning(job.id);
-        const latest = this.input.jobs.get(job.id) ?? job;
-        latest.elapsedMs = this.input.now() - roundStartedAt(latest);
-        this.input.threadService.clearActive(entry, job.id);
-        await this.steer.dropReceipts(job);
-        latest.updatedAt = this.input.isoNow();
-        this.input.jobs.save(latest);
-        this.input.runtime.clearInbound(job.id);
-        this.drainInbox();
+        input.runtime.unmarkRunning(job.id);
+        const latest = input.jobs.get(job.id) ?? job;
+        latest.elapsedMs = input.now() - roundStartedAt(latest);
+        input.threadService.clearActive(entry, job.id);
+        await steer.dropReceipts(job);
+        latest.updatedAt = input.isoNow();
+        input.jobs.save(latest);
+        input.runtime.clearInbound(job.id);
+        drainInbox();
       });
-  };
+  }
 
-  drainInbox = (): void => {
-    const { runtime, adapter, jobs, now } = this.input;
-    while (runtime.runningCount() < adapter.maxWorkers) {
-      const pick = jobs.queued(now()).find((job) => {
+  function drainInbox(): void {
+    while (input.runtime.runningCount() < input.adapter.maxWorkers) {
+      const pick = input.jobs.queued(input.now()).find((job) => {
         if (job.waitFor === "settled") return false;
         const retryAt = parseAt(job.retryAt);
-        if (retryAt != null && retryAt > now()) return false;
-        return !this.steer.keyIsBusy(job.key, job);
+        if (retryAt != null && retryAt > input.now()) return false;
+        return !steer.keyIsBusy(job.key, job);
       });
       if (!pick) return;
-      this.startJob(pick);
+      startJob(pick);
     }
-  };
+  }
 
-  handle = async (inbound: TurnInbound) => {
-    const { seen, notices, jobs, log, runtime, startProgress } = this.input;
-    const known = seen.get(inbound.dedupeId);
+  const handle = async (inbound: TurnInbound): Promise<string> => {
+    const known = input.seen.get(inbound.dedupeId);
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
-    const notice = inbound.relayed || explicit ? null : notices.match(inbound.replyIds ?? []);
-    const existing = known ? jobs.get(known) : null;
+    const notice = inbound.relayed || explicit ? null : input.notices.match(inbound.replyIds ?? []);
+    const existing = known ? input.jobs.get(known) : null;
     if (existing && !isFinished(existing)) {
-      log("ignore", "duplicate-in-flight", existing.id);
+      input.log("ignore", "duplicate-in-flight", existing.id);
       return "accepted";
     }
     if (known) {
-      log("ignore", "duplicate", inbound.dedupeId);
+      input.log("ignore", "duplicate", inbound.dedupeId);
       return "duplicate";
     }
-    if (notice) return this.steer.handleNoticeReply(inbound, notice);
-    if (await this.steer.replaceRunningTurn(inbound)) {
-    } else if (await this.steer.deliveredAsSteer(inbound)) return "steered";
+    if (notice) return steer.handleNoticeReply(inbound, notice);
+    if (await steer.replaceRunningTurn(inbound)) {
+    } else if (await steer.deliveredAsSteer(inbound)) return "steered";
 
-    const job = this.acceptJob(inbound);
-    if (this.guardBacklog(job)) {
-      this.input.jobService.fail(job, "queue-backlog");
-      seen.delete(inbound.dedupeId);
+    const job = acceptJob(inbound);
+    if (guardBacklog(job)) {
+      input.jobService.fail(job, "queue-backlog");
+      input.seen.delete(inbound.dedupeId);
       return "backlog";
     }
-    const live = runtime.workerFor(inbound.key);
-    const probed =
-      live && !live.exited() ? await this.steer.probe(inbound.key) : { kind: "absent" };
+    const live = input.runtime.workerFor(inbound.key);
+    const probed = live && !live.exited() ? await steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       job.waitFor = "settled";
-      jobs.save(job);
+      input.jobs.save(job);
     }
-    startProgress(job);
-    this.drainInbox();
+    input.startProgress(job);
+    drainInbox();
     return "accepted";
   };
 
-  acceptJob = (
-    inbound: TurnInbound,
-    { notice = null }: { notice?: Notice | null } = {},
-    overrides: Record<string, unknown> = {},
-  ) => {
-    const { unitOfWork, jobs, convs, isoNow, pruneSeen, appendLog } = this.input;
-    const job = unitOfWork.run(() => {
-      const created = jobs.build(inbound, isoNow, overrides);
-      const added = jobs.add(created);
-      const entry = convs.get(added.key) ??
-        convs.ensure(added.key, { session: added.session, rootText: added.inbound.rootText }) ?? {
-          key: added.key,
-          session: added.session ?? added.key,
-        };
-      new Thread(entry).touch({
-        at: added.createdAt,
-        rootText: entry.rootText || added.inbound.rootText,
-      });
-      if (notice) new Thread(entry).setNoticeId(notice.id);
-      convs.save(entry);
-      pruneSeen();
-      return added;
-    });
-    appendLog({
-      event: "accepted",
-      job: job.id,
-      key: job.key,
-      session: job.session,
-      notice: notice?.id ?? null,
-    });
-    return job;
+  return {
+    guardBacklog,
+    startJob,
+    drainInbox,
+    handle,
+    acceptJob,
+    dropReceipts: steer.dropReceipts,
+    keyIsBusy: steer.keyIsBusy,
+    probe: steer.probe,
+    releaseWaiter: steer.releaseWaiter,
+    steerIntoRunning: steer.steerIntoRunning,
   };
-
-  dropReceipts = (job: JobRecord) => this.steer.dropReceipts(job);
-  keyIsBusy = (key: string, job?: JobRecord | null) => this.steer.keyIsBusy(key, job);
-  probe = (key: string) => this.steer.probe(key);
-  releaseWaiter = (key: string) => this.steer.releaseWaiter(key);
-  steerIntoRunning = (inbound: TurnInbound, kind: Parameters<TurnSteer["steerIntoRunning"]>[1]) =>
-    this.steer.steerIntoRunning(inbound, kind);
 }

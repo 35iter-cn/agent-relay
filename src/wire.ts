@@ -74,7 +74,7 @@ import { RestartService } from "./application/recovery/restart-handle.ts";
 import { LoopRunner } from "./application/schedule/loop-run.ts";
 import { ScheduleRuntime } from "./application/schedule/schedule-job.ts";
 import { makeTurnStop } from "./application/turns/turn-stop.ts";
-import { TurnRuntime } from "./application/turns/inbound-accept.ts";
+import { makeTurnRuntime } from "./application/turns/inbound-accept.ts";
 import type { TimerHandle } from "./application/contracts/clock.ts";
 import { TurnActivity } from "./application/turns/turn-activity.ts";
 import { TurnProgress } from "./application/turns/turn-progress.ts";
@@ -429,7 +429,7 @@ export function createCore({
     if (handle) timers.clearInterval(handle);
     stallTimers.delete(key);
   };
-  const turn = new TurnRuntime({
+  const turn = makeTurnRuntime({
     addresses: addressesPort,
     emitResult: (key, jobId, event) => routeEvent(key, jobId, event),
     unitOfWork,

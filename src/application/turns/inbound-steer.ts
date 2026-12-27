@@ -12,6 +12,8 @@ import type {
   SeenStore,
   TurnInbound,
 } from "../contracts/runtime.ts";
+import type { WorkerHandle } from "../contracts/runtime.ts";
+import type { Receipt } from "../contracts/messaging.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";

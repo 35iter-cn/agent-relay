@@ -2,7 +2,7 @@ import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
-import { ScheduleRuntime, type SchedulerDeps } from "./schedule-job.ts";
+import type { SchedulerDeps } from "./schedule-job.ts";
 import { Loop } from "../../domain/loops/entity.ts";
 import type { LoopRoundTracker } from "./loop-tracker.ts";
 import type {
