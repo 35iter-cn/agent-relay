@@ -23,12 +23,7 @@ import type { Log, RelayConfig } from "../../../application/contracts/config.ts"
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
 import type { CommandFile } from "../../../application/contracts/types.ts";
-import type {
-  CommandDeps,
-  DispatchResult,
-  ParsedCommand,
-  SendCommandFn,
-} from "../types.ts";
+import type { CommandDeps, DispatchResult, ParsedCommand, SendCommandFn } from "../types.ts";
 
 export const LOOP_ACTIONS = new Set([
   "create",

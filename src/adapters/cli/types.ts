@@ -60,4 +60,3 @@ export interface CommandDeps extends ServiceDeps {
   status?: Record<string, unknown>;
   fetchFn?: FetchLike;
 }
-

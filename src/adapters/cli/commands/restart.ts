@@ -9,12 +9,7 @@ import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { Log, RelayConfig } from "../../../application/contracts/config.ts";
 import type { RestartRecord } from "../../../application/contracts/runtime.ts";
-import type {
-  CliFlags,
-  CommandDeps,
-  DispatchResult,
-  ParsedCommand,
-} from "../types.ts";
+import type { CliFlags, CommandDeps, DispatchResult, ParsedCommand } from "../types.ts";
 
 /**
  * One restart slot, rendered for `restart status`. The slot comes from the daemon;

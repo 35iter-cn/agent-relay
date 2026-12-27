@@ -339,16 +339,24 @@ export class StatusCommand extends CliCommand {
   }
 }
 
-export const serviceDescriptor: CommandDescriptor = {
-  name: "service",
-  usage: "service <install|uninstall|status>",
-  summary: "the trigger that keeps the daemon alive: install, uninstall or status",
-  page: serviceHelp,
-  actions: ["install", "uninstall", "status"],
-  options: [],
-  run: (parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) =>
-    serviceCommand(parsed, config, log, { ...(deps.service ?? {}), io: deps.io } as CommandDeps),
-};
+export class ServiceCommand extends CliCommand {
+  constructor() {
+    super({
+      name: "service",
+      usage: "service <install|uninstall|status>",
+      summary: "the trigger that keeps the daemon alive: install, uninstall or status",
+      page: serviceHelp,
+      actions: ["install", "uninstall", "status"],
+      options: [],
+    });
+  }
+  run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps) {
+    return serviceCommand(parsed, config, log, {
+      ...(deps.service ?? {}),
+      io: deps.io,
+    } as CommandDeps);
+  }
+}
 
 export const up = new UpCommand();
 export const down = new DownCommand();

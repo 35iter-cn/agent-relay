@@ -45,22 +45,22 @@ async function run(
 }
 
 test("TC-SC1 the declared surface keeps the action, the name and the flags apart", () => {
-  assert.deepEqual(parseCommand(soulDescriptor, ["load", "reviewer"]), {
+  assert.deepEqual(soul.parse(["load", "reviewer"]), {
     verb: "load",
     positional: ["reviewer"],
     flags: {},
   });
-  assert.deepEqual(
-    parseCommand(soulDescriptor, ["set", "--name", "reviewer", "--content", "strict"]).flags,
-    { name: "reviewer", content: "strict" },
-  );
+  assert.deepEqual(soul.parse(["set", "--name", "reviewer", "--content", "strict"]).flags, {
+    name: "reviewer",
+    content: "strict",
+  });
   assert.equal(
-    parseCommand(soulDescriptor, ["load", "reviewer", "--reset"]),
+    soul.parse(["load", "reviewer", "--reset"]),
     null,
     "--reset is gone: a fresh session is `conversation reload`",
   );
   assert.equal(
-    parseCommand(soulDescriptor, ["list", "--all"]),
+    soul.parse(["list", "--all"]),
     null,
     "a flag the family does not declare is an error",
   );

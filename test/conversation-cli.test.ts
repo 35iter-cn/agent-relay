@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import {
-  conversationDescriptor,
-  handleConversationCommand,
-} from "../src/adapters/cli/commands/conversations.ts";
-import { parseCommand } from "../src/adapters/cli/engine.ts";
+import { conversation } from "../src/adapters/cli/commands/conversations.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
@@ -34,18 +30,18 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
 const IN_TURN = { AGENT_RELAY_CONVERSATION_ID: "810" };
 
 test("TC-CV6 the declared surface is two actions and no flags at all", () => {
-  assert.deepEqual(parseCommand(conversationDescriptor, ["reload"]), {
+  assert.deepEqual(conversation.parse(["reload"]), {
     verb: "reload",
     positional: [],
     flags: {},
   });
-  assert.deepEqual(parseCommand(conversationDescriptor, ["status"]), {
+  assert.deepEqual(conversation.parse(["status"]), {
     verb: "status",
     positional: [],
     flags: {},
   });
   assert.equal(
-    parseCommand(conversationDescriptor, ["reload", "--now"]),
+    conversation.parse(["reload", "--now"]),
     null,
     "a flag the family does not declare is an error",
   );

@@ -28,21 +28,11 @@ import {
   readNotice,
   unknownNoticeFlag,
 } from "../src/adapters/cli/commands/notices.ts";
-import {
-  JOB_ACTIONS,
-  handleJobCommand,
-  handleScheduleCommand,
-  jobDescriptor,
-  scheduleDescriptor,
-} from "../src/adapters/cli/commands/jobs.ts";
-import {
-  LOOP_ACTIONS,
-  handleLoopCommand,
-  loopCommand,
-} from "../src/adapters/cli/commands/loops.ts";
-import { handleRestartCommand } from "../src/adapters/cli/commands/restart.ts";
-import { handleSoulCommand } from "../src/adapters/cli/commands/souls.ts";
-import { handleConversationCommand } from "../src/adapters/cli/commands/conversations.ts";
+import { JOB_ACTIONS, job, schedule } from "../src/adapters/cli/commands/jobs.ts";
+import { LOOP_ACTIONS, loop } from "../src/adapters/cli/commands/loops.ts";
+import { restart } from "../src/adapters/cli/commands/restart.ts";
+import { soul } from "../src/adapters/cli/commands/souls.ts";
+import { conversation } from "../src/adapters/cli/commands/conversations.ts";
 import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
 import { serve } from "../src/serve.ts";
 import { ServeCommand } from "../src/adapters/cli/commands/serve.ts";
@@ -61,44 +51,33 @@ test("the job verbs are list, cancel, restart and redeliver", () => {
 });
 
 test("the declared surface splits flags from positional words", () => {
-  assert.deepEqual(parseCommand(jobDescriptor, ["list", "--key=th-1"]), {
+  assert.deepEqual(job.parse(["list", "--key=th-1"]), {
     verb: "list",
     positional: [],
     flags: { key: "th-1" },
   });
   // A flag the command does not declare is an error, not a positional that swallows
   // the word after it.
-  assert.equal(parseCommand(jobDescriptor, ["list", "--all", "intake"]), null);
+  assert.equal(job.parse(["list", "--all", "intake"]), null);
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {
-  const { flags, positional } = parseCommand(scheduleDescriptor, ["cancel", "abc-123"]);
+  const { flags, positional } = schedule.parse(["cancel", "abc-123"]);
   assert.equal(jobCancelName(flags, positional), "abc-123");
 });
 
 test("TC-J2 schedule cancel prefers --name when both forms are given", () => {
-  const { flags, positional } = parseCommand(scheduleDescriptor, [
-    "cancel",
-    "--name",
-    "xyz",
-    "abc",
-  ]);
+  const { flags, positional } = schedule.parse(["cancel", "--name", "xyz", "abc"]);
   assert.equal(jobCancelName(flags, positional), "xyz");
 });
 
 test("TC-J3 schedule cancel has no target when the name is missing", () => {
-  const { flags, positional } = parseCommand(scheduleDescriptor, ["cancel"]);
+  const { flags, positional } = schedule.parse(["cancel"]);
   assert.equal(jobCancelName(flags, positional), "");
 });
 
 test("TC-J4 schedule keeps its flags out of the positional words", () => {
-  const { verb, flags, positional } = parseCommand(scheduleDescriptor, [
-    "create",
-    "--name",
-    "n1",
-    "--in",
-    "30m",
-  ]);
+  const { verb, flags, positional } = schedule.parse(["create", "--name", "n1", "--in", "30m"]);
   assert.equal(verb, "create");
   assert.equal(flags.name, "n1");
   assert.equal(flags.in, "30m");
@@ -389,17 +368,12 @@ test("TC-JB4 cancelling a round that already ended is the daemon's refusal, neve
 test("TC-JB5 restarting a finished round is refused with the daemon's word", async () => {
   const config = makeConfig();
   const seen = [];
-  const { code, err } = await invoke(
-    handleJobCommand,
-    ["restart", "job-9", "change the command"],
-    config,
-    {
-      sendCommand: async (cfg, command) => (
-        seen.push(command),
-        { delivered: true, result: { ok: false, refused: "not-running" } }
-      ),
-    },
-  );
+  const { code, err } = await invoke(job, ["restart", "job-9", "change the command"], config, {
+    sendCommand: async (cfg, command) => (
+      seen.push(command),
+      { delivered: true, result: { ok: false, refused: "not-running" } }
+    ),
+  });
   assert.deepEqual(seen, [{ op: "restart-job", job: "job-9", text: "change the command" }]);
   assert.equal(code, 3);
   assert.match(err, /^refused: not-running$/m);
@@ -672,16 +646,11 @@ test("TC-NT19 notice emit hands the channel and thread to the daemon unread and 
 
 test("TC-NT20 a channel the config cannot name is refused before the daemon sees it", async () => {
   const config = makeConfig();
-  const { code, err } = await invoke(
-    handleNoticeCommand,
-    ["emit", "--text", "x", "--channel", "nope"],
-    config,
-    {
-      sendCommand: async () => {
-        throw new Error("dispatched");
-      },
+  const { code, err } = await invoke(notice, ["emit", "--text", "x", "--channel", "nope"], config, {
+    sendCommand: async () => {
+      throw new Error("dispatched");
     },
-  );
+  });
   assert.equal(code, 3);
   assert.match(err, /^refused: bad-channel$/m);
 });
@@ -1174,7 +1143,8 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
     COMMANDS.every((command) => typeof command.run === "function"),
     "a command the index lists must reach a handler",
   );
-  const registered = createProgram({ descriptors: COMMANDS })
+  const registered = new Cli({ commands: COMMANDS })
+    .program()
     .commands.map((command) => command.name())
     .sort();
   assert.deepEqual(
@@ -1265,16 +1235,21 @@ test("TC-MAIN2 the serve entry runs the daemon with the dependencies it was hand
   const config = makeConfig();
   openStateDb(config.stateDb()).close();
   const calls = [];
-  await serveDescriptor.run({ verb: "serve", positional: [], flags: {} }, config, () => {}, {
-    serve: {
-      on: () => {},
-      exit: () => {},
-      setInterval: () => ({ unref() {} }),
-      acquireLock: () => ({ release: () => calls.push("release") }),
-      createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
-      createCore: () => coreStub(calls),
+  await new ServeCommand(serve).run(
+    { verb: "serve", positional: [], flags: {} },
+    config,
+    () => {},
+    {
+      serve: {
+        on: () => {},
+        exit: () => {},
+        setInterval: () => ({ unref() {} }),
+        acquireLock: () => ({ release: () => calls.push("release") }),
+        createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
+        createCore: () => coreStub(calls),
+      },
     },
-  });
+  );
   await settle();
   assert.deepEqual(calls, [
     "prune",
@@ -1294,15 +1269,10 @@ test("TC-NT24 an unknown thread with no cache is unresolved, and a broken cache 
     postNotice: async (text, options) => ({ messageId: "m", channel: options.channel }),
   };
   // No threads directory at all.
-  const none = await invoke(
-    handleNoticeCommand,
-    ["emit", "--text", "x", "--thread", "1.2"],
-    config,
-    {
-      adapter,
-      sendCommand: async () => ({ delivered: false }),
-    },
-  );
+  const none = await invoke(notice, ["emit", "--text", "x", "--thread", "1.2"], config, {
+    adapter,
+    sendCommand: async () => ({ delivered: false }),
+  });
   assert.equal(none.code, 3);
   assert.match(none.err, /^refused: thread-unresolved$/m);
 
@@ -1374,16 +1344,11 @@ test("TC-GATE1 no read command touches a state document — the daemon is the on
   });
   assert.equal(convRes.code, 0);
 
-  const notice = await invoke(
-    handleNoticeCommand,
-    ["emit", "--text", "x", "--channel", "system"],
-    config,
-    {
-      sendCommand: daemon({}),
-    },
-  );
-  assert.equal(notice.code, 0);
-  assert.equal(notice.out, "delivered\n");
+  const noticeRes = await invoke(notice, ["emit", "--text", "x", "--channel", "system"], config, {
+    sendCommand: daemon({}),
+  });
+  assert.equal(noticeRes.code, 0);
+  assert.equal(noticeRes.out, "delivered\n");
 });
 
 // ── up / down / status: the daemon's own lifecycle, without a supervisor's shell ──

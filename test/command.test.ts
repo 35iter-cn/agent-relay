@@ -50,7 +50,8 @@ test("TC-CL1 a bare agent-relay and -h both answer with the index, on stdout, ex
 });
 
 test("TC-CL2 every command answers -h with its own page, and the index lists exactly what dispatch accepts", async () => {
-  const accepted = createProgram({ descriptors: COMMANDS })
+  const accepted = new Cli({ commands: COMMANDS })
+    .program()
     .commands.map((command) => command.name())
     .sort();
   assert.deepEqual(

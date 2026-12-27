@@ -16,6 +16,78 @@ export const EXIT_CODES: Record<string, number> = {
   "commander.invalidArgument": 3,
 };
 
+export interface CommandMeta {
+  name: string;
+  usage: string;
+  summary: string;
+  page: string | (() => string);
+  actions?: string[];
+  options?: Array<[string, string?]>;
+  defaultAction?: boolean;
+}
+
+type ProgramWithCapture = Command & { captured?: ParsedCommand };
+type ActionCommand = Command & { args?: string[]; opts(): Record<string, unknown> };
+
+export abstract class CliCommand {
+  readonly name: string;
+  readonly usage: string;
+  readonly summary: string;
+  readonly page: string | (() => string);
+  readonly actions?: string[];
+  readonly options?: Array<[string, string?]>;
+  readonly defaultAction?: boolean;
+
+  protected constructor(meta: CommandMeta) {
+    this.name = meta.name;
+    this.usage = meta.usage;
+    this.summary = meta.summary;
+    this.page = meta.page;
+    this.actions = meta.actions;
+    this.options = meta.options;
+    this.defaultAction = meta.defaultAction;
+  }
+
+  pageText(): string {
+    return typeof this.page === "function" ? this.page() : this.page;
+  }
+
+  abstract run(parsed: ParsedCommand, config: RelayConfig, log: Log, deps: CommandDeps): unknown;
+
+  parse(rest: string[] = [], deps: CommandDeps = {}): ParsedCommand | null {
+    const io = ioOf(deps);
+    const program = new Command("agent-relay")
+      .helpCommand(false)
+      .showHelpAfterError(HELP_HINT)
+      .configureOutput({
+        writeOut: (text) => io.stdout.write(text),
+        writeErr: (text) => io.stderr.write(text),
+      }) as ProgramWithCapture;
+    program.exitOverride();
+    program.allowExcessArguments(true);
+    addOne(program, this, { io, capture: true });
+    try {
+      program.parse([this.name, ...rest], { from: "user" });
+    } catch (error) {
+      if (!(error instanceof CommanderError)) throw error;
+      io.setExitCode(EXIT_CODES[errorCode(error) ?? ""] ?? 3);
+      return null;
+    }
+    return program.captured ?? { verb: "", positional: [], flags: {} };
+  }
+
+  async handle(
+    rest: string[],
+    config: RelayConfig,
+    log: Log,
+    deps: CommandDeps = {},
+  ): Promise<unknown> {
+    const parsed = this.parse(rest, deps);
+    if (!parsed) return undefined;
+    return this.run(parsed, config, log, deps);
+  }
+}
+
 function flagsFromOpts(opts: Record<string, unknown> = {}): CliFlags {
   const flags: CliFlags = {};
   for (const [key, value] of Object.entries(opts)) {
@@ -55,15 +127,12 @@ function addOne(
     if (result == null) return undefined;
     return Promise.resolve(result).then(() => undefined);
   };
-  if (descriptor.actions) {
-    command.argument("[action]", descriptor.actions.join("|"));
-    // Anything after the action belongs to that action, including nothing at all; the
-    // action itself is checked by the body against its own whitelist.
-    command.allowExcessArguments(true);
-    for (const [flags, description] of descriptor.options ?? [])
-      command.option(flags, description ?? "");
-    command.configureHelp({ formatHelp: () => descriptorPage(descriptor) });
-    command.action(function (this: ActionCommand, action: unknown) {
+  if (command.actions) {
+    node.argument("[action]", command.actions.join("|"));
+    node.allowExcessArguments(true);
+    for (const [flags, description] of command.options ?? []) node.option(flags, description ?? "");
+    node.configureHelp({ formatHelp: () => command.pageText() });
+    node.action(function (this: ActionCommand, action: unknown) {
       const verb = typeof action === "string" ? action : "";
       if (!verb && !command.defaultAction) return this.help({ error: false });
       const positional = Array.isArray(this.args) ? this.args.slice(1) : [];
