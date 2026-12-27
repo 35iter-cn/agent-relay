@@ -235,3 +235,40 @@ test("closed contracts: no open index signatures in src", () => {
     `contracts must declare their members instead of open index signatures:\n${hits.join("\n")}`,
   );
 });
+
+test("application dependency interfaces declare at most 12 members", () => {
+  const hits: string[] = [];
+  for (const file of walk(join(srcRoot, "application"))) {
+    const text = readFileSync(file, "utf8");
+    const re = /(?:export )?interface (\w*(?:Deps|Ops|Ports))\s*(extends [^{]+)?\{/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      const start = m.index + m[0].length;
+      let depth = 1;
+      let i = start;
+      while (depth > 0 && i < text.length) {
+        if (text[i] === "{") depth += 1;
+        else if (text[i] === "}") depth -= 1;
+        i += 1;
+      }
+      const body = text.slice(start, i - 1);
+      const members = [...body.matchAll(/^ {2}\w+\??[:<(]/gm)].length;
+      if (members > 12)
+        hits.push(
+          `${relative(repoRoot, file)}:${text.slice(0, m.index).split("\n").length} ${m[1]} (${members})`,
+        );
+    }
+  }
+  assert.deepEqual(hits, [], `dependency interfaces over 12 members:\n${hits.join("\n")}`);
+});
+
+test("contracts carry no mutable collection aliases", () => {
+  const hits: string[] = [];
+  for (const file of walk(join(srcRoot, "application", "contracts"))) {
+    const text = readFileSync(file, "utf8");
+    if (/\bMapOps\b/.test(text)) hits.push(`${relative(repoRoot, file)}: MapOps`);
+    if (/:\s*Map</.test(text)) hits.push(`${relative(repoRoot, file)}: raw Map field`);
+    if (/:\s*Set</.test(text)) hits.push(`${relative(repoRoot, file)}: raw Set field`);
+  }
+  assert.deepEqual(hits, [], `mutable collections in contracts:\n${hits.join("\n")}`);
+});
