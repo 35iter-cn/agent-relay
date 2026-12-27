@@ -6,6 +6,9 @@ import type {
   ConversationActorDeps,
   EffectSink,
 } from "../src/application/actors/conversation-actor.ts";
+import { ActorEffects } from "../src/application/actors/actor-effects.ts";
+import type { EffectHandlerMap } from "../src/application/actors/actor-effects.ts";
+import { ActorSupervisor } from "../src/application/actors/actor-supervisor.ts";
 import type { JobAggregateShape } from "../src/domain/jobs/entity.ts";
 import type { TurnEffect } from "../src/domain/jobs/turn-machine.ts";
 import { isoAt } from "../src/domain/shared/time.ts";
@@ -159,4 +162,87 @@ test("AC-6 events for an unknown key are ignored without touching the store", as
   await actor.send({ type: "cancel", reason: "user" });
   assert.equal(jobs.rows.size, 0);
   assert.equal(effects.length, 0);
+});
+
+test("AC-7 effects executor dispatches in order and fails loudly on unmapped types", async () => {
+  const calls: string[] = [];
+  const handlers: EffectHandlerMap = {
+    "clear-progress": (_job, effect) => {
+      calls.push(`clear:${effect.jobId}`);
+    },
+    "close-session": (_job, effect) => {
+      calls.push(`close:${effect.key}`);
+    },
+  };
+  const executor = new ActorEffects(handlers);
+  const job = { id: "j1", key: "k1", status: "queued" } as never;
+  await executor.execute(job, [
+    { type: "clear-progress", jobId: "j1" },
+    { type: "close-session", key: "k1" },
+  ]);
+  assert.deepEqual(calls, ["clear:j1", "close:k1"]);
+  await assert.rejects(
+    executor.execute(job, [{ type: "spawn-worker", jobId: "j1" }]),
+    /unhandled-effect:spawn-worker/,
+  );
+});
+
+test("AC-8 supervisor routes each key to exactly one actor and reuses it", async () => {
+  const created: string[] = [];
+  const supervisor = new ActorSupervisor({
+    create(key) {
+      created.push(key);
+      return new ConversationActor(key, harness([{ id: `j-${key}`, key, status: "queued" }]).deps);
+    },
+  });
+  await supervisor.send("k1", { type: "cancel", reason: "user" });
+  await supervisor.send("k1", { type: "cancel", reason: "user" });
+  await supervisor.send("k2", { type: "cancel", reason: "user" });
+  assert.deepEqual(created, ["k1", "k2"]);
+  assert.equal(supervisor.size, 2);
+});
+
+test("AC-9 cap eviction only drops idle actors and never a busy one", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const created: string[] = [];
+  const supervisor = new ActorSupervisor({
+    maxActors: 2,
+    create(key) {
+      created.push(key);
+      const deps = harness([{ id: `j-${key}`, key, status: "queued" }]).deps;
+      if (key === "busy")
+        deps.effects = {
+          async execute() {
+            await gate;
+          },
+        };
+      return new ConversationActor(key, deps);
+    },
+  });
+  await supervisor.send("idle1", { type: "delivery-settled" });
+  const blocked = supervisor.send("busy", { type: "worker-started", startedAt: NOW });
+  assert.deepEqual(supervisor.idleKeys(), ["idle1"]);
+  const third = supervisor.send("third", { type: "cancel", reason: "user" });
+  release();
+  await Promise.all([blocked, third]);
+  assert.deepEqual(
+    supervisor.idleKeys().sort(),
+    ["busy", "third"],
+    `idle actor should be evicted, busy kept: created=${created.join(",")}`,
+  );
+  assert.equal(supervisor.size, 2);
+});
+
+test("AC-10 recover replays one event per unfinished job and reports the count", async () => {
+  const supervisor = new ActorSupervisor({
+    create(key) {
+      return new ConversationActor(key, harness([{ id: "j1", key, status: "queued" }]).deps);
+    },
+  });
+  const routed = await supervisor.recover([{ id: "j1", key: "k1" }], () => ({ type: "recover" }));
+  assert.equal(routed, 1);
+  assert.equal(supervisor.size, 1);
 });
