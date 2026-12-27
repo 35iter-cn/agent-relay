@@ -6,21 +6,26 @@ export class WorkerIdleController {
   constructor(private readonly input: WorkersDeps) {}
 
   clearIdleTimer = (key: string, job: JobRecord | null = null): void => {
-    const { runtime, timers } = this.input;
+    const { runtime } = this.input.stores;
+    const { timers } = this.input.clock;
     const timer = runtime.idleTimerFor(key, job);
     if (timer) timers.clearTimeout(timer);
     runtime.dropIdleTimer(key, job);
   };
 
   clearSyntheticBuffer = (key: string): void => {
-    const { runtime, timers } = this.input;
+    const { runtime } = this.input.stores;
+    const { timers } = this.input.clock;
     const buf = runtime.syntheticFor(key);
     if (buf?.timer) timers.clearTimeout(buf.timer);
     runtime.dropSynthetic(key);
   };
 
   scheduleIdleClose = (key: string): void => {
-    const { workerIdleMs, timers, probe, keyIsBusy, runtime, log } = this.input;
+    const { workerIdleMs, timers } = this.input.clock;
+    const { probe, keyIsBusy } = this.input.ops;
+    const { runtime } = this.input.stores;
+    const { log } = this.input.platform;
     this.clearIdleTimer(key);
     const timer = timers.setTimeout(async () => {
       runtime.dropIdleTimer(key);

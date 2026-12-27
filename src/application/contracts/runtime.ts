@@ -1,6 +1,6 @@
 import type { MediaPayload, JobInboundInput, JobRecord } from "../../domain/jobs/types.ts";
 import type { Notice } from "../../domain/notices/types.ts";
-import type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
+import type { RoundLoop } from "../../domain/loops/types.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 
 export interface JobLike {
@@ -22,77 +22,21 @@ export type {
   ToolActivity,
   JobActivity,
   JobRecord,
+  PendingSteer,
 } from "../../domain/jobs/types.ts";
 export type { RoundLoop, LoopRecord } from "../../domain/loops/types.ts";
-export interface JobStore {
-  get(id: string): JobRecord | null;
-  list(): JobRecord[];
-  add(job: JobRecord): JobRecord;
-  save(job: JobRecord): number;
-  build(
-    inbound: JobInboundInput,
-    nowIso: () => string,
-    overrides?: Record<string, unknown>,
-  ): JobRecord;
-  queued(nowMs?: number): JobRecord[];
-  queuedCount(): number;
-  latestForKey(key: string): JobRecord | null;
-  findByDedupe(key: string): JobRecord | null;
-  findByName(name: string): JobRecord | null;
-  delete(id: string): void;
-}
-export interface ConversationStore {
-  get(key: string): ConversationRecord | null;
-  ensure(key: string, opts?: Record<string, unknown>): ConversationRecord | null;
-  save(entry: ConversationRecord): void;
-  channelMap(): Record<string, { channel: string | null }>;
-  prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
-}
-export interface LoopStore {
-  get(id: string): LoopRecord | null;
-  list(): LoopRecord[];
-  add(loop: LoopRecord): LoopRecord | null;
-  save(loop: LoopRecord): string;
-  purge(loopId: string, jobIds?: string[]): void;
-}
-export interface BootNoticeRecord {
-  bootId: string | null;
-  at: string | null;
-  noticeId: string | null;
-}
-export interface MetaStore {
-  get(key: string): string | null;
-  set(key: string, value: unknown): void;
-  bootNotice(): BootNoticeRecord | null;
-  setBootNotice(boot: BootNoticeRecord | null): void;
-  addRoundStamp(atMs: number): void;
-  roundStamps(): string[];
-}
-export interface SeenStore {
-  get(key: string): string | null;
-  has(key: string): boolean;
-  set(key: string, id: string): void;
-  delete(key: string): void;
-  prune(): void;
-}
-export interface NoticeRecord {
-  id: string;
-  platform: string;
-  messageId: string | null;
-  sentAt: string;
-  botId?: string;
-  code?: string;
-  text: string;
-  prompt: string;
-}
-export interface NoticeRepositoryPort {
-  get(id: string): Notice | null;
-  byMessageId(messageId: string): Notice | null;
-  all(): Record<string, Notice>;
-  match(replyIds: unknown): Notice | null;
-  insert(notice: Notice, sentAtMs: number): void;
-  nextSeq(): number;
-}
+export type {
+  JobStore,
+  ConversationStore,
+  LoopStore,
+  BootNoticeRecord,
+  MetaStore,
+  SeenStore,
+  NoticeRecord,
+  NoticeRepositoryPort,
+  RestartRepoOps,
+} from "./persistence.ts";
+
 export type SpawnFn = (...args: never[]) => unknown;
 export interface WorkerFactoryOptions {
   bin?: string;
@@ -204,18 +148,6 @@ export interface MessagePart {
   text?: string;
 }
 
-export interface PendingSteer {
-  seq: number;
-  ts?: number | string;
-  text: string;
-  messageId: string | null;
-  at?: string | null;
-  chars?: number;
-  disposition?: string;
-  consumed?: boolean;
-  kind?: string | null;
-}
-
 export interface DeliverySegment {
   index: number;
   text: string;
@@ -293,9 +225,3 @@ export interface TurnOps {
   drainInbox(): void;
 }
 export type { RestartRecord } from "../../domain/restart/types.ts";
-import type { RestartRecord } from "../../domain/restart/types.ts";
-export interface RestartRepoOps {
-  get(): RestartRecord | null;
-  save(value: RestartRecord): void;
-  set(value: RestartRecord): RestartRecord | null;
-}

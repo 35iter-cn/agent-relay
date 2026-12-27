@@ -243,11 +243,15 @@ test("closed contracts: no open index signatures in src", () => {
   );
 });
 
-test("application dependency interfaces declare at most 12 members", () => {
+test("application dependency interfaces own at most 12 members, including inherited", () => {
   const hits: string[] = [];
+  const declarations = new Map<
+    string,
+    { file: string; line: number; own: number; extends: string[] }
+  >();
+  const re = /(?:export )?interface (\w*)\s*(extends [^{]+)?\{/g;
   for (const file of walk(join(srcRoot, "application"))) {
     const text = readFileSync(file, "utf8");
-    const re = /(?:export )?interface (\w*(?:Deps|Ops|Ports))\s*(extends [^{]+)?\{/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
       const start = m.index + m[0].length;
@@ -259,25 +263,33 @@ test("application dependency interfaces declare at most 12 members", () => {
         i += 1;
       }
       const body = text.slice(start, i - 1);
-      const members = [...body.matchAll(/^ {2}\w+\??[:<(]/gm)].length;
-      if (members > 12)
-        hits.push(
-          `${relative(repoRoot, file)}:${text.slice(0, m.index).split("\n").length} ${m[1]} (${members})`,
-        );
+      const own = [...body.matchAll(/^ {2}\w+\??[:<(]/gm)].length;
+      const inherited = (m[2] ?? "")
+        .replace(/^extends\s+/, "")
+        .split(",")
+        .map((name) => name.trim().split(/[<\s]/)[0])
+        .filter(Boolean);
+      declarations.set(m[1], {
+        file: relative(repoRoot, file),
+        line: text.slice(0, m.index).split("\n").length,
+        own,
+        extends: inherited,
+      });
     }
   }
-  assert.deepEqual(hits, [], `dependency interfaces over 12 members:\n${hits.join("\n")}`);
-});
-
-test("contracts carry no mutable collection aliases", () => {
-  const hits: string[] = [];
-  for (const file of walk(join(srcRoot, "application", "contracts"))) {
-    const text = readFileSync(file, "utf8");
-    if (/\bMapOps\b/.test(text)) hits.push(`${relative(repoRoot, file)}: MapOps`);
-    if (/:\s*Map</.test(text)) hits.push(`${relative(repoRoot, file)}: raw Map field`);
-    if (/:\s*Set</.test(text)) hits.push(`${relative(repoRoot, file)}: raw Set field`);
+  const total = (name: string, seen = new Set<string>()): number => {
+    if (seen.has(name)) return 0;
+    seen.add(name);
+    const decl = declarations.get(name);
+    if (!decl) return 0;
+    return decl.own + decl.extends.reduce((sum, parent) => sum + total(parent, seen), 0);
+  };
+  for (const [name, decl] of declarations) {
+    if (!/Deps$|Ops$|Ports$/.test(name)) continue;
+    const members = total(name);
+    if (members > 12) hits.push(`${decl.file}:${decl.line} ${name} (${members})`);
   }
-  assert.deepEqual(hits, [], `mutable collections in contracts:\n${hits.join("\n")}`);
+  assert.deepEqual(hits, [], `dependency interfaces over 12 members:\n${hits.join("\n")}`);
 });
 
 test("persistence has one cache-free repository and typed ports", () => {

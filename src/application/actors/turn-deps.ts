@@ -121,12 +121,12 @@ export interface TurnRulesDeps {
   deps: RuntimeDeps;
 }
 
-export interface TurnWorkerDeps
-  extends
-    TurnClockDeps,
-    TurnStoreDeps,
-    TurnFlowDeps,
-    TurnLifecycleDeps,
-    TurnDeliveryDeps,
-    TurnPlatformDeps,
-    TurnRulesDeps {}
+export interface TurnWorkerDeps {
+  clock: TurnClockDeps;
+  stores: TurnStoreDeps;
+  flow: TurnFlowDeps;
+  lifecycle: TurnLifecycleDeps;
+  delivery: TurnDeliveryDeps;
+  platform: TurnPlatformDeps;
+  rules: TurnRulesDeps;
+}

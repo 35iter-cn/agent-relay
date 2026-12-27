@@ -12,7 +12,7 @@ export interface JobServiceDeps {
 export class JobService {
   constructor(private readonly deps: JobServiceDeps) {}
 
-  accept(inbound: JobInboundInput & { key?: string }, overrides: Record<string, unknown> = {}) {
+  accept(inbound: JobInboundInput & { key?: string }, overrides: Partial<JobRecord> = {}) {
     return this.deps.unitOfWork.run(() => {
       const created = this.deps.jobs.build(inbound, this.deps.isoNow, overrides);
       return this.deps.jobs.add(created);

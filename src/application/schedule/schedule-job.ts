@@ -72,8 +72,12 @@ export interface SchedulerDepsPlatform {
   sessionBound: BoolCallback;
 }
 
-export interface SchedulerDeps
-  extends SchedulerDepsClock, SchedulerDepsStores, SchedulerDepsFns, SchedulerDepsPlatform {}
+export interface SchedulerDeps {
+  clock: SchedulerDepsClock;
+  stores: SchedulerDepsStores;
+  fns: SchedulerDepsFns;
+  platform: SchedulerDepsPlatform;
+}
 
 // A scheduled job carries a round key. At fire time that key says where the round
 // belongs: the same conversation when it is that conversation's own session, otherwise
@@ -126,27 +130,27 @@ export class ScheduleRuntime {
   scheduledFields;
   isScheduledLike;
   constructor(deps: SchedulerDeps) {
-    this.route = deps.route;
-    this.keyIsBusy = deps.keyIsBusy;
-    this.steerIntoRunning = deps.steerIntoRunning;
-    this.conversations = deps.conversations;
-    this.loopsPort = deps.loops;
-    this.prompts = deps.prompts;
-    this.selfChain = deps.selfChain;
-    this.adapter = deps.adapter;
-    this.notices = deps.notices;
-    this.log = deps.log;
-    this.appendLog = deps.appendLog;
-    this.isoNow = deps.isoNow;
-    this.now = deps.now;
-    this.config = deps.config;
-    this.sessionBound = deps.sessionBound;
-    this.botIdOfJob = deps.botIdOfJob;
-    this.jobs = deps.jobs;
-    this.convs = deps.convs;
-    this.seen = deps.seen;
-    this.noticeRepo = deps.noticeRepo;
-    this.support = deps.support;
+    this.route = deps.fns.route;
+    this.keyIsBusy = deps.fns.keyIsBusy;
+    this.steerIntoRunning = deps.fns.steerIntoRunning;
+    this.conversations = deps.stores.conversations;
+    this.loopsPort = deps.stores.loops;
+    this.prompts = deps.platform.prompts;
+    this.selfChain = deps.fns.selfChain;
+    this.adapter = deps.platform.adapter;
+    this.notices = deps.platform.notices;
+    this.log = deps.platform.log;
+    this.appendLog = deps.platform.appendLog;
+    this.isoNow = deps.clock.isoNow;
+    this.now = deps.clock.now;
+    this.config = deps.platform.config;
+    this.sessionBound = deps.platform.sessionBound;
+    this.botIdOfJob = deps.platform.botIdOfJob;
+    this.jobs = deps.stores.jobs;
+    this.convs = deps.stores.convs;
+    this.seen = deps.stores.seen;
+    this.noticeRepo = deps.stores.noticeRepo;
+    this.support = deps.stores.support;
     const supportTools = this.support;
     this.pruneSeen = supportTools.pruneSeen;
     this.isScheduled = supportTools.isScheduled;

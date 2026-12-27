@@ -1,4 +1,4 @@
-import type { ToolActivity } from "./runtime.ts";
+import type { ToolActivity } from "../../domain/jobs/types.ts";
 
 export interface ConvStateLike {
   convs?: Record<string, { channel?: string | null } | null | undefined> | null;

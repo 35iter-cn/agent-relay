@@ -53,7 +53,7 @@ export class TurnAdmission {
   acceptJob = (
     inbound: TurnInbound,
     { notice = null }: { notice?: Notice | null } = {},
-    overrides: Record<string, unknown> = {},
+    overrides: Partial<JobRecord> = {},
   ): JobRecord => {
     const job = this.deps.unitOfWork.run(() => {
       const created = this.deps.jobs.build(inbound, this.deps.isoNow, overrides);

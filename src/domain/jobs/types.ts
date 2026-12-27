@@ -155,6 +155,17 @@ export interface JobSteer {
   consumed: boolean;
   kind?: string;
 }
+export interface PendingSteer {
+  seq: number;
+  ts?: number | string;
+  text: string;
+  messageId: string | null;
+  at?: string | null;
+  chars?: number;
+  disposition?: string;
+  consumed?: boolean;
+  kind?: string | null;
+}
 export interface ToolActivity {
   name?: string | null;
   startedAt?: number | null;

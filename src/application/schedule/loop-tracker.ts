@@ -49,8 +49,11 @@ export interface LoopTrackerDepsPlatform {
   prompts: PromptRepositoryPort;
 }
 
-export interface LoopTrackerDeps
-  extends LoopTrackerDepsClock, LoopTrackerDepsStores, LoopTrackerDepsPlatform {}
+export interface LoopTrackerDeps {
+  clock: LoopTrackerDepsClock;
+  stores: LoopTrackerDepsStores;
+  platform: LoopTrackerDepsPlatform;
+}
 
 export class LoopRoundTracker {
   constructor(private readonly deps: LoopTrackerDeps) {}
@@ -66,8 +69,9 @@ export class LoopRoundTracker {
   };
 
   loopOfRound = (job: JobRecord): RoundLoop | null => {
-    const { loops, prompts, config } = this.deps;
-    const blob = this.deps.runtime.loopFor(job);
+    const { loops } = this.deps.stores;
+    const { prompts, config } = this.deps.platform;
+    const blob = this.deps.stores.runtime.loopFor(job);
     if (blob) return blob;
     const parsed = parseRoundKey(job?.key);
     const loop = parsed ? loops.get(parsed.loopId) : null;
@@ -95,9 +99,10 @@ export class LoopRoundTracker {
   };
 
   finishRound = async (job: JobRecord): Promise<void> => {
-    const { loops, loopService, convs, jobs, now, notices, log, history, loopHistoryDir, isoNow } =
-      this.deps;
-    const jobLoop = job.loop ?? this.deps.runtime.loopFor(job);
+    const { loops, loopService, convs, jobs, history } = this.deps.stores;
+    const { now, isoNow } = this.deps.clock;
+    const { notices, log, loopHistoryDir } = this.deps.platform;
+    const jobLoop = job.loop ?? this.deps.stores.runtime.loopFor(job);
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);
     const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
@@ -149,6 +154,6 @@ export class LoopRoundTracker {
       lateMs: jobLoop.lateMs ?? 0,
       output: truncateOutput(job.loopOutput ?? ""),
     });
-    this.deps.runtime.clearLoop(job);
+    this.deps.stores.runtime.clearLoop(job);
   };
 }

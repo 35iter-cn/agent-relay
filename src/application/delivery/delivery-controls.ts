@@ -15,7 +15,9 @@ export class DeliveryControls {
     job: jobId = null,
     key = "",
   }: { job?: string | null; key?: string | null } = {}) => {
-    const { jobs, latestJobFor, isoNow } = this.deps;
+    const { jobs } = this.deps.stores;
+    const { latestJobFor } = this.deps.ops;
+    const { isoNow } = this.deps.clock;
     key = String(key ?? "");
     const target = (jobId ? jobs.get(jobId) : null) ?? latestJobFor(String(key || jobId || ""));
     if (!target || !target.answer)
@@ -26,7 +28,7 @@ export class DeliveryControls {
       };
     new Job(target).redeliver({ at: isoNow() });
     await this.hooks.deliver(target);
-    const current = this.deps.jobs.get(target.id) ?? target;
+    const current = this.deps.stores.jobs.get(target.id) ?? target;
     if (current.status === "failed")
       return { rejected: "delivery-failed", job: target.id, key: target.key };
     return {
@@ -37,7 +39,8 @@ export class DeliveryControls {
   };
 
   dropQueued = (key: string | null | undefined): string[] => {
-    const { jobs, isoNow } = this.deps;
+    const { jobs } = this.deps.stores;
+    const { isoNow } = this.deps.clock;
     const dropped: string[] = [];
     for (const job of jobs.list()) {
       if (!job || job.key !== key || job.status !== "queued") continue;
@@ -48,7 +51,7 @@ export class DeliveryControls {
     return dropped;
   };
 
-  notRunningText = () => replyText("E1002", this.deps.now());
+  notRunningText = () => replyText("E1002", this.deps.clock.now());
 
   describeDeliveryFailure = (error: unknown): string => {
     const message = error == null ? "reply-failed" : errorMessage(error);
@@ -57,14 +60,14 @@ export class DeliveryControls {
   };
 
   mediaFor = (job: { answer?: string | null }) => {
-    const media = this.deps.mediaPort.extractMedia(job.answer ?? "");
+    const media = this.deps.platform.mediaPort.extractMedia(job.answer ?? "");
     return media.files.length || media.invalid.length ? media : null;
   };
 
   conversationTarget = (
     key: string | null | undefined,
   ): { messageId: string; channel: string | null } | null => {
-    const { convs, noticeRepo } = this.deps;
+    const { convs, noticeRepo } = this.deps.stores;
     if (!key) return null;
     const entry = convs.get(key);
     if (entry?.messageId)
@@ -82,11 +85,11 @@ export class DeliveryControls {
     if (!bound) return job.inbound?.replyTo ?? null;
     const recorded = this.conversationTarget(bound);
     if (recorded) return recorded.messageId;
-    return this.deps.adapter.resolveThread(bound);
+    return this.deps.platform.adapter.resolveThread(bound);
   };
 
   sendContext = (job: JobRecord) => {
-    const { convs } = this.deps;
+    const { convs } = this.deps.stores;
     const ctx = ctxOf(job);
     const bound = job.inbound?.boundKey ? this.conversationTarget(job.inbound.boundKey) : null;
     return {

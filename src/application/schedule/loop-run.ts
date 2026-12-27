@@ -2,7 +2,6 @@ import { parseAt } from "../../domain/shared/time.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { LoopHistoryPort, PromptRepositoryPort } from "../contracts/persistence.ts";
 import type { LoopService } from "../services/loops.ts";
-import type { SchedulerDeps } from "./schedule-job.ts";
 import { Loop } from "../../domain/loops/entity.ts";
 import type { LoopRoundTracker } from "./loop-tracker.ts";
 import type {
@@ -71,8 +70,12 @@ export interface LoopRunnerDepsPlatform {
   prompts: PromptRepositoryPort;
 }
 
-export interface LoopRunnerDeps
-  extends LoopRunnerDepsClock, LoopRunnerDepsStores, LoopRunnerDepsFns, LoopRunnerDepsPlatform {}
+export interface LoopRunnerDeps {
+  clock: LoopRunnerDepsClock;
+  stores: LoopRunnerDepsStores;
+  fns: LoopRunnerDepsFns;
+  platform: LoopRunnerDepsPlatform;
+}
 
 export class LoopRunner {
   private acceptJob;
@@ -97,23 +100,23 @@ export class LoopRunner {
   roundTargetOf;
   finishRound;
   constructor(private readonly deps: LoopRunnerDeps) {
-    this.acceptJob = this.deps.acceptJob;
-    this.route = this.deps.route;
-    this.history = this.deps.history;
-    this.loopService = this.deps.loopService;
-    this.tracker = this.deps.tracker;
-    this.prompts = this.deps.prompts;
-    this.adapter = this.deps.adapter;
-    this.notices = this.deps.notices;
-    this.log = this.deps.log;
-    this.appendLog = this.deps.appendLog;
-    this.isoNow = this.deps.isoNow;
-    this.now = this.deps.now;
-    this.config = this.deps.config;
-    this.loopHistoryDir = this.deps.loopHistoryDir;
-    this.jobs = this.deps.jobs;
-    this.loops = this.deps.loops;
-    this.meta = this.deps.meta;
+    this.acceptJob = this.deps.fns.acceptJob;
+    this.route = this.deps.fns.route;
+    this.history = this.deps.stores.history;
+    this.loopService = this.deps.stores.loopService;
+    this.tracker = this.deps.fns.tracker;
+    this.prompts = this.deps.platform.prompts;
+    this.adapter = this.deps.platform.adapter;
+    this.notices = this.deps.platform.notices;
+    this.log = this.deps.platform.log;
+    this.appendLog = this.deps.platform.appendLog;
+    this.isoNow = this.deps.clock.isoNow;
+    this.now = this.deps.clock.now;
+    this.config = this.deps.platform.config;
+    this.loopHistoryDir = this.deps.platform.loopHistoryDir;
+    this.jobs = this.deps.stores.jobs;
+    this.loops = this.deps.stores.loops;
+    this.meta = this.deps.stores.meta;
     const tracker = this.tracker;
     this.loopLastLine = tracker.loopLastLine;
     this.loopOfRound = tracker.loopOfRound;
@@ -194,7 +197,7 @@ export class LoopRunner {
       botId: ownerBot,
     };
     new Job(job).attachLoop(loopBlob);
-    this.deps.runtime.setLoop(job, loopBlob);
+    this.deps.stores.runtime.setLoop(job, loopBlob);
     this.loopService.rememberRound({
       loopId: loop.id,
       round,
@@ -226,8 +229,8 @@ export class LoopRunner {
   };
   throttleNotice = (loopId: string = ""): void => {
     const at = parseAt(this.meta.get("loop_throttle_at"));
-    const throttleMs = Number.isFinite(this.deps.loopThrottleMs)
-      ? Number(this.deps.loopThrottleMs)
+    const throttleMs = Number.isFinite(this.deps.platform.loopThrottleMs)
+      ? Number(this.deps.platform.loopThrottleMs)
       : LOOP_THROTTLE_MS;
     if (at != null && this.now() - at < throttleMs) return;
     const noticedAt = this.now();
@@ -249,7 +252,7 @@ export class LoopRunner {
         loop,
         nowMs: at,
         openJob: this.openRoundJob(loop),
-        running: this.deps.runtime.runningCount(),
+        running: this.deps.stores.runtime.runningCount(),
         maxWorkers: this.adapter.maxWorkers,
         roundsLastHour: roundsInLastHour(this.meta.roundStamps(), at) + started,
         hourLimit: LOOP_ROUNDS_PER_HOUR,
@@ -271,4 +274,3 @@ export class LoopRunner {
     return started;
   };
 }
-export type LoopSchedulerDeps = SchedulerDeps & LoopRunnerDeps;

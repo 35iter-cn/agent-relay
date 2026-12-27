@@ -44,7 +44,7 @@ export class DeliveryRuntime implements DeliveryPort {
   notRunningText;
   waitBackoff = async (attempt: number): Promise<void> => {
     const wait = Promise.withResolvers<void>();
-    this.deps.timers.setTimeout(
+    this.deps.clock.timers.setTimeout(
       wait.resolve,
       this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0,
     );
@@ -64,20 +64,20 @@ export class DeliveryRuntime implements DeliveryPort {
   announceUndelivered;
   replyNow;
   constructor(private readonly deps: DeliveryDeps) {
-    this.loops = this.deps.loops;
-    this.mediaPort = this.deps.mediaPort;
-    this.adapter = this.deps.adapter;
-    this.notices = this.deps.notices;
-    this.log = this.deps.log;
-    this.appendLog = this.deps.appendLog;
-    this.isoNow = this.deps.isoNow;
-    this.now = this.deps.now;
-    this.deliveryBackoff = this.deps.deliveryBackoff;
-    this.botIdOfJob = this.deps.botIdOfJob;
-    this.clearProgress = this.deps.clearProgress;
-    this.keyIsBusy = this.deps.keyIsBusy;
-    this.jobs = this.deps.jobs;
-    this.convs = this.deps.convs;
+    this.loops = this.deps.stores.loops;
+    this.mediaPort = this.deps.platform.mediaPort;
+    this.adapter = this.deps.platform.adapter;
+    this.notices = this.deps.platform.notices;
+    this.log = this.deps.platform.log;
+    this.appendLog = this.deps.platform.appendLog;
+    this.isoNow = this.deps.clock.isoNow;
+    this.now = this.deps.clock.now;
+    this.deliveryBackoff = this.deps.ops.deliveryBackoff;
+    this.botIdOfJob = this.deps.platform.botIdOfJob;
+    this.clearProgress = this.deps.ops.clearProgress;
+    this.keyIsBusy = this.deps.ops.keyIsBusy;
+    this.jobs = this.deps.stores.jobs;
+    this.convs = this.deps.stores.convs;
     const controls = new DeliveryControls(this.deps, {
       deliver: (job) => this.deliverAndRoute(job),
     });
@@ -231,9 +231,9 @@ export class DeliveryRuntime implements DeliveryPort {
   };
   deliverAndRoute = async (job: JobRecord) => {
     const outcome = await this.deliver(job);
-    if (!outcome.failed) await this.deps.route(job, { type: "delivery-settled" });
+    if (!outcome.failed) await this.deps.ops.route(job, { type: "delivery-settled" });
     else
-      await this.deps.route(job, {
+      await this.deps.ops.route(job, {
         type: "delivery-failed",
         retryable: outcome.retryable,
       });
@@ -321,7 +321,7 @@ export class DeliveryRuntime implements DeliveryPort {
         chars: segment.text.length,
         parts: sent,
       });
-      this.deps.runtime.rememberText(job.key, segment.text);
+      this.deps.stores.runtime.rememberText(job.key, segment.text);
     } catch (error) {
       run.undelivered.push(segment.text);
       this.appendLog({
@@ -573,11 +573,11 @@ export class DeliveryRuntime implements DeliveryPort {
         notice = await this.notices.emit({
           head: roundTitle(
             (() => {
-              const b = this.deps.runtime.loopFor(job) ?? job.loop;
+              const b = this.deps.stores.runtime.loopFor(job) ?? job.loop;
               return b ? { id: b.id, title: b.title ?? null } : { id: "", title: null };
             })(),
             (() => {
-              const b = this.deps.runtime.loopFor(job) ?? job.loop;
+              const b = this.deps.stores.runtime.loopFor(job) ?? job.loop;
               return b?.round ?? 0;
             })(),
           ),
@@ -612,7 +612,7 @@ export class DeliveryRuntime implements DeliveryPort {
       });
       this.convs.save(entry);
     }
-    const blob2 = this.deps.runtime.loopFor(job) ?? job.loop;
+    const blob2 = this.deps.stores.runtime.loopFor(job) ?? job.loop;
     if (notice.messageId && blob2) {
       this.loops.attachRoundThread({
         loopId: blob2.id,

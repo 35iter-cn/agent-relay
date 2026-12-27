@@ -13,7 +13,9 @@ export class WorkerDelivery {
   ) {}
 
   attachSessionDelivery = (key: string, worker: WorkerHandle): void => {
-    const { drainInbox, releaseWaiter, log, appendLog, runtime } = this.input;
+    const { drainInbox, releaseWaiter } = this.input.ops;
+    const { log, appendLog } = this.input.platform;
+    const { runtime } = this.input.stores;
     const previous = runtime.deliveryFor(key);
     if (previous?.worker === worker) return;
     previous?.off?.();
@@ -33,7 +35,7 @@ export class WorkerDelivery {
         return;
       }
       if (record?.type === "agent_settled" && releaseWaiter(key))
-        this.input.timers.setTimeout(drainInbox, 0);
+        this.input.clock.timers.setTimeout(drainInbox, 0);
       const handler = runtime.handlerFor(key);
       if (handler) {
         handler(record);
@@ -47,7 +49,7 @@ export class WorkerDelivery {
   };
 
   rememberDeliveryCtx = (key: string, inbound: JobInboundRecord | null | undefined): void => {
-    const { convs } = this.input;
+    const { convs } = this.input.stores;
     const entry = convs.get(key);
     if (!entry || !inbound) return;
     new Thread(entry).bindDeliveryContext(
@@ -68,7 +70,8 @@ export class WorkerDelivery {
   deliveryInboundFor = (
     key: string,
   ): JobInboundInput & { key: string; text: string; dedupeId: string } => {
-    const { convs, now } = this.input;
+    const { convs } = this.input.stores;
+    const { now } = this.input.clock;
     const entry = convs.get(key);
     const ctx = entry?.deliveryCtx ?? {};
     return {

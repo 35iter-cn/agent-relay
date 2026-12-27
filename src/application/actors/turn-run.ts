@@ -50,35 +50,24 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
     armStallTimer,
     clearSyntheticBuffer,
     clearTurnWaiting,
+    scheduleIdleClose,
+  } = input.lifecycle;
+  const {
     deliverRoundMessage,
     finishRound,
-    isAnswerSegment,
-    isScheduledLike,
     loopOfRound,
-    markTurnStarted,
-    markTurnWaiting,
     rememberDeliveryCtx,
     roundTargetOf,
-    scheduleIdleClose,
     sendAnswerSegment,
-    startProgress,
-    attachments,
-    adapter,
-    now,
-    instanceId,
-    log,
-    prompts,
-    isoNow,
-    appendLog,
-    sessionBound,
-    readStartTicks,
-    convs,
-    jobs,
-    probe,
-  } = input;
+  } = input.delivery;
+  const { isAnswerSegment, isScheduledLike, sessionBound, readStartTicks } = input.rules;
+  const { markTurnStarted, markTurnWaiting, startProgress, probe } = input.flow;
+  const { attachments, adapter, log, prompts, appendLog } = input.platform;
+  const { now, instanceId, isoNow } = input.clock;
+  const { convs, jobs } = input.stores;
   const promptTools = new TurnPrompt(input, {
     runtimeInbound: runtimeInbound,
-    runtime: input.runtime,
+    runtime: input.flow.runtime,
   });
   const prepareTurn = promptTools.prepareTurn;
   const buildPrompt = promptTools.buildPrompt;
@@ -87,7 +76,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
   const deferJob = interactionTools.deferJob;
   const drainUnconsumedSteers = interactionTools.drainUnconsumedSteers;
   const result = async (job: JobRecord, inbound: JobInboundRecord, r: TurnResultPayload) =>
-    input.emitResult(inbound.key, job.id, {
+    input.flow.emitResult(inbound.key, job.id, {
       type: "worker-result",
       text: r.text ?? null,
       raw: r.raw ?? null,
@@ -98,10 +87,10 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       ...(r.error != null ? { error: r.error } : {}),
     });
   function takeNote(job: JobRecord): string | undefined {
-    return input.runtime.takeNote(job.id);
+    return input.flow.runtime.takeNote(job.id);
   }
   function runtimeInbound(job: JobRecord): JobInboundRecord {
-    const existing = input.runtime.inboundFor(job.id);
+    const existing = input.flow.runtime.inboundFor(job.id);
     if (existing) return existing;
     const created: JobInboundRecord = {
       ...job.inbound,
@@ -109,7 +98,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       session: job.session,
       noticeId: job.noticeId ?? null,
     };
-    input.runtime.setInbound(job.id, created);
+    input.flow.runtime.setInbound(job.id, created);
     return created;
   }
   function execute(job: JobRecord, entry: ConversationRecord): Promise<unknown> {
@@ -125,7 +114,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       if (loop) {
         const resumed = { ...loop, resume: true };
         new Job(job).attachLoop(resumed);
-        input.runtime.setLoop(job.id, resumed);
+        input.flow.runtime.setLoop(job.id, resumed);
         jobs.save(job);
       }
     }
@@ -404,9 +393,9 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           }
         }
       };
-      input.runtime.setHandler(key, onJobEvent);
+      input.flow.runtime.setHandler(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
-      input.runtime.storeChild(key, worker);
+      input.flow.runtime.storeChild(key, worker);
       reload();
       new Job(job).bindLease({
         pid: worker.pid ?? null,
@@ -422,7 +411,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
       // get it here. Do not set waitingFirstFrame here — only turn_waiting does.
-      if (!input.hasProgress(job.id)) startProgress(job);
+      if (!input.flow.hasProgress(job.id)) startProgress(job);
 
       let disposition = "started";
       try {
@@ -438,7 +427,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           deferJob(job);
           return;
         }
-        input.runtime.clearHandler(key);
+        input.flow.runtime.clearHandler(key);
         offExit();
         scheduleIdleClose(key);
         const note = takeNote(job);
@@ -530,7 +519,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
         }
       }
       // Drop the job handler but keep the durable session delivery listener for auto-wake.
-      input.runtime.clearHandler(key);
+      input.flow.runtime.clearHandler(key);
       offExit();
       scheduleIdleClose(key);
       const note = takeNote(job);

@@ -164,8 +164,9 @@ implementations depend on SQLite and query helpers; no use case imports
   `domain/shared/bytes.ts`, and `test/boundaries.test.ts` enforces the boundary.
 - **Factories over class bags for orchestration slices.** Turn orchestration
   ships as `make*` factory modules; services, delivery, scheduling, and adapters
-  keep injected dependency objects (each ≤12 declared members) so call sites read
-  `deps.<port>` or the closure names. No cross-object `.bind(`, no spread bags, no
+  keep injected dependency objects composed from named slices (each slice ≤12
+  members) so call sites read `deps.<slice>.<port>` or closure names. No cross-object
+  `.bind(`, no spread bags, no
   temporary alias variables; wire constructs every collaborator explicitly.
 - **Manual composition root.** `src/wire.ts` imports concrete implementations by
   name and constructs the object graph with explicit constructor calls. It does

@@ -68,7 +68,12 @@ export interface StopDepsPlatform {
   probeAlive: (pid: unknown) => boolean;
 }
 
-export interface StopDeps extends StopDepsClock, StopDepsStores, StopDepsOps, StopDepsPlatform {}
+export interface StopDeps {
+  clock: StopDepsClock;
+  stores: StopDepsStores;
+  ops: StopDepsOps;
+  platform: StopDepsPlatform;
+}
 
 export interface TurnStopOps {
   terminationCode(job: Pick<JobRecord, "kind"> | null | undefined): string;
@@ -98,22 +103,22 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     kindOf(job) === "loop" ? "E5002" : "E5001";
 
   const jobById = (id: string | null | undefined): JobRecord | null =>
-    id ? deps.jobs.get(id) : null;
+    id ? deps.stores.jobs.get(id) : null;
 
   function terminate(
     key: string,
     code: string,
     job: JobRecord | null,
-    { graceMs = deps.stallGraceMs }: { graceMs?: number } = {},
+    { graceMs = deps.ops.stallGraceMs }: { graceMs?: number } = {},
   ): Promise<string> {
-    const child = deps.runtime.childFor(key);
+    const child = deps.stores.runtime.childFor(key);
     if (!child) return Promise.resolve("absent");
-    if (job?.id) deps.runtime.setNote(job.id, code);
+    if (job?.id) deps.stores.runtime.setNote(job.id, code);
     const killChild = (signal: NodeJS.Signals) => {
       const pid = Number(child.pid);
       if (Number.isInteger(pid) && pid > 0) {
         try {
-          deps.kill(-pid, signal);
+          deps.platform.kill(-pid, signal);
         } catch {
           try {
             child.kill?.(signal);
@@ -130,14 +135,14 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         try {
           await child.abort?.();
         } catch (error) {
-          deps.log("warn", "pool-abort", errorMessage(error));
+          deps.platform.log("warn", "pool-abort", errorMessage(error));
         }
         const settled = await (child.waitSettled?.(30_000) ?? Promise.resolve(true)).catch(
           () => false,
         );
         if (settled) return "soft";
         if (child.hasOtherRunning?.()) {
-          deps.appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
+          deps.platform.appendLog({ event: "pool-stuck", key, pid: child.pid ?? null });
           return "stuck";
         }
         killChild("SIGKILL");
@@ -149,15 +154,15 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     const finish = (result: string) => {
       if (done) return;
       done = true;
-      deps.timers.clearInterval(watch);
-      deps.timers.clearTimeout(timer);
+      deps.clock.timers.clearInterval(watch);
+      deps.clock.timers.clearTimeout(timer);
       resolve(result);
     };
-    const watch = deps.timers.setInterval(() => {
-      if (!deps.runtime.hasChild(key)) finish("soft");
+    const watch = deps.clock.timers.setInterval(() => {
+      if (!deps.stores.runtime.hasChild(key)) finish("soft");
     }, 250);
-    const timer = deps.timers.setTimeout(() => {
-      if (!deps.runtime.hasChild(key)) return finish("soft");
+    const timer = deps.clock.timers.setTimeout(() => {
+      if (!deps.stores.runtime.hasChild(key)) return finish("soft");
       killChild("SIGKILL");
       finish("hard");
     }, graceMs);
@@ -176,26 +181,35 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     action: string;
     text?: string;
   }): Promise<boolean> {
-    const activeId = deps.convs.get(key)?.activeJob;
-    const active = activeId ? deps.jobs.get(activeId) : null;
-    const runningNow = Boolean(active) && deps.runtime.hasChild(key);
+    const activeId = deps.stores.convs.get(key)?.activeJob;
+    const active = activeId ? deps.stores.jobs.get(activeId) : null;
+    const runningNow = Boolean(active) && deps.stores.runtime.hasChild(key);
     if (!runningNow) {
-      const dropped = deps.dropQueued(key);
+      const dropped = deps.ops.dropQueued(key);
       if (!dropped.length) {
-        const target = active ?? deps.latestJobFor(key);
-        deps.appendLog({
+        const target = active ?? deps.ops.latestJobFor(key);
+        deps.platform.appendLog({
           event: "action",
           action,
           key,
           job: target?.id ?? null,
           note: "not-running",
         });
-        if (target) await deps.replyToJob(target, deps.notRunningText());
+        if (target) await deps.platform.replyToJob(target, deps.ops.notRunningText());
         return false;
       }
-      deps.appendLog({ event: "action", action, key, job: dropped.join(","), note: "dequeued" });
+      deps.platform.appendLog({
+        event: "action",
+        action,
+        key,
+        job: dropped.join(","),
+        note: "dequeued",
+      });
       if (action !== "restart") {
-        await deps.replyToJob(active ?? deps.latestJobFor(key), replyText("E1003", deps.now()));
+        await deps.platform.replyToJob(
+          active ?? deps.ops.latestJobFor(key),
+          replyText("E1003", deps.clock.now()),
+        );
         return true;
       }
     }
@@ -206,27 +220,27 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       const notifiedAt = parseAt(job.stallNotifiedAt);
       const stamps = [lastAt, notifiedAt].filter((value): value is number => value != null);
       const stalled = stamps.length > 0;
-      const at = stalled ? (stamps[0] ?? deps.now()) : deps.now();
+      const at = stalled ? (stamps[0] ?? deps.clock.now()) : deps.clock.now();
       new Job(job).recordCutoff({
         at: isoAt(at),
         basis: stalled ? "progress" : "stop",
-        updatedAt: deps.isoNow(),
+        updatedAt: deps.clock.isoNow(),
       });
-      deps.jobs.save(job);
+      deps.stores.jobs.save(job);
       outcome = (await terminate(key, terminationCode(job), job)) as string;
-      deps.appendLog({ event: "action", action, key, job: job.id, outcome });
+      deps.platform.appendLog({ event: "action", action, key, job: job.id, outcome });
       if (action !== "restart") return true;
     } else {
-      deps.appendLog({ event: "action", action, key, job: null, outcome });
+      deps.platform.appendLog({ event: "action", action, key, job: null, outcome });
     }
-    const base = deps.latestJobFor(key) ?? job;
+    const base = deps.ops.latestJobFor(key) ?? job;
     if (!base) return false;
     spawnSuccessor(base, key, text);
     return true;
   }
 
   const spawnSuccessor = (base: JobRecord, key: string, text: string): JobRecord => {
-    const prompt = [String(text ?? "").trim(), deps.prompts.restartPrompt()]
+    const prompt = [String(text ?? "").trim(), deps.platform.prompts.restartPrompt()]
       .filter(Boolean)
       .join("\n\n");
     const inbound: TurnInbound = {
@@ -236,21 +250,22 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       noticeId: null,
       name: null,
       promptFile: null,
-      dedupeId: `stall-restart-${deps.now()}`,
+      dedupeId: `stall-restart-${deps.clock.now()}`,
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,
     };
-    const loop = kindOf(base) === "loop" ? deps.loopOfRound(base) : null;
-    const created = deps.jobs.build(inbound, deps.isoNow, { auto: "stall-restart" });
+    const loop = kindOf(base) === "loop" ? deps.ops.loopOfRound(base) : null;
+    const created = deps.stores.jobs.build(inbound, deps.clock.isoNow, { auto: "stall-restart" });
     if (loop) {
       new Job(created).asLoop(
         { ...loop, resume: true },
-        base.targetRoundId ?? (loop ? deps.addresses.roundIdFor(loop.id, loop.round) : null),
+        base.targetRoundId ??
+          (loop ? deps.platform.addresses.roundIdFor(loop.id, loop.round) : null),
       );
     }
-    const next = deps.jobs.add(created);
-    if (created.loop) deps.runtime.setLoop(next.id, created.loop);
-    deps.appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
+    const next = deps.stores.jobs.add(created);
+    if (created.loop) deps.stores.runtime.setLoop(next.id, created.loop);
+    deps.platform.appendLog({ event: "restart", job: next.id, from: base.id ?? null, key });
     return next;
   };
 
@@ -259,10 +274,10 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     if (!job) return { rejected: "unknown" };
     if (job.status === "scheduled") return { rejected: "not-running", job: job.id };
     if (job.status === "queued") {
-      new Job(job).cancel({ error: "cancelled", at: deps.isoNow() });
-      deps.jobs.save(job);
-      await deps.clearProgress(job);
-      await deps.replyToJob(job, replyText("E1003", deps.now()));
+      new Job(job).cancel({ error: "cancelled", at: deps.clock.isoNow() });
+      deps.stores.jobs.save(job);
+      await deps.ops.clearProgress(job);
+      await deps.platform.replyToJob(job, replyText("E1003", deps.clock.now()));
       return { job: job.id, outcome: "cancelled" };
     }
     if (isFinished(job)) return { rejected: "nothing-to-cancel", job: job.id };
@@ -289,59 +304,59 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
   };
 
   const cancel = (key: string): boolean => {
-    if (!deps.runtime.hasChild(key)) return false;
-    const activeId = deps.convs.get(key)?.activeJob;
-    const job = activeId ? deps.jobs.get(activeId) : deps.latestJobFor(key);
+    if (!deps.stores.runtime.hasChild(key)) return false;
+    const activeId = deps.stores.convs.get(key)?.activeJob;
+    const job = activeId ? deps.stores.jobs.get(activeId) : deps.ops.latestJobFor(key);
     terminate(key, terminationCode(job), job).catch((error) =>
-      deps.log("warn", "cancel-stop", errorMessage(error)),
+      deps.platform.log("warn", "cancel-stop", errorMessage(error)),
     );
     return true;
   };
 
   const reapWorker = async (pid: unknown): Promise<string> => {
     const target = Number(pid);
-    if (!target || !deps.probeAlive(target)) return "absent";
+    if (!target || !deps.platform.probeAlive(target)) return "absent";
     try {
-      deps.kill(-target, "SIGTERM");
+      deps.platform.kill(-target, "SIGTERM");
     } catch {
       return "absent";
     }
-    const deadline = deps.now() + deps.stallGraceMs;
-    while (deps.probeAlive(target) && deps.now() < deadline) {
+    const deadline = deps.clock.now() + deps.ops.stallGraceMs;
+    while (deps.platform.probeAlive(target) && deps.clock.now() < deadline) {
       const wait = Promise.withResolvers<void>();
-      deps.timers.setTimeout(wait.resolve, REAP_POLL_MS);
+      deps.clock.timers.setTimeout(wait.resolve, REAP_POLL_MS);
       await wait.promise;
     }
-    if (!deps.probeAlive(target)) return "soft";
+    if (!deps.platform.probeAlive(target)) return "soft";
     try {
-      deps.kill(-target, "SIGKILL");
+      deps.platform.kill(-target, "SIGKILL");
     } catch {}
     return "hard";
   };
 
   const interrupt = async (passed: JobRecord, { notice = true }: { notice?: boolean } = {}) => {
-    const job = deps.jobs.get(String(passed.id)) ?? passed;
-    if (!job.noticeSent && deps.isScheduled(job)) {
+    const job = deps.stores.jobs.get(String(passed.id)) ?? passed;
+    if (!job.noticeSent && deps.ops.isScheduled(job)) {
       new Job(job).markNoticeSent();
     }
     if (notice && !job.noticeSent && !job.ephemeral) {
-      const at = deps.now();
+      const at = deps.clock.now();
       const code = terminationCode(job);
       try {
         if (kindOf(job) === "loop") {
-          await deps.notices.emit({
+          await deps.platform.notices.emit({
             head: messageText(code, at),
-            text: identifierLine(job, deps.runtime.loopFor(job.id) ?? job.loop),
+            text: identifierLine(job, deps.stores.runtime.loopFor(job.id) ?? job.loop),
             group: SYSTEM_GROUP,
-            botId: deps.botIdOfJob(job),
+            botId: deps.platform.botIdOfJob(job),
             at,
           });
         } else {
-          await deps.adapter.reply(deps.sendContext(job), replyText(code, at));
+          await deps.platform.adapter.reply(deps.platform.sendContext(job), replyText(code, at));
         }
         new Job(job).markCode(code);
       } catch (error) {
-        deps.log(
+        deps.platform.log(
           "error",
           kindOf(job) === "loop" ? "round-terminated-notice" : "interrupt-reply",
           errorMessage(error),
@@ -349,22 +364,22 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       }
       new Job(job).markNoticeSent();
     }
-    await deps.clearProgress(job);
-    deps.clearTurnWaiting(job);
-    deps.clearSyntheticBuffer(job.key);
+    await deps.ops.clearProgress(job);
+    deps.ops.clearTurnWaiting(job);
+    deps.ops.clearSyntheticBuffer(job.key);
     if (job.ephemeral) {
-      deps.runtime.unmarkRunning(job.id);
-      deps.runtime.workerFor(job.key)?.setWakeBusy?.(false);
-      const entry = deps.convs.get(job.key);
+      deps.stores.runtime.unmarkRunning(job.id);
+      deps.stores.runtime.workerFor(job.key)?.setWakeBusy?.(false);
+      const entry = deps.stores.convs.get(job.key);
       if (entry?.activeJob === job.id) {
         new Thread(entry).setActiveJob(null);
-        if (entry) deps.convs.save(entry);
+        if (entry) deps.stores.convs.save(entry);
       }
     }
-    await deps.dropReceipts(job);
-    new Job(job).interrupt({ scheduled: deps.isScheduled(job), at: deps.isoNow() });
-    deps.jobs.save(job);
-    deps.appendLog({ event: "interrupted", job: job.id, key: job.key });
+    await deps.ops.dropReceipts(job);
+    new Job(job).interrupt({ scheduled: deps.ops.isScheduled(job), at: deps.clock.isoNow() });
+    deps.stores.jobs.save(job);
+    deps.platform.appendLog({ event: "interrupted", job: job.id, key: job.key });
   };
 
   return {

@@ -56,18 +56,20 @@ export interface BootRecoveryDepsPlatform {
   instanceId: string;
 }
 
-export interface BootRecoveryDeps
-  extends
-    BootRecoveryDepsClock,
-    BootRecoveryDepsStores,
-    BootRecoveryDepsOps,
-    BootRecoveryDepsPlatform {}
+export interface BootRecoveryDeps {
+  clock: BootRecoveryDepsClock;
+  stores: BootRecoveryDepsStores;
+  ops: BootRecoveryDepsOps;
+  platform: BootRecoveryDepsPlatform;
+}
 
 export class BootRecovery {
   constructor(private readonly deps: BootRecoveryDeps) {}
 
   pauseLegacySchedules(): number {
-    const { loops, notices, log, now } = this.deps;
+    const { loops } = this.deps.stores;
+    const { notices, log } = this.deps.platform;
+    const { now } = this.deps.clock;
     const legacy: LoopRecord[] = loops
       .list()
       .filter((loop) => loop && loop.state === "armed" && !String(loop.cron ?? "").trim());
@@ -85,21 +87,10 @@ export class BootRecovery {
   }
 
   async recover(): Promise<number> {
-    const {
-      schedule,
-      turn,
-      stop,
-      delivery,
-      jobs,
-      loops,
-      adapter,
-      log,
-      appendLog,
-      instanceId,
-      readStartTicks,
-      probeAlive,
-      kill,
-    } = this.deps;
+    const { schedule, turn, stop, delivery } = this.deps.ops;
+    const { jobs, loops } = this.deps.stores;
+    const { adapter, log, appendLog, instanceId, readStartTicks, probeAlive, kill } =
+      this.deps.platform;
     schedule.migrateScheduledPrompts();
     let touched = 0;
     for (const loop of loops.list()) {
@@ -207,12 +198,15 @@ export class BootRecovery {
     }
     this.pauseLegacySchedules();
     const queued = jobs.list().find((job) => job.status === "queued");
-    if (queued) await this.deps.route(queued, { type: "start-now" });
+    if (queued) await this.deps.ops.route(queued, { type: "start-now" });
     return touched;
   }
 
   async onReady(): Promise<boolean> {
-    const { restart, adapter, readBootIdImpl, meta, notices, now, log } = this.deps;
+    const { restart } = this.deps.ops;
+    const { adapter, readBootIdImpl, notices, log } = this.deps.platform;
+    const { meta } = this.deps.stores;
+    const { now } = this.deps.clock;
     await restart.closeRestartSlot();
     if (adapter.bootNotice === false) return false;
     const bootId = readBootIdImpl();

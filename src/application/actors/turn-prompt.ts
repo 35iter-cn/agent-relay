@@ -16,17 +16,20 @@ export class TurnPrompt {
   ) {}
 
   idleReloadDue = (conversationId: number, job: JobRecord, entry: ConversationRecord): boolean => {
-    const { sessionBound, conversations, now } = this.input;
+    const { sessionBound } = this.input.rules;
+    const { conversations } = this.input.stores;
+    const { now } = this.input.clock;
     if (!sessionBound(entry)) return false;
     const endedAt = conversations.lastTurnEndedAt(conversationId, {
       excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")),
     });
     if (endedAt == null) return false;
-    return now() - endedAt > this.input.reloadIdleMs;
+    return now() - endedAt > this.input.clock.reloadIdleMs;
   };
 
   prepareTurn = (job: JobRecord, entry: ConversationRecord): Promise<boolean> | null => {
-    const { isScheduledLike, conversations } = this.input;
+    const { isScheduledLike } = this.input.rules;
+    const { conversations } = this.input.stores;
     if (isScheduledLike(job) || kindOf(job) === "loop") return null;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return null;
@@ -41,7 +44,9 @@ export class TurnPrompt {
     entry: ConversationRecord,
     reason: string = "reset",
   ): Promise<boolean> => {
-    const { conversations, runtime, log, convs, appendLog } = this.input;
+    const { conversations, convs } = this.input.stores;
+    const { runtime } = this.input.flow;
+    const { log, appendLog } = this.input.platform;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return false;
     const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
@@ -78,7 +83,7 @@ export class TurnPrompt {
     if (!reason) return null;
     const reload = { reason, previous: entry.resetSession ?? null };
     new Thread(entry).clearReset();
-    this.input.convs.save(entry);
+    this.input.stores.convs.save(entry);
     return reload;
   };
 
@@ -87,16 +92,9 @@ export class TurnPrompt {
     entry: ConversationRecord,
     full: boolean,
   ): string | Promise<string> => {
-    const {
-      conversations,
-      souls,
-      adapter,
-      notices,
-      prompts,
-      isScheduledLike,
-      scheduledFields,
-      scheduledBrief,
-    } = this.input;
+    const { conversations, souls } = this.input.stores;
+    const { adapter, notices, prompts } = this.input.platform;
+    const { isScheduledLike, scheduledFields, scheduledBrief } = this.input.rules;
     const inbound = this.deps.runtimeInbound(job);
     const conversationId = conversations.conversationIdForKey(job.key);
     const extra = { conversation_id: conversationId == null ? "" : String(conversationId) };

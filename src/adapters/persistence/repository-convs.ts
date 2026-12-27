@@ -205,7 +205,19 @@ export function createConversationRepository(
       const resolved = convs.resolveKey(text);
       return convs.load(text, resolved);
     },
-    ensure(key: unknown, defaults: Record<string, unknown> = {}): ConversationRecord | null {
+    ensure(
+      key: unknown,
+      defaults: {
+        session?: string | null;
+        rootText?: string | null;
+        channel?: string | null;
+        lastMsgTs?: string | null;
+        messageId?: string | null;
+        noticeId?: string | null;
+        origin?: string;
+        botId?: string | null;
+      } = {},
+    ): ConversationRecord | null {
       const text = String(key ?? "");
       if (!text) return null;
       const existing = convs.get(text);
@@ -233,7 +245,7 @@ export function createConversationRepository(
       return entry;
     },
     set(key: unknown, value: ConversationRecord): ConversationRecord | null {
-      const entry = convs.ensure(key, value as unknown as Record<string, unknown>);
+      const entry = convs.ensure(key, value);
       if (!entry) return null;
       const plain = value as unknown as Record<string, unknown>;
       for (const field of [

@@ -22,11 +22,13 @@ export class TurnInteraction {
     key: string,
     record: InteractionRecord,
   ): Promise<number> => {
-    const { runtime, appendLog, isoNow, prompts, log } = this.input;
-    const job = this.input.jobs.get(String(passed.id)) ?? passed;
+    const { runtime } = this.input.flow;
+    const { appendLog, prompts, log } = this.input.platform;
+    const { isoNow } = this.input.clock;
+    const job = this.input.stores.jobs.get(String(passed.id)) ?? passed;
     const worker = runtime.childFor(key);
     const n = new Job(job).recordAskDecline(isoNow());
-    this.input.jobs.save(job);
+    this.input.stores.jobs.save(job);
     let steered = null;
     if (n >= ASK_DECLINE_LIMIT) {
       runtime.setNote(job.id, "E3002");
@@ -44,7 +46,7 @@ export class TurnInteraction {
       }
     } else {
       new Job(job).requestAskRestart();
-      this.input.jobs.save(job);
+      this.input.stores.jobs.save(job);
       try {
         await worker?.abort?.();
       } catch (error) {
@@ -67,7 +69,10 @@ export class TurnInteraction {
   };
 
   deferJob = (passed: JobRecord) => {
-    const { now, isoNow, jobs, convs, appendLog, drainInbox } = this.input;
+    const { now, isoNow } = this.input.clock;
+    const { jobs, convs } = this.input.stores;
+    const { appendLog } = this.input.platform;
+    const { drainInbox } = this.input.flow;
     const job = jobs.get(String(passed.id)) ?? passed;
     new Job(job).defer({ retryAt: isoAt(now() + DEFER_RETRY_MS), at: isoNow() });
     jobs.save(job);
@@ -83,12 +88,15 @@ export class TurnInteraction {
       attempts: job.attempts,
       retryAt: job.retryAt,
     });
-    this.input.timers.setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
+    this.input.clock.timers.setTimeout(drainInbox, DEFER_RETRY_MS).unref?.();
     return job;
   };
 
   drainUnconsumedSteers = async (passed: JobRecord, worker: WorkerHandle): Promise<void> => {
-    const { steers, log, dropReceipts, isoNow, jobs, appendLog, drainInbox } = this.input;
+    const { steers, jobs } = this.input.stores;
+    const { log, appendLog } = this.input.platform;
+    const { dropReceipts, drainInbox } = this.input.flow;
+    const { isoNow } = this.input.clock;
     const job = jobs.get(String(passed.id)) ?? passed;
     const pending = steers.pendingSteers(job.id);
     if (!pending.length) return;

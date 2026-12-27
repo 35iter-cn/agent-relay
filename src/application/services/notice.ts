@@ -40,7 +40,7 @@ export function matchNotice(
 export interface NoticeStore {
   insert(notice: Notice, sentAtMs: number): void;
   get(id: string): Notice | null;
-  match(replyIds: unknown): Notice | null;
+  match(replyIds?: string[] | null): Notice | null;
   nextSeq(): number;
 }
 
@@ -115,7 +115,7 @@ export class NoticeService {
     return this.store.get(id);
   }
 
-  match(replyIds: unknown): Notice | null {
+  match(replyIds?: string[] | null): Notice | null {
     return this.store.match(replyIds);
   }
 }

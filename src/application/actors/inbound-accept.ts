@@ -7,12 +7,20 @@ import type { AddressRepository } from "../contracts/persistence.ts";
 import type { UnitOfWork } from "../contracts/unit-of-work.ts";
 import { makeTurnSteer, type SteerKind } from "./inbound-steer.ts";
 import { makeTurnRunner, type TurnRunnerOps } from "./turn-run.ts";
-import type { TurnWorkerDeps } from "./turn-deps.ts";
+import type {
+  TurnClockDeps,
+  TurnDeliveryDeps,
+  TurnFlowDeps,
+  TurnLifecycleDeps,
+  TurnPlatformDeps,
+  TurnRulesDeps,
+  TurnStoreDeps,
+} from "./turn-deps.ts";
 import type { JobService } from "../services/jobs.ts";
 import type { ThreadService } from "../services/threads.ts";
 import type { TurnAdmission } from "./admission.ts";
 
-export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" | "drainInbox"> {
+export interface TurnBindings {
   addresses: AddressRepository;
   interrupt: InterruptFn;
   unitOfWork: UnitOfWork;
@@ -20,6 +28,17 @@ export interface TurnDeps extends Omit<TurnWorkerDeps, "probe" | "dropReceipts" 
   threadService: ThreadService;
   admission: TurnAdmission;
   requestDrain: () => void;
+}
+
+export interface TurnDeps {
+  clock: TurnClockDeps;
+  stores: TurnStoreDeps;
+  flow: Omit<TurnFlowDeps, "probe" | "dropReceipts" | "drainInbox">;
+  lifecycle: TurnLifecycleDeps;
+  delivery: TurnDeliveryDeps;
+  platform: TurnPlatformDeps;
+  rules: TurnRulesDeps;
+  bindings: TurnBindings;
 }
 
 export interface ActorTurnOps {
@@ -38,85 +57,106 @@ export interface ActorTurnOps {
 
 export function makeActorTurn(input: TurnDeps): ActorTurnOps {
   const steer = makeTurnSteer({
-    adapter: input.adapter,
-    addresses: input.addresses,
-    attachments: input.attachments,
-    log: input.log,
-    appendLog: input.appendLog,
-    isoNow: input.isoNow,
-    prompts: input.prompts,
-    jobs: input.jobs,
-    convs: input.convs,
-    seen: input.seen,
-    runtime: input.runtime,
-    interrupt: input.interrupt,
-    acceptJob: input.admission.acceptJob,
-    guardBacklog: input.admission.guardBacklog,
-    startProgress: input.startProgress,
-    drainInbox: input.requestDrain,
+    clock: { isoNow: input.clock.isoNow },
+    stores: {
+      jobs: input.stores.jobs,
+      convs: input.stores.convs,
+      seen: input.stores.seen,
+      runtime: input.flow.runtime,
+    },
+    fns: {
+      acceptJob: input.bindings.admission.acceptJob,
+      guardBacklog: input.bindings.admission.guardBacklog,
+      interrupt: input.bindings.interrupt,
+      drainInbox: input.bindings.requestDrain,
+      startProgress: input.flow.startProgress,
+    },
+    platform: {
+      adapter: input.platform.adapter,
+      addresses: input.bindings.addresses,
+      attachments: input.platform.attachments,
+      prompts: input.platform.prompts,
+      log: input.platform.log,
+      appendLog: input.platform.appendLog,
+    },
   });
 
   const worker = makeTurnRunner({
-    ...input,
-    probe: steer.probe,
-    dropReceipts: steer.dropReceipts,
-    drainInbox: input.requestDrain,
+    clock: input.clock,
+    stores: input.stores,
+    flow: {
+      emitResult: input.flow.emitResult,
+      drainInbox: input.bindings.requestDrain,
+      probe: steer.probe,
+      startProgress: input.flow.startProgress,
+      hasProgress: input.flow.hasProgress,
+      clearProgress: input.flow.clearProgress,
+      dropReceipts: steer.dropReceipts,
+      runtime: input.flow.runtime,
+      markTurnStarted: input.flow.markTurnStarted,
+      markTurnWaiting: input.flow.markTurnWaiting,
+    },
+    lifecycle: input.lifecycle,
+    delivery: input.delivery,
+    platform: input.platform,
+    rules: input.rules,
   });
 
   const handle = async (inbound: TurnInbound): Promise<string> => {
-    const known = input.seen.get(inbound.dedupeId);
+    const known = input.stores.seen.get(inbound.dedupeId);
     const explicit = Array.isArray(inbound.mentioned) && inbound.mentioned.length > 0;
-    const notice = inbound.relayed || explicit ? null : input.notices.match(inbound.replyIds ?? []);
-    const existing = known ? input.jobs.get(known) : null;
+    const notice =
+      inbound.relayed || explicit ? null : input.platform.notices.match(inbound.replyIds ?? []);
+    const existing = known ? input.stores.jobs.get(known) : null;
     if (existing && !isFinished(existing)) {
-      input.log("ignore", "duplicate-in-flight", existing.id);
+      input.platform.log("ignore", "duplicate-in-flight", existing.id);
       return "accepted";
     }
     if (known) {
-      input.log("ignore", "duplicate", inbound.dedupeId);
+      input.platform.log("ignore", "duplicate", inbound.dedupeId);
       return "duplicate";
     }
     if (notice) return steer.handleNoticeReply(inbound, notice);
     if (await steer.replaceRunningTurn(inbound)) {
     } else if (await steer.deliveredAsSteer(inbound)) return "steered";
 
-    const job = input.admission.acceptJob(inbound);
-    if (input.admission.guardBacklog(job)) {
-      input.jobService.fail(job, "queue-backlog");
-      input.seen.delete(inbound.dedupeId);
+    const job = input.bindings.admission.acceptJob(inbound);
+    if (input.bindings.admission.guardBacklog(job)) {
+      input.bindings.jobService.fail(job, "queue-backlog");
+      input.stores.seen.delete(inbound.dedupeId);
       return "backlog";
     }
-    const live = input.runtime.workerFor(inbound.key);
+    const live = input.flow.runtime.workerFor(inbound.key);
     const probed = live && !live.exited() ? await steer.probe(inbound.key) : { kind: "absent" };
     if (probed.kind === "busy") {
       new Job(job).holdForSettled();
-      input.jobs.save(job);
+      input.stores.jobs.save(job);
     }
-    input.startProgress(job);
-    input.requestDrain();
+    input.flow.startProgress(job);
+    input.bindings.requestDrain();
     return "accepted";
   };
 
   const executeWorker = (job: JobRecord): void => {
-    const entry = input.threadService.start(job);
+    const entry = input.bindings.threadService.start(job);
     worker
       .execute(job, entry)
       .catch((error) => {
-        input.log("error", "execute", errorMessage(error));
-        input.jobService.fail(job, errorMessage(error));
+        input.platform.log("error", "execute", errorMessage(error));
+        input.bindings.jobService.fail(job, errorMessage(error));
       })
       .finally(async () => {
-        input.runtime.unmarkRunning(job.id);
-        const latest = input.jobs.get(job.id) ?? job;
+        input.flow.runtime.unmarkRunning(job.id);
+        const latest = input.stores.jobs.get(job.id) ?? job;
         new Job(latest).finishElapsed({
-          elapsedMs: input.now() - roundStartedAt(latest),
-          at: input.isoNow(),
+          elapsedMs: input.clock.now() - roundStartedAt(latest),
+          at: input.clock.isoNow(),
         });
-        input.threadService.clearActive(entry, job.id);
+        input.bindings.threadService.clearActive(entry, job.id);
         await steer.dropReceipts(latest);
-        input.jobs.save(latest);
-        input.runtime.clearInbound(job.id);
-        input.requestDrain();
+        input.stores.jobs.save(latest);
+        input.flow.runtime.clearInbound(job.id);
+        input.bindings.requestDrain();
       });
   };
 

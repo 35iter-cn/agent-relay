@@ -52,8 +52,12 @@ export interface TurnSteerDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
 }
 
-export interface TurnSteerDeps
-  extends TurnSteerDepsClock, TurnSteerDepsStores, TurnSteerDepsFns, TurnSteerDepsPlatform {}
+export interface TurnSteerDeps {
+  clock: TurnSteerDepsClock;
+  stores: TurnSteerDepsStores;
+  fns: TurnSteerDepsFns;
+  platform: TurnSteerDepsPlatform;
+}
 
 export interface TurnSteerOps {
   probe(key: string): Promise<{ kind: string; pending: number }>;
@@ -76,7 +80,7 @@ export type SteerKind = JobKind;
 
 export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   const probe = async (key: string) => {
-    const worker = deps.runtime.workerFor(key);
+    const worker = deps.stores.runtime.workerFor(key);
     if (!worker || worker.exited()) return { kind: "absent", pending: 0 };
     let snapshot = null;
     try {
@@ -90,7 +94,8 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const releaseWaiter = (key: string): boolean => {
-    const { jobs, isoNow } = deps;
+    const { jobs } = deps.stores;
+    const { isoNow } = deps.clock;
     let touched = false;
     for (const job of jobs.list()) {
       if (!job || job.waitFor !== "settled" || job.key !== key) continue;
@@ -107,7 +112,8 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const keyIsBusy = (key: string, job: JobRecord | null = null): boolean => {
-    const { addresses, convs, jobs } = deps;
+    const { addresses } = deps.platform;
+    const { convs, jobs } = deps.stores;
     const excludeJobId = job ? Number(String(job.id ?? "").replace(/^job-/, "")) : null;
     const address = addresses.jobAddress(job, job?.key ?? key);
     if (address) return addresses.addressBusy(address, { excludeJobId });
@@ -119,17 +125,10 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const handleNoticeReply = async (inbound: TurnInbound, notice: Notice) => {
-    const {
-      adapter,
-      appendLog,
-      seen,
-      acceptJob,
-      guardBacklog,
-      isoNow,
-      jobs,
-      startProgress,
-      drainInbox,
-    } = deps;
+    const { adapter, appendLog } = deps.platform;
+    const { seen, jobs } = deps.stores;
+    const { acceptJob, guardBacklog, startProgress, drainInbox } = deps.fns;
+    const { isoNow } = deps.clock;
     const key = String(inbound.key ?? "") || `notice-${notice.id}`;
     const keyed: TurnInbound = {
       ...inbound,
@@ -160,7 +159,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const steerTarget = async (inbound: TurnInbound) => {
-    const { convs, jobs, runtime } = deps;
+    const { convs, jobs, runtime } = deps.stores;
     if (!allowsJoin(inbound)) return null;
     const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited()) return null;
@@ -172,7 +171,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
-    const { adapter, log } = deps;
+    const { adapter, log } = deps.platform;
     try {
       const receipt = await adapter.addReceipt({
         messageId: inbound.messageId ?? null,
@@ -190,7 +189,8 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const dropReceipts = async (passed: JobRecord) => {
-    const { adapter, jobs, log } = deps;
+    const { adapter, log } = deps.platform;
+    const { jobs } = deps.stores;
     const job = jobs.get(String(passed.id)) ?? passed;
     const receipts = job.receipts ?? [];
     new Job(job).clearReceipts();
@@ -212,7 +212,9 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
-    const { attachments, jobs, isoNow, appendLog, log } = deps;
+    const { attachments, appendLog, log } = deps.platform;
+    const { jobs } = deps.stores;
+    const { isoNow } = deps.clock;
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
     const payload = attachments.expandAttachments({
@@ -251,7 +253,9 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const replaceRunningTurn = async (inbound: TurnInbound): Promise<boolean> => {
-    const { convs, jobs, runtime, appendLog, interrupt, log } = deps;
+    const { convs, jobs, runtime } = deps.stores;
+    const { appendLog, log } = deps.platform;
+    const { interrupt } = deps.fns;
     const worker = runtime.workerFor(inbound.key);
     if (!worker || worker.exited?.() || worker.steerMode !== "none") return false;
     const activeId = convs.get(inbound.key)?.activeJob;
@@ -268,7 +272,9 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   };
 
   const deliveredAsSteer = async (inbound: TurnInbound): Promise<boolean> => {
-    const { attachments, prompts, adapter, log, isoNow, jobs, appendLog } = deps;
+    const { attachments, prompts, adapter, log, appendLog } = deps.platform;
+    const { isoNow } = deps.clock;
+    const { jobs } = deps.stores;
     const target = await steerTarget(inbound);
     if (!target) return false;
     const payload = attachments.expandAttachments({

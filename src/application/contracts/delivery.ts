@@ -53,5 +53,9 @@ export interface DeliveryDepsPlatform {
   mediaPort: MediaPort;
 }
 
-export interface DeliveryDeps
-  extends DeliveryDepsClock, DeliveryDepsStores, DeliveryDepsOps, DeliveryDepsPlatform {}
+export interface DeliveryDeps {
+  clock: DeliveryDepsClock;
+  stores: DeliveryDepsStores;
+  ops: DeliveryDepsOps;
+  platform: DeliveryDepsPlatform;
+}

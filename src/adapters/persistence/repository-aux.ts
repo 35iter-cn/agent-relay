@@ -57,7 +57,7 @@ export function createNoticeRepository(
         .get(String(messageId ?? ""));
       return row ? notices.get(row.id) : null;
     },
-    match(replyIds: unknown): Notice | null {
+    match(replyIds?: string[] | null): Notice | null {
       return matchNotice(notices.all(), Array.isArray(replyIds) ? replyIds : []);
     },
     insert(notice: Notice, sentAtMs: number): void {

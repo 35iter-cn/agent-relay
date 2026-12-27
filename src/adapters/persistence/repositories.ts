@@ -189,7 +189,7 @@ export function createRepositories(db: SqliteDb) {
     build(
       inbound: JobInboundInput,
       nowIso: () => string,
-      overrides: Record<string, unknown> = {},
+      overrides: Partial<JobRecord> = {},
     ): JobRecord {
       const input = { ...inbound, key: String(inbound.key ?? "") };
       const job = createJob(nextJobId(), input, nowIso);

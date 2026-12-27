@@ -86,12 +86,12 @@ export interface CommandHandlerDepsPlatform {
   commandDir: string;
 }
 
-export interface CommandHandlerDeps
-  extends
-    CommandHandlerDepsClock,
-    CommandHandlerDepsStores,
-    CommandHandlerDepsOps,
-    CommandHandlerDepsPlatform {}
+export interface CommandHandlerDeps {
+  clock: CommandHandlerDepsClock;
+  stores: CommandHandlerDepsStores;
+  ops: CommandHandlerDepsOps;
+  platform: CommandHandlerDepsPlatform;
+}
 
 type Handler = (
   command: CommandInput,
@@ -134,35 +134,35 @@ export class CommandService {
   private exactHandlers: Record<CommandExactOp, Handler>;
   private prefixHandlers: Record<CommandPrefix, Handler>;
   constructor(private readonly deps: CommandHandlerDeps) {
-    this.adapter = this.deps.adapter;
-    this.cancelJob = this.deps.cancelJob;
-    this.cancelRestart = this.deps.cancelRestart;
-    this.cancelScheduled = this.deps.cancelScheduled;
-    this.loopBusy = this.deps.loopBusy;
-    this.openRoundJob = this.deps.openRoundJob;
-    this.purgeLoopEverywhere = this.deps.purgeLoopEverywhere;
-    this.redeliver = this.deps.redeliver;
-    this.requestRestart = this.deps.requestRestart;
-    this.restartJob = this.deps.restartJob;
-    this.runLoopRound = this.deps.runLoopRound;
-    this.scheduleJob = this.deps.scheduleJob;
-    this.commandFiles = this.deps.commandFiles;
-    this.conversations = this.deps.conversations;
-    this.noticeTargets = this.deps.noticeTargets;
-    this.promptRepo = this.deps.prompts;
-    this.souls = this.deps.souls;
-    this.config = this.deps.config;
-    this.notices = this.deps.notices;
-    this.log = this.deps.log;
-    this.appendLog = this.deps.appendLog;
-    this.now = this.deps.now;
-    this.exitProcess = this.deps.exitProcess;
-    this.commandDir = this.deps.commandDir;
-    this.isoNow = this.deps.isoNow;
-    this.jobs = this.deps.jobs;
-    this.loopsRepo = this.deps.loops;
-    this.convs = this.deps.convs;
-    this.restartRepo = this.deps.restartRepo;
+    this.adapter = this.deps.platform.adapter;
+    this.cancelJob = this.deps.ops.cancelJob;
+    this.cancelRestart = this.deps.ops.cancelRestart;
+    this.cancelScheduled = this.deps.ops.cancelScheduled;
+    this.loopBusy = this.deps.ops.loopBusy;
+    this.openRoundJob = this.deps.ops.openRoundJob;
+    this.purgeLoopEverywhere = this.deps.ops.purgeLoopEverywhere;
+    this.redeliver = this.deps.ops.redeliver;
+    this.requestRestart = this.deps.ops.requestRestart;
+    this.restartJob = this.deps.ops.restartJob;
+    this.runLoopRound = this.deps.ops.runLoopRound;
+    this.scheduleJob = this.deps.ops.scheduleJob;
+    this.commandFiles = this.deps.stores.commandFiles;
+    this.conversations = this.deps.stores.conversations;
+    this.noticeTargets = this.deps.stores.noticeTargets;
+    this.promptRepo = this.deps.stores.prompts;
+    this.souls = this.deps.stores.souls;
+    this.config = this.deps.platform.config;
+    this.notices = this.deps.platform.notices;
+    this.log = this.deps.platform.log;
+    this.appendLog = this.deps.platform.appendLog;
+    this.now = this.deps.clock.now;
+    this.exitProcess = this.deps.ops.exitProcess;
+    this.commandDir = this.deps.platform.commandDir;
+    this.isoNow = this.deps.clock.isoNow;
+    this.jobs = this.deps.stores.jobs;
+    this.loopsRepo = this.deps.stores.loops;
+    this.convs = this.deps.stores.convs;
+    this.restartRepo = this.deps.stores.restartRepo;
     this._commandUnionExhaustive = true;
     void this._commandUnionExhaustive;
     this.exactHandlers = {

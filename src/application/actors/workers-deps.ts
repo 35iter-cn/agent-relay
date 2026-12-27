@@ -31,7 +31,6 @@ export interface WorkersDepsStores {
   jobs: JobStore;
   convs: ConversationStore;
   runtime: ActorState;
-  db: unknown;
   deps: RuntimeDeps;
 }
 
@@ -58,5 +57,9 @@ export interface WorkersDepsPlatform {
   isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
 }
 
-export interface WorkersDeps
-  extends WorkersDepsClock, WorkersDepsStores, WorkersDepsOps, WorkersDepsPlatform {}
+export interface WorkersDeps {
+  clock: WorkersDepsClock;
+  stores: WorkersDepsStores;
+  ops: WorkersDepsOps;
+  platform: WorkersDepsPlatform;
+}

@@ -1,6 +1,14 @@
-import type { InboundAttachment, JobRecord, MediaPayload } from "../../domain/jobs/types.ts";
+import type {
+  InboundAttachment,
+  JobInboundInput,
+  JobRecord,
+  MediaPayload,
+  PendingSteer,
+} from "../../domain/jobs/types.ts";
 import type { LoopRecord } from "../../domain/loops/types.ts";
-import type { PendingSteer } from "./runtime.ts";
+import type { ConversationRecord } from "../../domain/threads/types.ts";
+import type { Notice } from "../../domain/notices/types.ts";
+import type { RestartRecord } from "../../domain/restart/types.ts";
 import type {
   CommandFile,
   ConversationRow,
@@ -158,4 +166,96 @@ export interface AttachmentPort {
 
 export interface MediaPort {
   extractMedia(answer: string, options?: { maxBytes?: number }): MediaPayload;
+}
+
+export interface JobStore {
+  get(id: string): JobRecord | null;
+  list(): JobRecord[];
+  add(job: JobRecord): JobRecord;
+  save(job: JobRecord): number;
+  build(inbound: JobInboundInput, nowIso: () => string, overrides?: Partial<JobRecord>): JobRecord;
+  queued(nowMs?: number): JobRecord[];
+  queuedCount(): number;
+  latestForKey(key: string): JobRecord | null;
+  findByDedupe(key: string): JobRecord | null;
+  findByName(name: string): JobRecord | null;
+  delete(id: string): void;
+}
+
+export interface ConversationEnsureOptions {
+  session?: string | null;
+  rootText?: string | null;
+  channel?: string | null;
+  lastMsgTs?: string | null;
+  messageId?: string | null;
+  noticeId?: string | null;
+  origin?: string;
+  botId?: string | null;
+}
+
+export interface ConversationStore {
+  get(key: string): ConversationRecord | null;
+  ensure(key: string, opts?: ConversationEnsureOptions): ConversationRecord | null;
+  save(entry: ConversationRecord): void;
+  channelMap(): Record<string, { channel: string | null }>;
+  prune(nowMs: number, retentionMs: number): { dropped: number; threads: number };
+}
+
+export interface LoopStore {
+  get(id: string): LoopRecord | null;
+  list(): LoopRecord[];
+  add(loop: LoopRecord): LoopRecord | null;
+  save(loop: LoopRecord): string;
+  purge(loopId: string, jobIds?: string[]): void;
+}
+
+export interface BootNoticeRecord {
+  bootId: string | null;
+  at: string | null;
+  noticeId: string | null;
+}
+
+export type MetaValue = string | number | boolean | object | null;
+
+export interface MetaStore {
+  get(key: string): string | null;
+  set(key: string, value: MetaValue): void;
+  bootNotice(): BootNoticeRecord | null;
+  setBootNotice(boot: BootNoticeRecord | null): void;
+  addRoundStamp(atMs: number): void;
+  roundStamps(): string[];
+}
+
+export interface SeenStore {
+  get(key: string): string | null;
+  has(key: string): boolean;
+  set(key: string, id: string): void;
+  delete(key: string): void;
+  prune(): void;
+}
+
+export interface NoticeRecord {
+  id: string;
+  platform: string;
+  messageId: string | null;
+  sentAt: string;
+  botId?: string;
+  code?: string;
+  text: string;
+  prompt: string;
+}
+
+export interface NoticeRepositoryPort {
+  get(id: string): Notice | null;
+  byMessageId(messageId: string): Notice | null;
+  all(): Record<string, Notice>;
+  match(replyIds?: string[] | null): Notice | null;
+  insert(notice: Notice, sentAtMs: number): void;
+  nextSeq(): number;
+}
+
+export interface RestartRepoOps {
+  get(): RestartRecord | null;
+  save(value: RestartRecord): void;
+  set(value: RestartRecord): RestartRecord | null;
 }

@@ -39,7 +39,7 @@ export class DeliveryRetry {
     const steps = planParts({
       answer: media ? media.text : job.answer,
       parts: job.parts ?? [],
-      chunkLimit: this.deps.adapter.chunkLimit,
+      chunkLimit: this.deps.platform.adapter.chunkLimit,
       canEdit: true,
       media,
     });
@@ -62,11 +62,13 @@ export class DeliveryRetry {
   deliveryRetryWindowLeft = (job: JobRecord): number => {
     const firstFailedAt = parseAt(job.deliveryFailedAt);
     if (firstFailedAt == null) return 0;
-    return this.retryPolicy(job).windowMs - (this.deps.now() - firstFailedAt);
+    return this.retryPolicy(job).windowMs - (this.deps.clock.now() - firstFailedAt);
   };
 
   postUndelivered = async (job: JobRecord): Promise<"thread" | "system" | "none"> => {
-    const { adapter, notices, log, now, botIdOfJob, jobs } = this.deps;
+    const { adapter, notices, log, botIdOfJob } = this.deps.platform;
+    const { now } = this.deps.clock;
+    const { jobs } = this.deps.stores;
     const at = now();
     const text = replyText("E4001", at);
     try {
@@ -104,7 +106,7 @@ export class DeliveryRetry {
   };
 
   announceUndelivered = async (job: JobRecord): Promise<void> => {
-    const { appendLog } = this.deps;
+    const { appendLog } = this.deps.platform;
     const missing = this.missingParts(job);
     if (!missing.length) {
       appendLog({
@@ -131,7 +133,8 @@ export class DeliveryRetry {
   };
 
   replyNow = async (job: JobRecord, text: string): Promise<string | null> => {
-    const { adapter, deliveryBackoff } = this.deps;
+    const { adapter } = this.deps.platform;
+    const { deliveryBackoff } = this.deps.ops;
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
       try {
@@ -142,7 +145,7 @@ export class DeliveryRetry {
         if (!isRetryable(error)) break;
         if (attempt < MAX_DELIVERY_ATTEMPTS) {
           const wait = Promise.withResolvers<void>();
-          this.deps.timers.setTimeout(
+          this.deps.clock.timers.setTimeout(
             wait.resolve,
             deliveryBackoff[Math.min(attempt - 1, deliveryBackoff.length - 1)] ?? 0,
           );
