@@ -194,7 +194,7 @@ async function loopCommand(
       return;
     }
     io.stdout.write(
-      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\n${round.output ?? ""}\n`,
+      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\n${round.output ?? ""}\n`,
     );
     return;
   }

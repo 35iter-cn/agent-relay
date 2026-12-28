@@ -19,6 +19,8 @@ export interface RoundEntry {
   at?: string;
   loopId?: string;
   round?: number;
+  roundId?: number | null;
+  agentSessionId?: string | null;
   trigger?: string;
   jobId?: string;
   key?: string;

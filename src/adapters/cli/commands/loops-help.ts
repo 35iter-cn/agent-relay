@@ -73,7 +73,10 @@ export const LOOP_VERBS = [
   {
     verb: "show-run",
     usage: "loop show-run <runId>",
-    detail: ["the whole output of one round, up to 32 KiB"],
+    detail: [
+      "one round's full output, up to 32 KiB; the header line carries run id, trigger, outcome,",
+      "message id, bot, loop-round row id, and the agent session id it ran under",
+    ],
     example: "agent-relay loop show-run intake-slack-r42",
   },
   {

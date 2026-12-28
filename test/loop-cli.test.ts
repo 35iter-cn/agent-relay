@@ -212,6 +212,8 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
     trigger: "tick",
     outcome: "ok",
     messageId: "m1",
+    roundId: 41,
+    agentSessionId: "sess-abc",
     output: "first round",
   });
   appendRound(config.loopHistoryDir, "loop-slack-1", {
@@ -228,7 +230,9 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
   assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\tno-message-id/);
   assert.ok(logged.out.indexOf("loop-slack-1-r2") < logged.out.indexOf("loop-slack-1-r1"));
   const shown = await run(["show-run", "loop-slack-1-r1"], config);
-  assert.match(shown.out, /first round/);
+  assert.match(shown.out, /loop-slack-1-r1\ttick\tok\tm1\t-\t41\tsess-abc\nfirst round/);
+  const legacyShown = await run(["show-run", "loop-slack-1-r2"], config);
+  assert.match(legacyShown.out, /loop-slack-1-r2\tmanual\tfailed\t-\t-\t-\t-\nsecond round/);
   const missingRun = await run(["show-run", "loop-slack-1-r9"], config);
   assert.equal(missingRun.code, 3);
   const definition = await run(["show", "loop-slack-1"], config);

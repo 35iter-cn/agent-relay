@@ -106,7 +106,8 @@ export class LoopRoundTracker {
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);
     const runId = roundKeyFor(jobLoop.id, jobLoop.round ?? 0);
-    const messageId = convs.get(job.key)?.messageId ?? job.parts?.[0]?.messageId ?? null;
+    const conversation = convs.get(job.key);
+    const messageId = conversation?.messageId ?? job.parts?.[0]?.messageId ?? null;
     const roundOk = job.loopRoundStatus !== "failed";
     const noop = Boolean(job.noop);
     const delivered = job.status === "done" && !noop;
@@ -143,6 +144,8 @@ export class LoopRoundTracker {
       runId,
       loopId: jobLoop.id,
       round: jobLoop.round ?? 0,
+      roundId: conversation?.loopRoundId ?? null,
+      agentSessionId: conversation?.harnessSessionId ?? null,
       at: isoNow(),
       trigger: jobLoop.trigger,
       jobId: job.id,
