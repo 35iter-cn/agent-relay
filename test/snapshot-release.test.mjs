@@ -85,3 +85,14 @@ test("TC-SN4 the package version is synced to the beta version and left alone on
   assert.equal(syncPackageVersion(path, "0.2.0-beta.20261228120000"), false);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("TC-SN5 repeat betas keep the open cycle's target instead of bumping again", () => {
+  const dir = withFragments({ "a.md": '---\n"agent-relay": minor\n---\n\nAdd one.\n' });
+  const result = buildSnapshot({
+    packageJson: { version: "0.2.0-beta.20261228122715" },
+    changesetDir: join(dir, ".changeset"),
+    timestamp: "20261228150000",
+  });
+  assert.equal(result.version, "v0.2.0-beta.20261228150000");
+  rmSync(dir, { recursive: true, force: true });
+});

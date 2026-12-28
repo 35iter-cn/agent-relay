@@ -56,7 +56,10 @@ export function buildSnapshot({ packageJson, changesetDir, timestamp }) {
   const bumps = collectBumps(changesetDir);
   const level = maxLevel(bumps);
   if (!level) throw new Error(`no fragment bumps a package in ${changesetDir}`);
-  const version = `${nextVersion(packageJson.version, level)}-beta.${timestamp}`;
+  const current = String(packageJson.version ?? "");
+  const base = current.split(/[+-]/)[0];
+  const openCycle = /-(?:beta|alpha)\./.test(current);
+  const version = `${openCycle ? base : nextVersion(base, level)}-beta.${timestamp}`;
   return { version: `v${version}`, notes: renderSnapshotNotes(bumps, `v${version}`, changesetDir) };
 }
 
