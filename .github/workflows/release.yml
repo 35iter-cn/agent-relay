@@ -66,7 +66,12 @@ jobs:
             git tag -a "$TAG" -m "$TAG" "$REL"
             git push origin "$TAG"
           fi
-          PREV="$(git tag -l 'v*' --sort=-creatordate | grep -v "^$TAG$" | head -n1 || true)"
+          LOWER=""
+          while read -r t; do
+            v="${t#v}"
+            if [ "$(printf '%s\n%s\n' "$v" "$NEW" | sort -V | head -n1)" = "$v" ]; then LOWER="$LOWER $t"; fi
+          done < <(git tag -l 'v*' | grep -vx "$TAG")
+          PREV="$(printf '%s\n' $LOWER | sort -V | grep . | tail -n1 || true)"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG release already exists"
             exit 0

@@ -37,7 +37,7 @@ test("TC-RN1 extracts the requested version section and appends the install comm
       "## Install",
       "",
       "```bash",
-      "bun add -g github.com/35iter-cn/agent-relay#v0.1.0",
+      "bun add -g github:35iter-cn/agent-relay#v0.1.0",
       "```",
     ].join("\n") + "\n"
   );

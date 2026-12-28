@@ -1,4 +1,5 @@
-const REPO = "github.com/35iter-cn/agent-relay";
+const INSTALL = "github:35iter-cn/agent-relay";
+const WEB = "https://github.com/35iter-cn/agent-relay";
 
 export function renderReleaseNotes(changelogText, version, previousTag) {
   const lines = changelogText.split("\n");
@@ -20,10 +21,10 @@ export function renderReleaseNotes(changelogText, version, previousTag) {
   while (entries.length && entries[entries.length - 1] === "") entries.pop();
   if (!entries.length) throw new Error(`CHANGELOG.md section "## ${version}" is empty`);
 
-  const parts = [entries.join("\n"), "", "## Install", "", "```bash", `bun add -g ${REPO}#v${version}`, "```"];
+  const parts = [entries.join("\n"), "", "## Install", "", "```bash", `bun add -g ${INSTALL}#v${version}`, "```"];
   if (previousTag) {
     const prev = previousTag.startsWith("v") ? previousTag : `v${previousTag}`;
-    parts.push("", `**Full Changelog**: https://${REPO}/compare/${prev}...v${version}`);
+    parts.push("", `**Full Changelog**: ${WEB}/compare/${prev}...v${version}`);
   }
   return `${parts.join("\n")}\n`;
 }
