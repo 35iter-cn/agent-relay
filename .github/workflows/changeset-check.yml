@@ -1,0 +1,29 @@
+name: changeset-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  changeset-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Check fragment and validate against main
+        env:
+          HAS_SKIP_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          if [ "$HAS_SKIP_LABEL" = "true" ]; then
+            bun scripts/check-changeset.mjs --skip
+            exit 0
+          fi
+          bun scripts/check-changeset.mjs
+          git fetch origin main
+          bunx changeset status --since=origin/main
