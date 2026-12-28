@@ -45,8 +45,9 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   [`SECURITY.md`](SECURITY.md).
 - **Slack only for now.** The platform surface is `PlatformAdapter`; the only
   implementation is `src/adapters/slack/`.
-- **No `update` / `rollback` commands.** Version is the install commit sha;
-  upgrade is reinstall + `restart`.
+- **No `update` / `rollback` commands.** Versions are tagged releases
+  ([`release.md`](release.md)); upgrade or roll back by installing the desired
+  release tag, then running `restart`.
 
 ## Product invariants
 
