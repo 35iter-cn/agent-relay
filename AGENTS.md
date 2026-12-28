@@ -91,15 +91,17 @@ The daemon runs from an installed package, not a checkout, and bun is the prereq
 `src/cli.mjs`'s shebang is `#!/usr/bin/env bun`.
 
 ```bash
-bun add -g github:35iter-cn/agent-relay#<commit-sha>   # install; the sha is the version
+bun add -g github:35iter-cn/agent-relay#vX.Y.Z         # install a release tag
 agent-relay service install                            # write the trigger (once)
 agent-relay restart                                   # after an upgrade, pull the new code in
 ```
 
-There are no tags or releases; the commit sha is the version, and `package.json`'s `version`
-is metadata only. `restart` asks the running daemon to exit 75 once nothing is queued or
-running; the trigger pulls the new version back up. There is no `update` or `rollback`
-command.
+Releases follow Changesets — read [`docs/release.md`](docs/release.md): every PR that changes
+the code carries a `.changeset/*.md` fragment, and merging to `main` runs
+`.github/workflows/release.yml`, which bumps `package.json`, writes `CHANGELOG.md`, pushes the
+annotated `vX.Y.Z` tag, and publishes the GitHub Release. `restart` asks the running daemon to
+exit 75 once nothing is queued or running; the trigger pulls the new version back up. There is
+no `update` or `rollback` command; roll back by reinstalling an older tag.
 
 **`restart` tears down the worker cgroup.** An agent upgrading from inside its own relay turn
 is in that cgroup, so send the reply first and request the restart last.

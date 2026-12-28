@@ -101,10 +101,10 @@ Claude Code 读取 `~/.claude/settings.json`。当 relay 通过 `claude-agent-ac
 ### 2. 安装
 
 ```bash
-bun add -g github:35iter-cn/agent-relay#<commit-sha>
+bun add -g github:35iter-cn/agent-relay#v0.1.0
 ```
 
-目前没有 tag 或 Release；commit sha 就是版本号。省略 ref 则安装最新的 `main`。
+版本以 `vX.Y.Z` tag 发布，每个 GitHub Release 页面带有该版本的变更说明；流程见 [`docs/release.md`](docs/release.md)。省略 ref 则安装最新的 `main`。
 
 ### 3. 配置
 
@@ -193,7 +193,7 @@ agent-relay conversation reload | status
 ## 升级
 
 ```bash
-bun add -g github:35iter-cn/agent-relay#<new-commit-sha>
+bun add -g github:35iter-cn/agent-relay#vX.Y.Z   # 任一已发布 tag；装旧 tag 即回滚
 agent-relay restart
 ```
 
