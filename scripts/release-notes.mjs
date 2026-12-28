@@ -41,7 +41,7 @@ export function main(argv) {
     console.error("usage: bun scripts/release-notes.mjs <version> [--previous <tag>] --out <file>");
     return 2;
   }
-  const changelogPath = new URL(`../../CHANGELOG.md`, import.meta.url);
+  const changelogPath = new URL(`../CHANGELOG.md`, import.meta.url);
   const notes = renderReleaseNotes(readFileSync(changelogPath, "utf8"), version, previousTag);
   writeFileSync(out, notes);
   console.log(`release notes for v${version} written to ${out}`);
