@@ -1,0 +1,85 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - name: Compute the next version
+        run: |
+          echo "OLD_VERSION=$(jq -r .version package.json)" >> "$GITHUB_ENV"
+          bunx changeset version --allow-no-changes
+          echo "NEW_VERSION=$(jq -r .version package.json)" >> "$GITHUB_ENV"
+      - name: Commit and push the version bump
+        run: |
+          if [ "$NEW_VERSION" != "$OLD_VERSION" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "chore(release): v$NEW_VERSION"
+            git push origin main
+          fi
+      - name: Ensure the tag and the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEW="$NEW_VERSION"
+          if [ "$NEW" = "0.0.0" ]; then
+            echo "package.json is still 0.0.0; nothing to tag or release"
+            exit 0
+          fi
+          TAG="v$NEW"
+          if [ "$NEW" != "$OLD_VERSION" ]; then
+            REL="$(git rev-parse HEAD)"
+          else
+            REL="$(git rev-list -n1 --grep="chore(release): $TAG" main || true)"
+          fi
+          if [ -z "$REL" ]; then
+            echo "no commit found for $TAG"; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            CUR="$(git rev-list -n1 "$TAG")"
+            if [ "$CUR" != "$REL" ]; then
+              echo "$TAG exists at $CUR but the release commit is $REL"; exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "$TAG" "$REL"
+            git push origin "$TAG"
+          fi
+          LOWER=""
+          while read -r t; do
+            v="${t#v}"
+            if [ "$(printf '%s\n%s\n' "$v" "$NEW" | sort -V | head -n1)" = "$v" ]; then LOWER="$LOWER $t"; fi
+          done < <(git tag -l 'v*' | grep -vx "$TAG")
+          PREV="$(printf '%s\n' $LOWER | sort -V | grep . | tail -n1 || true)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG release already exists"
+            exit 0
+          fi
+          NOTES=notes.md
+          if [ -n "$PREV" ]; then
+            bun scripts/release-notes.mjs "$NEW" --previous "$PREV" --out "$NOTES"
+          else
+            bun scripts/release-notes.mjs "$NEW" --out "$NOTES"
+          fi
+          gh release create "$TAG" --title "$TAG" --latest --notes-file "$NOTES"

@@ -120,10 +120,10 @@ Follow [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md). It create
 ### 2. Install
 
 ```bash
-bun add -g github:35iter-cn/agent-relay#<commit-sha>
+bun add -g github:35iter-cn/agent-relay#v0.1.0
 ```
 
-There are no tags or releases; the commit sha is the version. Leave the ref off to install the latest `main`.
+Releases are tagged `vX.Y.Z` on GitHub, each with its changelog on the release page; see [`docs/release.md`](docs/release.md). Leave the ref off to install the latest `main`.
 
 ### 3. Configure
 
@@ -212,7 +212,7 @@ The startup trigger is a systemd user unit on Linux, a LaunchAgent on macOS, and
 ## Upgrading
 
 ```bash
-bun add -g github:35iter-cn/agent-relay#<new-commit-sha>
+bun add -g github:35iter-cn/agent-relay#vX.Y.Z   # any released tag; an older one rolls back
 agent-relay restart
 ```
 

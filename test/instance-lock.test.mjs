@@ -46,7 +46,7 @@ test("a live holder blocks a second instance", () => {
 test("a stale pid file is reclaimed", () => {
   const base = dir();
   writeFileSync(lockFileFor(base), "999999\n");
-  const lock = acquireInstanceLock({ dir: base, pid: 5151, alive: () => false });
+  const lock = acquireInstanceLock({ dir: base, pid: 5151, alive: () => false, readStartTicks: () => null });
   assert.ok(lock);
   assert.equal(readFileSync(lock.file, "utf8"), "5151\n");
 });
