@@ -611,6 +611,10 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
   assert.equal((active.steers ?? [])[0].kind, "wake");
   const steer = child.written.find((record) => record.type === "steer");
   assert.ok(steer, "the wake landed as a steer");
+  assert.match(steer.message, /^<message kind="wake">/);
+  assert.match(steer.message, /<name>late-wake<\/name>/);
+  assert.match(steer.message, /check progress/);
+  assert.match(steer.message, /<developer kind="steer">/);
   assert.doesNotMatch(
     steer.message,
     /<sender>/,
@@ -662,6 +666,14 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
     1,
     "the running turn picked it up",
   );
+  const steer = child.written.find((record) => record.type === "steer");
+  assert.ok(steer, "the wake landed as a steer");
+  assert.match(steer.message, /^<message kind="wake">/);
+  assert.match(steer.message, /<name>due-wake<\/name>/);
+  assert.match(steer.message, /<late>2s<\/late>/);
+  assert.match(steer.message, /check progress/);
+  assert.match(steer.message, /<developer kind="steer">/);
+  assert.doesNotMatch(steer.message, /<sender>/);
   child.settle();
 });
 

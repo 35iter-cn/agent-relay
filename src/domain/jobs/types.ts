@@ -122,6 +122,7 @@ export interface JobInboundInput extends Partial<Inbound> {
   kind?: JobKind;
   chain?: number;
   dueAt?: string | null;
+  lateMs?: number | null;
   expiresAt?: string | null;
 }
 

@@ -216,8 +216,21 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     const { isoNow } = deps.clock;
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
+    const promptText =
+      kind === "wake"
+        ? deps.platform.prompts.scheduledSteer({
+            adapter: deps.platform.adapter,
+            inbound,
+            task_kind: "wake",
+            schedule_name: String(inbound.name ?? ""),
+            schedule_at: String(inbound.dueAt ?? ""),
+            schedule_late_seconds:
+              Number(inbound.lateMs) > 0 ? String(Math.round(Number(inbound.lateMs) / 1000)) : "",
+            brief: String(inbound.text ?? ""),
+          })
+        : inbound.text;
     const payload = attachments.expandAttachments({
-      prompt: inbound.text,
+      prompt: promptText,
       attachments: inbound.attachments,
     });
     let disposition = null;

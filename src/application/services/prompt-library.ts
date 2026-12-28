@@ -277,6 +277,13 @@ export class PromptLibraryService implements PromptLibrary {
     if (!v.schedule_late_seconds) template = this.dropInner(template, "late");
     return this.render(template, v, "scheduled").trim();
   };
+  scheduledSteer = (args: ScheduledPromptArgs): string => {
+    const v = this.values({ adapter: args.adapter, inbound: args.inbound });
+    return this.joinBlocks([
+      this.scheduled(args),
+      this.render(this.read(joinPath(MESSAGES_DIR, "steer.md")), v, "steer").trim(),
+    ]);
+  };
   restartPrompt = () => {
     return this.message("restart.md");
   };

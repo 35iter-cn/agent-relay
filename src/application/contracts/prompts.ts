@@ -104,6 +104,7 @@ export interface PromptLibrary {
   turnMessage(args: { adapter: PlatformAdapter; inbound: PromptInbound }): string;
   steerMessage(args: { adapter: PlatformAdapter; inbound: PromptInbound }): string;
   scheduled(args: ScheduledPromptArgs): string;
+  scheduledSteer(args: ScheduledPromptArgs): string;
   restartPrompt(): string;
   conversation(args: PromptArgs): string;
   noticeReply(args: PromptArgs): string;

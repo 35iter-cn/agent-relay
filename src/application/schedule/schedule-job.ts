@@ -286,8 +286,16 @@ export class ScheduleRuntime {
     // A --join wake goes into the turn that is already running on the key it was
     // scheduled from; only a wake that finds nothing running resolves its target.
     if (job.kind === "wake") {
+      const dueAtMs = parseAt(job.dueAt);
+      const lateMs = dueAtMs == null ? null : this.now() - dueAtMs;
       const steered = await this.steerIntoRunning(
-        { ...job.inbound, key: job.key, kind: "wake" },
+        {
+          ...job.inbound,
+          key: job.key,
+          kind: "wake",
+          dueAt: job.dueAt,
+          lateMs,
+        },
         "wake",
       );
       if (steered) {
@@ -404,7 +412,7 @@ export class ScheduleRuntime {
     // key; nothing is created when it lands.
     if (at <= this.now() && join) {
       const steered = await this.steerIntoRunning(
-        { ...inbound, key: scheduleKey, kind: "wake" },
+        { ...inbound, key: scheduleKey, kind: "wake", dueAt: isoAt(at), lateMs: 0 },
         "wake",
       );
       if (steered) return steered;
