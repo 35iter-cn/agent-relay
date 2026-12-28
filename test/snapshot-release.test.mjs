@@ -1,0 +1,49 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { collectBumps, maxLevel, nextVersion, buildSnapshot } from "../scripts/snapshot-release.mjs";
+
+function withFragments(files) {
+  const dir = mkdtempSync(join(tmpdir(), "snapshot-"));
+  mkdirSync(join(dir, ".changeset"), { recursive: true });
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, ".changeset", name), body);
+  return dir;
+}
+
+test("TC-SN1 bumps follow the highest fragment level against package.json", () => {
+  assert.equal(nextVersion("0.1.0", "minor"), "0.2.0");
+  assert.equal(nextVersion("0.1.0", "patch"), "0.1.1");
+  assert.equal(nextVersion("0.9.9", "major"), "1.0.0");
+  const dir = withFragments({
+    "a.md": '---\n"agent-relay": patch\n---\n\nFix one.\n',
+    "b.md": '---\n"agent-relay": minor\n---\n\nAdd two.\n',
+  });
+  const bumps = collectBumps(join(dir, ".changeset"));
+  assert.equal(maxLevel(bumps), "minor");
+  const result = buildSnapshot({ packageJson: { version: "0.1.0" }, changesetDir: join(dir, ".changeset"), timestamp: "20261228120000" });
+  assert.equal(result.version, "v0.2.0-beta.20261228120000");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("TC-SN2 notes group entries by level and pin the beta install tag", () => {
+  const dir = withFragments({
+    "fix.md": '---\n"agent-relay": patch\n---\n\nFix the leak.\n',
+    "feat.md": '---\n"agent-relay": minor\n---\n\nRework internals.\n\n  - detail line\n',
+  });
+  const result = buildSnapshot({ packageJson: { version: "0.1.0" }, changesetDir: join(dir, ".changeset"), timestamp: "20261228120000" });
+  assert.ok(result.notes.indexOf("### Minor Changes") < result.notes.indexOf("### Patch Changes"));
+  assert.ok(result.notes.includes("- Rework internals.\n\n  - detail line"));
+  assert.ok(result.notes.includes("bun add -g github:35iter-cn/agent-relay#v0.2.0-beta.20261228120000"));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("TC-SN3 no bumping fragment fails instead of publishing a bare beta", () => {
+  const dir = withFragments({ "notes-only.md": "# not a fragment\n" });
+  assert.throws(
+    () => buildSnapshot({ packageJson: { version: "0.1.0" }, changesetDir: join(dir, ".changeset"), timestamp: "20261228120000" }),
+    /no fragment bumps/
+  );
+  rmSync(dir, { recursive: true, force: true });
+});

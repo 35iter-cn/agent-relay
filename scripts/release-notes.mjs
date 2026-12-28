@@ -1,6 +1,8 @@
 const INSTALL = "github:35iter-cn/agent-relay";
 const WEB = "https://github.com/35iter-cn/agent-relay";
 
+export { INSTALL, WEB };
+
 export function renderReleaseNotes(changelogText, version, previousTag) {
   const lines = changelogText.split("\n");
   const heading = `## ${version}`;
