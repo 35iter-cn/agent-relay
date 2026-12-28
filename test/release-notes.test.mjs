@@ -29,6 +29,7 @@ test("TC-RN1 extracts the requested version section and appends the install comm
     notes,
     [
       "### Minor Changes",
+      "",
       "- Introduce versioned releases.",
       "",
       "  - Install and upgrade agent-relay by release tag.",
@@ -38,7 +39,6 @@ test("TC-RN1 extracts the requested version section and appends the install comm
       "```bash",
       "bun add -g github.com/35iter-cn/agent-relay#v0.1.0",
       "```",
-      "",
     ].join("\n") + "\n"
   );
 });
