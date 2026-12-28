@@ -55,3 +55,4 @@ created, and a complete state is left untouched. If the tag exists but points at
 the job fails instead of moving the tag; publish a new patch version to correct it. If `release.yml`
 itself is broken, fix it on a branch and rerun; the first release publishes `0.1.0` from the
 fragment `.changeset/0-1-0.md`, so nothing half-formed is ever tagged before that works.
+`agent-relay --version` reports the installed package version, so after installing a tag it prints that tag (`0.1.0` for the first release).
