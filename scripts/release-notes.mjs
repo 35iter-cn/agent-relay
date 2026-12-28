@@ -23,7 +23,15 @@ export function renderReleaseNotes(changelogText, version, previousTag) {
   while (entries.length && entries[entries.length - 1] === "") entries.pop();
   if (!entries.length) throw new Error(`CHANGELOG.md section "## ${version}" is empty`);
 
-  const parts = [entries.join("\n"), "", "## Install", "", "```bash", `bun add -g ${INSTALL}#v${version}`, "```"];
+  const parts = [
+    entries.join("\n"),
+    "",
+    "## Install",
+    "",
+    "```bash",
+    `bun add -g ${INSTALL}#v${version}`,
+    "```",
+  ];
   if (previousTag) {
     const prev = previousTag.startsWith("v") ? previousTag : `v${previousTag}`;
     parts.push("", `**Full Changelog**: ${WEB}/compare/${prev}...v${version}`);

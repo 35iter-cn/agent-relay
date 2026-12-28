@@ -39,14 +39,18 @@ test("TC-RN1 extracts the requested version section and appends the install comm
       "```bash",
       "bun add -g github:35iter-cn/agent-relay#v0.1.0",
       "```",
-    ].join("\n") + "\n"
+    ].join("\n") + "\n",
   );
 });
 
 test("TC-RN2 with a previous tag adds the Full Changelog compare link", () => {
   const notes = renderReleaseNotes(CHANGELOG, "0.2.0", "0.1.0");
   assert.ok(notes.includes("- Add loop pause."));
-  assert.ok(notes.includes("**Full Changelog**: https://github.com/35iter-cn/agent-relay/compare/v0.1.0...v0.2.0"));
+  assert.ok(
+    notes.includes(
+      "**Full Changelog**: https://github.com/35iter-cn/agent-relay/compare/v0.1.0...v0.2.0",
+    ),
+  );
   assert.ok(notes.indexOf("## Install") < notes.indexOf("**Full Changelog**"));
 });
 

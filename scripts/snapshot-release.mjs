@@ -28,7 +28,7 @@ export function maxLevel(bumps) {
 }
 
 export function nextVersion(current, level) {
-  const [major, minor, patch] = current.split(".").map(Number);
+  const [major, minor, patch] = current.split(/[+-]/)[0].split(".").map(Number);
   if (level === "major") return `${major + 1}.0.0`;
   if (level === "minor") return `${major}.${minor + 1}.0`;
   return `${major}.${minor}.${patch + 1}`;
@@ -45,7 +45,9 @@ export function renderSnapshotNotes(bumps, tag, changesetDir) {
       const lines = body.split("\n");
       return [`- ${lines[0].trim()}`, ...lines.slice(1)].join("\n");
     });
-    sections.push(`### ${level[0].toUpperCase()}${level.slice(1)} Changes\n\n${bodies.join("\n\n")}`);
+    sections.push(
+      `### ${level[0].toUpperCase()}${level.slice(1)} Changes\n\n${bodies.join("\n\n")}`,
+    );
   }
   return `${sections.join("\n\n")}\n\n## Install\n\n\`\`\`bash\nbun add -g ${INSTALL}#${tag}\n\`\`\`\n`;
 }
@@ -56,6 +58,14 @@ export function buildSnapshot({ packageJson, changesetDir, timestamp }) {
   if (!level) throw new Error(`no fragment bumps a package in ${changesetDir}`);
   const version = `${nextVersion(packageJson.version, level)}-beta.${timestamp}`;
   return { version: `v${version}`, notes: renderSnapshotNotes(bumps, `v${version}`, changesetDir) };
+}
+
+export function syncPackageVersion(path, version) {
+  const pkg = JSON.parse(readFileSync(path, "utf8"));
+  if (pkg.version === version) return false;
+  pkg.version = version;
+  writeFileSync(path, `${JSON.stringify(pkg, null, 2)}\n`);
+  return true;
 }
 
 export function main(argv) {
@@ -75,6 +85,7 @@ export function main(argv) {
     timestamp,
   });
   writeFileSync(out, result.notes);
+  syncPackageVersion(join(root, "package.json"), result.version.replace(/^v/, ""));
   console.log(`VERSION=${result.version}`);
   return 0;
 }
