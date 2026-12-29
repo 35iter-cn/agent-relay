@@ -120,9 +120,10 @@ one policy; loop rounds are the other.
 Kinds still differ in prompts, reload, and notices.
 
 `NOOP` is a loop-round rule only (`src/application/delivery/delivery-rules.ts`):
-a round whose message is exactly `NOOP` after trimming (and light markdown strip)
-is dropped whole; the word anywhere else in a body is text. Conversation-category
-replies are never filtered on it.
+a round whose last non-empty line is exactly `NOOP` after trimming (and light
+markdown strip) is dropped whole, prose above that line included — the worker
+wrote the word to mean it had nothing to report. The word anywhere else in a
+body is text. Conversation-category replies are never filtered on it.
 
 ## Dependency injection and composition
 
