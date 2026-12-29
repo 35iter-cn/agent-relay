@@ -64,7 +64,6 @@ export interface LoopRunnerDepsPlatform {
   adapter: PlatformAdapter;
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  loopHistoryDir: string;
   loopThrottleMs?: number;
   notices: NoticePort;
   prompts: PromptRepositoryPort;
@@ -90,7 +89,6 @@ export class LoopRunner {
   private isoNow;
   private now;
   private config;
-  private loopHistoryDir;
   private jobs;
   private loops;
   private meta;
@@ -111,7 +109,6 @@ export class LoopRunner {
     this.isoNow = this.deps.clock.isoNow;
     this.now = this.deps.clock.now;
     this.config = this.deps.platform.config;
-    this.loopHistoryDir = this.deps.platform.loopHistoryDir;
     this.jobs = this.deps.stores.jobs;
     this.loops = this.deps.stores.loops;
     this.meta = this.deps.stores.meta;
@@ -148,7 +145,7 @@ export class LoopRunner {
     this.loops.purge(loopId, jobIds);
     for (const id of jobIds) this.jobs.delete(id);
     try {
-      this.history.removeLoopHistory(this.loopHistoryDir, loopId);
+      this.history.removeLoopHistory(loopId);
     } catch {}
     this.appendLog({ event: "loop-deleted", loop: loopId, jobs: jobIds.length });
   };

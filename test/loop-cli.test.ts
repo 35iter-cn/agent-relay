@@ -10,7 +10,8 @@ import {
   formatLoopRows,
   doctorLoopRows,
 } from "../src/adapters/cli/commands/loops.ts";
-import { appendRound } from "../src/adapters/persistence/loop-history.ts";
+import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { createRoundHistoryRepository } from "../src/adapters/persistence/round-history.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
 
 function makeConfig() {
@@ -22,8 +23,21 @@ function makeConfig() {
     configDir,
     logDir: join(dir, "logs"),
     loopHistoryDir: join(configDir, "loops"),
+    stateDbFile: join(dir, "relay-slack.db"),
     commandDir: () => join(configDir, "relay-fake.cmd"),
   };
+}
+
+// The round history lives in the state db; the CLI reads it through queries the composition root injects.
+const HISTORY = new WeakMap();
+function historyFor(config) {
+  let held = HISTORY.get(config);
+  if (!held) {
+    const db = openStateDb(config.stateDbFile ?? ":memory:");
+    held = { db, repo: createRoundHistoryRepository(db) };
+    HISTORY.set(config, held);
+  }
+  return held;
 }
 
 function promptFileFor(config, id, text = "check CI\n") {
@@ -68,7 +82,12 @@ async function run(argv, config, sent = [], env = {}, daemon = {}) {
       return { delivered: true, result: { ok: true, loops: DAEMON.get(config) ?? {} } };
     return { delivered: true, result: { ok: true } };
   };
-  await loop.handle(argv, config, { sendCommand: dispatch, env, io: cli.io });
+  await loop.handle(argv, config, {
+    sendCommand: dispatch,
+    env,
+    io: cli.io,
+    history: historyFor(config).repo,
+  });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join("") };
 }
 
@@ -206,18 +225,28 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
       failStreak: 1,
     }),
   });
-  appendRound(config.loopHistoryDir, "loop-slack-1", {
+  const { db, repo } = historyFor(config);
+  db.query(
+    "INSERT INTO loops (id,cron,state,created_at) VALUES ('loop-slack-1','*/30 * * * *','armed',?)",
+  ).run(Date.now() - 7_200_000);
+  db.query(
+    "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id) VALUES ('loop','done',?,?,'d-r1','t','r','loop-slack-1-r1','sess-abc')",
+  ).run(Date.now() - 7_200_000, Date.now() - 7_200_000);
+  const jobId = db.query("SELECT last_insert_rowid() AS id").get().id;
+  db.query(
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at,harness_session_file) VALUES (41,?,'loop-slack-1',2,?, '/tmp/sess-abc.jsonl')",
+  ).run(jobId, Date.now() - 7_200_000);
+  repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r1",
     at: "2026-11-06T00:00:00.000Z",
     trigger: "tick",
     outcome: "ok",
     messageId: "m1",
     roundId: 41,
-    agentSessionId: "sess-abc",
-    sessionFile: "/tmp/sess-abc.jsonl",
+    jobId: `job-${jobId}`,
     output: "first round",
   });
-  appendRound(config.loopHistoryDir, "loop-slack-1", {
+  repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r2",
     at: "2026-11-06T00:30:00.000Z",
     trigger: "manual",
@@ -727,26 +756,72 @@ test("TC-LC23 show-run points at the transcript instead of parsing it, per runti
     bots: { "omp-bot": { agent: "omp" }, "claude-bot": { agent: "/usr/local/bin/claude" } },
   };
   seed(config, { "loop-slack-1": loopOf() });
-  appendRound(config.loopHistoryDir, "loop-slack-1", {
+  const { db, repo } = historyFor(config);
+  // sid derivable through the round's own job row; the stored file handle stays empty so the resolver runs.
+  db.query(
+    "INSERT INTO loops (id,cron,state,created_at) VALUES ('loop-slack-1','*/30 * * * *','armed',?)",
+  ).run(Date.now() - 7_200_000);
+  db.query(
+    "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id) VALUES ('loop','done',?,?,'d-x','t','r','loop-slack-1-r1','sess-x')",
+  ).run(Date.now() - 7_200_000, Date.now() - 7_200_000);
+  const jx = db.query("SELECT last_insert_rowid() AS id").get().id;
+  db.query(
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (51,?,'loop-slack-1',1,?)",
+  ).run(jx, Date.now() - 7_200_000);
+  db.query(
+    "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id) VALUES ('loop','done',?,?,'d-y','t','r','loop-slack-1-r2','sess-y')",
+  ).run(Date.now() - 5_400_000, Date.now() - 5_400_000);
+  const jy = db.query("SELECT last_insert_rowid() AS id").get().id;
+  db.query(
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (52,?,'loop-slack-1',2,?)",
+  ).run(jy, Date.now() - 5_400_000);
+  repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r1",
     at: "2026-11-06T00:00:00.000Z",
     trigger: "tick",
     outcome: "ok",
     bot: "omp-bot",
-    agentSessionId: "sess-x",
+    roundId: 51,
+    jobId: `job-${jx}`,
+    key: "loop-slack-1-r1",
     output: "omp round",
   });
-  appendRound(config.loopHistoryDir, "loop-slack-1", {
+  repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r2",
     at: "2026-11-06T00:30:00.000Z",
     trigger: "tick",
     outcome: "ok",
     bot: "claude-bot",
-    agentSessionId: "sess-y",
+    roundId: 52,
+    jobId: `job-${jy}`,
+    key: "loop-slack-1-r2",
     output: "claude round",
   });
-  const shown = await run(["show-run", "loop-slack-1-r1"], config);
-  assert.match(shown.out, /\tsess-x\t-\nomp round\nread:\tjsonl under ~\/\.omp\/agent\/sessions/);
-  const claudeShown = await run(["show-run", "loop-slack-1-r2"], config);
-  assert.match(claudeShown.out, /\tsess-y\t-\nclaude round\nread:\tjsonl at ~\/\.claude\/projects/);
+  // No stored handle: the resolver walks each runtime's real layout under a home we control.
+  const prevHome = process.env.HOME;
+  process.env.HOME = config.home;
+  try {
+    mkdirSync(join(config.home, ".omp/agent/sessions/proj"), { recursive: true });
+    writeFileSync(
+      join(config.home, ".omp/agent/sessions/proj/2026-01-01T00-00-00_sess-x.jsonl"),
+      "{}\n",
+    );
+    mkdirSync(join(config.home, ".claude/projects/proj"), { recursive: true });
+    writeFileSync(join(config.home, ".claude/projects/proj/sess-y.jsonl"), "{}\n");
+    const shown = await run(["show-run", "loop-slack-1-r1"], config);
+    assert.match(
+      shown.out,
+      new RegExp(
+        `omp round\\nread:\\t${config.home}/\\.omp/agent/sessions/proj/\\S+_sess-x\\.jsonl`,
+      ),
+    );
+    const claudeShown = await run(["show-run", "loop-slack-1-r2"], config);
+    assert.match(
+      claudeShown.out,
+      new RegExp(`claude round\\nread:\\t${config.home}/\\.claude/projects/proj/sess-y\\.jsonl`),
+    );
+  } finally {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+  }
 });

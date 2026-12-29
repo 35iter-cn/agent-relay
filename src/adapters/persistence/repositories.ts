@@ -24,7 +24,7 @@ import {
 import { jobFromRow, loopFromRow, rowId } from "./mappers.ts";
 import { createConversationRepository } from "./repository-convs.ts";
 import { createWorkerSessionRepository } from "./worker-sessions.ts";
-import { appendRound, pruneHistory, removeLoopHistory } from "./loop-history.ts";
+import { createRoundHistoryRepository } from "./round-history.ts";
 import {
   canonicalPromptPath,
   jobPromptPath,
@@ -452,7 +452,7 @@ export function createRepositories(db: SqliteDb, opts?: { reloadIdleMs?: number 
       }),
   };
 
-  const history: LoopHistoryPort = { appendRound, removeLoopHistory, pruneHistory };
+  const history: LoopHistoryPort = createRoundHistoryRepository(db);
 
   const prompts: PromptRepositoryPort = {
     canonicalPromptPath,

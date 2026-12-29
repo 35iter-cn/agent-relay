@@ -15,7 +15,8 @@ const { adapterSurface } = await import("../fixtures/adapter-surface.ts");
 const { e2eWorker } = await import("../fixtures/rpc-e2e.ts");
 const { loop } = await import("../../src/adapters/cli/commands/loops.ts");
 const { loopDueAt } = await import("../../src/domain/loops/schedule.ts");
-const { listRounds } = await import("../../src/adapters/persistence/loop-history.ts");
+const { createRoundHistoryRepository } =
+  await import("../../src/adapters/persistence/round-history.ts");
 const { seedPromptTree } = await import("../fixtures/prompts-seed.ts");
 const { wrapCoreWithState } = await import("../fixtures/db-state.ts");
 const { openStateDb } = await import("../../src/infra/sqlite/db.ts");
@@ -149,7 +150,10 @@ check(
 const afterRound = core.state.loops["probe-slack"];
 check("the cron loop stays armed after its round", afterRound.state === "armed", afterRound.state);
 check("the round is recorded as ok", afterRound.lastOutcome === "ok", afterRound.lastOutcome);
-check("the history holds one round", listRounds(config.loopHistoryDir, "probe-slack").length === 1);
+check(
+  "the history holds one round",
+  createRoundHistoryRepository(db).listRounds("probe-slack").length === 1,
+);
 
 const nextDue = loopDueAt(afterRound);
 const lastRunMs = Date.parse(afterRound.lastRunAt ?? "");

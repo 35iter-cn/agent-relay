@@ -397,9 +397,8 @@ test("TC-6 state writes are atomic and leave no temp files behind", async () => 
   assert.ok(db.query("SELECT 1 FROM jobs").get(), "the job lives in SQLite");
 });
 
-test("TC-7b pruneLogs drops stale commands, old finished jobs and asks the platform to prune", async () => {
+test("TC-7b pruneLogs drops stale commands and asks the platform to prune; data-layer cleanup is retired", async () => {
   let pruned = 0;
-  let files = 0;
   const { core, config } = harness({
     adapterOverrides: {
       prune: () => {
@@ -413,16 +412,9 @@ test("TC-7b pruneLogs drops stale commands, old finished jobs and asks the platf
   writeFileSync(stale, "{}");
   const old = new Date(Date.now() - 3_600_000);
   utimesSync(stale, old, old);
-  core.state.jobs["job-99"] = {
-    id: "job-99",
-    key: "th-old",
-    status: "done",
-    updatedAt: "2020-01-01T00:00:00.000Z",
-  };
-  files = core.pruneLogs().jobs;
+  const prunedNames = core.pruneLogs();
+  assert.ok(Array.isArray(prunedNames));
   assert.equal(existsSync(stale), false);
-  assert.equal(core.state.jobs["job-99"], undefined);
-  assert.equal(files, 1);
   assert.equal(pruned, 1);
 });
 
@@ -2383,7 +2375,9 @@ test("TC-ST6 an unclosed tool call over the threshold notifies once with the too
   assert.match(text, new RegExp(`^${job.id}$`, "m"));
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallTool, "bash");
-  assert.equal(job.stallRunningMs, 12 * 60_000);
+  const stallEvent = logEvents(dirname(sessionsDir)).find((event) => event.event === "stall");
+  assert.ok(stallEvent, "the detection logged its evidence");
+  assert.equal(stallEvent.runningMs, 12 * 60_000);
 });
 
 test("TC-GR3 relay-raised notices carry the system group, never the default one", async () => {
@@ -2433,7 +2427,9 @@ test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool fr
   await core.checkStall(job);
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "tool");
-  assert.equal(job.stallRunningMs, 12 * 60_000);
+  const stallEvent = logEvents(dirname(sessionsDir)).find((event) => event.event === "stall");
+  assert.ok(stallEvent, "the detection logged its evidence");
+  assert.equal(stallEvent.runningMs, 12 * 60_000);
   assert.match(replies[0].text, /^N3001:.* The job is stuck$/m);
 });
 

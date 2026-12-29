@@ -44,7 +44,6 @@ export interface LoopTrackerDepsStores {
 export interface LoopTrackerDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
   config: RelayConfig;
-  loopHistoryDir: string;
   notices: NoticePort;
   prompts: PromptRepositoryPort;
 }
@@ -101,7 +100,7 @@ export class LoopRoundTracker {
   finishRound = async (job: JobRecord): Promise<void> => {
     const { loops, loopService, convs, jobs, history } = this.deps.stores;
     const { now, isoNow } = this.deps.clock;
-    const { notices, loopHistoryDir } = this.deps.platform;
+    const { notices } = this.deps.platform;
     const jobLoop = job.loop ?? this.deps.stores.runtime.loopFor(job);
     if (!jobLoop) return;
     const loop = loops.get(jobLoop.id);
@@ -140,13 +139,11 @@ export class LoopRoundTracker {
       }
       loopService.save(loop);
     }
-    history.appendRound(loopHistoryDir, jobLoop.id, {
+    history.appendRound(jobLoop.id, {
       runId,
       loopId: jobLoop.id,
       round: jobLoop.round ?? 0,
       roundId: conversation?.loopRoundId ?? null,
-      agentSessionId: conversation?.agentSessionId ?? null,
-      sessionFile: conversation?.harnessSessionFile ?? null,
       at: isoNow(),
       trigger: jobLoop.trigger,
       jobId: job.id,

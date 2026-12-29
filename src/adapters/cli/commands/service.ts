@@ -174,6 +174,19 @@ async function serviceCommand(
       `installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`,
     );
     if (result.startup) io.stdout.write(`startup: ${result.startup}\n`);
+    // Explicit install-stage ledger backfill; failures are non-fatal — every later open retries.
+    if (deps.legacyImport) {
+      try {
+        const backfilled = Number(deps.legacyImport(config.loopHistoryDir) ?? 0);
+        io.stdout.write(
+          `ledger: ${backfilled} round entr${backfilled === 1 ? "y" : "ies"} in the state db\n`,
+        );
+      } catch (error) {
+        io.stdout.write(
+          `ledger: backfill deferred (${String((error as Error)?.message ?? error)}) — retried on the next open\n`,
+        );
+      }
+    }
     const legacy = Array.isArray(result.legacy) ? result.legacy : [];
     if (legacy.length) {
       io.stdout.write(

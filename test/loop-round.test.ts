@@ -9,7 +9,7 @@ import { createCore } from "../src/wire.ts";
 import { writeJsonAtomic } from "../src/infra/fs/json.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
-import { listRounds } from "../src/adapters/persistence/loop-history.ts";
+import { createRoundHistoryRepository } from "../src/adapters/persistence/round-history.ts";
 import { loopDueAt, LOOP_ROUNDS_PER_HOUR } from "../src/domain/loops/schedule.ts";
 import { cronNext, parseCron } from "../src/domain/loops/cron.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
@@ -453,7 +453,7 @@ test("TC-EQ3 a loop round that stops on rate_limit is a failed round, not a quie
 });
 
 test("TC-LR12 a NOOP round posts nothing and still counts as a healthy round", async () => {
-  const { core, replies, config } = harness({
+  const { core, replies, db } = harness({
     state: { loops: { "loop-slack-1": seededLoop() } },
     spawn: () => fakeChild({ stdout: "NOOP" }),
   });
@@ -464,7 +464,7 @@ test("TC-LR12 a NOOP round posts nothing and still counts as a healthy round", a
   assert.equal(loop.lastOutcome, "noop");
   assert.equal(loop.lastMessageId, null);
   assert.equal(loop.failStreak, 0);
-  const rounds = listRounds(config.loopHistoryDir, "loop-slack-1");
+  const rounds = createRoundHistoryRepository(db).listRounds("loop-slack-1");
   assert.equal(rounds[0].outcome, "noop");
 });
 
@@ -679,7 +679,7 @@ test("TC-LR15 loop-update replaces the cron expression and clears the dropped-tr
 
 test("TC-LR28 loop-update moves the loop to another bot and the next round runs and records there", async () => {
   const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
-  const { core, config } = harness({
+  const { core, config, db } = harness({
     state: { loops: { "loop-slack-1": seededLoop({ botId: "pi", failStreak: 2, lastRound: 7 }) } },
     adapterOverrides: { bots },
   });
@@ -701,7 +701,7 @@ test("TC-LR28 loop-update moves the loop to another bot and the next round runs 
   const job = Object.values(core.state.jobs).find((item) => item.kind === "loop");
   assert.equal(job.loop.botId, "opencode");
   assert.equal(core.state.loops["loop-slack-1"].lastRound, 8);
-  const round = listRounds(config.loopHistoryDir, "loop-slack-1")[0];
+  const round = createRoundHistoryRepository(db).listRounds("loop-slack-1")[0];
   assert.equal(round.bot, "opencode", "the round records who ran it");
 
   writeJsonAtomic(join(config.commandDir(), "13.json"), {
@@ -727,7 +727,7 @@ test("TC-LR29 a round accepted before a bot switch never lands its failure on th
   child.stderr = new EventEmitter();
   child.kill = () => {};
   const bots = { pi: { botUser: "UPI" }, opencode: { botUser: "UOC" } };
-  const { core, config } = harness({
+  const { core, config, db } = harness({
     state: { loops: { "loop-slack-1": seededLoop({ botId: "pi", lastRound: 4 }) } },
     adapterOverrides: { bots },
     spawn: () => child,
@@ -762,7 +762,7 @@ test("TC-LR29 a round accepted before a bot switch never lands its failure on th
     Object.values(core.state.notices).filter((notice) => notice.code === "N2001").length,
     0,
   );
-  const round = listRounds(config.loopHistoryDir, "loop-slack-1")[0];
+  const round = createRoundHistoryRepository(db).listRounds("loop-slack-1")[0];
   assert.equal(round.bot, "pi", "the history names the bot that actually ran the round");
 });
 
@@ -894,7 +894,7 @@ test("TC-LR16 a cron loop catches up exactly once after a long stop and does not
     0,
     "three days of missed minutes still start one round",
   );
-  assert.equal(listRounds(stopped.config.loopHistoryDir, "loop-slack-1").length, 1);
+  assert.equal(createRoundHistoryRepository(stopped.db).listRounds("loop-slack-1").length, 1);
 });
 
 test("TC-LR17 a dense cron expression stays under the hourly round budget", () => {
@@ -929,7 +929,7 @@ test("TC-LR18 a file-backed loop points each round at its prompt file", async ()
 });
 
 test("TC-LR19 an unreadable prompt file fails the round, posts nothing and counts towards the pause", async () => {
-  const { core, replies, config } = harness({
+  const { core, replies, db } = harness({
     state: { loops: { "loop-slack-1": seededLoop({ prompt: "" }) } },
   });
   await core.startDueLoops();
@@ -941,7 +941,7 @@ test("TC-LR19 an unreadable prompt file fails the round, posts nothing and count
   assert.equal(replies.length, 0, "a failed prompt resolution posts nothing");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "failed");
   assert.equal(core.state.loops["loop-slack-1"].failStreak, 1);
-  const rounds = listRounds(config.loopHistoryDir, "loop-slack-1");
+  const rounds = createRoundHistoryRepository(db).listRounds("loop-slack-1");
   assert.equal(rounds[0].outcome, "failed");
   assert.equal(rounds[0].error, "prompt-unreadable");
 });

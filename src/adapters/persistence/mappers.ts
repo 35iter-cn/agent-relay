@@ -227,9 +227,7 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     job.turnWaitingAt = numOrNull(runtime.turn_waiting_at);
     if (runtime.stall_at != null) job.stallNotifiedAt = iso(runtime.stall_at);
     if (runtime.stall_reason != null) job.stallReason = String(runtime.stall_reason);
-    if (runtime.stall_silence_ms != null) job.stallSilenceMs = num(runtime.stall_silence_ms);
     if (runtime.stall_tool != null) job.stallTool = String(runtime.stall_tool);
-    if (runtime.stall_running_ms != null) job.stallRunningMs = num(runtime.stall_running_ms);
     job.progress = runtime.progress_message_id
       ? {
           mode: runtime.progress_mode,
@@ -243,11 +241,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     if (runtime.loop_parked_at != null) job.loopParkedAt = iso(runtime.loop_parked_at);
     if (runtime.parked_round_minutes != null)
       job.parkedRoundMinutes = num(runtime.parked_round_minutes);
-    if (runtime.cutoff_at != null && job.cutoffAt == null) job.cutoffAt = iso(runtime.cutoff_at);
-    if (runtime.cutoff_basis != null && job.cutoffBasis == null)
-      job.cutoffBasis = String(runtime.cutoff_basis);
-    if (runtime.last_activity_at != null && job.lastActivityAt == null)
-      job.lastActivityAt = iso(runtime.last_activity_at);
   }
   return job;
 }

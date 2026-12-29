@@ -345,14 +345,8 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     progress_message_id: opt(progress?.messageId),
     progress_name: opt(progress?.name),
     stall_at: ms(job.stallNotifiedAt),
-    stall_silence_ms: Number.isFinite(Number(job.stallSilenceMs))
-      ? Number(job.stallSilenceMs)
-      : null,
     stall_reason: opt(job.stallReason),
     stall_tool: opt(job.stallTool),
-    stall_running_ms: Number.isFinite(Number(job.stallRunningMs))
-      ? Number(job.stallRunningMs)
-      : null,
     loop_notice_at: ms(job.loopNoticeAt),
     loop_notice_count: Number(job.loopNoticeCount ?? 0),
     ask_restart: job.askRestart ? 1 : 0,
@@ -360,9 +354,6 @@ export function saveJobRuntime(db: SqliteDb, job: JobRecord): void {
     parked_round_minutes: Number.isFinite(Number(job.parkedRoundMinutes))
       ? Number(job.parkedRoundMinutes)
       : null,
-    cutoff_at: ms(job.cutoffAt),
-    cutoff_basis: opt(job.cutoffBasis),
-    last_activity_at: ms(job.lastActivityAt),
   };
   const columns = Object.keys(runtime);
   const updates = columns

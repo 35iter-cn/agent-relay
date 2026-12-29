@@ -41,6 +41,8 @@ export interface CliOptions {
   startDaemon?: DaemonStarter;
   io?: Partial<CliIo>;
   version?: string;
+  history?: CommandDeps["history"];
+  legacyImport?: CommandDeps["legacyImport"];
 }
 
 export class Cli {
@@ -89,7 +91,11 @@ export class Cli {
       if (operands.length) return refuse("unknown-verb", { io: resolvedIo });
       return this.help({ error: false });
     });
-    const deps: CommandDeps | undefined = startDaemon ? { startDaemon } : undefined;
+    const deps: CommandDeps = {
+      ...(startDaemon ? { startDaemon } : {}),
+      ...(this.options.history ? { history: this.options.history } : {}),
+      ...(this.options.legacyImport ? { legacyImport: this.options.legacyImport } : {}),
+    };
     for (const command of COMMANDS) {
       addOne(program, command, { config, deps, io: this.resolvedIo });
     }

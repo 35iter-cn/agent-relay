@@ -20,7 +20,6 @@ import {
   STALL_TOOL_MS,
   SYNTHETIC_SETTLE_MS,
   SYNTHETIC_TOOL_MAX_MS,
-  THREAD_RETENTION_MS,
   WORKER_IDLE_MS,
 } from "./application/shared/limits.ts";
 import { isoAt, parseAt } from "./domain/shared/time.ts";
@@ -34,9 +33,8 @@ import { createUnitOfWork } from "./adapters/persistence/unit-of-work.ts";
 import { createNoticeTargetPort } from "./adapters/slack/notice-target.ts";
 import { createCommandFilePort } from "./infra/fs/command-queue.ts";
 import { workerEnvWithShim } from "./adapters/workers/relay-bin.ts";
-import { pruneHistory } from "./adapters/persistence/loop-history.ts";
+import { importLegacyLedger } from "./adapters/persistence/round-history.ts";
 import { pruneOldFiles } from "./infra/fs/retention.ts";
-import { pruneStateDb } from "./infra/sqlite/prune.ts";
 import { NoticeService } from "./application/services/notice.ts";
 import { JobService } from "./application/services/jobs.ts";
 import { BusySupport } from "./application/services/busy.ts";
@@ -113,7 +111,6 @@ export interface CoreDeps extends RuntimeDeps {
   workerIdleMs?: number;
   reloadIdleMs?: number;
   syntheticSettleMs?: number;
-  threadRetentionMs?: number;
   loopThrottleMs?: number;
   backlogLimit?: number;
 }
@@ -184,6 +181,12 @@ export function createCore({
   const repos = deps.repos ?? createRepositories(db, { reloadIdleMs });
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
+  try {
+    const backfilled = importLegacyLedger(db, loopHistoryDir);
+    if (backfilled > 0) log("info", "ledger-backfilled", `rounds=${backfilled}`);
+  } catch (error) {
+    log("warn", "ledger-backfill", errorMessage(error));
+  }
   const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now });
   const prompts =
     deps.prompts ??
@@ -200,9 +203,6 @@ export function createCore({
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
     ? Number(deps.syntheticSettleMs)
     : SYNTHETIC_SETTLE_MS;
-  const threadRetentionMs = Number.isFinite(deps.threadRetentionMs)
-    ? Number(deps.threadRetentionMs)
-    : THREAD_RETENTION_MS;
   const loopThrottleMs = Number.isFinite(deps.loopThrottleMs)
     ? Number(deps.loopThrottleMs)
     : LOOP_THROTTLE_MS;
@@ -330,7 +330,6 @@ export function createCore({
     platform: {
       appendLog,
       config,
-      loopHistoryDir,
       notices,
       prompts: promptPort,
     },
@@ -732,7 +731,6 @@ export function createCore({
       config,
       sessionBound,
       botIdOfJob,
-      loopHistoryDir,
       loopThrottleMs,
     },
   };
@@ -819,15 +817,8 @@ export function createCore({
     now,
     logDir,
     commandDir,
-    loopHistoryDir,
-    convs,
     adapter,
-    threadRetentionMs,
-    prune: {
-      pruneOldFiles,
-      pruneHistory,
-      pruneStateDb: (nowMs, options) => pruneStateDb(db, nowMs, options),
-    },
+    prune: { pruneOldFiles },
   });
   return {
     repos,

@@ -15,10 +15,10 @@ import {
   validateLoopPrompt,
   validatePromptFile,
 } from "../../persistence/prompt-files.ts";
-import { findRound, listRounds } from "../../persistence/loop-history.ts";
 import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
+import { locateTranscript } from "../../shared/transcript-locate.ts";
 import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { Loop } from "../../../domain/loops/types.ts";
 import type { CliIo } from "../io.ts";
@@ -68,14 +68,6 @@ function unknownBotProblem(
   if (!ids.length) return null;
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
-
-const TRANSCRIPT_HINTS: Record<string, string> = {
-  omp: "jsonl under ~/.omp/agent/sessions/<project>/ named <start>_<sessionId>.jsonl; parse the lines yourself",
-  pi: "jsonl under ~/.pi/agent/sessions/<project>/ named <start>_<sessionId>.jsonl; parse the lines yourself",
-  claude: "jsonl at ~/.claude/projects/<project>/<sessionId>.jsonl; parse the lines yourself",
-  opencode:
-    "sqlite at ~/.local/share/opencode/opencode.db; session_v2 and session_message tables keyed by sessionId",
-};
 
 const LOG_HEADER = "runId\ttime\ttrigger\toutcome\tsession\terror";
 
@@ -184,11 +176,12 @@ async function loopCommand(
     const sent = await dispatch(config, command);
     reportSent(sent, "delivered", io);
   };
-  // Log and show-run read the round ledger, which is a file the CLI owns a reader for;
+  // Log and show-run read the round history through queries the composition root injected;
   // everything about a loop's definition or state asks the daemon.
   if (verb === "log") {
+    if (!deps.history) return reject("history-unavailable");
     const limit = Number(flags.limit ?? 20);
-    const rounds = listRounds(config.loopHistoryDir, id, {
+    const rounds = deps.history.listRounds(id, {
       limit: Number.isFinite(limit) ? limit : 20,
     });
     const lines = rounds.map((round) =>
@@ -198,7 +191,8 @@ async function loopCommand(
     return;
   }
   if (verb === "show-run") {
-    const round = findRound(config.loopHistoryDir, id);
+    if (!deps.history) return reject("history-unavailable");
+    const round = deps.history.findRound(id);
     if (!round) {
       reject("not-found");
       return;
@@ -207,8 +201,14 @@ async function loopCommand(
       `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\t${round.sessionFile ?? "-"}\n${round.output ?? ""}\n`,
     );
     const agent = round.bot ? String(config.bots?.[String(round.bot)]?.agent ?? "") : "";
-    const hint = round.sessionFile ? undefined : TRANSCRIPT_HINTS[agent.split("/").pop() ?? ""];
-    if (hint) io.stdout.write(`read:\t${hint}\n`);
+    // The stored handle wins; otherwise resolve per the runtime's real layout — newest plus a "+N more" tail.
+    const pointer = round.sessionFile
+      ? { path: String(round.sessionFile), more: 0 }
+      : locateTranscript({ agent, sessionId: round.agentSessionId });
+    if (pointer)
+      io.stdout.write(
+        `read:\t${pointer.path}${pointer.more > 0 ? ` (+${pointer.more} more)` : ""}\n`,
+      );
     return;
   }
   const loops = await requireLoops(config, dispatch, io);

@@ -4,6 +4,7 @@ import type { CommandResult } from "../../application/contracts/command.ts";
 import type { CommandFile } from "../../application/contracts/types.ts";
 import type { FetchLike } from "../slack/thread-reader.ts";
 import type { ServiceAdapter, ServiceDeps } from "../service/types.ts";
+import type { RoundEntry } from "../persistence/loop-history.ts";
 import type { LockInfo, WaitLockDeps } from "../shared/instance-lock.ts";
 import type { CliIo } from "./io.ts";
 
@@ -35,6 +36,13 @@ export interface CommandDeps extends ServiceDeps {
   io?: Partial<CliIo>;
   env?: NodeJS.ProcessEnv;
   sendCommand?: SendCommandFn;
+  /** Read-only round-history queries the composition root injects; the CLI never opens the state db itself. */
+  history?: {
+    findRound(runId: unknown): RoundEntry | null;
+    listRounds(loopId: string, options?: { limit?: number }): RoundEntry[];
+  };
+  /** Idempotent JSONL→SQLite ledger backfill against the composition root's db handle. */
+  legacyImport?: (dir: string) => number;
   stdin?: AsyncIterable<unknown> & { isTTY?: boolean; read?: unknown };
   isTTY?: boolean;
   readLock?: (dir: string) => LockInfo | null;

@@ -22,14 +22,15 @@ export interface RoundEntry {
   roundId?: number | null;
   agentSessionId?: string | null;
   sessionFile?: string | null;
-  trigger?: string;
-  jobId?: string;
-  key?: string;
+  trigger?: string | null;
+  jobId?: string | null;
+  key?: string | null;
   bot?: string | null;
   messageId?: string | null;
-  outcome?: string;
+  outcome?: string | null;
   error?: string | null;
   output?: string;
+  lateMs?: number | null;
 }
 
 export function loopHistoryFile(dir: string, loopId: string): string {

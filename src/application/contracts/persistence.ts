@@ -86,13 +86,13 @@ export interface LoopRoundEntry {
   roundId?: number | null;
   agentSessionId?: string | null;
   sessionFile?: string | null;
-  trigger?: string;
-  lateMs?: number;
-  jobId?: string;
-  key?: string;
+  trigger?: string | null;
+  lateMs?: number | null;
+  jobId?: string | null;
+  key?: string | null;
   bot?: string | null;
   messageId?: string | null;
-  outcome?: string;
+  outcome?: string | null;
   error?: string | null;
   output?: string;
 }
@@ -121,13 +121,10 @@ export interface LoopRepositoryPort {
 }
 
 export interface LoopHistoryPort {
-  appendRound(dir: string, loopId: string, entry: LoopRoundEntry): void;
-  removeLoopHistory(dir: string, loopId: string): void;
-  pruneHistory(
-    dir: string,
-    nowMs?: number,
-    options?: { retentionMs?: number; maxRounds?: number },
-  ): number;
+  appendRound(loopId: string, entry: LoopRoundEntry): void;
+  findRound(runId: string): LoopRoundEntry | null;
+  listRounds(loopId: string, options?: { limit?: number }): LoopRoundEntry[];
+  removeLoopHistory(loopId: string): void;
 }
 
 export interface PromptRepositoryPort {
