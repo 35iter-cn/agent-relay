@@ -1,5 +1,11 @@
 # agent-relay
 
+## 0.2.1
+
+### Patch Changes
+
+- Keep a loop round quiet when its answer ends on a standalone NOOP line: prose written above the quiet word is dropped with it, while reports that mention NOOP anywhere else still post as text.
+
 ## 0.2.0
 
 ### Minor Changes
