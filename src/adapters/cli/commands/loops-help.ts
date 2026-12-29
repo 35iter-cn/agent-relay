@@ -67,7 +67,7 @@ export const LOOP_VERBS = [
   {
     verb: "log",
     usage: "loop log <id> [--limit 20]",
-    detail: ["rounds newest first: runId, time, trigger, outcome"],
+    detail: ["rounds newest first: runId, time, trigger, outcome, agent session id"],
     example: "agent-relay loop log intake-slack --limit 5",
   },
   {
@@ -75,7 +75,8 @@ export const LOOP_VERBS = [
     usage: "loop show-run <runId>",
     detail: [
       "one round's full output, up to 32 KiB; the header line carries run id, trigger, outcome,",
-      "message id, bot, loop-round row id, and the agent session id it ran under",
+      "message id, bot, loop-round row id, the agent session id, and the transcript path",
+      "a runtime that reports no file gets a read: line pointing at where it keeps transcripts",
     ],
     example: "agent-relay loop show-run intake-slack-r42",
   },
@@ -121,6 +122,7 @@ const LOOP_SECTIONS = [
       'agent-relay loop create --slug intake --bot pi --cron "0 9 * * 1-5"',
       "agent-relay loop run intake-slack        # prove one round before trusting the schedule",
       "agent-relay loop log intake-slack        # then read what it actually said",
+      "agent-relay loop show-run <id>-r<N>      # follow its transcript pointer into the raw session",
     ],
   },
   {

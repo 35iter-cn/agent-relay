@@ -214,6 +214,7 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
     messageId: "m1",
     roundId: 41,
     agentSessionId: "sess-abc",
+    sessionFile: "/tmp/sess-abc.jsonl",
     output: "first round",
   });
   appendRound(config.loopHistoryDir, "loop-slack-1", {
@@ -227,12 +228,15 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
   });
   const logged = await run(["log", "loop-slack-1"], config);
   assert.equal(logged.code, 0);
-  assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\tno-message-id/);
+  assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\t-\tno-message-id/);
   assert.ok(logged.out.indexOf("loop-slack-1-r2") < logged.out.indexOf("loop-slack-1-r1"));
   const shown = await run(["show-run", "loop-slack-1-r1"], config);
-  assert.match(shown.out, /loop-slack-1-r1\ttick\tok\tm1\t-\t41\tsess-abc\nfirst round/);
+  assert.match(
+    shown.out,
+    /loop-slack-1-r1\ttick\tok\tm1\t-\t41\tsess-abc\t\/tmp\/sess-abc\.jsonl\nfirst round/,
+  );
   const legacyShown = await run(["show-run", "loop-slack-1-r2"], config);
-  assert.match(legacyShown.out, /loop-slack-1-r2\tmanual\tfailed\t-\t-\t-\t-\nsecond round/);
+  assert.match(legacyShown.out, /loop-slack-1-r2\tmanual\tfailed\t-\t-\t-\t-\t-\nsecond round/);
   const missingRun = await run(["show-run", "loop-slack-1-r9"], config);
   assert.equal(missingRun.code, 3);
   const definition = await run(["show", "loop-slack-1"], config);
@@ -714,4 +718,34 @@ test("TC-LC22 delete sends loop-delete and prints a busy refusal as refused", as
   );
   assert.equal(busy.code, 3);
   assert.match(busy.out, /refused: busy/);
+});
+
+test("TC-LC23 show-run points at the transcript instead of parsing it, per runtime", async () => {
+  const config = {
+    ...makeConfig(),
+    bots: { "omp-bot": { agent: "omp" }, "claude-bot": { agent: "/usr/local/bin/claude" } },
+  };
+  seed(config, { "loop-slack-1": loopOf() });
+  appendRound(config.loopHistoryDir, "loop-slack-1", {
+    runId: "loop-slack-1-r1",
+    at: "2026-11-06T00:00:00.000Z",
+    trigger: "tick",
+    outcome: "ok",
+    bot: "omp-bot",
+    agentSessionId: "sess-x",
+    output: "omp round",
+  });
+  appendRound(config.loopHistoryDir, "loop-slack-1", {
+    runId: "loop-slack-1-r2",
+    at: "2026-11-06T00:30:00.000Z",
+    trigger: "tick",
+    outcome: "ok",
+    bot: "claude-bot",
+    agentSessionId: "sess-y",
+    output: "claude round",
+  });
+  const shown = await run(["show-run", "loop-slack-1-r1"], config);
+  assert.match(shown.out, /\tsess-x\t-\nomp round\nread:\tjsonl under ~\/\.omp\/agent\/sessions/);
+  const claudeShown = await run(["show-run", "loop-slack-1-r2"], config);
+  assert.match(claudeShown.out, /\tsess-y\t-\nclaude round\nread:\tjsonl at ~\/\.claude\/projects/);
 });

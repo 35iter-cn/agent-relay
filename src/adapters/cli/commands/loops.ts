@@ -69,6 +69,14 @@ function unknownBotProblem(
   return ids.includes(String(botId ?? "").trim()) ? null : "unknown-bot";
 }
 
+const TRANSCRIPT_HINTS: Record<string, string> = {
+  omp: "jsonl under ~/.omp/agent/sessions/<project>/ named <start>_<sessionId>.jsonl; parse the lines yourself",
+  pi: "jsonl under ~/.pi/agent/sessions/<project>/ named <start>_<sessionId>.jsonl; parse the lines yourself",
+  claude: "jsonl at ~/.claude/projects/<project>/<sessionId>.jsonl; parse the lines yourself",
+  opencode:
+    "sqlite at ~/.local/share/opencode/opencode.db; session_v2 and session_message tables keyed by sessionId",
+};
+
 export function listLoopRows(
   config: RelayConfig,
   { nowMs = Date.now(), loops = {} }: { nowMs?: number; loops?: Record<string, Loop> } = {},
@@ -182,7 +190,7 @@ async function loopCommand(
       limit: Number.isFinite(limit) ? limit : 20,
     });
     const lines = rounds.map((round) =>
-      `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.error ?? ""}`.trimEnd(),
+      `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.agentSessionId ?? "-"}\t${round.error ?? ""}`.trimEnd(),
     );
     io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
     return;
@@ -194,8 +202,11 @@ async function loopCommand(
       return;
     }
     io.stdout.write(
-      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\n${round.output ?? ""}\n`,
+      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\t${round.sessionFile ?? "-"}\n${round.output ?? ""}\n`,
     );
+    const agent = round.bot ? String(config.bots?.[String(round.bot)]?.agent ?? "") : "";
+    const hint = round.sessionFile ? undefined : TRANSCRIPT_HINTS[agent.split("/").pop() ?? ""];
+    if (hint) io.stdout.write(`read:\t${hint}\n`);
     return;
   }
   const loops = await requireLoops(config, dispatch, io);
