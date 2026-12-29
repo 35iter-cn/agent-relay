@@ -64,7 +64,9 @@ test("the declared surface splits flags from positional words", () => {
   });
   // A flag the command does not declare is an error, not a positional that swallows
   // the word after it.
-  assert.equal(job.parse(["list", "--all", "intake"]), null);
+  const cli = makeCliIo();
+  assert.equal(job.parse(["list", "--all", "intake"], { io: cli.io }), null);
+  assert.equal(cli.code(), 3);
 });
 
 test("TC-J1 schedule cancel reads the name from the positional word, never the verb", () => {

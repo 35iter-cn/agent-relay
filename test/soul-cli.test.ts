@@ -54,16 +54,20 @@ test("TC-SC1 the declared surface keeps the action, the name and the flags apart
     name: "reviewer",
     content: "strict",
   });
+  const cli = makeCliIo();
   assert.equal(
-    soul.parse(["load", "reviewer", "--reset"]),
+    soul.parse(["load", "reviewer", "--reset"], { io: cli.io }),
     null,
     "--reset is gone: a fresh session is `conversation reload`",
   );
+  assert.equal(cli.code(), 3);
+  cli.reset();
   assert.equal(
-    soul.parse(["list", "--all"]),
+    soul.parse(["list", "--all"], { io: cli.io }),
     null,
     "a flag the family does not declare is an error",
   );
+  assert.equal(cli.code(), 3);
 });
 
 test("TC-SC2 the help page names every action and the exit codes", async () => {
