@@ -480,16 +480,22 @@ test("TC-LR13 an empty round is quiet too, but a NOOP inside a body posts as tex
 
   const loud = harness({
     state: { loops: { "loop-slack-1": seededLoop() } },
-    spawn: () => fakeChild({ stdout: "2 PRs failed today\nNOOP" }),
+    spawn: () =>
+      fakeChild({
+        stdout: "2 PRs failed today\nthe report mentions NOOP mid-body\nretrying tomorrow",
+      }),
   });
   await loud.core.startDueLoops();
   await settle();
   assert.equal(
     loud.replies.length,
     1,
-    `the quiet word inside a body is text now: ${JSON.stringify(loud.replies)}`,
+    `a NOOP inside a body that does not end on the word is text: ${JSON.stringify(loud.replies)}`,
   );
-  assert.equal(loud.replies[0].text, "loop-slack-1 · round 1\n2 PRs failed today\nNOOP");
+  assert.equal(
+    loud.replies[0].text,
+    "loop-slack-1 · round 1\n2 PRs failed today\nthe report mentions NOOP mid-body\nretrying tomorrow",
+  );
   assert.equal(loud.core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
@@ -1291,23 +1297,30 @@ test("TC-GR2 a reply to the round returns to the group recorded on the conversat
   assert.equal(reply.channel, "CLOOP");
 });
 
-test("TC-LR26 prose beside the quiet word posts as text", async () => {
-  const { core, replies } = harness({
-    state: { loops: { "loop-slack-1": seededLoop() } },
-    spawn: () => fakeChild({ stdout: "20 ledger entries, all six PRs awaiting re-review.\nNOOP" }),
-  });
-  await core.startDueLoops();
-  await settle();
-  assert.equal(
-    replies.length,
-    1,
-    `prose beside the quiet word is text now: ${JSON.stringify(replies)}`,
-  );
-  assert.equal(
-    replies[0].text,
-    "loop-slack-1 · round 1\n20 ledger entries, all six PRs awaiting re-review.\nNOOP",
-  );
-  assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
+test("TC-LR26 prose above a trailing quiet-word line stays quiet with it", async () => {
+  for (const raw of [
+    "20 ledger entries, all six PRs awaiting re-review.\nNOOP",
+    "17 packages all matched the ledger.\n\nNOOP",
+    "nothing outstanding.\n`NOOP`",
+  ]) {
+    const { core, replies } = harness({
+      state: { loops: { "loop-slack-1": seededLoop() } },
+      spawn: () => fakeChild({ stdout: raw }),
+    });
+    await core.startDueLoops();
+    await settle();
+    assert.equal(
+      replies.length,
+      0,
+      `${JSON.stringify(raw)} ends on the quiet word: ${JSON.stringify(replies)}`,
+    );
+    assert.equal(
+      core.state.loops["loop-slack-1"].lastOutcome,
+      "noop",
+      `${JSON.stringify(raw)} is a quiet round`,
+    );
+    assert.equal(core.state.loops["loop-slack-1"].lastMessageId, null);
+  }
 });
 
 test("TC-GR1 a loop round goes to the loop group and records the channel it landed in", async () => {

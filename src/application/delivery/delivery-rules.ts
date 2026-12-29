@@ -12,12 +12,18 @@ export function isQuietBody(text: unknown): boolean {
   return isQuietAnswer(body);
 }
 
-// The quiet word is a loop-round rule only: one message that is exactly this word,
-// whitespace and markdown decoration aside, is quiet in full; the word anywhere else
-// in a body is text. Conversation-category replies are never filtered on it. A blank
-// body is not "quiet" here; isQuietBody's blank check drops empty rounds.
+// The quiet word is a loop-round rule only: a round whose last non-empty line is
+// exactly this word, whitespace and markdown decoration aside, is quiet in full —
+// prose above that line is dropped with it, because the worker wrote the word to
+// mean it had nothing to report. The word anywhere else in a body is text.
+// Conversation-category replies are never filtered on it. A blank body is not
+// "quiet" here; isQuietBody's blank check drops empty rounds.
 export function isQuietAnswer(text: unknown): boolean {
-  const body = String(text ?? "").trim();
-  if (!body) return false;
-  return body.replace(QUIET_DECORATION, "").trim().toUpperCase() === QUIET_WORD;
+  const lines = String(text ?? "").split("\n");
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].replace(QUIET_DECORATION, "").trim();
+    if (!line) continue;
+    return line.toUpperCase() === QUIET_WORD;
+  }
+  return false;
 }
