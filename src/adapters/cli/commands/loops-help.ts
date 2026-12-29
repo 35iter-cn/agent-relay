@@ -67,7 +67,10 @@ export const LOOP_VERBS = [
   {
     verb: "log",
     usage: "loop log <id> [--limit 20]",
-    detail: ["rounds newest first: runId, time, trigger, outcome, agent session id"],
+    detail: [
+      "a header row then one line per round, newest first:",
+      "runId, time, trigger, outcome, agent session id, error",
+    ],
     example: "agent-relay loop log intake-slack --limit 5",
   },
   {

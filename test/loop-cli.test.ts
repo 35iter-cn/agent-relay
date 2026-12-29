@@ -228,6 +228,7 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
   });
   const logged = await run(["log", "loop-slack-1"], config);
   assert.equal(logged.code, 0);
+  assert.ok(logged.out.startsWith("runId\ttime\ttrigger\toutcome\tsession\terror\n"));
   assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\t-\tno-message-id/);
   assert.ok(logged.out.indexOf("loop-slack-1-r2") < logged.out.indexOf("loop-slack-1-r1"));
   const shown = await run(["show-run", "loop-slack-1-r1"], config);

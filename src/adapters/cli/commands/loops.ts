@@ -77,6 +77,8 @@ const TRANSCRIPT_HINTS: Record<string, string> = {
     "sqlite at ~/.local/share/opencode/opencode.db; session_v2 and session_message tables keyed by sessionId",
 };
 
+const LOG_HEADER = "runId\ttime\ttrigger\toutcome\tsession\terror";
+
 export function listLoopRows(
   config: RelayConfig,
   { nowMs = Date.now(), loops = {} }: { nowMs?: number; loops?: Record<string, Loop> } = {},
@@ -192,7 +194,7 @@ async function loopCommand(
     const lines = rounds.map((round) =>
       `${round.runId}\t${localStamp(Date.parse(round.at ?? ""))}\t${round.trigger}\t${round.outcome}\t${round.agentSessionId ?? "-"}\t${round.error ?? ""}`.trimEnd(),
     );
-    io.stdout.write(`${lines.join("\n")}${lines.length ? "\n" : ""}`);
+    io.stdout.write(`${[LOG_HEADER, ...lines].join("\n")}\n`);
     return;
   }
   if (verb === "show-run") {
