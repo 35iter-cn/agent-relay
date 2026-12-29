@@ -364,6 +364,7 @@ export class ServiceCommand extends CliCommand {
   }
   run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {
     return serviceCommand(parsed, config, {
+      ...deps,
       ...(deps.service ?? {}),
       io: deps.io,
     } as CommandDeps);
