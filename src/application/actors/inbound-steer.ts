@@ -41,6 +41,7 @@ export interface TurnSteerDepsFns {
   interrupt: InterruptFn;
   drainInbox: () => void;
   startProgress: JobVoidCallback;
+  clearProgress: JobVoidCallback;
 }
 
 export interface TurnSteerDepsPlatform {
@@ -302,6 +303,10 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     }
     if (!disposition) return false;
     const receipt = await addReceipt(inbound, target.job.key);
+    if (receipt) {
+      await deps.fns.clearProgress(target.job);
+      await dropReceipts(target.job);
+    }
     const current = jobs.get(String(target.job.id)) ?? target.job;
     new Job(current).addSteer({
       ts: inbound.dedupeId,

@@ -71,6 +71,7 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
       interrupt: input.bindings.interrupt,
       drainInbox: input.bindings.requestDrain,
       startProgress: input.flow.startProgress,
+      clearProgress: input.flow.clearProgress,
     },
     platform: {
       adapter: input.platform.adapter,

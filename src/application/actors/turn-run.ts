@@ -412,7 +412,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       // One reaction per turn. Reply paths set it after the backlog guard; jobs created
       // outside those paths (loop, steer-resend, stall-restart, deferred retry, scheduled)
       // get it here. Do not set waitingFirstFrame here — only turn_waiting does.
-      if (!input.flow.hasProgress(job.id)) startProgress(job);
+      if (!input.flow.hasProgress(job.id) && !(job.receipts ?? []).length) startProgress(job);
 
       let disposition = "started";
       try {

@@ -323,6 +323,10 @@ test("TC-AP11d a steer message gets the same emoji and is cleared with the turn"
   assert.ok(
     reactions.some((r) => r.op === "add" && r.messageId === "M-s2" && r.name === PROGRESS_EMOJI),
   );
+  assert.deepEqual(
+    reactions.filter((r) => r.op === "remove").map((r) => r.messageId),
+    ["M-s1"],
+  );
   const job = Object.values(core.state.jobs).find((j) => j.key === "th-s");
   assert.equal(job.steers?.[0]?.messageId, "M-s2");
 
@@ -334,4 +338,62 @@ test("TC-AP11d a steer message gets the same emoji and is cleared with the turn"
   await tick(80);
   assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s1"));
   assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s2"));
+});
+
+function liveMarks(reactions) {
+  const live = new Set();
+  for (const r of reactions) {
+    if (r.op === "add") live.add(r.messageId);
+    else live.delete(r.messageId);
+  }
+  return [...live];
+}
+
+test("TC-AP41 consecutive steers keep one emoji on the newest message", async () => {
+  const { core, reactions, worker } = harness({ steerable: true });
+  const base = conversation("th-m");
+  await core.handle({ ...base, dedupeId: "m-m1", messageId: "M-m1", text: "first" });
+  await tick(40);
+  assert.deepEqual(liveMarks(reactions), ["M-m1"]);
+  await core.handle({ ...base, dedupeId: "m-m2", messageId: "M-m2", text: "second" });
+  await tick(40);
+  assert.deepEqual(liveMarks(reactions), ["M-m2"]);
+  await core.handle({ ...base, dedupeId: "m-m3", messageId: "M-m3", text: "third" });
+  await tick(40);
+  assert.deepEqual(liveMarks(reactions), ["M-m3"]);
+  const jobs = Object.values(core.state.jobs).filter((j) => j.key === "th-m");
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].steers.length, 2);
+  worker.emit({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+  });
+  worker.emit({ type: "agent_settled", aborted: false });
+  await tick(80);
+  assert.deepEqual(liveMarks(reactions), []);
+});
+
+test("TC-AP42 a refused steer leaves the emoji on the running message", async () => {
+  const { core, reactions } = harness({ steerable: false });
+  const base = conversation("th-r");
+  await core.handle({ ...base, dedupeId: "m-r1", messageId: "M-r1", text: "first" });
+  await tick(40);
+  await core.handle({ ...base, dedupeId: "m-r2", messageId: "M-r2", text: "second" });
+  await tick(40);
+  assert.ok(liveMarks(reactions).includes("M-r1"));
+});
+
+test("TC-AP43 an interject that replaces the turn also leaves one emoji on the newest message", async () => {
+  const { core, reactions, worker } = harness({ steerable: false });
+  worker.steerMode = "none";
+  worker.abort = async () => {
+    worker.emit({ type: "agent_settled", aborted: true });
+    return { ok: true };
+  };
+  const base = conversation("th-i");
+  await core.handle({ ...base, dedupeId: "m-i1", messageId: "M-i1", text: "first" });
+  await tick(40);
+  await core.handle({ ...base, dedupeId: "m-i2", messageId: "M-i2", text: "second" });
+  await tick(80);
+  assert.deepEqual(liveMarks(reactions), ["M-i2"]);
 });

@@ -3978,7 +3978,7 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
         marks.push(messageId),
         { mode: "reaction", messageId, name: "thinking_face" }
       ),
-      onProgressDone: async ({ progress }) => marks.push(`done:${progress?.messageId}`),
+      onProgressDone: async ({ progress }) => progress && marks.push(`done:${progress.messageId}`),
       addReceipt: async (ctx) => (
         receiptCtx.push(ctx),
         receipts.push(ctx.messageId),
@@ -3991,9 +3991,10 @@ test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is 
   await tick();
   await core.handle(inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
+  assert.deepEqual(marks, ["m-1", "done:m-1"], "the steer takes the mark off m-1 at once");
+  assert.deepEqual(removed, []);
   child.settle();
   await tick();
-  // Progress on m-1, steer receipt on m-2; both cleared on settle.
   assert.deepEqual(marks, ["m-1", "done:m-1"]);
   assert.deepEqual(receipts, ["m-2"]);
   assert.equal(receiptCtx[0].key, "th-abc", "the receipt carries the turn's key");
