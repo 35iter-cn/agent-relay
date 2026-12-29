@@ -22,6 +22,7 @@ import {
   sendCommand,
 } from "../src/adapters/cli/plumbing.ts";
 import { durationMs } from "../src/domain/shared/duration.ts";
+import { localDay } from "../src/domain/shared/time.ts";
 import {
   emitNotice,
   notice,
@@ -940,7 +941,7 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
     [86_400_000, 15_000],
     "the prune interval and the tick interval",
   );
-  assert.equal(Object.keys(handlers).sort().join(","), "SIGHUP,SIGINT,SIGTERM,exit");
+  assert.equal(Object.keys(handlers).sort().join(","), "SIGHUP,SIGINT,SIGTERM,beforeExit,exit");
 
   // A second ready must not start a second tick loop; the boot happens once.
   ready();
@@ -952,6 +953,35 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
   handlers.SIGTERM();
   assert.deepEqual(calls.slice(-1), ["release"]);
   assert.deepEqual(exits, [0]);
+});
+
+test("TC-SV8 an emptied event loop is logged once and anchored instead of exiting", async () => {
+  const config = makeConfig();
+  openStateDb(config.stateDb()).close();
+  const calls = [];
+  const intervals = [];
+  const handlers = {};
+  const logs = [];
+  await serve(config, {
+    log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
+    on: (event, handler) => (handlers[event] = handler),
+    exit: () => {},
+    setInterval: (fn, ms) => {
+      intervals.push({ fn, ms });
+      return { unref() {} };
+    },
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async () => {} }),
+    createCore: () => coreStub(calls),
+  });
+  await settle();
+  handlers.beforeExit();
+  handlers.beforeExit();
+  assert.match(logs.join("\n"), /loop-drained the event loop emptied/);
+  const anchors = intervals.filter((entry) => entry.ms === 60_000);
+  assert.equal(anchors.length, 1, "a drained loop is anchored once, not per drain");
+  const dayLog = join(config.logDir, "slack", `${localDay(Date.now())}.jsonl`);
+  assert.match(readFileSync(dayLog, "utf8"), /"event":"loop-drained"/);
 });
 
 test("TC-SV4 a failed recover is logged and the daemon keeps ticking", async () => {

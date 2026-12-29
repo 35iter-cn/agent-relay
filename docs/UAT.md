@@ -151,6 +151,13 @@ empty tags or unresolved placeholders.
 | U-K7 Mid-turn steer prompt              | S    | Send a follow-up while a healthy turn is running (U-C7), and a bare reply in a notice thread whose reply job is running (U-D3 / U-F1). | Steered prompt is `<message>` followed by `<developer kind="steer">` (not bare text, not a duplicated message block); `sender`/`content`/`ts` match the follow-up; no `{{…}}` remains; the steer recorded in `job_steers` matches the delivered prompt and is consumed when the turn settles.                                                                                                                            |
 | U-K8 Restart / retry / fallback prompts | F    | Interrupt a turn with a restart, then exercise empty-answer retry and the ask-unavailable fallback where reachable.                    | Restart continuation appends `<developer kind="restart">` after the turn's own prompt without overwriting it; empty-retry (`empty-retry.md`) and ask-unavailable (`ask-unavailable.md`) notes are delivered as standalone complete blocks with no stale prompt text or unresolved placeholders.                                                                                                                          |
 
+## L. Observability and idle survival
+
+| Case | Tier | Steps | Observable assertion |
+| ---- | ---- | ----- | -------------------- |
+| U-L1 Detail log on disk | S | Run the daemon through at least one socket connect (restart or fresh install), then list `<configDir>/logs/slack/`. | `daemon-<day>.jsonl` sits beside the event file and grows while the daemon runs; each line is JSON with `ts`, `level`, `msg` and carries recent lifecycle lines (`hello`, `socket-hello`, heartbeats); entries older than 72 hours are pruned like the event logs. No supervisor change was needed. |
+| U-L2 Idle drain survival | F | Leave an installed daemon fully idle — no jobs, pools recycled — across at least one socket-refresh window. | The pid stays unchanged through the window with no supervisor relaunch; if a drain happened, the events file records `loop-drained` and the detail log carries the matching warn line; the daemon still answers a message afterwards. |
+
 ## Change → required cases
 
 Run the smoke (S) rows plus the groups below for the touched area.
@@ -166,7 +173,7 @@ Run the smoke (S) rows plus the groups below for the touched area.
 | Delivery, uploads, presenter, chunking                                                                                                                | G1–G4                                   |
 | SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/adapters/persistence/*`)                                                          | H1–H2 and a real upgrade install        |
 | CLI (`src/adapters/cli/*`, `src/main.ts`, `src/serve.ts` command path)                                                                                | I1–I2                                   |
-| Service wrappers and boot (`src/adapters/service/*`, `src/serve.ts`)                                                                                  | C3, H2, J1                              |
+| Service wrappers and boot (`src/adapters/service/*`, `src/serve.ts`)                                                                                  | C3, H2, J1, L1–L2                       |
 | Prompt assembly (`src/application/services/prompt-library.ts`, `src/application/actors/turn-prompt.ts`, prompt templates under `src/infra/prompts/*`) | K1–K8 plus the affected scenario groups |
 
 ## Run record template

@@ -1,4 +1,5 @@
 import { watch } from "node:fs";
+import { join } from "node:path";
 import { PLATFORM, type RelayConfig } from "./application/contracts/config.ts";
 import { log, setLog, type Log } from "./application/shared/log.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
@@ -13,6 +14,7 @@ import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
 import { createPlatform } from "./adapters/slack/platform.ts";
 import { createWorkerFactory } from "./adapters/workers/factory.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
+import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
 import type { SqliteDb } from "./storage.ts";
 import type { InboundDelivery } from "./application/contracts/messaging.ts";
@@ -24,6 +26,10 @@ import { errorMessage, errorStack } from "./domain/shared/errors.ts";
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
  * what makes a restart safe — can be asserted without a real platform or a real timer.
  */
+
+// Delay of the ref'd anchor interval armed when an idle daemon's event loop empties;
+// Bun exits 0 on an empty loop, and an unref'd anchor would leave it empty again at once.
+const DRAIN_ANCHOR_MS = 60_000;
 
 export interface ServeDeps {
   env?: NodeJS.ProcessEnv;
@@ -42,7 +48,10 @@ export interface ServeDeps {
 }
 
 export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
-  if (deps.log) setLog(deps.log);
+  // The detailed stream mirrors to disk in code so every supervisor leaves a trail —
+  // launchd plists discard stderr, `up` spawns with stdio ignored, schtasks captures nothing.
+  const platformLogDir = join(config.logDir, PLATFORM);
+  setLog(deps.log ?? createLog({ dir: platformLogDir }));
   const env = deps.env ?? process.env;
   // The supervisor passes no environment: the daemon spells its platform where a
   // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
@@ -91,6 +100,16 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       exit(0);
     });
   }
+  // An idle daemon can empty its event loop — e.g. between a socket close and the next
+  // connect — and Bun would then exit 0 without a word. Log it once and anchor the loop.
+  let drainAnchored = false;
+  on("beforeExit", () => {
+    if (drainAnchored) return;
+    drainAnchored = true;
+    log("warn", "loop-drained", "the event loop emptied while idle; anchoring to stay up");
+    appendDailyJsonl(platformLogDir, { event: "loop-drained" });
+    every(() => {}, DRAIN_ANCHOR_MS);
+  });
   const dbFile = typeof config.stateDb === "function" ? config.stateDb() : (config.stateDb ?? null);
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
   const repos = deps.repos ?? (db ? createRepositories(db) : null);
