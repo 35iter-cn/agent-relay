@@ -1,5 +1,11 @@
 import { ensureConversation, ensureThread, saveConversationFields } from "./write.ts";
-import { conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
+import {
+  agentSessionIdForConversation,
+  conversationIdForKey,
+  latestAgentSessionIdForKey,
+  parseRoundKey,
+  roundFor,
+} from "./queries.ts";
 import type { ConversationRecord, DeliveryContext } from "../../domain/threads/types.ts";
 import type { DbRow, SqliteDb, SqlValue } from "../../storage.ts";
 import { iso } from "./mappers.ts";
@@ -105,9 +111,10 @@ export function createConversationRepository(
           messageId: textOrNull(thread?.thread_ts),
           activeJob: jobs.activeForKey(key),
           channel: textOrNull(thread?.channel),
-          harnessSessionId: round.agent_session_id ?? null,
+          agentSessionId: latestAgentSessionIdForKey(db, key),
         };
-        if (round.harness_session_file) entry.harnessSessionFile = round.harness_session_file;
+        if (round.harness_session_file)
+          entry.harnessSessionFile = String(round.harness_session_file);
         if (round.thread_id != null) entry.threadId = Number(round.thread_id);
         return entry;
       }
@@ -123,14 +130,13 @@ export function createConversationRepository(
         messageId: textOrNull(row.root_message_id),
         activeJob: jobs.activeForKey(key),
         channel: textOrNull(row.channel),
-        harnessSessionId: textOrNull(row.agent_session_id),
+        agentSessionId: agentSessionIdForConversation(db, row.id),
       };
       if (row.harness_session_file) entry.harnessSessionFile = String(row.harness_session_file);
       if (row.delivery_ctx)
         entry.deliveryCtx = JSON.parse(String(row.delivery_ctx)) as DeliveryContext;
       if (row.notice_id) entry.noticeId = String(row.notice_id);
       if (row.reset_reason) entry.resetReason = String(row.reset_reason);
-      if (row.reset_session) entry.resetSession = row.reset_session;
       return entry;
     },
     save(target: ConversationRecord): void {
@@ -168,9 +174,10 @@ export function createConversationRepository(
               "UPDATE loop_rounds SET thread_id = (SELECT id FROM threads WHERE thread_ts = ?) WHERE id = ?",
             ).run(String(target.messageId), Number(round.id));
         }
-        db.query(
-          "UPDATE loop_rounds SET agent_session_id = ?, harness_session_file = ? WHERE id = ?",
-        ).run(target.harnessSessionId ?? null, target.harnessSessionFile ?? null, Number(round.id));
+        db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(
+          target.harnessSessionFile ?? null,
+          Number(round.id),
+        );
         return;
       }
       const id =
@@ -179,12 +186,10 @@ export function createConversationRepository(
           : conversationIdForKey(db, key);
       if (id == null) return;
       saveConversationFields(db, id, {
-        agent_session_id: target.harnessSessionId ?? null,
-        harness_session_file: target.harnessSessionFile ?? null,
         delivery_ctx: target.deliveryCtx ?? null,
         notice_id: target.noticeId ?? null,
         reset_reason: "resetReason" in target ? (target.resetReason ?? null) : undefined,
-        reset_session: "resetSession" in target ? (target.resetSession ?? null) : undefined,
+        harness_session_file: target.harnessSessionFile ?? null,
         root_message_id: target.messageId ?? null,
         session: target.session ?? null,
       });
@@ -254,7 +259,7 @@ export function createConversationRepository(
         "lastMsgTs",
         "messageId",
         "channel",
-        "harnessSessionId",
+        "agentSessionId",
         "harnessSessionFile",
         "deliveryCtx",
         "noticeId",

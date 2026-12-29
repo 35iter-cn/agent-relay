@@ -354,7 +354,9 @@ export class WorkersRuntime implements WorkerPort {
     const kind = workerKindFromBin(bin);
     // Unified for every harness: DB has an id → resume with it; otherwise pass nothing and
     // let the agent create one, then recordHarnessSession writes it back.
-    const resumeSessionId = this.convs.get(key)?.harnessSessionId ?? null;
+    const resumeSessionId = job
+      ? (job.agentSessionId ?? null)
+      : (this.convs.get(key)?.agentSessionId ?? null);
 
     const created: WorkerHandle = this.workerFactoryFor(kind)({
       bin,
@@ -381,7 +383,10 @@ export class WorkersRuntime implements WorkerPort {
     // no more `switch_session` by path; the path is only for the watchdog reading jsonl.
     // With a db the handle must land on conversations / loop_rounds; changing only memory is lost after a restart.
     const reportedId = snapshot?.sessionId ?? null;
-    if (reportedId && this.workerRuntime.recordHarnessSession(key, reportedId)) {
+    if (
+      reportedId &&
+      this.workerRuntime.recordHarnessSession(key, reportedId, job ? String(job.id) : undefined)
+    ) {
       if (kind === "pi") {
         this.appendLog({
           event: reportedId === resumeSessionId ? "pi-session" : "pi-session-adopted",

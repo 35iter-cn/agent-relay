@@ -50,7 +50,7 @@ export class TurnPrompt {
     const { appendLog } = this.input.platform;
     const conversationId = conversations.conversationIdForKey(job.key);
     if (conversationId == null) return false;
-    const dropped = entry?.harnessSessionId ?? entry?.harnessSessionFile ?? null;
+    const dropped = entry?.agentSessionId ?? entry?.harnessSessionFile ?? null;
     const worker = runtime.workerFor(job.key, job);
     if (worker && !worker.exited()) {
       try {
@@ -67,7 +67,9 @@ export class TurnPrompt {
       thread.requestReset(reason, dropped);
       convs.save(entry);
     }
-    conversations.setAgentSession(conversationId, null);
+    // Every stored handle of the conversation goes cold at once — matching the old column-clear semantics:
+    // the dropped sid was already captured above for this turn's reload note; derivation stays null until a report lands.
+    conversations.blankAgentSessionsForConversation(conversationId);
     conversations.clearResetPending(conversationId);
     appendLog({
       event: "session-reset",

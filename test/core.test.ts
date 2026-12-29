@@ -1334,7 +1334,7 @@ function loopRoundState({ withLoop = true } = {}) {
     rootText: "loop-slack-1 · round 1",
     lastMsgTs: "",
     activeJob: "job-1",
-    harnessSessionId: "sess-loop",
+    agentSessionId: "sess-loop",
   };
   state.loops["loop-slack-1"] = {
     id: "loop-slack-1",
@@ -4578,7 +4578,14 @@ test("TC-SL7 load replaces the harness session and the soul rides the first prom
   await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
-  assert.ok(conv?.agent_session_id, "the first turn recorded a harness session");
+  assert.ok(
+    db
+      .query(
+        "SELECT agent_session_id s FROM jobs WHERE conversation_id = ? AND agent_session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      )
+      .get(conv.id)?.s,
+    "the first turn recorded a harness session",
+  );
   const soul = upsertSoul(db, {
     name: "reviewer",
     content: "You only do strict review.",
@@ -5422,7 +5429,7 @@ test("TC-DB32 cancelling a queued turn ends its row too", async () => {
   assert.equal(row.status, "cancelled", "The row in the DB must end too");
 });
 
-test("TC-DB33 a finished turn writes the harness session id onto its conversation row", async () => {
+test("TC-DB33 a finished turn writes the harness session id onto its job row", async () => {
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
   const { core } = harness({
@@ -5444,10 +5451,14 @@ test("TC-DB33 a finished turn writes the harness session id onto its conversatio
     "accepted",
   );
   await tick();
-  assert.equal(core.state.convs[key].harnessSessionId, "ses-from-harness");
-  const row = db.query("SELECT agent_session_id FROM conversations").get();
+  assert.equal(core.state.convs[key].agentSessionId, "ses-from-harness");
+  const row = db
+    .query(
+      "SELECT agent_session_id FROM jobs WHERE conversation_id = (SELECT MIN(id) FROM conversations)",
+    )
+    .get();
   assert.equal(
-    row.agent_session_id,
+    row?.agent_session_id,
     "ses-from-harness",
     "The DB row must keep the id the harness reported back, not just change memory",
   );
@@ -5470,16 +5481,19 @@ test("TC-DB35 a loop round writes its harness session id onto the round row", as
   await tick();
   await tick();
   const key = "loop-slack-1-r1";
-  const remembered = core.state.convs[key]?.harnessSessionId;
+  const remembered = core.state.convs[key]?.agentSessionId;
   assert.ok(remembered, "There must be a handle in memory");
   const round = db
-    .query("SELECT agent_session_id FROM loop_rounds WHERE loop_id = 'loop-slack-1' AND round = 1")
+    .query(
+      `SELECT j.agent_session_id AS sid FROM loop_rounds r JOIN jobs j ON j.id = r.job_id
+       WHERE r.loop_id = 'loop-slack-1' AND r.round = 1`,
+    )
     .get();
-  assert.ok(round, "The round row must be stored");
+  assert.ok(round, "The round's job row must be reachable through the round");
   assert.equal(
-    round.agent_session_id,
+    round.sid,
     remembered,
-    "loop_rounds.agent_session_id matches the in-memory handle",
+    "the round's job row carries the same session id as the in-memory handle",
   );
 });
 
@@ -5537,7 +5551,7 @@ test("TC-CV1 reload sets the flag, hands back the session it drops, and leaves t
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
   const { conversationId, otherId } = reloadSeed(db);
-  db.query("UPDATE conversations SET agent_session_id = ? WHERE id = ?").run(
+  db.query("UPDATE jobs SET agent_session_id = ? WHERE conversation_id = ?").run(
     "old-session",
     conversationId,
   );
@@ -5556,7 +5570,11 @@ test("TC-CV1 reload sets the flag, hands back the session it drops, and leaves t
     1,
   );
   assert.equal(
-    db.query("SELECT agent_session_id s FROM conversations WHERE id = ?").get(conversationId).s,
+    db
+      .query(
+        "SELECT agent_session_id s FROM jobs WHERE conversation_id = ? AND agent_session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      )
+      .get(conversationId)?.s,
     "old-session",
     "Setting the flag doesn't touch the stored handle: this round's session is still running; the reload lands at the start of the next message",
   );
@@ -5612,7 +5630,7 @@ test("TC-CV3 status reports this conversation's own row: session id, the pending
   const db = openStateDb(":memory:");
   const { core, config } = harness({ deps: { db } });
   const { conversationId } = reloadSeed(db);
-  db.query("UPDATE conversations SET agent_session_id = ? WHERE id = ?").run(
+  db.query("UPDATE jobs SET agent_session_id = ? WHERE conversation_id = ?").run(
     "old-session",
     conversationId,
   );
@@ -5659,12 +5677,14 @@ function idleSeed(db, endedAgoMs, session = "ses-old") {
   const threadId = db
     .query("SELECT id FROM threads WHERE thread_ts = ?")
     .get("1796633842.660939").id;
-  db.query(
-    "INSERT INTO conversations (thread_id,bot_id,agent_session_id,created_at) VALUES (?,?,?,?)",
-  ).run(threadId, "pi", session, at);
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (?,?,?)").run(
+    threadId,
+    "pi",
+    at,
+  );
   const conversationId = db.query("SELECT id FROM conversations").get().id;
-  db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?)`).run(
+  db.query(`INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,author_type,bot_id,agent_session_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
     conversationId,
     "conversation",
     "done",
@@ -5675,6 +5695,7 @@ function idleSeed(db, endedAgoMs, session = "ses-old") {
     "hi",
     "human",
     "pi",
+    session,
   );
   return conversationId;
 }
@@ -5724,9 +5745,9 @@ test("TC-CV11 idle past the threshold reloads instead of resuming, and the first
   assert.match(prompt, /RELOAD/, "The cold start carries the reload note");
   assert.match(prompt, /back after half an hour/);
   assert.notEqual(
-    db.query("SELECT agent_session_id s FROM conversations").get().s,
+    db.query("SELECT agent_session_id s FROM jobs ORDER BY id DESC LIMIT 1").get()?.s ?? null,
     "ses-old",
-    "The DB was swapped to the new session's handle",
+    "Every stored handle went cold: nothing is reported yet, so no row carries a session again",
   );
 });
 
@@ -5772,7 +5793,14 @@ test("TC-CV5 a scheduled round does not spend the reload: it resumes, and the fl
   await core.handle(message("m1", "first question"));
   await tick();
   const conv = db.query("SELECT * FROM conversations").get();
-  assert.ok(conv.agent_session_id, "The first round left a session handle");
+  assert.ok(
+    db
+      .query(
+        "SELECT agent_session_id s FROM jobs WHERE conversation_id = ? AND agent_session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      )
+      .get(conv.id)?.s,
+    "The first round left a session handle",
+  );
 
   requestConversationReset(db, conv.id);
   await core.handle(message("m2", "a scheduled round", "scheduled"));

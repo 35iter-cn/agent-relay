@@ -69,19 +69,6 @@ export function ensureConversation(
  * leave a row, not a reused id.
  */
 
-export function setAgentSession(
-  db: SqliteDb,
-  conversationId: unknown,
-  sessionId: unknown,
-): boolean {
-  const id = Number(conversationId);
-  const value = sessionId == null ? null : String(sessionId);
-  const result = db
-    .query("UPDATE conversations SET agent_session_id = ? WHERE id = ?")
-    .run(value, id);
-  return result.changes === 1;
-}
-
 /** The loop round's own harness handle; a schedule landing back on this round resumes through it. */
 
 export function touchThread(db: SqliteDb, threadId: unknown, at: number = Date.now()): void {
@@ -141,12 +128,10 @@ export function saveConversationFields(
   const id = Number(conversationId);
   if (!Number.isFinite(id)) return false;
   const allowed = [
-    "agent_session_id",
-    "harness_session_file",
     "delivery_ctx",
     "notice_id",
     "reset_reason",
-    "reset_session",
+    "harness_session_file",
     "root_message_id",
     "session",
   ];
@@ -165,14 +150,6 @@ export function saveConversationFields(
     .query(`UPDATE conversations SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`)
     .run(...(values as Array<string | null>), id);
   return result.changes === 1;
-}
-
-export function setConversationHarnessFile(
-  db: SqliteDb,
-  conversationId: unknown,
-  file: unknown,
-): boolean {
-  return saveConversationFields(db, conversationId, { harness_session_file: file ?? null });
 }
 
 export function setThreadSpeakers(db: SqliteDb, threadTs: unknown, botIds: unknown[]): void {

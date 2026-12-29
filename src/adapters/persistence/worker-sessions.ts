@@ -2,14 +2,9 @@ import type { WorkerSessionRepository } from "../../application/contracts/worker
 import type { ConversationStore, JobRecord } from "../../application/contracts/runtime.ts";
 import type { RowAddress } from "../../application/contracts/types.ts";
 import type { SqliteDb } from "../../storage.ts";
-import {
-  agentSessionIdForConversation,
-  conversationIdForKey,
-  parseRoundKey,
-  roundFor,
-} from "./queries.ts";
-import { rememberConversation, setAgentSession } from "./write-threads.ts";
-import { setRoundAgentSession } from "./write-loops.ts";
+import { conversationIdForKey, parseRoundKey, roundFor } from "./queries.ts";
+import { rememberConversation } from "./write-threads.ts";
+import { setJobAgentSession } from "./write-jobs.ts";
 
 export function createWorkerSessionRepository(
   db: SqliteDb,
@@ -31,32 +26,50 @@ export function createWorkerSessionRepository(
       return conversationId != null ? { conversationId: Number(conversationId) } : {};
     },
 
-    recordHarnessSession(key: string, sessionId: string | null | undefined): boolean {
+    recordHarnessSession(
+      key: string,
+      sessionId: string | null | undefined,
+      jobId?: unknown,
+    ): boolean {
       if (!sessionId) return false;
-      const entry = convs.get(key) ?? convs.ensure(key, { session: key });
-      if (entry) {
-        const changed = entry.harnessSessionId !== sessionId;
-        if (changed) {
-          entry.harnessSessionId = sessionId;
-          convs.save(entry);
+      const reported = String(sessionId);
+      let targetJobId = Number(String(jobId ?? "").replace(/^job-/, ""));
+      if (!Number.isFinite(targetJobId)) {
+        const conversationId = conversationIdForKey(db, key);
+        const active =
+          conversationId != null
+            ? db
+                .query(
+                  `SELECT id FROM jobs WHERE conversation_id = ? AND status IN ('running','retrying','answered') ORDER BY id DESC LIMIT 1`,
+                )
+                .get(Number(conversationId))
+            : null;
+        if (active?.id != null) targetJobId = Number(active.id);
+        else {
+          const parsed = parseRoundKey(key);
+          const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
+          if (round?.job_id != null) targetJobId = Number(round.job_id);
         }
-        return changed;
       }
-      const conversationId = conversationIdForKey(db, key);
-      if (conversationId) {
-        const currentSession = agentSessionIdForConversation(db, conversationId);
-        const changed = currentSession !== sessionId;
-        if (changed) setAgentSession(db, conversationId, sessionId);
-        return changed;
+      const held = db
+        .query("SELECT agent_session_id FROM jobs WHERE id = ?")
+        .get(targetJobId)?.agent_session_id;
+      const changed = (held == null ? null : String(held)) !== reported;
+      if (changed) {
+        setJobAgentSession(db, targetJobId, reported);
+        // A job accepted before its conversation existed carries no link yet: bind it now so the derivation sees this row.
+        const conversationId = conversationIdForKey(db, key);
+        if (conversationId != null)
+          db.query(
+            "UPDATE jobs SET conversation_id = COALESCE(conversation_id, ?) WHERE id = ?",
+          ).run(Number(conversationId), targetJobId);
       }
-      const parsed = parseRoundKey(key);
-      const round = parsed ? roundFor(db, parsed.loopId, parsed.round) : null;
-      if (round) {
-        const changed = round.agent_session_id !== sessionId;
-        if (changed) setRoundAgentSession(db, round.id, sessionId);
-        return changed;
+      const entry = convs.get(key) ?? convs.ensure(key, { session: key });
+      if (entry && entry.agentSessionId !== reported) {
+        entry.agentSessionId = reported;
+        convs.save(entry);
       }
-      return false;
+      return changed;
     },
   };
 }

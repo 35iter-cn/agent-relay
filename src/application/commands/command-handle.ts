@@ -466,7 +466,7 @@ export class CommandService {
       return {
         op,
         conversation: conversationId,
-        agent_session_id: row.agent_session_id ?? null,
+        agent_session_id: this.conversations.agentSessionIdFor(conversationId),
         reset_pending: Number(row.reset_pending ?? 0) === 1,
         soul: soul?.name ?? null,
       };
@@ -474,7 +474,7 @@ export class CommandService {
     if (op === "conversation-reload") {
       if (!caller.human) return { op, refused: "human-only" };
       // hand the dropped session id back with the receipt: if it is null, this shot hit a cold session.
-      const session = row.agent_session_id ?? null;
+      const session = this.conversations.agentSessionIdFor(conversationId);
       this.souls.requestConversationReset(conversationId);
       this.appendLog({ event: "conversation-reload", conversation: conversationId, session });
       return { op, conversation: conversationId, session, takesEffect: "next-message" };

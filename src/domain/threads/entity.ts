@@ -15,7 +15,7 @@ export class Thread<T extends ConversationRecord = ConversationRecord> {
   }
 
   setSession(sessionId: string | null, sessionFile: string | null = null): T {
-    this.record.harnessSessionId = sessionId;
+    this.record.agentSessionId = sessionId;
     this.record.harnessSessionFile = sessionFile;
     return this.record;
   }

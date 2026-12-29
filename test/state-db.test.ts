@@ -62,7 +62,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-db-"));
   const file = join(dir, "relay-slack.db");
   const first = openStateDb(file);
-  assert.equal(schemaVersion(first), 6);
+  assert.equal(schemaVersion(first), 7);
   const tables = first
     .query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
     .all()
@@ -91,7 +91,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   }
   first.close();
   const second = openStateDb(file);
-  assert.equal(schemaVersion(second), 6, "reopening must not re-run a migration");
+  assert.equal(schemaVersion(second), 7, "reopening must not re-run a migration");
   assert.equal(second.query("SELECT count(*) c FROM loops").get().c, 0);
 });
 
@@ -154,10 +154,15 @@ test("TC-DB4 loop rounds survive their job and only go when nothing points at th
     status: "done",
     created_at: now - 40 * DAY,
     updated_at: now - 40 * DAY,
+    key: "intake-slack-r3",
+    agent_session_id: "ses-x",
   });
-  db.query(
-    "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)",
-  ).run(loopJob, "intake-slack", 3, "ses-x", now - 40 * DAY);
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(
+    loopJob,
+    "intake-slack",
+    3,
+    now - 40 * DAY,
+  );
   const round = db.query("SELECT id FROM loop_rounds WHERE round = 3").get().id;
   job(db, {
     kind: "scheduled",
@@ -175,12 +180,16 @@ test("TC-DB4 loop rounds survive their job and only go when nothing points at th
   ];
   for (const sql of prune) db.query(sql).run(now - 30 * DAY);
 
-  const kept = db.query("SELECT job_id, agent_session_id FROM loop_rounds WHERE id = ?").get(round);
+  const kept = db.query("SELECT job_id FROM loop_rounds WHERE id = ?").get(round);
   assert.equal(kept.job_id, null, "the round outlives its job");
   assert.equal(
-    kept.agent_session_id,
-    "ses-x",
-    "its session handle is kept for the pending follow-up",
+    db
+      .query(
+        "SELECT agent_session_id s FROM jobs WHERE key = 'intake-slack-r3' AND agent_session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      )
+      .get()?.s ?? null,
+    null,
+    "single home: the handle went cold together with the pruned job row",
   );
   assert.equal(
     db.query("SELECT count(*) c FROM jobs WHERE target_loop_round_id = ?").get(round).c,
@@ -239,9 +248,12 @@ test("TC-DB7 a still-scheduled follow-up keeps its round even when the cap evict
   }
   db.exec("COMMIT");
   const loopJob = job(db, { kind: "loop", status: "done", updated_at: now - 2 * DAY });
-  db.query(
-    "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)",
-  ).run(loopJob, "intake-slack", 9, "ses-9", now - 2 * DAY);
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(
+    loopJob,
+    "intake-slack",
+    9,
+    now - 2 * DAY,
+  );
   const round = db.query("SELECT id FROM loop_rounds WHERE round = 9").get().id;
   // The follow-up hasn't run: scheduled, pointing to this round
   const followUp = job(db, {
@@ -315,7 +327,7 @@ test("TC-DB39 rebuilding jobs in 005 keeps every child row and loop round link o
   db.query("INSERT INTO job_receipts (job_id,seq) VALUES (?,?)").run(turn, 0);
   db.query("INSERT INTO job_steers (job_id,seq,text) VALUES (?,?,?)").run(turn, 0, "steer");
 
-  assert.equal(applyMigrations(db), 6);
+  assert.equal(applyMigrations(db), 7);
 
   const count = (table) => db.query(`SELECT count(*) c FROM ${table}`).get().c;
   assert.equal(count("job_runtime"), 1);
@@ -357,7 +369,7 @@ test("TC-DB40 006 drops the round budget columns and keeps every job and runtime
     "1796633842.000001",
   );
 
-  assert.equal(applyMigrations(db), 6);
+  assert.equal(applyMigrations(db), 7);
 
   const columns = (table) =>
     db

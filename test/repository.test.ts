@@ -52,9 +52,9 @@ test("TC-REPO2 conversations and loops also return independent records", () => {
   const b = repos.convs.get("slack-1796633842660939-pi");
   assert.ok(a && b);
   assert.notEqual(a, b);
-  a.harnessSessionId = "unsaved";
-  assert.equal(b.harnessSessionId, null);
-  assert.equal(repos.convs.get("slack-1796633842660939-pi")?.harnessSessionId, null);
+  a.agentSessionId = "unsaved";
+  assert.equal(b.agentSessionId, null);
+  assert.equal(repos.convs.get("slack-1796633842660939-pi")?.agentSessionId, null);
 
   repos.loops.add({
     id: "loop-1",

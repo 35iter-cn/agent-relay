@@ -184,6 +184,7 @@ export interface JobRecord extends Job {
   inbound: JobInbound;
   conversationId?: number | null;
   targetRoundId?: number | null;
+  agentSessionId?: string | null;
   lateMs?: number | null;
   elapsedMs?: number | null;
   deliveryFailedAt?: string | null;

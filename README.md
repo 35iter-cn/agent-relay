@@ -45,13 +45,13 @@ https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 
 ## Supported agents
 
-| Harness | Config value (`bots[].agent`) | Protocol |
-| --- | --- | --- |
-| pi (default) | `pi` | RPC |
-| omp | `omp` | RPC |
-| Grok | `grok` | ACP |
-| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp` | ACP |
-| OpenCode | `opencode` | local HTTP/SSE server |
+| Harness                                         | Config value (`bots[].agent`) | Protocol              |
+| ----------------------------------------------- | ----------------------------- | --------------------- |
+| pi (default)                                    | `pi`                          | RPC                   |
+| omp                                             | `omp`                         | RPC                   |
+| Grok                                            | `grok`                        | ACP                   |
+| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp`            | ACP                   |
+| OpenCode                                        | `opencode`                    | local HTTP/SSE server |
 
 Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).
 
@@ -70,13 +70,13 @@ Each harness must already be installed, logged in, and configured with a working
   Install the harness globally with its own package or installer, then check that its binary
   runs from a terminal before starting the relay. For example:
 
-  | Harness | Agent binary | Global install |
-  | --- | --- | --- |
-  | pi | `pi` | `bun add -g @earendil-works/pi-coding-agent` |
-  | grok | `grok` | `curl -fsSL https://x.ai/cli/install.sh \| bash` |
-  | omp | `omp` | `bun add -g @oh-my-pi/pi-coding-agent` |
-  | opencode | `opencode` | `curl -fsSL https://opencode.ai/install \| bash` |
-  | claude | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`, then `bun add -g @agentclientprotocol/claude-agent-acp` |
+  | Harness  | Agent binary       | Global install                                                                                  |
+  | -------- | ------------------ | ----------------------------------------------------------------------------------------------- |
+  | pi       | `pi`               | `bun add -g @earendil-works/pi-coding-agent`                                                    |
+  | grok     | `grok`             | `curl -fsSL https://x.ai/cli/install.sh \| bash`                                                |
+  | omp      | `omp`              | `bun add -g @oh-my-pi/pi-coding-agent`                                                          |
+  | opencode | `opencode`         | `curl -fsSL https://opencode.ai/install \| bash`                                                |
+  | claude   | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`, then `bun add -g @agentclientprotocol/claude-agent-acp` |
 
   The claude harness needs both the Claude Code CLI (`claude`) and the ACP bridge
   (`claude-agent-acp`). relay itself does not install any harness.
@@ -141,9 +141,7 @@ Create `~/.config/agent-relay/config.json`:
       "agent": "pi"
     }
   ],
-  "groups": [
-    { "name": "system", "channel": "C…" }
-  ]
+  "groups": [{ "name": "system", "channel": "C…" }]
 }
 ```
 
@@ -169,20 +167,20 @@ Message the bot in a Slack channel. With a single bot in the channel a plain mes
 
 ## Features
 
-| Feature | What it does |
-| --- | --- |
-| Per-thread sessions | Every `(thread, bot)` pair keeps its own resumable harness session. A conversation idle for 30 minutes starts cold on the next message and rebuilds context from the thread. |
-| Multi-bot routing | One bot in a channel: plain messages reach it. Several bots: `@`-mention the one you want; bots can hand a thread to each other by `@`-mention. |
-| Queueing | Turns are queued per conversation; up to 10 workers run in parallel. |
-| Stall watchdog | A round silent for 10 minutes, or stuck in one tool for 10 minutes, raises a stall notice; use `job cancel` / `job restart`, or reply in that notice's thread to start a turn. A conversation turn that keeps making progress runs as long as it needs; a loop round is noticed from 45 minutes and parked at 6 hours. |
-| Cancellation & steering | `job cancel`, `job restart` (new round in the same agent session), and steering a message into a running round when the harness supports it. |
-| Reliable replies | Long replies are chunked and retried; `job redeliver` re-sends a reply whose delivery failed. Agents can attach local files by writing a Markdown image line with an absolute path. |
-| Files in | Slack attachments (up to 4 files, 20 MB each) are saved for the agent. |
-| Replyable notices | `notice emit` posts a status notice to a group or channel; a reply in a channel-top notice's thread starts a conversation with the bot that posted it. |
-| Schedules | `schedule` queues one round for later (`--in 30m`, `--at <iso>`), targeted at the conversation or loop round it was created from. |
-| Cron loops | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`loop log`, `loop show-run`), and pauses after three consecutive failures. |
-| Souls | `soul` manages a library of named identities (voice, stance, how to address people) that can be bound per `(thread, bot)` conversation. |
-| Restart recovery | State lives in SQLite; `agent-relay restart` waits for rounds in flight to finish before restarting. |
+| Feature                 | What it does                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Per-thread sessions     | Every `(thread, bot)` pair keeps its own resumable harness session. A conversation idle for 30 minutes starts cold on the next message and rebuilds context from the thread.                                                                                                                                           |
+| Multi-bot routing       | One bot in a channel: plain messages reach it. Several bots: `@`-mention the one you want; bots can hand a thread to each other by `@`-mention.                                                                                                                                                                        |
+| Queueing                | Turns are queued per conversation; up to 10 workers run in parallel.                                                                                                                                                                                                                                                   |
+| Stall watchdog          | A round silent for 10 minutes, or stuck in one tool for 10 minutes, raises a stall notice; use `job cancel` / `job restart`, or reply in that notice's thread to start a turn. A conversation turn that keeps making progress runs as long as it needs; a loop round is noticed from 45 minutes and parked at 6 hours. |
+| Cancellation & steering | `job cancel`, `job restart` (new round in the same agent session), and steering a message into a running round when the harness supports it.                                                                                                                                                                           |
+| Reliable replies        | Long replies are chunked and retried; `job redeliver` re-sends a reply whose delivery failed. Agents can attach local files by writing a Markdown image line with an absolute path.                                                                                                                                    |
+| Files in                | Slack attachments (up to 4 files, 20 MB each) are saved for the agent.                                                                                                                                                                                                                                                 |
+| Replyable notices       | `notice emit` posts a status notice to a group or channel; a reply in a channel-top notice's thread starts a conversation with the bot that posted it.                                                                                                                                                                 |
+| Schedules               | `schedule` queues one round for later (`--in 30m`, `--at <iso>`), targeted at the conversation or loop round it was created from.                                                                                                                                                                                      |
+| Cron loops              | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`loop log`, `loop show-run`), and pauses after three consecutive failures.                                                                                                                                   |
+| Souls                   | `soul` manages a library of named identities (voice, stance, how to address people) that can be bound per `(thread, bot)` conversation.                                                                                                                                                                                |
+| Restart recovery        | State lives in SQLite; `agent-relay restart` waits for rounds in flight to finish before restarting.                                                                                                                                                                                                                   |
 
 ## CLI reference
 

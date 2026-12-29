@@ -48,7 +48,7 @@ const CONV_FIELDS = [
   "lastMsgTs",
   "messageId",
   "channel",
-  "harnessSessionId",
+  "agentSessionId",
   "harnessSessionFile",
   "deliveryCtx",
   "noticeId",
@@ -122,13 +122,25 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
     const roundId = rememberRound(db, {
       loopId,
       round: roundNo,
-      sessionId: entry?.harnessSessionId ?? null,
+      sessionId: entry?.agentSessionId ?? null,
       startedAt,
     });
     if (entry?.harnessSessionFile)
       db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(
         entry.harnessSessionFile,
         roundId,
+      );
+    if (entry?.agentSessionId != null)
+      db.query(
+        `INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id)
+         VALUES ('loop','answered', ?, ?, ?, '', ?, ?, ?)`,
+      ).run(
+        startedAt,
+        startedAt,
+        `seed-${key}`,
+        String(entry.rootText ?? ""),
+        String(key),
+        String(entry.agentSessionId),
       );
     if (entry?.messageId) {
       const threadId = ensureThread(db, {
@@ -161,15 +173,26 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
   if (entry?.lastMsgTs) touchThread(db, threadId, at);
   const conversationId = ensureConversation(db, { threadId, botId, at });
   saveConversationFields(db, conversationId, {
-    agent_session_id: entry?.harnessSessionId ?? null,
-    harness_session_file: entry?.harnessSessionFile ?? null,
     delivery_ctx: entry?.deliveryCtx ?? null,
     notice_id: entry?.noticeId ?? null,
     reset_reason: "resetReason" in (entry ?? {}) ? (entry.resetReason ?? null) : undefined,
-    reset_session: "resetSession" in (entry ?? {}) ? (entry.resetSession ?? null) : undefined,
+    harness_session_file: entry?.harnessSessionFile ?? null,
     root_message_id: entry?.messageId ?? null,
     session: entry?.session ?? null,
   });
+  if (entry?.agentSessionId != null)
+    db.query(
+      `INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id)
+       VALUES (?, 'conversation', 'answered', ?, ?, ?, '', ?, ?, ?)`,
+    ).run(
+      conversationId,
+      at,
+      at,
+      `seed-${key}`,
+      String(entry.rootText ?? ""),
+      String(key),
+      String(entry.agentSessionId),
+    );
   if (entry?.channel)
     db.query("UPDATE threads SET channel = ? WHERE id = ?").run(String(entry.channel), threadId);
   if (entry?.rootText)

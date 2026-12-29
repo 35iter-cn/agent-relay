@@ -152,6 +152,7 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     ...(row.ask_declines ? { askDeclines: num(row.ask_declines) } : {}),
     ...(row.ask_declined_at ? { askDeclinedAt: iso(row.ask_declined_at) } : {}),
     ...(row.run_started_at != null ? { startedAt: num(row.run_started_at) } : {}),
+    ...(row.agent_session_id ? { agentSessionId: String(row.agent_session_id) } : {}),
   };
   if (job.kind === "loop") {
     const parsed = /^(.*)-r(\d+)$/.exec(jobKey);

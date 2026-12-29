@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { createRepositories } from "../src/adapters/persistence/repositories.ts";
-import { conversationFor } from "../src/adapters/persistence/queries.ts";
+
 import {
   ensureConversation,
   ensureLoop,
@@ -10,11 +10,14 @@ import {
   rememberConversation,
   rememberRound,
   saveJob,
-  setAgentSession,
-  setRoundAgentSession,
+  setJobAgentSession,
   touchLoop,
   touchThread,
 } from "../src/adapters/persistence/write.ts";
+import {
+  agentSessionIdForConversation,
+  latestAgentSessionIdForKey,
+} from "../src/adapters/persistence/queries.ts";
 
 const now = Date.now();
 
@@ -44,7 +47,7 @@ test("TC-DB16 ensureThread is idempotent and backfills what the first writer did
   assert.equal(filled.root_text, "later");
 });
 
-test("TC-DB17 ensureConversation keeps one row per (thread, bot) and carries the session handle", () => {
+test("TC-DB17 ensureConversation keeps one row per (thread, bot); the session home is the job row", () => {
   const db = fresh();
   const tid = ensureThread(db, { threadTs: "1796633842.660939", channel: "C0", at: now });
   const pi = ensureConversation(db, { threadId: tid, botId: "pi", at: now });
@@ -53,14 +56,15 @@ test("TC-DB17 ensureConversation keeps one row per (thread, bot) and carries the
   const other = ensureConversation(db, { threadId: tid, botId: "opencode", at: now });
   assert.notEqual(other, pi);
 
-  assert.equal(setAgentSession(db, pi, "ses-a"), true);
-  assert.equal(conversationFor(db, "1796633842.660939", "pi").agent_session_id, "ses-a");
-  assert.equal(
-    conversationFor(db, "1796633842.660939", "opencode").agent_session_id,
-    null,
-    "the other bot is unaffected",
-  );
-  assert.equal(setAgentSession(db, pi, null), true, "clearing the handle is also allowed");
+  db.query(
+    "INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text) VALUES (?, 'conversation','answered', ?, ?, 'd-ses', 't', 'r')",
+  ).run(pi, now, now);
+  const jobId = db.query("SELECT last_insert_rowid() AS id").get().id;
+  assert.equal(setJobAgentSession(db, jobId, "ses-a"), true);
+  assert.equal(agentSessionIdForConversation(db, pi), "ses-a");
+  assert.equal(agentSessionIdForConversation(db, other), null, "the other bot is unaffected");
+  assert.equal(setJobAgentSession(db, jobId, null), true, "clearing the handle is also allowed");
+  assert.equal(agentSessionIdForConversation(db, pi), null);
 });
 
 test("TC-DB18 touchThread only moves the clock forward", () => {
@@ -241,22 +245,27 @@ test("TC-DB26 a round row is keyed by (loop, round) and points back at its job o
   assert.equal(db.query("SELECT count(*) c FROM loop_rounds").get().c, 2);
 });
 
-test("TC-DB34 setRoundAgentSession updates only that round's harness handle", () => {
+test("TC-DB34 setJobAgentSession updates only that job's harness handle", () => {
   const db = fresh();
   ensureLoop(db, { id: "intake-slack", cron: "0 9 * * *", state: "armed" }, now);
   const a = rememberRound(db, { loopId: "intake-slack", round: 1, startedAt: now });
   const b = rememberRound(db, { loopId: "intake-slack", round: 2, startedAt: now });
-  assert.equal(setRoundAgentSession(db, a, "ses-round-1"), true);
+  const insertJob = (roundId, key) => {
+    db.query(
+      "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,target_loop_round_id) VALUES ('loop','running', ?, ?, ?, 't', 'r', ?, ?)",
+    ).run(now, now, `d-${key}`, key, roundId);
+    return db.query("SELECT last_insert_rowid() AS id").get().id;
+  };
+  const ja = insertJob(a, "intake-slack-r1");
+  insertJob(b, "intake-slack-r2");
+  assert.equal(setJobAgentSession(db, ja, "ses-round-1"), true);
+  assert.equal(latestAgentSessionIdForKey(db, "intake-slack-r1"), "ses-round-1");
   assert.equal(
-    db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(a).agent_session_id,
-    "ses-round-1",
-  );
-  assert.equal(
-    db.query("SELECT agent_session_id FROM loop_rounds WHERE id = ?").get(b).agent_session_id,
+    latestAgentSessionIdForKey(db, "intake-slack-r2"),
     null,
     "the other round is unaffected",
   );
-  assert.equal(setRoundAgentSession(db, a, null), true, "clearing the handle is also allowed");
+  assert.equal(setJobAgentSession(db, ja, null), true, "clearing the handle is also allowed");
 });
 
 test("TC-DB27 ensureLoop provides the parent row a round needs, without overwriting", () => {

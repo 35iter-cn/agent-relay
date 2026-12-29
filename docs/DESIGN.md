@@ -10,12 +10,12 @@ at it.
 `src/` is Clean Architecture. Dependency direction is enforced by
 `test/boundaries.test.ts`:
 
-| Layer | May import | Must not |
-| --- | --- | --- |
-| `domain/` | (relative only) | `application`, `adapters`, `infra`; `node:` / `bun:` / packages; `process.*` |
-| `application/` | `domain` | `adapters`, `infra`; `node:` / `bun:` / packages |
-| `adapters/` | `application`, `domain` | `infra` |
-| `infra/` | `application`, `domain` | `adapters` |
+| Layer          | May import              | Must not                                                                     |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| `domain/`      | (relative only)         | `application`, `adapters`, `infra`; `node:` / `bun:` / packages; `process.*` |
+| `application/` | `domain`                | `adapters`, `infra`; `node:` / `bun:` / packages                             |
+| `adapters/`    | `application`, `domain` | `infra`                                                                      |
+| `infra/`       | `application`, `domain` | `adapters`                                                                   |
 
 Composition lives outside the layers: `src/main.ts` (CLI entry), `src/serve.ts`
 (daemon boot), `src/wire.ts` (`createCore` — the composition root).
@@ -25,33 +25,33 @@ collaborators across that gap.
 
 ## Module map
 
-| Path | Responsibility |
-| --- | --- |
-| `src/main.ts` | CLI process entry (shebang / installed trigger) |
-| `src/serve.ts` | Daemon boot: instance lock, DB, platform, core, timers, Socket Mode |
-| `src/wire.ts` | Composition root: assemble use cases + infra into `createCore` |
-| `src/domain/jobs/` · `threads/` · `loops/` · `notices/` · `souls/` | Aggregate models/entities with state transitions and pure rules |
-| `src/domain/replies.ts` | All relay-authored message codes (E\* / N\*) |
-| `src/domain/shared/` | Chunking, time, mime, errors, hashing |
-| `src/application/contracts/` | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work) |
-| `src/application/actors/` | Per-key runtime ownership: `ConversationActor` (mailbox, per-actor timers), `ActorSupervisor` (the only actor map; routing, cap, idle eviction), private `ActorState` (workers, children, idle/stall timers, synthetic buffers, notes, handlers, inbounds, loop blobs), turn/worker orchestration modules feeding the state machine's effects |
-| `src/application/services/` | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library |
-| `src/application/delivery/` · `schedule/` · `commands/` · `recovery/` | delivery runtime, loop runner + schedule runtime, command service, boot recovery and restart handling |
-| `src/storage.ts` | Shared SQLite driver types used by persistence and composition |
-| `src/application/shared/limits.ts` | Fixed runtime limits (not config knobs) |
-| `src/adapters/slack/` | Sole platform: Socket Mode, routing, hops, API, uploads, threads |
-| `src/adapters/workers/` | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), ACP, factory, relay shim |
-| `src/adapters/persistence/` | SQLite repositories, souls, prompt files, loop history |
-| `src/adapters/cli/` | Command tree, dispatch via command queue, help |
-| `src/adapters/service/` | systemd / launchd / Windows task wrappers (exit 75) |
-| `src/adapters/shared/` | Instance lock, `/proc` start ticks, self argv |
-| `src/infra/config/` | Load / normalize `config.json`, path derivation |
-| `src/infra/sqlite/` | DB open, WAL, migrations |
-| `src/infra/fs/` | Private dirs, atomic JSON, media extract, command files |
-| `src/infra/logging/` | stderr JSON log + daily JSONL |
-| `src/infra/prompts/` | Built-in prompt templates + message snippets |
-| `docs/` | Slack bot template, loop writing, demos, product / design / security |
-| `test/` | One `*.test.ts` per module; `test/e2e/` process-level suites |
+| Path                                                                  | Responsibility                                                                                                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main.ts`                                                         | CLI process entry (shebang / installed trigger)                                                                                                                                                                                                                                                                                               |
+| `src/serve.ts`                                                        | Daemon boot: instance lock, DB, platform, core, timers, Socket Mode                                                                                                                                                                                                                                                                           |
+| `src/wire.ts`                                                         | Composition root: assemble use cases + infra into `createCore`                                                                                                                                                                                                                                                                                |
+| `src/domain/jobs/` · `threads/` · `loops/` · `notices/` · `souls/`    | Aggregate models/entities with state transitions and pure rules                                                                                                                                                                                                                                                                               |
+| `src/domain/replies.ts`                                               | All relay-authored message codes (E\* / N\*)                                                                                                                                                                                                                                                                                                  |
+| `src/domain/shared/`                                                  | Chunking, time, mime, errors, hashing                                                                                                                                                                                                                                                                                                         |
+| `src/application/contracts/`                                          | Consumer-owned ports and neutral data types only (`PlatformAdapter`, repositories, prompts, notices, worker deps, unit of work)                                                                                                                                                                                                               |
+| `src/application/actors/`                                             | Per-key runtime ownership: `ConversationActor` (mailbox, per-actor timers), `ActorSupervisor` (the only actor map; routing, cap, idle eviction), private `ActorState` (workers, children, idle/stall timers, synthetic buffers, notes, handlers, inbounds, loop blobs), turn/worker orchestration modules feeding the state machine's effects |
+| `src/application/services/`                                           | Aggregate services (`JobService`, `ThreadService`, `LoopService`, `NoticeService`, `SoulService`), `BusySupport`, prompt library                                                                                                                                                                                                              |
+| `src/application/delivery/` · `schedule/` · `commands/` · `recovery/` | delivery runtime, loop runner + schedule runtime, command service, boot recovery and restart handling                                                                                                                                                                                                                                         |
+| `src/storage.ts`                                                      | Shared SQLite driver types used by persistence and composition                                                                                                                                                                                                                                                                                |
+| `src/application/shared/limits.ts`                                    | Fixed runtime limits (not config knobs)                                                                                                                                                                                                                                                                                                       |
+| `src/adapters/slack/`                                                 | Sole platform: Socket Mode, routing, hops, API, uploads, threads                                                                                                                                                                                                                                                                              |
+| `src/adapters/workers/`                                               | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), ACP, factory, relay shim                                                                                                                                                                                                                                                    |
+| `src/adapters/persistence/`                                           | SQLite repositories, souls, prompt files, loop history                                                                                                                                                                                                                                                                                        |
+| `src/adapters/cli/`                                                   | Command tree, dispatch via command queue, help                                                                                                                                                                                                                                                                                                |
+| `src/adapters/service/`                                               | systemd / launchd / Windows task wrappers (exit 75)                                                                                                                                                                                                                                                                                           |
+| `src/adapters/shared/`                                                | Instance lock, `/proc` start ticks, self argv                                                                                                                                                                                                                                                                                                 |
+| `src/infra/config/`                                                   | Load / normalize `config.json`, path derivation                                                                                                                                                                                                                                                                                               |
+| `src/infra/sqlite/`                                                   | DB open, WAL, migrations                                                                                                                                                                                                                                                                                                                      |
+| `src/infra/fs/`                                                       | Private dirs, atomic JSON, media extract, command files                                                                                                                                                                                                                                                                                       |
+| `src/infra/logging/`                                                  | stderr JSON log + daily JSONL                                                                                                                                                                                                                                                                                                                 |
+| `src/infra/prompts/`                                                  | Built-in prompt templates + message snippets                                                                                                                                                                                                                                                                                                  |
+| `docs/`                                                               | Slack bot template, loop writing, demos, product / design / security                                                                                                                                                                                                                                                                          |
+| `test/`                                                               | One `*.test.ts` per module; `test/e2e/` process-level suites                                                                                                                                                                                                                                                                                  |
 
 ## State and addressing
 

@@ -134,14 +134,17 @@ const check = (name, ok, detail = "") => {
   process.stdout.write(`${ok ? "PASS" : "FAIL"} ${name}${detail && !ok ? ` — ${detail}` : ""}\n`);
 };
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const derivedSid = `  (SELECT agent_session_id FROM jobs
+     WHERE conversation_id = conversations.id AND agent_session_id IS NOT NULL
+     ORDER BY id DESC LIMIT 1) AS agent_session_id`;
 const conversationRow = () =>
   db
     .query(
-      "SELECT * FROM conversations WHERE thread_id = (SELECT id FROM threads WHERE thread_ts = ?)",
+      `SELECT conversations.*,\n${derivedSid}\n  FROM conversations WHERE conversations.thread_id = (SELECT id FROM threads WHERE thread_ts = ?)`,
     )
     .get("1796633842.660939");
 const otherRow = () =>
-  db.query("SELECT agent_session_id, reset_pending FROM conversations WHERE id = ?").get(otherId);
+  db.query(`SELECT reset_pending,\n${derivedSid}\n  FROM conversations WHERE id = ?`).get(otherId);
 
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
 const cli = (args, conversationId) =>
@@ -187,7 +190,7 @@ if (process.env.SMOKE_DEBUG) {
     `DEBUG threads=${JSON.stringify(db.query("SELECT id,thread_ts FROM threads").all())}\n`,
   );
   process.stderr.write(
-    `DEBUG convs_rows=${JSON.stringify(db.query("SELECT id,thread_id,bot_id,agent_session_id FROM conversations").all())}\n`,
+    `DEBUG convs_rows=${JSON.stringify(db.query("SELECT id,thread_id,bot_id FROM conversations").all())}\n`,
   );
   process.stderr.write(`DEBUG prompts=${JSON.stringify(prompts)}\n`);
 }
@@ -243,7 +246,7 @@ check(
 
 await tick(1_600);
 const survived = db
-  .query("SELECT reset_pending, agent_session_id, soul_id FROM conversations WHERE id = ?")
+  .query(`SELECT reset_pending, soul_id,\n${derivedSid}\n  FROM conversations WHERE id = ?`)
   .get(mineId);
 check(
   "E-11 the flag survives the round that asked for it: nothing spent it yet",

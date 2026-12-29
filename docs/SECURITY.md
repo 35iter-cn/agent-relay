@@ -11,12 +11,12 @@ The operator runs one relay as their own OS user. Slack tokens and state live un
 as that user. The network face is Slack Socket Mode outbound — there is no public
 HTTP endpoint.
 
-| Asset | Who may touch it |
-| --- | --- |
-| Slack bot / app tokens in `config.json` | The operator; never the git tree |
-| SQLite DB, command queue, logs, downloads | Same OS user (directory `0700`, files `0600`) |
-| Local agent process | Same user; tools run with that user's rights |
-| Slack channel traffic | Anyone the workspace already lets into that channel |
+| Asset                                     | Who may touch it                                    |
+| ----------------------------------------- | --------------------------------------------------- |
+| Slack bot / app tokens in `config.json`   | The operator; never the git tree                    |
+| SQLite DB, command queue, logs, downloads | Same OS user (directory `0700`, files `0600`)       |
+| Local agent process                       | Same user; tools run with that user's rights        |
+| Slack channel traffic                     | Anyone the workspace already lets into that channel |
 
 Out of scope as primary threats: multi-tenant isolation, untrusted co-users on the
 same machine, and turning Slack into an authenticated API gateway. Those are not

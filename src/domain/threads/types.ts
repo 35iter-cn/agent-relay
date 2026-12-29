@@ -22,7 +22,7 @@ export interface ConversationRecord {
   messageId?: string | null;
   activeJob?: string | null;
   channel?: string | null;
-  harnessSessionId?: string | null;
+  agentSessionId?: string | null;
   harnessSessionFile?: string | null;
   deliveryCtx?: DeliveryContext | null;
   noticeId?: string | null;

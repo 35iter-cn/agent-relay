@@ -2,15 +2,6 @@ import { ensureThread } from "./write-threads.ts";
 import type { SqliteDb } from "../../storage.ts";
 import type { LoopRecord } from "../../application/contracts/runtime.ts";
 
-export function setRoundAgentSession(db: SqliteDb, roundId: unknown, sessionId: unknown): boolean {
-  const id = Number(roundId);
-  const value = sessionId == null ? null : String(sessionId);
-  const result = db
-    .query("UPDATE loop_rounds SET agent_session_id = ? WHERE id = ?")
-    .run(value, id);
-  return result.changes === 1;
-}
-
 /** The conversation's 30-day clock: only moves forward, never back. */
 
 export function rememberRound(
@@ -19,7 +10,6 @@ export function rememberRound(
     loopId,
     round,
     jobId = null,
-    sessionId = null,
     startedAt = Date.now(),
     trigger = null,
     lateMs = null,
@@ -27,7 +17,6 @@ export function rememberRound(
     loopId?: unknown;
     round?: unknown;
     jobId?: unknown;
-    sessionId?: unknown;
     startedAt?: number;
     trigger?: string | null;
     lateMs?: number | null;
@@ -48,17 +37,9 @@ export function rememberRound(
   return Number(
     db
       .query(
-        "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at,trigger,late_ms) VALUES (?,?,?,?,?,?,?)",
+        "INSERT INTO loop_rounds (job_id,loop_id,round,started_at,trigger,late_ms) VALUES (?,?,?,?,?,?)",
       )
-      .run(
-        id,
-        String(loopId),
-        Number(round),
-        sessionId == null ? null : String(sessionId),
-        Number(startedAt),
-        trigger,
-        lateMs,
-      ).lastInsertRowid,
+      .run(id, String(loopId), Number(round), Number(startedAt), trigger, lateMs).lastInsertRowid,
   );
 }
 

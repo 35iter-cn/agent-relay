@@ -14,8 +14,12 @@ export class WorkerRuntime implements WorkerRuntimePort {
     return this.deps.sessions.addressFor(job, key);
   }
 
-  recordHarnessSession(key: string, sessionId: string | null | undefined): boolean {
-    return this.deps.sessions.recordHarnessSession(key, sessionId);
+  recordHarnessSession(
+    key: string,
+    sessionId: string | null | undefined,
+    jobId?: unknown,
+  ): boolean {
+    return this.deps.sessions.recordHarnessSession(key, sessionId, jobId);
   }
 
   workerEnv(

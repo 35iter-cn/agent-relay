@@ -33,12 +33,12 @@ One directory per loop, shaped like a skill:
 
 Take what is needed; when a section cannot be filled, write fewer sections — do not pad with empty words:
 
-| Section | What goes in it |
-| --- | --- |
+| Section              | What goes in it                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | What this round does | One to three lines: the task and the stopping condition; do not restate the directory, do not tell background stories |
-| Judgment criteria | Definitions, thresholds, criteria, decision tables; write anything tabular as a table |
-| Method | Commands, order, time limits, what to do on failure, what may and may not be written |
-| What is forbidden | Over-boundary actions, known pitfalls; one sentence per item |
+| Judgment criteria    | Definitions, thresholds, criteria, decision tables; write anything tabular as a table                                 |
+| Method               | Commands, order, time limits, what to do on failure, what may and may not be written                                  |
+| What is forbidden    | Over-boundary actions, known pitfalls; one sentence per item                                                          |
 
 ### Skills carry the generic parts
 

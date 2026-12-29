@@ -213,7 +213,7 @@ skew = 0;
 // jsonl through that path. The fake worker reports no sessionFile, so seed it as pi would.
 core.state.convs[KEY] = {
   ...core.state.convs[KEY],
-  harnessSessionId: SESSION,
+  agentSessionId: SESSION,
   harnessSessionFile: sessionFile,
 };
 

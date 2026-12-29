@@ -137,7 +137,7 @@ const seedSession = (core) => {
     ...held,
     session: SESSION,
     harnessSessionFile: sessionFile,
-    harnessSessionId: SESSION,
+    agentSessionId: SESSION,
   };
 };
 const core1 = makeCore();

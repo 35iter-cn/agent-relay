@@ -913,7 +913,7 @@ test("TC-OS17 core routes opencode through one shared server and reuses the sess
       replies.map((row) => row.text),
       ["answer-17"],
     );
-    assert.equal(core.state.convs["th-abc"].harnessSessionId, sessionId);
+    assert.equal(core.state.convs["th-abc"].agentSessionId, sessionId);
 
     assert.equal(
       await core.handle(inbound({ dedupeId: "m2", messageId: "M2", text: "again" })),

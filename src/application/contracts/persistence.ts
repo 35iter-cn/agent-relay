@@ -55,7 +55,9 @@ export interface ConversationRepositoryPort {
   ): number | null;
   clearResetPending(conversationId: number): void;
   conversationNeedsReset(conversationId: number): boolean;
-  setAgentSession(conversationId: number, sessionId: string | null): boolean;
+  /** The reset path: every stored handle of this conversation goes cold at once. */
+  blankAgentSessionsForConversation(conversationId: number): void;
+  agentSessionIdFor(conversationId: number): string | null;
 }
 
 export interface SoulRepositoryPort {

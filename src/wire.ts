@@ -178,7 +178,10 @@ export function createCore({
       ? config.stateDb()
       : (config.stateDb ?? null);
   const db = deps.db ?? openStateDb(stateDbFile ?? join(config.configDir, "relay-slack.db"));
-  const repos = deps.repos ?? createRepositories(db);
+  const reloadIdleMs = Number.isFinite(deps.reloadIdleMs)
+    ? Number(deps.reloadIdleMs)
+    : CONVERSATION_RELOAD_IDLE_MS;
+  const repos = deps.repos ?? createRepositories(db, { reloadIdleMs });
   const { jobs, convs, loops, seen, meta, restart: restartRepo, notices: noticeRepo } = repos;
   const loopHistoryDir = config.loopHistoryDir ?? join(config.configDir, "loops");
   const notices = deps.notices ?? new NoticeService({ store: noticeRepo, adapter, now });
@@ -194,9 +197,6 @@ export function createCore({
   const workerIdleMs = Number.isFinite(deps.workerIdleMs)
     ? Number(deps.workerIdleMs)
     : WORKER_IDLE_MS;
-  const reloadIdleMs = Number.isFinite(deps.reloadIdleMs)
-    ? Number(deps.reloadIdleMs)
-    : CONVERSATION_RELOAD_IDLE_MS;
   const syntheticSettleMs = Number.isFinite(deps.syntheticSettleMs)
     ? Number(deps.syntheticSettleMs)
     : SYNTHETIC_SETTLE_MS;
@@ -219,7 +219,7 @@ export function createCore({
   }
 
   function sessionBound(entry: ConversationRecord | null | undefined): boolean {
-    return Boolean(entry?.harnessSessionId || entry?.harnessSessionFile);
+    return Boolean(entry?.agentSessionId || entry?.harnessSessionFile);
   }
 
   function latestJobFor(key: string) {

@@ -45,13 +45,13 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
 ## 支持的 Agent
 
-| Harness | 配置值（`bots[].agent`） | 协议 |
-| --- | --- | --- |
-| pi（默认） | `pi` | RPC |
-| omp | `omp` | RPC |
-| Grok | `grok` | ACP |
-| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp` | ACP |
-| OpenCode | `opencode` | 本地 HTTP/SSE 服务 |
+| Harness                                   | 配置值（`bots[].agent`） | 协议               |
+| ----------------------------------------- | ------------------------ | ------------------ |
+| pi（默认）                                | `pi`                     | RPC                |
+| omp                                       | `omp`                    | RPC                |
+| Grok                                      | `grok`                   | ACP                |
+| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp`       | ACP                |
+| OpenCode                                  | `opencode`               | 本地 HTTP/SSE 服务 |
 
 每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`claude-agent-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-agent-acp`）。
 
@@ -63,13 +63,13 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
   用各自的包或安装器把 harness 全局装好，并先在终端确认对应二进制能跑起来，再启动 relay。例如：
 
-  | Harness | Agent 二进制 | 全局安装 |
-  | --- | --- | --- |
-  | pi | `pi` | `bun add -g @earendil-works/pi-coding-agent` |
-  | grok | `grok` | `curl -fsSL https://x.ai/cli/install.sh \| bash` |
-  | omp | `omp` | `bun add -g @oh-my-pi/pi-coding-agent` |
-  | opencode | `opencode` | `curl -fsSL https://opencode.ai/install \| bash` |
-  | claude | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`，然后 `bun add -g @agentclientprotocol/claude-agent-acp` |
+  | Harness  | Agent 二进制       | 全局安装                                                                                        |
+  | -------- | ------------------ | ----------------------------------------------------------------------------------------------- |
+  | pi       | `pi`               | `bun add -g @earendil-works/pi-coding-agent`                                                    |
+  | grok     | `grok`             | `curl -fsSL https://x.ai/cli/install.sh \| bash`                                                |
+  | omp      | `omp`              | `bun add -g @oh-my-pi/pi-coding-agent`                                                          |
+  | opencode | `opencode`         | `curl -fsSL https://opencode.ai/install \| bash`                                                |
+  | claude   | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`，然后 `bun add -g @agentclientprotocol/claude-agent-acp` |
 
   claude harness 需要同时安装 Claude Code CLI（`claude`）和 ACP 桥接（`claude-agent-acp`）。relay 本身不会安装任何 harness。
 
@@ -122,9 +122,7 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
       "agent": "pi"
     }
   ],
-  "groups": [
-    { "name": "system", "channel": "C…" }
-  ]
+  "groups": [{ "name": "system", "channel": "C…" }]
 }
 ```
 
@@ -150,20 +148,20 @@ agent-relay status            # 检查是否在运行
 
 ## 功能一览
 
-| 功能 | 作用 |
-| --- | --- |
-| 按 thread 会话 | 每个 `(thread, bot)` 保留独立可恢复的 harness 会话。对话空闲 30 分钟后，下一条消息会冷启动并从 thread 重建上下文。 |
-| 多 bot 路由 | 频道里一个 bot：普通消息即可。多个 bot：用 `@` 提及目标；bot 之间也可通过 `@` 交接 thread。 |
-| 排队 | 按对话排队轮次；最多 10 个 worker 并行。 |
+| 功能             | 作用                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 按 thread 会话   | 每个 `(thread, bot)` 保留独立可恢复的 harness 会话。对话空闲 30 分钟后，下一条消息会冷启动并从 thread 重建上下文。                                             |
+| 多 bot 路由      | 频道里一个 bot：普通消息即可。多个 bot：用 `@` 提及目标；bot 之间也可通过 `@` 交接 thread。                                                                    |
+| 排队             | 按对话排队轮次；最多 10 个 worker 并行。                                                                                                                       |
 | 卡住与预算看门狗 | 一轮静默 10 分钟，或卡在同一工具 10 分钟，会发出 stall 通知；可用 `job cancel` / `job restart`，或在该通知的 thread 里回复以开启一轮。对话轮次预算为 90 分钟。 |
-| 取消与转向 | `job cancel`、`job restart`（同一 agent 会话中新开一轮），以及在 harness 支持时向运行中的轮次注入转向消息。 |
-| 可靠回复 | 长回复会分块并重试；`job redeliver` 可重发投递失败的回复。Agent 可通过带绝对路径的 Markdown 图片行附上本地文件。 |
-| 入站文件 | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。 |
-| 可回复通知 | `notice emit` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。 |
-| 定时任务 | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。 |
-| Cron 循环 | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`），连续失败三次后暂停。 |
-| Souls | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。 |
-| 重启恢复 | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。 |
+| 取消与转向       | `job cancel`、`job restart`（同一 agent 会话中新开一轮），以及在 harness 支持时向运行中的轮次注入转向消息。                                                    |
+| 可靠回复         | 长回复会分块并重试；`job redeliver` 可重发投递失败的回复。Agent 可通过带绝对路径的 Markdown 图片行附上本地文件。                                               |
+| 入站文件         | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。                                                                                                        |
+| 可回复通知       | `notice emit` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。                                                             |
+| 定时任务         | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。                                                                    |
+| Cron 循环        | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`），连续失败三次后暂停。                                |
+| Souls            | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。                                                                             |
+| 重启恢复         | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。                                                                                        |
 
 ## CLI 参考
 

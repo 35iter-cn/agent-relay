@@ -234,8 +234,22 @@ export function agentSessionIdForConversation(
   db: SqliteDb,
   conversationId: unknown,
 ): string | null {
-  const value = db
-    .query("SELECT agent_session_id FROM conversations WHERE id = ?")
-    .get(Number(conversationId))?.agent_session_id;
+  const row = db
+    .query(`SELECT agent_session_id FROM jobs
+             WHERE conversation_id = ? AND agent_session_id IS NOT NULL
+             ORDER BY id DESC LIMIT 1`)
+    .get(Number(conversationId));
+  const value = row?.agent_session_id;
+  return value == null ? null : String(value);
+}
+
+/** The same derivation by job key — loop/scheduled jobs carry no conversation_id; the key is the round's stable identity. */
+export function latestAgentSessionIdForKey(db: SqliteDb, key: unknown): string | null {
+  const row = db
+    .query(`SELECT agent_session_id FROM jobs
+             WHERE key = ? AND agent_session_id IS NOT NULL
+             ORDER BY id DESC LIMIT 1`)
+    .get(String(key ?? ""));
+  const value = row?.agent_session_id;
   return value == null ? null : String(value);
 }

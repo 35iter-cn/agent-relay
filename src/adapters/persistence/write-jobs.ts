@@ -75,6 +75,7 @@ const JOB_COLUMNS = [
   "bound_key",
   "session",
   "run_started_at",
+  "agent_session_id",
 ];
 
 const ms = (value: unknown): number | null => {
@@ -99,7 +100,12 @@ export function saveJob(
   {
     conversationId = null,
     targetRoundId = null,
-  }: { conversationId?: number | null; targetRoundId?: number | null } = {},
+    agentSessionId,
+  }: {
+    conversationId?: number | null;
+    targetRoundId?: number | null;
+    agentSessionId?: string | null;
+  } = {},
 ): number {
   const id = Number(String(job.id ?? "").replace(/^job-/, ""));
   if (!Number.isFinite(id)) throw new Error(`saveJob: bad id ${job?.id}`);
@@ -176,13 +182,19 @@ export function saveJob(
   // Foreign keys not passed this time keep the db's values. Must read before the INSERT: the CHECK
   // evaluates during the UPSERT's insert phase, so relying on COALESCE in DO UPDATE is too late.
   const held = db
-    .query("SELECT conversation_id, target_loop_round_id FROM jobs WHERE id = ?")
+    .query("SELECT conversation_id, target_loop_round_id, agent_session_id FROM jobs WHERE id = ?")
     .get(id);
   row.conversation_id =
     conversationId ?? (held?.conversation_id == null ? null : Number(held.conversation_id));
   row.target_loop_round_id =
     targetRoundId ??
     (held?.target_loop_round_id == null ? null : Number(held.target_loop_round_id));
+  row.agent_session_id =
+    agentSessionId === undefined
+      ? held?.agent_session_id == null
+        ? null
+        : String(held.agent_session_id)
+      : opt(agentSessionId);
   const columns = JOB_COLUMNS.concat(["target_loop_round_id"]);
   const updates = columns
     .filter((name) => name !== "id")
@@ -277,6 +289,15 @@ export function saveJob(
  * A round has consumed these interrupts: only `consumed` is flipped, body and order stay.
  * Located by (job, seq), no wholesale rewrite — other rows shouldn't move because of one consumption.
  */
+
+/** The only writers of jobs.agent_session_id besides the creation stamp: report-time correction and the reset blank. */
+export function setJobAgentSession(db: SqliteDb, jobId: unknown, sessionId: unknown): boolean {
+  const id = Number(String(jobId ?? "").replace(/^job-/, ""));
+  if (!Number.isFinite(id)) return false;
+  const value = sessionId == null ? null : String(sessionId);
+  const result = db.query("UPDATE jobs SET agent_session_id = ? WHERE id = ?").run(value, id);
+  return result.changes === 1;
+}
 
 export function consumeSteers(db: SqliteDb, jobId: unknown, seqs: unknown): number {
   if (!Array.isArray(seqs) || !seqs.length) return 0;

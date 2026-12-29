@@ -145,7 +145,7 @@ export class LoopRoundTracker {
       loopId: jobLoop.id,
       round: jobLoop.round ?? 0,
       roundId: conversation?.loopRoundId ?? null,
-      agentSessionId: conversation?.harnessSessionId ?? null,
+      agentSessionId: conversation?.agentSessionId ?? null,
       sessionFile: conversation?.harnessSessionFile ?? null,
       at: isoNow(),
       trigger: jobLoop.trigger,

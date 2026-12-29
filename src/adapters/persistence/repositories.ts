@@ -37,10 +37,12 @@ import {
 } from "./prompt-files.ts";
 import {
   addressBusy as queryAddressBusy,
+  agentSessionIdForConversation,
   conversationById,
   conversationIdForKey as queryConversationIdForKey,
   lastTurnEndedAt,
   latestJobSender,
+  latestAgentSessionIdForKey,
   pendingSteers,
   threadTsForConversation,
 } from "./queries.ts";
@@ -59,7 +61,7 @@ import {
   upsertSoul,
 } from "./souls.ts";
 import { consumeSteers } from "./write-jobs.ts";
-import { setAgentSession } from "./write-threads.ts";
+import { CONVERSATION_RELOAD_IDLE_MS } from "../../application/shared/limits.ts";
 import { addressKey, addressOfJob } from "./address.ts";
 import type {
   AddressRepository,
@@ -102,7 +104,30 @@ export interface AttachRoundInput {
   at?: number;
 }
 
-export function createRepositories(db: SqliteDb) {
+export function createRepositories(db: SqliteDb, opts?: { reloadIdleMs?: number }) {
+  const reloadIdleMs = Number.isFinite(Number(opts?.reloadIdleMs))
+    ? Number(opts?.reloadIdleMs)
+    : CONVERSATION_RELOAD_IDLE_MS;
+
+  /** Creation stamp: the resume target rides into the INSERT. Guards mirror prepareTurn's cold-start conditions; a resolved conversation derives by its link, otherwise the key is the round's stable identity. */
+  function stampAgentSession(job: JobRecord, conversationId: number | null): boolean {
+    if (job.agentSessionId != null) return false;
+    const derived =
+      conversationId != null
+        ? agentSessionIdForConversation(db, conversationId)
+        : latestAgentSessionIdForKey(db, String(job.key ?? ""));
+    if (!derived) return false;
+    if ((job.kind ?? "conversation") === "conversation" && conversationId != null) {
+      if (conversationNeedsReset(db, conversationId)) return false;
+      const endedAt = lastTurnEndedAt(db, conversationId, {
+        excludeJobId: Number(String(job.id ?? "").replace(/^job-/, "")),
+      });
+      if (endedAt != null && Date.now() - endedAt > reloadIdleMs) return false;
+    }
+    job.agentSessionId = derived;
+    return true;
+  }
+
   function metaGet(key: unknown): string | null {
     const value = db.query("SELECT v FROM meta WHERE k = ?").get(String(key))?.v;
     return value == null ? null : String(value);
@@ -157,13 +182,15 @@ export function createRepositories(db: SqliteDb) {
   }
 
   function persistJobObject(job: JobRecord): number {
+    const opts = (stamped: boolean) =>
+      stamped && job.agentSessionId != null ? { agentSessionId: job.agentSessionId } : {};
     let targetRoundId = job.targetRoundId != null ? Number(job.targetRoundId) : null;
     let conversationId = job.conversationId != null ? Number(job.conversationId) : null;
     if (targetRoundId != null) {
       conversationId = null;
       job.conversationId = null;
       job.targetRoundId = targetRoundId;
-      return saveJob(db, job, { targetRoundId });
+      return saveJob(db, job, { targetRoundId, ...opts(stampAgentSession(job, null)) });
     }
     if (conversationId == null) {
       const address = jobAddress(job.key, job.kind, job.noticeId ? "notice" : "user");
@@ -174,14 +201,14 @@ export function createRepositories(db: SqliteDb) {
         targetRoundId = Number(address.targetRoundId);
         job.targetRoundId = targetRoundId;
         job.conversationId = null;
-        return saveJob(db, job, { targetRoundId });
+        return saveJob(db, job, { targetRoundId, ...opts(stampAgentSession(job, null)) });
       }
     }
     if (conversationId != null) {
       job.conversationId = conversationId;
-      return saveJob(db, job, { conversationId });
+      return saveJob(db, job, { conversationId, ...opts(stampAgentSession(job, conversationId)) });
     }
-    return saveJob(db, job);
+    return saveJob(db, job, opts(stampAgentSession(job, null)));
   }
 
   const jobs = {
@@ -400,7 +427,11 @@ export function createRepositories(db: SqliteDb) {
     lastTurnEndedAt: (id, options) => lastTurnEndedAt(db, id, options),
     clearResetPending: (id) => clearResetPending(db, id),
     conversationNeedsReset: (id) => conversationNeedsReset(db, id),
-    setAgentSession: (id, sessionId) => setAgentSession(db, id, sessionId),
+    blankAgentSessionsForConversation: (conversationId) =>
+      db
+        .query("UPDATE jobs SET agent_session_id = NULL WHERE conversation_id = ?")
+        .run(Number(conversationId)),
+    agentSessionIdFor: (id) => agentSessionIdForConversation(db, id),
   };
 
   const souls: SoulRepositoryPort = {

@@ -11,6 +11,7 @@ import {
   queuedJobs,
   roundFor,
 } from "../src/adapters/persistence/queries.ts";
+import { agentSessionIdForConversation } from "../src/adapters/persistence/queries.ts";
 
 const now = Date.now();
 
@@ -25,9 +26,7 @@ function fresh() {
   db.query(
     "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES (?,?,?,?,?,?)",
   ).run("1796633842.660939", "C0", "user", "hi", now, now);
-  db.query(
-    "INSERT INTO conversations (thread_id,bot_id,agent_session_id,created_at) VALUES (1,?,?,?)",
-  ).run("pi", "ses-a", now);
+  db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run("pi", now);
   db.query("INSERT INTO conversations (thread_id,bot_id,created_at) VALUES (1,?,?)").run(
     "opencode",
     now,
@@ -56,8 +55,13 @@ function job(db, fields) {
 
 test("TC-DB10 conversations resolve by (thread, bot), not by a string key", () => {
   const db = fresh();
-  assert.equal(conversationFor(db, "1796633842.660939", "pi").agent_session_id, "ses-a");
-  assert.equal(conversationFor(db, "1796633842.660939", "opencode").agent_session_id, null);
+  const pi = conversationFor(db, "1796633842.660939", "pi");
+  const opencode = conversationFor(db, "1796633842.660939", "opencode");
+  assert.ok(pi && opencode, "both bots resolve their own row");
+  assert.notEqual(pi.id, opencode.id);
+  job(db, { conversation_id: pi.id, status: "answered", agent_session_id: "ses-a" });
+  assert.equal(agentSessionIdForConversation(db, pi.id), "ses-a");
+  assert.equal(agentSessionIdForConversation(db, opencode.id), null, "the other bot is unaffected");
   assert.equal(conversationFor(db, "1796633842.660939", "grok"), null);
   assert.equal(conversationFor(db, "1700000000.000000", "pi"), null);
 });
@@ -88,9 +92,12 @@ test("TC-DB36 the idle clock is the last finished turn, and never the row asking
 test("TC-DB11 openRoundJob asks the job's status, not whether the round exists", () => {
   const db = fresh();
   const running = job(db, { kind: "loop", status: "running" });
-  db.query(
-    "INSERT INTO loop_rounds (job_id,loop_id,round,agent_session_id,started_at) VALUES (?,?,?,?,?)",
-  ).run(running, "intake-slack", 7, "ses-7", now);
+  db.query("INSERT INTO loop_rounds (job_id,loop_id,round,started_at) VALUES (?,?,?,?)").run(
+    running,
+    "intake-slack",
+    7,
+    now,
+  );
   assert.equal(openRoundJob(db, "intake-slack-r7").id, running);
 
   db.query("UPDATE jobs SET status = 'done' WHERE id = ?").run(running);

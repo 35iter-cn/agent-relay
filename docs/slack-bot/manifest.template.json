@@ -38,9 +38,7 @@
         "users:read"
       ]
     },
-    "redirect_urls": [
-      "https://localhost/"
-    ]
+    "redirect_urls": ["https://localhost/"]
   },
   "settings": {
     "event_subscriptions": {
