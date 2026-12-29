@@ -40,11 +40,13 @@ test("TC-CV6 the declared surface is two actions and no flags at all", () => {
     positional: [],
     flags: {},
   });
+  const cli = makeCliIo();
   assert.equal(
-    conversation.parse(["reload", "--now"]),
+    conversation.parse(["reload", "--now"], { io: cli.io }),
     null,
     "a flag the family does not declare is an error",
   );
+  assert.equal(cli.code(), 3);
 });
 
 test("TC-CV7 the help page names both actions, the timing and the exit codes", async () => {
