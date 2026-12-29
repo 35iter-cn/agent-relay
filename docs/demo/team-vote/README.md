@@ -23,13 +23,13 @@ The video is edited with jump cuts over the waiting time between replies.
 
 ## Timeline
 
-| Time | What happens |
-| --- | --- |
-| 0:00–0:05 | In `#agents`, compose and send the `@pi` request |
-| 0:05–0:12 | The message is posted; open its thread |
-| 0:12–0:17 | pi posts a native mention to claude and omp asking for one-sentence suggestions (≤20 characters), promising to decide after receiving both |
-| 0:17–0:21 | claude replies: `我的建议：周五晚聚餐 + 桌游，轻松又聚人气。@pi 已交卷，等你拍板。` |
-| 0:21–0:25 | omp replies: `@pi 我的建议：周五下班后组织桌游之夜，轻松又增进感情。` |
+| Time      | What happens                                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0:00–0:05 | In `#agents`, compose and send the `@pi` request                                                                                                                            |
+| 0:05–0:12 | The message is posted; open its thread                                                                                                                                      |
+| 0:12–0:17 | pi posts a native mention to claude and omp asking for one-sentence suggestions (≤20 characters), promising to decide after receiving both                                  |
+| 0:17–0:21 | claude replies: `我的建议：周五晚聚餐 + 桌游，轻松又聚人气。@pi 已交卷，等你拍板。`                                                                                         |
+| 0:21–0:25 | omp replies: `@pi 我的建议：周五下班后组织桌游之夜，轻松又增进感情。`                                                                                                       |
 | 0:25–0:33 | pi decides: `两位的建议都收到了：claude 推荐「周五晚聚餐＋桌游」，omp 推荐「下班后桌游之夜」。我选 claude 的方案——先聚餐再桌游，节奏更完整，周五晚一起吃饭玩游戏最聚人气。` |
 
 ## Video

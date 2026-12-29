@@ -35,17 +35,48 @@ The first body line becomes the release bullet; continuation lines are indented 
 fragment is the only input the release job reads — version numbers, tags, and releases are all
 computed after the merge, so concurrent PRs never guess each other's version.
 
+A change that alters how an operator upgrades lists the commands to run, in order, in its fragment.
+
 ## Installing and upgrading
 
-Install and upgrade by tag, never by commit sha:
+Install and upgrade by tag, never by commit sha. Before every upgrade, read the target version's
+GitHub Release notes and the matching `CHANGELOG.md` section, plus those of any skipped releases.
+The steps in those notes take precedence over the `Install` block at the end of each Release page.
 
 ```bash
+# read the target GitHub Release notes and the matching CHANGELOG.md section first
 bun add -g github:35iter-cn/agent-relay#v0.1.0   # any released tag
+agent-relay service install                      # write or refresh the startup trigger
+# run every other post-install step those notes name
 agent-relay restart                              # after an upgrade
+agent-relay status
+agent-relay --version
 ```
 
-Rolling back means reinstalling an older tag the same way. For a release whose entry says
+`service install` writes the startup trigger on a first install and refreshes it on an upgrade.
+On macOS and Windows, `agent-relay service install --refresh` keeps a running trigger whose
+daemon entry is unchanged. A drop-in that overrides `ExecStart` makes `service install` refuse;
+update that drop-in by hand before restarting.
+
+Rolling back means reinstalling an older tag the same way, with `"autoUpgrade": false` in
+`config.json` so the daemon does not move forward again. For a release whose entry says
 `BREAKING:` with a state-database note, restore the database backup before restarting.
+
+## Automatic upgrades
+
+Unless `config.json` sets `"autoUpgrade": false`, a supervised daemon installed globally from
+GitHub reads the latest official release at startup and every `AUTO_UPGRADE_CHECK_MS` (6 hours).
+Prereleases, drafts, and releases that are not newer than the running version are ignored. The
+daemon waits until no job is running or queued and the last finished job has settled, then backs
+up the state database to `backups/` in the config directory (the newest
+`AUTO_UPGRADE_BACKUPS`, 3, are kept), runs `bun add -g github:35iter-cn/agent-relay#vX.Y.Z`,
+runs the new package's `service install --refresh`, and requests a graceful restart. The new
+process posts `N1003` instead of `N1002`.
+
+Failures are logged as `upgrade-failed` and retried at the next check. A refused
+`service install` leaves the old process running on the newly installed package. Automatic
+upgrades cannot perform manual steps, so a release that needs operator action beyond
+`service install` should say so in its notes.
 
 ## Recovering a failed release
 

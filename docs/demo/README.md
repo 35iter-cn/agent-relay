@@ -4,9 +4,9 @@
 
 Two language versions of the same 59.5 s overview. Titles and captions only — no voiceover; lo-fi BGM.
 
-| Language | Video | Poster |
-| --- | --- | --- |
-| English | [`agent-relay-demo-en.mp4`](./agent-relay-demo-en.mp4) | [`demo-poster-en.png`](./demo-poster-en.png) |
+| Language | Video                                                  | Poster                                       |
+| -------- | ------------------------------------------------------ | -------------------------------------------- |
+| English  | [`agent-relay-demo-en.mp4`](./agent-relay-demo-en.mp4) | [`demo-poster-en.png`](./demo-poster-en.png) |
 | 简体中文 | [`agent-relay-demo-zh.mp4`](./agent-relay-demo-zh.mp4) | [`demo-poster-zh.png`](./demo-poster-zh.png) |
 
 **English**
@@ -28,9 +28,9 @@ Each scene folder contains:
 - `contact-sheet.png` — timestamped contact sheet generated from the video
 - `README.md` — scene design, the features it demonstrates, and a timestamped timeline
 
-| Scene | Folder | Length | What it demonstrates |
-| --- | --- | --- | --- |
-| OMP direct message | [`omp-dm/`](./omp-dm/README.md) | 13.2 s | A bot backed by OMP answering direct messages, with thread replies and agent capabilities |
-| Three bots greet | [`agent-greetings/`](./agent-greetings/README.md) | 24.0 s | Several bots in one channel; each mention wakes its own bot and gets its own reply thread |
-| Team vote | [`team-vote/`](./team-vote/README.md) | 32.8 s | Multi-bot collaboration in one thread: one bot asks two others for options and decides |
-| Loop and check | [`loop-check/`](./loop-check/README.md) | 56.1 s | An agent creates a one-shot cron loop and a scheduled check job, verifies the loop output, and pauses the loop |
+| Scene              | Folder                                            | Length | What it demonstrates                                                                                           |
+| ------------------ | ------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
+| OMP direct message | [`omp-dm/`](./omp-dm/README.md)                   | 13.2 s | A bot backed by OMP answering direct messages, with thread replies and agent capabilities                      |
+| Three bots greet   | [`agent-greetings/`](./agent-greetings/README.md) | 24.0 s | Several bots in one channel; each mention wakes its own bot and gets its own reply thread                      |
+| Team vote          | [`team-vote/`](./team-vote/README.md)             | 32.8 s | Multi-bot collaboration in one thread: one bot asks two others for options and decides                         |
+| Loop and check     | [`loop-check/`](./loop-check/README.md)           | 56.1 s | An agent creates a one-shot cron loop and a scheduled check job, verifies the loop output, and pauses the loop |

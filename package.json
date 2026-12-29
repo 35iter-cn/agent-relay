@@ -1,27 +1,36 @@
 {
   "name": "agent-relay",
-  "version": "0.1.0",
+  "version": "0.2.0-beta.20261229083034",
+  "private": true,
   "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
-  "type": "module",
+  "license": "MIT",
   "bin": {
-    "agent-relay": "./src/cli.mjs"
+    "agent-relay": "./src/main.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "bun test --parallel",
+    "lint": "oxlint --max-warnings 0",
+    "lint:fix": "oxlint --fix --fix-suggestions",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit",
+    "start": "bun src/main.ts serve",
+    "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
+  },
+  "dependencies": {
+    "commander": "15.1.0"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.2.0",
+    "@types/node": "^26.6.12",
+    "bun-types": "^1.5.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-config-presets": "0.1.44",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "bun": ">=1.1"
-  },
-  "scripts": {
-    "test": "bun test",
-    "start": "bun src/cli.mjs serve",
-    "e2e": "for f in test/e2e/*.e2e.mjs; do bun \"$f\" || exit 1; done",
-    "bench:state": "bun scripts/bench-state-save.mjs"
-  },
-  "license": "MIT",
-  "dependencies": {
-    "commander": "15.1.0",
-    "croner": "11.0.1"
-  },
-  "devDependencies": {
-    "@changesets/cli": "3.2.0"
-  },
-  "private": true
+  }
 }

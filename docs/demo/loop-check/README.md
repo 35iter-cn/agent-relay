@@ -29,13 +29,13 @@ A four-minute lead was chosen so the local model's cold-start thinking and the r
 
 ## Timeline
 
-| Time | What happens |
-| --- | --- |
-| 0:00–0:05 | In `#agents`, compose and send the `@pi` request |
-| 0:05–0:09 | Open the thread under the request |
-| 0:09–0:19 | pi progress message: confirmed time `16:03:28`, target minute `16:07`, cron `7 16 22 12 *`, prompt directory ready |
-| 0:19–0:33 | pi setup reply: loop `cheer-slack` due `16:07:00`; check job scheduled for `16:08`; it will verify and run `loop pause cheer-slack` |
-| 0:33–0:38 | `#agent-loop` shows loop round 1: `团队加油 · 第 1 轮` / `今天也一起加油，稳稳向前！` (13 characters) |
+| Time      | What happens                                                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0:00–0:05 | In `#agents`, compose and send the `@pi` request                                                                                                                                                        |
+| 0:05–0:09 | Open the thread under the request                                                                                                                                                                       |
+| 0:09–0:19 | pi progress message: confirmed time `16:03:28`, target minute `16:07`, cron `7 16 22 12 *`, prompt directory ready                                                                                      |
+| 0:19–0:33 | pi setup reply: loop `cheer-slack` due `16:07:00`; check job scheduled for `16:08`; it will verify and run `loop pause cheer-slack`                                                                     |
+| 0:33–0:38 | `#agent-loop` shows loop round 1: `团队加油 · 第 1 轮` / `今天也一起加油，稳稳向前！` (13 characters)                                                                                                   |
 | 0:38–0:56 | Back in the `#agents` thread, the check job reports: loop fired once at `16:07:13` with outcome `ok`, the cheer was posted to the loop channel, the loop is paused, and everything matches expectations |
 
 ## Video

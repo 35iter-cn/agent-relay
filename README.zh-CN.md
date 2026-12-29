@@ -45,13 +45,13 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
 ## 支持的 Agent
 
-| Harness | 配置值（`bots[].agent`） | 协议 |
-| --- | --- | --- |
-| pi（默认） | `pi` | RPC |
-| omp | `omp` | RPC |
-| Grok | `grok` | ACP |
-| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp` | ACP |
-| OpenCode | `opencode` | 本地 HTTP/SSE 服务 |
+| Harness                                   | 配置值（`bots[].agent`） | 协议               |
+| ----------------------------------------- | ------------------------ | ------------------ |
+| pi（默认）                                | `pi`                     | RPC                |
+| omp                                       | `omp`                    | RPC                |
+| Grok                                      | `grok`                   | ACP                |
+| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp`       | ACP                |
+| OpenCode                                  | `opencode`               | 本地 HTTP/SSE 服务 |
 
 每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`claude-agent-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-agent-acp`）。
 
@@ -63,13 +63,13 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
   用各自的包或安装器把 harness 全局装好，并先在终端确认对应二进制能跑起来，再启动 relay。例如：
 
-  | Harness | Agent 二进制 | 全局安装 |
-  | --- | --- | --- |
-  | pi | `pi` | `bun add -g @earendil-works/pi-coding-agent` |
-  | grok | `grok` | `curl -fsSL https://x.ai/cli/install.sh \| bash` |
-  | omp | `omp` | `bun add -g @oh-my-pi/pi-coding-agent` |
-  | opencode | `opencode` | `curl -fsSL https://opencode.ai/install \| bash` |
-  | claude | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`，然后 `bun add -g @agentclientprotocol/claude-agent-acp` |
+  | Harness  | Agent 二进制       | 全局安装                                                                                        |
+  | -------- | ------------------ | ----------------------------------------------------------------------------------------------- |
+  | pi       | `pi`               | `bun add -g @earendil-works/pi-coding-agent`                                                    |
+  | grok     | `grok`             | `curl -fsSL https://x.ai/cli/install.sh \| bash`                                                |
+  | omp      | `omp`              | `bun add -g @oh-my-pi/pi-coding-agent`                                                          |
+  | opencode | `opencode`         | `curl -fsSL https://opencode.ai/install \| bash`                                                |
+  | claude   | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`，然后 `bun add -g @agentclientprotocol/claude-agent-acp` |
 
   claude harness 需要同时安装 Claude Code CLI（`claude`）和 ACP 桥接（`claude-agent-acp`）。relay 本身不会安装任何 harness。
 
@@ -122,22 +122,22 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
       "agent": "pi"
     }
   ],
-  "groups": [
-    { "name": "system", "channel": "C…" }
-  ]
+  "groups": [{ "name": "system", "channel": "C…" }]
 }
 ```
 
 - `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 在配置里可选（省略或被拒绝时回退到 `thinking_face`）：工作区自定义 emoji 名，用作该 bot 的进度 reaction；同名同图也是它在 Slack 里的头像/图标。完整的新 bot 配置仍应创建工作区 emoji、设置应用图标，并把该 emoji 名写到这里——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
-- 顶层只接受 `bots` 与 `groups`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
+- `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
+- `workdir` — 可选，所有 worker 的启动目录，省略时为 `~/code`。填绝对路径或以 `~/` 开头的路径。每次启动 worker 都会检查；目录不存在或不是目录时，worker 改在系统临时目录启动，并记录 `workdir-fallback` 警告。
+- 顶层只接受 `bots`、`groups`、`autoUpgrade` 与 `workdir`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
 
 切勿把这些 token 提交进仓库。
 
 ### 4. 启动
 
 ```bash
-agent-relay service install   # 安装启动触发器（只需一次）
+agent-relay service install   # 写入启动触发器；升级说明要求时再跑一次
 agent-relay up                # 启动守护进程
 agent-relay status            # 检查是否在运行
 ```
@@ -150,20 +150,20 @@ agent-relay status            # 检查是否在运行
 
 ## 功能一览
 
-| 功能 | 作用 |
-| --- | --- |
-| 按 thread 会话 | 每个 `(thread, bot)` 保留独立可恢复的 harness 会话。对话空闲 30 分钟后，下一条消息会冷启动并从 thread 重建上下文。 |
-| 多 bot 路由 | 频道里一个 bot：普通消息即可。多个 bot：用 `@` 提及目标；bot 之间也可通过 `@` 交接 thread。 |
-| 排队 | 按对话排队轮次；最多 10 个 worker 并行。 |
+| 功能             | 作用                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 按 thread 会话   | 每个 `(thread, bot)` 保留独立可恢复的 harness 会话。对话空闲 30 分钟后，下一条消息会冷启动并从 thread 重建上下文。                                             |
+| 多 bot 路由      | 频道里一个 bot：普通消息即可。多个 bot：用 `@` 提及目标；bot 之间也可通过 `@` 交接 thread。                                                                    |
+| 排队             | 按对话排队轮次；最多 10 个 worker 并行。                                                                                                                       |
 | 卡住与预算看门狗 | 一轮静默 10 分钟，或卡在同一工具 10 分钟，会发出 stall 通知；可用 `job cancel` / `job restart`，或在该通知的 thread 里回复以开启一轮。对话轮次预算为 90 分钟。 |
-| 取消与转向 | `job cancel`、`job restart`（同一 agent 会话中新开一轮），以及在 harness 支持时向运行中的轮次注入转向消息。 |
-| 可靠回复 | 长回复会分块并重试；`job redeliver` 可重发投递失败的回复。Agent 可通过带绝对路径的 Markdown 图片行附上本地文件。 |
-| 入站文件 | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。 |
-| 可回复通知 | `notice emit` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。 |
-| 定时任务 | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。 |
-| Cron 循环 | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`），连续失败三次后暂停。 |
-| Souls | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。 |
-| 重启恢复 | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。 |
+| 取消与转向       | `job cancel`、`job restart`（同一 agent 会话中新开一轮），以及在 harness 支持时向运行中的轮次注入转向消息。                                                    |
+| 可靠回复         | 长回复会分块并重试；`job redeliver` 可重发投递失败的回复。Agent 可通过带绝对路径的 Markdown 图片行附上本地文件。                                               |
+| 入站文件         | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。                                                                                                        |
+| 可回复通知       | `notice emit` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。                                                             |
+| 定时任务         | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。                                                                    |
+| Cron 循环        | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`loop log`、`loop show-run`），连续失败三次后暂停。                                |
+| Souls            | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。                                                                             |
+| 重启恢复         | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。                                                                                        |
 
 ## CLI 参考
 
@@ -188,29 +188,45 @@ agent-relay conversation reload | status
 
 - **Linux：** 用 `loginctl enable-linger <user>` 可在未登录时于开机启用用户单元。
 - **macOS：** 以当前用户安装会写入登录时启动的 LaunchAgent；`sudo agent-relay service install` 会写入系统 LaunchDaemon，在开机时以调用用户身份运行。LaunchDaemon 只有 launchd 的最小 `PATH`；若 harness 在 `~/.bun/bin`、`/opt/homebrew/bin` 等路径，请把 `agent` 设为绝对路径或包装脚本。
-- **Windows：** 无管理员权限时注册登录任务；在提升权限的终端中则用 S4U 注册开机任务。升级后请再跑一次 `agent-relay service install`，以便任务拿到 restart 包装脚本。
+- **Windows：** 无管理员权限时注册登录任务；在提升权限的终端中则用 S4U 注册开机任务。
 
 ## 升级
 
+每次升级前，先读目标版本的 [GitHub Release](https://github.com/35iter-cn/agent-relay/releases) 说明和对应的 `CHANGELOG.md` 小节；跨版本升级时，中间跳过的版本也要读。然后按说明的顺序执行其中点名的每一步。
+
 ```bash
+# 先读目标版本的发布说明
 bun add -g github:35iter-cn/agent-relay#vX.Y.Z   # 任一已发布 tag；装旧 tag 即回滚
+agent-relay service install                      # 刷新启动触发器
+# 执行发布说明点名的其他安装后步骤
 agent-relay restart
+agent-relay status
+agent-relay --version
 ```
 
-`restart` 会等待飞行中的轮次结束，然后由启动触发器拉起新版本。没有 `update` 或 `rollback` 命令。
+`service install` 在首次安装时写入启动触发器，升级时重写它。守护进程运行期间它不碰状态库，由下一次启动完成迁移。在 macOS 和 Windows 上，`agent-relay service install --refresh` 会在守护进程入口未变时保留正在运行的触发器。如果 `service install` 因 drop-in 覆盖了 `ExecStart` 而拒绝，请先自行更新该 drop-in 再重启。
+
+`restart` 会等待飞行中的轮次结束，然后由启动触发器拉起新版本。没有 `update` 或 `rollback` 命令。回滚不会降低状态库的 schema，需要恢复升级前的备份。
+
+### 自动升级
+
+从 GitHub 全局安装、并由启动触发器运行的守护进程，会在启动时和之后每 6 小时检查一次最新正式版，忽略预发布版本。正式版比当前运行版本新时，守护进程会等到没有 running 或 queued 的任务；尚未到期的定时任务和 loop 不会阻塞升级。随后它把状态库备份到 `~/.config/agent-relay/backups/`，安装该 tag，执行新版本的 `service install --refresh`，再优雅重启。新版本会向 `system` group 发送带新旧版本号的 `N1003` 通知。
+
+升级失败只写日志，并在下一次检查时重试。如果 `service install` 拒绝（例如存在 drop-in），守护进程不会重启。在 `config.json` 中设置 `"autoUpgrade": false` 可关闭自动升级；回滚前也应先关闭。
 
 ## 常见问题
 
 **agent-relay 会安装或配置我的编码 Agent 吗？** 不会。relay 只负责启动并与之通信；安装、模型提供商与登录由你自行完成。
 
-**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。平台边界隔离在 `src/platforms/`。
+**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。平台边界隔离在 `src/adapters/slack/`。
 
 **在 npm 上吗？** 目前没有——请按上文从 GitHub 安装。
 
 ## 文档
 
 - [`docs/slack-bot/`](docs/slack-bot/) — 创建与更新 Slack bot。
-- [`AGENTS.md`](AGENTS.md) — 给改仓库的 Agent：代码在哪、如何改、测、发。
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) · [`docs/DESIGN.md`](docs/DESIGN.md) · [`docs/SECURITY.md`](docs/SECURITY.md) — 产品、设计与安全原则。
+- [`AGENTS.md`](AGENTS.md) — 给改仓库的 Agent：如何改、测、发。
 
 ## 许可证
 

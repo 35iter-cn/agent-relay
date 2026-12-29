@@ -8,7 +8,8 @@ import { evaluate, main } from "../scripts/check-changeset.mjs";
 function withChangesets(files) {
   const dir = mkdtempSync(join(tmpdir(), "changeset-check-"));
   mkdirSync(join(dir, ".changeset"), { recursive: true });
-  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, ".changeset", name), body);
+  for (const [name, body] of Object.entries(files))
+    writeFileSync(join(dir, ".changeset", name), body);
   return dir;
 }
 

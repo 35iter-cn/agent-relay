@@ -1,20 +1,25 @@
 const REQUIRED = [
-  'Create .changeset/<slug>.md with frontmatter naming the bump:',
-  '',
-  '  ---',
+  "Create .changeset/<slug>.md with frontmatter naming the bump:",
+  "",
+  "  ---",
   '  "agent-relay": minor',
-  '  ---',
-  '',
-  'The body is the user-facing changelog entry. Pure docs/chore PRs may use the',
-  '`skip-changelog` label instead.',
+  "  ---",
+  "",
+  "The body is the user-facing changelog entry. Pure docs/chore PRs may use the",
+  "`skip-changelog` label instead.",
 ];
 
 export function evaluate(changesetDir) {
   let files = [];
   try {
-    files = readdirSync(changesetDir).filter((name) => name.endsWith(".md") && name !== "README.md");
+    files = readdirSync(changesetDir).filter(
+      (name) => name.endsWith(".md") && name !== "README.md",
+    );
   } catch {
-    return { ok: false, message: `no .changeset directory at ${changesetDir}\n${REQUIRED.join("\n")}` };
+    return {
+      ok: false,
+      message: `no .changeset directory at ${changesetDir}\n${REQUIRED.join("\n")}`,
+    };
   }
   const bumps = [];
   for (const name of files) {
@@ -25,7 +30,10 @@ export function evaluate(changesetDir) {
     if (bump) bumps.push(`${name}: ${bump[1]}`);
   }
   if (!bumps.length) {
-    return { ok: false, message: `no changeset fragment bumps "agent-relay".\n${REQUIRED.join("\n")}` };
+    return {
+      ok: false,
+      message: `no changeset fragment bumps "agent-relay".\n${REQUIRED.join("\n")}`,
+    };
   }
   return { ok: true, message: `changeset fragments found (${bumps.join(", ")})` };
 }

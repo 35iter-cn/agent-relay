@@ -21,10 +21,10 @@ This clip is a walkthrough of an existing DM rather than a new round trip. It is
 
 ## Timeline
 
-| Time | What happens |
-| --- | --- |
-| 0:00–0:04 | The `omp` DM opens. Three exchanges are visible: `hi, reply with OK only` → `OK`, a self-introduction, and `你好，你能帮我做什么？` |
-| 0:04–0:08 | The cursor moves over the third message and opens its thread |
+| Time      | What happens                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0:00–0:04 | The `omp` DM opens. Three exchanges are visible: `hi, reply with OK only` → `OK`, a self-introduction, and `你好，你能帮我做什么？`                                                                  |
+| 0:04–0:08 | The cursor moves over the third message and opens its thread                                                                                                                                         |
 | 0:08–0:13 | The thread panel shows the long reply: coding and editing, command verification (tests, builds, static checks), browser automation/LSP/parallel agents, and scheduling/collaboration via agent-relay |
 
 ## Video
