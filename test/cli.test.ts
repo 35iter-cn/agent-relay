@@ -34,7 +34,12 @@ import { LOOP_ACTIONS, loop } from "../src/adapters/cli/commands/loops.ts";
 import { restart } from "../src/adapters/cli/commands/restart.ts";
 import { soul } from "../src/adapters/cli/commands/souls.ts";
 import { conversation } from "../src/adapters/cli/commands/conversations.ts";
-import { downCommand, statusCommand, upCommand } from "../src/adapters/cli/commands/service.ts";
+import {
+  downCommand,
+  service,
+  statusCommand,
+  upCommand,
+} from "../src/adapters/cli/commands/service.ts";
 import { serve } from "../src/serve.ts";
 import { ServeCommand } from "../src/adapters/cli/commands/serve.ts";
 import { Cli, COMMANDS } from "../src/adapters/cli/index.ts";
@@ -1438,6 +1443,28 @@ test("TC-UP2 without a supervisor, up detaches a serve of its own and waits for 
     "the detached serve is this tree's own CLI",
   );
   assert.equal(spawned[0].options.detached, true);
+});
+
+test("TC-SVC1 service install passes injected deps through to the ledger backfill", async () => {
+  const config = makeConfig();
+  const cli = makeCliIo();
+  const seen = [];
+  await service.handle(["install"], config, {
+    io: cli.io,
+    service: {
+      kind: "systemd",
+      async install() {
+        return { ok: true };
+      },
+    },
+    legacyImport: (dir) => {
+      seen.push(dir);
+      return 2;
+    },
+  });
+  assert.equal(cli.code(), 0);
+  assert.deepEqual(seen, [config.loopHistoryDir]);
+  assert.match(cli.out.join(""), /ledger: 2 round entries in the state db\n/);
 });
 
 test("TC-UP3 with a supervisor installed, up starts the service and waits for the lock", async () => {
