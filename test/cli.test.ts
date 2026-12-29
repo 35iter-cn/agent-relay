@@ -193,7 +193,16 @@ test("TC-SJ15 durations and due times parse into absolute stamps", () => {
 
 test("TC-ST21 stall is gone and points at job cancel/restart", async () => {
   const cli = makeCliIo();
-  await main(["stall", "help"], cli.io);
+  // main() reads the ambient home; keep it off the machine's real state db.
+  const box = mkdtempSync(join(tmpdir(), "relay-cli-home-"));
+  const savedHome = process.env.HOME;
+  process.env.HOME = box;
+  try {
+    await main(["stall", "help"], cli.io);
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+  }
   const text = [...cli.out, ...cli.err].join("");
   assert.equal(cli.code(), 3);
   assert.match(text, /job cancel/);

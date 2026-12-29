@@ -45,14 +45,11 @@ export async function main(argv: string[] = process.argv.slice(2), io: Partial<C
     startDaemon: serve,
     version: readPackageVersion(),
     io,
-    history: (() => {
-      const history = createRoundHistoryRepository(dbFor());
-      return {
-        findRound: (runId: unknown) => history.findRound(runId),
-        listRounds: (loopId: string, options?: { limit?: number }) =>
-          history.listRounds(loopId, options),
-      };
-    })(),
+    history: {
+      findRound: (runId: unknown) => createRoundHistoryRepository(dbFor()).findRound(runId),
+      listRounds: (loopId: string, options?: { limit?: number }) =>
+        createRoundHistoryRepository(dbFor()).listRounds(loopId, options),
+    },
     legacyImport: (dir: string) => importLegacyLedger(dbFor(), dir),
   }).run(argv);
 }
