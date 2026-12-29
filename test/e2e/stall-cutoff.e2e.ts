@@ -28,7 +28,8 @@ const STALL_WAIT_MS = 10_000;
 const dir = mkdtempSync(join(tmpdir(), "relay-e2e-"));
 const configDir = join(dir, ".config/agent-relay");
 const logDir = join(configDir, "logs");
-const sessionsDir = join(dir, "sessions");
+// The watchdog resolves the transcript from the job's session id, so the fake one sits in pi's layout.
+const sessionsDir = join(dir, ".pi/agent/sessions/proj");
 const promptsDir = join(dir, "prompts");
 const userPromptsDir = join(configDir, "prompts");
 for (const path of [
@@ -114,6 +115,7 @@ const config = {
   cwd: dir,
   configDir,
   logDir,
+  bots: { pi: { name: "pi", agent: "pi" } },
   promptsDir,
   userPromptsDir,
   uploadsDir: join(configDir, "uploads"),
@@ -209,8 +211,8 @@ await core.handle({
   messageId: "m-1",
 });
 skew = 0;
-// A warm conversation carries its harness handle in state; the stall watchdog reads the
-// jsonl through that path. The fake worker reports no sessionFile, so seed it as pi would.
+// Warmth now rides on the session id: a past job carries it and the watchdog resolves the
+// jsonl from that id. The fake worker reports no sessionFile, so seed both as pi would.
 core.state.convs[KEY] = {
   ...core.state.convs[KEY],
   agentSessionId: SESSION,

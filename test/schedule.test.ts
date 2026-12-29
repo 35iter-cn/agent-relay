@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { adapterSurface } from "./fixtures/adapter-surface.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { conversationIdForKey } from "../src/adapters/persistence/queries.ts";
 import { ensureConversation, ensureThread } from "../src/adapters/persistence/write.ts";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -43,7 +44,8 @@ function harness({
   deps = {},
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-schedule-"));
-  const sessionsDir = join(dir, "sessions");
+  // Transcripts sit where the resolver looks for them: pi's real layout under the relay's home.
+  const sessionsDir = join(dir, ".pi/agent/sessions/proj");
   const promptsDir = join(dir, "prompts");
   mkdirSync(promptsDir, { recursive: true });
   const configDir = join(dir, ".config/agent-relay");
@@ -69,6 +71,7 @@ function harness({
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
+    bots: { pi: { name: "pi", agent: "pi" }, omp: { name: "omp", agent: "omp" } },
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
@@ -79,6 +82,17 @@ function harness({
   };
   const db = deps.db ?? openStateDb(":memory:");
   seedState(db, state);
+  // A warm conversation is warm because a past job carries its session id; the transcript path
+  // derives from that id through the runtime's layout.
+  for (const name of sessions) {
+    const key = name.replace(/^fs-/, "");
+    const conversationId = conversationIdForKey(db, key);
+    if (conversationId == null) continue;
+    db.query(
+      `INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id)
+       VALUES (?, 'conversation', 'done', ?, ?, ?, '', '', ?, ?)`,
+    ).run(conversationId, Date.now(), Date.now(), `seed-${key}`, `prior-${key}`, name);
+  }
   const replies = [];
   const logs = [];
   const prompts = [];
@@ -195,7 +209,10 @@ test("TC-SJ2 a due job starts once and records how late it was", async () => {
   assert.equal(await core.startDueJobs(), 0);
   await tick();
   assert.equal(prompts.length, 1);
-  const jobs = Object.values(core.state.jobs);
+  // The harness seeds one finished job per warm session: only this round is under test.
+  const jobs = Object.values(core.state.jobs).filter(
+    (item) => !String(item.key).startsWith("prior-"),
+  );
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].lateMs, 1000);
 });
@@ -481,6 +498,7 @@ test("TC-SJ16 a scheduled turn threads under the conversation's recorded message
   assert.match(replies[2].text, /^E4002:/, "the failure names the missing thread");
   assert.deepEqual(
     Object.values(core.state.jobs)
+      .filter((job) => !String(job.key).startsWith("prior-"))
       .map((job) => job.status)
       .sort(),
     ["done", "done", "failed"],

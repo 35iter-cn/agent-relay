@@ -62,7 +62,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-db-"));
   const file = join(dir, "relay-slack.db");
   const first = openStateDb(file);
-  assert.equal(schemaVersion(first), 9);
+  assert.equal(schemaVersion(first), 10);
   const tables = first
     .query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
     .all()
@@ -91,7 +91,7 @@ test("TC-DB1 001 applies once and is idempotent", () => {
   }
   first.close();
   const second = openStateDb(file);
-  assert.equal(schemaVersion(second), 9, "reopening must not re-run a migration");
+  assert.equal(schemaVersion(second), 10, "reopening must not re-run a migration");
   assert.equal(second.query("SELECT count(*) c FROM loops").get().c, 0);
 });
 
@@ -327,7 +327,7 @@ test("TC-DB39 rebuilding jobs in 005 keeps every child row and loop round link o
   db.query("INSERT INTO job_receipts (job_id,seq) VALUES (?,?)").run(turn, 0);
   db.query("INSERT INTO job_steers (job_id,seq,text) VALUES (?,?,?)").run(turn, 0, "steer");
 
-  assert.equal(applyMigrations(db), 9);
+  assert.equal(applyMigrations(db), 10);
 
   const count = (table) => db.query(`SELECT count(*) c FROM ${table}`).get().c;
   assert.equal(count("job_runtime"), 1);
@@ -369,7 +369,7 @@ test("TC-DB40 006 drops the round budget columns and keeps every job and runtime
     "1796633842.000001",
   );
 
-  assert.equal(applyMigrations(db), 9);
+  assert.equal(applyMigrations(db), 10);
 
   const columns = (table) =>
     db

@@ -151,15 +151,6 @@ export function purgeLoop(
   })();
 }
 
-/** Conversation columns that only existed in the projection: each write lands on the row directly. */
-
-export function setRoundHarnessFile(db: SqliteDb, roundId: unknown, file: unknown): boolean {
-  const result = db
-    .query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?")
-    .run(file == null ? null : String(file), Number(roundId));
-  return result.changes === 1;
-}
-
 export function appendLoopRoundStamp(db: SqliteDb, atMs: number): void {
   db.query("INSERT OR IGNORE INTO loop_round_stamps (at) VALUES (?)").run(Number(atMs));
   db.query(

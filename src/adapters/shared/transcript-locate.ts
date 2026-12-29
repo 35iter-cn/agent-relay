@@ -40,11 +40,13 @@ export function locateTranscript({
     String(agent ?? "")
       .split("/")
       .pop() ?? "";
-  if (family === "opencode") {
+  // A configured agent is a command name; the runtime's family is its first word ("claude-agent-acp").
+  const runtime = LAYOUTS[family] ? family : (family.split("-")[0] ?? "");
+  if (runtime === "opencode") {
     const dbPath = join(root, ".local/share/opencode/opencode.db");
     return existsSync(dbPath) ? { path: dbPath, more: 0 } : null;
   }
-  const layout = LAYOUTS[family];
+  const layout = LAYOUTS[runtime];
   if (!layout) return null;
   const hits: Array<{ path: string; mtimeMs: number }> = [];
   for (const rel of layout.roots) {

@@ -8,20 +8,13 @@ const text = (value: SqlValue | undefined): string | null => (value == null ? nu
 const numOrNull = (value: SqlValue | undefined): number | null =>
   value == null ? null : Number(value);
 
-/** History rows never carry a session id: reads derive it through the round's own job row, and the file
- * path comes off the round's stored handle. One copy of each fact, derived at use time. */
+/** History rows never carry a session id or a path: reads derive the id through the round's own job row,
+ * and callers resolve the transcript from that id per runtime layout. One copy of each fact. */
 export function createRoundHistoryRepository(db: SqliteDb) {
   const SELECT = `SELECT h.run_id AS runId, h.at_ms AS atMs, h.loop_id AS loopId, h.round,
              h.round_id AS roundId, h.job_id AS jobId, h.trigger, h.outcome, h.error, h.output,
              h.late_ms AS lateMs, h.message_id AS messageId, h.key, h.bot,
-             (SELECT j.agent_session_id FROM jobs j WHERE j.id = CAST(replace(h.job_id, 'job-', '') AS INTEGER)) AS agentSessionId,
-             COALESCE(
-               (SELECT r.harness_session_file FROM loop_rounds r WHERE r.id = h.round_id),
-               (SELECT c.harness_session_file FROM jobs jj
-                  JOIN conversations c ON c.id = jj.conversation_id
-                 WHERE jj.key = h.key AND jj.conversation_id IS NOT NULL
-                 ORDER BY jj.id DESC LIMIT 1)
-             ) AS sessionFile
+             (SELECT j.agent_session_id FROM jobs j WHERE j.id = CAST(replace(h.job_id, 'job-', '') AS INTEGER)) AS agentSessionId
         FROM round_history h`;
 
   const toEntry = (
@@ -44,7 +37,6 @@ export function createRoundHistoryRepository(db: SqliteDb) {
       key: text(row.key),
       bot: text(row.bot),
       agentSessionId: text(row.agentSessionId),
-      sessionFile: text(row.sessionFile),
     };
   };
 
@@ -104,6 +96,9 @@ export function createRoundHistoryRepository(db: SqliteDb) {
 export function importLegacyLedger(db: SqliteDb, dir: string): number {
   if (!existsSync(dir)) return 0;
   const repo = createRoundHistoryRepository(db);
+  const stampSid = db.prepare(
+    "UPDATE jobs SET agent_session_id = ? WHERE id = ? AND agent_session_id IS NULL",
+  );
   let imported = 0;
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".jsonl")) continue;
@@ -111,6 +106,11 @@ export function importLegacyLedger(db: SqliteDb, dir: string): number {
       const runId = String(entry?.runId ?? "");
       if (!runId) continue;
       repo.appendRound(String(entry.loopId ?? name.replace(/\.jsonl$/, "")), entry);
+      // A pre-migration round's session id survives only in the ledger: land it on that round's job row so
+      // history keeps deriving the sid through the round's own job instead of a stored handle.
+      const legacySid = String(entry?.agentSessionId ?? "");
+      const jobId = Number(String(entry?.jobId ?? "").replace(/^job-/, ""));
+      if (legacySid && Number.isFinite(jobId)) stampSid.run(legacySid, jobId);
       imported += 1;
     }
   }

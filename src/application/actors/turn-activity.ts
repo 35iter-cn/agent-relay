@@ -5,6 +5,7 @@ import type { SessionFilePort } from "../contracts/session-files.ts";
 export interface TurnActivityDeps {
   conversations: ConversationStore;
   files: SessionFilePort;
+  transcriptFor: (key: string) => string | null;
 }
 
 export class TurnActivity {
@@ -12,7 +13,8 @@ export class TurnActivity {
 
   sessionFileFor(key: string): string | null {
     const file = this.deps.conversations.get(key)?.harnessSessionFile ?? null;
-    return file || null;
+    if (file) return file;
+    return this.deps.transcriptFor(key) ?? null;
   }
 
   fallbackActivityAt(job: JobRecord, key: string): number {

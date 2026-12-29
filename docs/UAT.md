@@ -153,10 +153,10 @@ empty tags or unresolved placeholders.
 
 ## L. Observability and idle survival
 
-| Case | Tier | Steps | Observable assertion |
-| ---- | ---- | ----- | -------------------- |
-| U-L1 Detail log on disk | S | Run the daemon through at least one socket connect (restart or fresh install), then list `<configDir>/logs/slack/`. | `daemon-<day>.jsonl` sits beside the event file and grows while the daemon runs; each line is JSON with `ts`, `level`, `msg` and carries recent lifecycle lines (`hello`, `socket-hello`, heartbeats); entries older than 72 hours are pruned like the event logs. No supervisor change was needed. |
-| U-L2 Idle drain survival | F | Leave an installed daemon fully idle — no jobs, pools recycled — across at least one socket-refresh window. | The pid stays unchanged through the window with no supervisor relaunch; if a drain happened, the events file records `loop-drained` and the detail log carries the matching warn line; the daemon still answers a message afterwards. |
+| Case                     | Tier | Steps                                                                                                               | Observable assertion                                                                                                                                                                                                                                                                                |
+| ------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| U-L1 Detail log on disk  | S    | Run the daemon through at least one socket connect (restart or fresh install), then list `<configDir>/logs/slack/`. | `daemon-<day>.jsonl` sits beside the event file and grows while the daemon runs; each line is JSON with `ts`, `level`, `msg` and carries recent lifecycle lines (`hello`, `socket-hello`, heartbeats); entries older than 72 hours are pruned like the event logs. No supervisor change was needed. |
+| U-L2 Idle drain survival | F    | Leave an installed daemon fully idle — no jobs, pools recycled — across at least one socket-refresh window.         | The pid stays unchanged through the window with no supervisor relaunch; if a drain happened, the events file records `loop-drained` and the detail log carries the matching warn line; the daemon still answers a message afterwards.                                                               |
 
 ## Change → required cases
 

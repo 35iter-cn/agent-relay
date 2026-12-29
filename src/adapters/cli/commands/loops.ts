@@ -197,14 +197,12 @@ async function loopCommand(
       reject("not-found");
       return;
     }
-    io.stdout.write(
-      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\t${round.sessionFile ?? "-"}\n${round.output ?? ""}\n`,
-    );
     const agent = round.bot ? String(config.bots?.[String(round.bot)]?.agent ?? "") : "";
-    // The stored handle wins; otherwise resolve per the runtime's real layout — newest plus a "+N more" tail.
-    const pointer = round.sessionFile
-      ? { path: String(round.sessionFile), more: 0 }
-      : locateTranscript({ agent, sessionId: round.agentSessionId });
+    // The path is resolved from the round's session id per the runtime's real layout — newest plus a "+N more" tail.
+    const pointer = locateTranscript({ agent, sessionId: round.agentSessionId });
+    io.stdout.write(
+      `${round.runId}\t${round.trigger}\t${round.outcome}\t${round.messageId ?? "-"}\t${round.bot ?? "-"}\t${round.roundId ?? "-"}\t${round.agentSessionId ?? "-"}\t${pointer?.path ?? "-"}\n${round.output ?? ""}\n`,
+    );
     if (pointer)
       io.stdout.write(
         `read:\t${pointer.path}${pointer.more > 0 ? ` (+${pointer.more} more)` : ""}\n`,

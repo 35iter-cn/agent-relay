@@ -92,7 +92,7 @@ test("TC-RH1 ledger backfill is idempotent, equivalent, and catches late appends
   assert.ok(repo.findRound("loop-a-r3"));
 });
 
-test("TC-RH2 reads derive session and handle through the round's own rows", () => {
+test("TC-RH2 reads derive the session through the round's own job row", () => {
   const db = fresh();
   db.query(
     "INSERT INTO loops (id,cron,state,created_at) VALUES ('loop-a','*/30 * * * *','armed',?)",
@@ -102,7 +102,7 @@ test("TC-RH2 reads derive session and handle through the round's own rows", () =
   ).run(Date.now() - 7_200_000, Date.now() - 7_200_000);
   const jobId = db.query("SELECT last_insert_rowid() AS id").get().id;
   db.query(
-    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at,harness_session_file) VALUES (41,?,'loop-a',1,?,'/tmp/x.jsonl')",
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (41,?,'loop-a',1,?)",
   ).run(jobId, Date.now() - 7_200_000);
 
   const repo = createRoundHistoryRepository(db);
@@ -135,7 +135,6 @@ test("TC-RH2 reads derive session and handle through the round's own rows", () =
   const round = repo.findRound("loop-a-r1");
   assert.ok(round);
   assert.equal(round.agentSessionId, "ses-x", "the session comes off the round's own job row");
-  assert.equal(round.sessionFile, "/tmp/x.jsonl", "the handle comes off the stored round state");
   assert.equal(round.outcome, "failed");
   assert.equal(round.error, "E3001");
 
@@ -170,7 +169,7 @@ test("TC-RH3 migration 009 backfills the jobs side and retires the runtime copie
     "INSERT INTO job_runtime (job_id,instance_id,cutoff_at,cutoff_basis,last_activity_at,stall_silence_ms,stall_running_ms) VALUES (?, 'i-1', 111, 'turn-cap', 222, 5, 9)",
   ).run(jobId);
 
-  assert.equal(applyMigrations(db), 9);
+  assert.equal(applyMigrations(db), 10);
   const jobsSide = db
     .query("SELECT cutoff_at, cutoff_basis, last_activity_at FROM jobs WHERE id = ?")
     .get(jobId);
@@ -189,5 +188,76 @@ test("TC-RH3 migration 009 backfills the jobs side and retires the runtime copie
     "stall_running_ms",
   ]) {
     assert.ok(!columns.includes(retired), `${retired} is gone from job_runtime`);
+  }
+});
+
+test("TC-RH4 the ledger's session id lands on its own round's job row, and only there", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rh-stamp-"));
+  const ledgerDir = join(dir, "loops");
+  mkdirSync(ledgerDir);
+  const db = fresh();
+  db.query(
+    "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key) VALUES ('loop','done',?,?, 'd-old','t','r','loop-a-r1')",
+  ).run(Date.now() - 7_200_000, Date.now() - 7_200_000);
+  const jobId = db.query("SELECT last_insert_rowid() AS id").get().id;
+  writeFileSync(
+    join(ledgerDir, "loop-a.jsonl"),
+    `${JSON.stringify({
+      runId: "loop-a-r1",
+      at: "2026-11-06T00:00:00.000Z",
+      loopId: "loop-a",
+      round: 1,
+      trigger: "tick",
+      outcome: "ok",
+      jobId: `job-${jobId}`,
+      agentSessionId: "ses-legacy",
+    })}\n`,
+  );
+
+  importLegacyLedger(db, ledgerDir);
+  const held = db.query("SELECT agent_session_id FROM jobs WHERE id = ?").get(jobId);
+  assert.equal(held.agent_session_id, "ses-legacy", "the pre-migration sid returns to the job row");
+  const repo = createRoundHistoryRepository(db);
+  assert.equal(repo.findRound("loop-a-r1").agentSessionId, "ses-legacy");
+
+  // A sid the runtime stamped later wins: re-importing never overwrites it.
+  db.query("UPDATE jobs SET agent_session_id = 'ses-current' WHERE id = ?").run(jobId);
+  importLegacyLedger(db, ledgerDir);
+  assert.equal(
+    db.query("SELECT agent_session_id FROM jobs WHERE id = ?").get(jobId).agent_session_id,
+    "ses-current",
+  );
+});
+
+test("TC-RH5 migration 010 retires both stored transcript handles", () => {
+  const root = mkdtempSync(join(tmpdir(), "rh-retire-"));
+  const upTo9 = join(root, "migrations");
+  mkdirSync(upTo9);
+  for (const name of readdirSync(MIGRATIONS_DIR)) {
+    const number = migrationNumber(name);
+    if (number !== null && number <= 9) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo9, name));
+  }
+  const db = openStateDb(join(root, "relay-slack.db"), { migrationsDir: upTo9 });
+  db.query(
+    "INSERT INTO threads (thread_ts,channel,origin,root_text,last_msg_at,created_at) VALUES ('1.1','C0','user','hi',?,?)",
+  ).run(Date.now(), Date.now());
+  const threadId = db.query("SELECT id FROM threads WHERE thread_ts = '1.1'").get().id;
+  db.query(
+    "INSERT INTO conversations (thread_id,bot_id,created_at,harness_session_file) VALUES (?, 'pi', ?, '/tmp/conv.jsonl')",
+  ).run(threadId, Date.now());
+  db.query(
+    "INSERT INTO loops (id,cron,state,created_at) VALUES ('loop-a','*/30 * * * *','armed',?)",
+  ).run(Date.now() - 7_200_000);
+  db.query(
+    "INSERT INTO loop_rounds (loop_id,round,started_at,harness_session_file) VALUES ('loop-a',1,?,'/tmp/round.jsonl')",
+  ).run(Date.now() - 7_200_000);
+
+  assert.equal(applyMigrations(db), 10);
+  for (const table of ["conversations", "loop_rounds"]) {
+    const columns = db
+      .query(`PRAGMA table_info(${table})`)
+      .all()
+      .map((row) => row.name);
+    assert.ok(!columns.includes("harness_session_file"), `${table} keeps no stored handle`);
   }
 });

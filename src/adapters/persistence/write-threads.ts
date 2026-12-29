@@ -127,14 +127,7 @@ export function saveConversationFields(
 ): boolean {
   const id = Number(conversationId);
   if (!Number.isFinite(id)) return false;
-  const allowed = [
-    "delivery_ctx",
-    "notice_id",
-    "reset_reason",
-    "harness_session_file",
-    "root_message_id",
-    "session",
-  ];
+  const allowed = ["delivery_ctx", "notice_id", "reset_reason", "root_message_id", "session"];
   const names = Object.keys(fields).filter((name) => allowed.includes(name));
   if (!names.length) return false;
   const values = names.map((name) => {

@@ -23,6 +23,7 @@ import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
+import { conversationIdForKey } from "../src/adapters/persistence/queries.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 import { seedPromptTree } from "./fixtures/prompts-seed.ts";
@@ -75,12 +76,14 @@ function harness({
   deps = {},
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-core-"));
-  const sessionsDir = join(dir, "sessions");
+  // Transcripts sit where the resolver looks for them: pi's real layout under the relay's home.
+  const sessionsDir = join(dir, ".pi/agent/sessions/proj");
   mkdirSync(sessionsDir, { recursive: true });
   for (const name of sessions) {
     const file = join(sessionsDir, `2026-01-01T00-00-00_${name}.jsonl`);
     writeFileSync(file, "{}\n");
-    // A hot session = a handle in state. Seed a pi session file and seed its handle at the same time.
+    // A warm conversation is warm because a past job carries its session id; the transcript path
+    // derives from that id through the runtime's layout.
     const key = name.replace(/^fs-/, "");
     state.convs = state.convs ?? {};
     state.convs[key] = { ...(state.convs[key] ?? {}), session: name, harnessSessionFile: file };
@@ -148,6 +151,7 @@ function harness({
     cwd: dir,
     configDir,
     logDir: join(dir, "logs"),
+    bots: { pi: { name: "pi", agent: "pi" }, omp: { name: "omp", agent: "omp" } },
     promptsDir,
     userPromptsDir: join(configDir, "prompts"),
     uploadsDir: join(configDir, "uploads"),
@@ -159,6 +163,15 @@ function harness({
   };
   const db = deps.db ?? openStateDb(":memory:");
   seedState(db, state);
+  for (const name of sessions) {
+    const key = name.replace(/^fs-/, "");
+    const conversationId = conversationIdForKey(db, key);
+    if (conversationId == null) continue;
+    db.query(
+      `INSERT INTO jobs (conversation_id,kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id)
+       VALUES (?, 'conversation', 'done', ?, ?, ?, '', '', ?, ?)`,
+    ).run(conversationId, Date.now(), Date.now(), `seed-${key}`, `prior-${key}`, name);
+  }
   const adapter = {
     ...adapterSurface(),
     name: "fake",
@@ -2363,7 +2376,7 @@ async function runningJob(harnessArgs = {}) {
 }
 
 test("TC-ST6 an unclosed tool call over the threshold notifies once with the tool evidence", async () => {
-  const { core, replies, sessionsDir, clock, job } = await runningJob();
+  const { core, replies, sessionsDir, dir, clock, job } = await runningJob();
   writeSession(sessionsDir, "fs-th-abc", [
     sessionAssistant(clock.now - 12 * 60_000, [
       { id: "c1", arguments: { command: "dotnet build\n--no-restore" } },
@@ -2375,7 +2388,7 @@ test("TC-ST6 an unclosed tool call over the threshold notifies once with the too
   assert.match(text, new RegExp(`^${job.id}$`, "m"));
   assert.equal(job.stallReason, "tool");
   assert.equal(job.stallTool, "bash");
-  const stallEvent = logEvents(dirname(sessionsDir)).find((event) => event.event === "stall");
+  const stallEvent = logEvents(dir).find((event) => event.event === "stall");
   assert.ok(stallEvent, "the detection logged its evidence");
   assert.equal(stallEvent.runningMs, 12 * 60_000);
 });
@@ -2419,7 +2432,7 @@ test("TC-GR4 a conversation with no inbound channel replies through its recorded
 });
 
 test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool from another", async () => {
-  const { core, replies, sessionsDir, clock, job } = await runningJob();
+  const { core, replies, sessionsDir, dir, clock, job } = await runningJob();
   const startedAt = clock.now - 12 * 60_000;
   writeSession(sessionsDir, "fs-th-abc", [
     sessionAssistant(startedAt, [{ id: "c1", arguments: { command: "md up", timeout: 900 } }]),
@@ -2427,7 +2440,7 @@ test("TC-ST7 a tool argument no longer buys patience: the relay tells no tool fr
   await core.checkStall(job);
   assert.equal(replies.length, 1);
   assert.equal(job.stallReason, "tool");
-  const stallEvent = logEvents(dirname(sessionsDir)).find((event) => event.event === "stall");
+  const stallEvent = logEvents(dir).find((event) => event.event === "stall");
   assert.ok(stallEvent, "the detection logged its evidence");
   assert.equal(stallEvent.runningMs, 12 * 60_000);
   assert.match(replies[0].text, /^N3001:.* The job is stuck$/m);

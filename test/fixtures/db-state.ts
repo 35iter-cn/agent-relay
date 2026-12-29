@@ -125,11 +125,6 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
       sessionId: entry?.agentSessionId ?? null,
       startedAt,
     });
-    if (entry?.harnessSessionFile)
-      db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(
-        entry.harnessSessionFile,
-        roundId,
-      );
     if (entry?.agentSessionId != null)
       db.query(
         `INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id)
@@ -176,7 +171,6 @@ export function seedConv(db: SqliteDb, key: string, entry: ConvSeed = {}): void 
     delivery_ctx: entry?.deliveryCtx ?? null,
     notice_id: entry?.noticeId ?? null,
     reset_reason: "resetReason" in (entry ?? {}) ? (entry.resetReason ?? null) : undefined,
-    harness_session_file: entry?.harnessSessionFile ?? null,
     root_message_id: entry?.messageId ?? null,
     session: entry?.session ?? null,
   });

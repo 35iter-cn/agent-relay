@@ -234,7 +234,7 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
   ).run(Date.now() - 7_200_000, Date.now() - 7_200_000);
   const jobId = db.query("SELECT last_insert_rowid() AS id").get().id;
   db.query(
-    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at,harness_session_file) VALUES (41,?,'loop-slack-1',2,?, '/tmp/sess-abc.jsonl')",
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (41,?,'loop-slack-1',2,?)",
   ).run(jobId, Date.now() - 7_200_000);
   repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r1",
@@ -261,10 +261,7 @@ test("TC-LC6 log and show-run read the round history, and show prints the defini
   assert.match(logged.out, /loop-slack-1-r2.*manual\tfailed\t-\tno-message-id/);
   assert.ok(logged.out.indexOf("loop-slack-1-r2") < logged.out.indexOf("loop-slack-1-r1"));
   const shown = await run(["show-run", "loop-slack-1-r1"], config);
-  assert.match(
-    shown.out,
-    /loop-slack-1-r1\ttick\tok\tm1\t-\t41\tsess-abc\t\/tmp\/sess-abc\.jsonl\nfirst round/,
-  );
+  assert.match(shown.out, /loop-slack-1-r1\ttick\tok\tm1\t-\t41\tsess-abc\t-\nfirst round/);
   const legacyShown = await run(["show-run", "loop-slack-1-r2"], config);
   assert.match(legacyShown.out, /loop-slack-1-r2\tmanual\tfailed\t-\t-\t-\t-\t-\nsecond round/);
   const missingRun = await run(["show-run", "loop-slack-1-r9"], config);
@@ -753,7 +750,11 @@ test("TC-LC22 delete sends loop-delete and prints a busy refusal as refused", as
 test("TC-LC23 show-run points at the transcript instead of parsing it, per runtime", async () => {
   const config = {
     ...makeConfig(),
-    bots: { "omp-bot": { agent: "omp" }, "claude-bot": { agent: "/usr/local/bin/claude" } },
+    bots: {
+      "omp-bot": { agent: "omp" },
+      "claude-bot": { agent: "/usr/local/bin/claude" },
+      "acp-bot": { agent: "claude-agent-acp" },
+    },
   };
   seed(config, { "loop-slack-1": loopOf() });
   const { db, repo } = historyFor(config);
@@ -775,6 +776,13 @@ test("TC-LC23 show-run points at the transcript instead of parsing it, per runti
   db.query(
     "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (52,?,'loop-slack-1',2,?)",
   ).run(jy, Date.now() - 5_400_000);
+  db.query(
+    "INSERT INTO jobs (kind,status,created_at,updated_at,dedupe_id,text,root_text,key,agent_session_id) VALUES ('loop','done',?,?,'d-z','t','r','loop-slack-1-r3','sess-z')",
+  ).run(Date.now() - 3_600_000, Date.now() - 3_600_000);
+  const jz = db.query("SELECT last_insert_rowid() AS id").get().id;
+  db.query(
+    "INSERT INTO loop_rounds (id,job_id,loop_id,round,started_at) VALUES (53,?,'loop-slack-1',3,?)",
+  ).run(jz, Date.now() - 3_600_000);
   repo.appendRound("loop-slack-1", {
     runId: "loop-slack-1-r1",
     at: "2026-11-06T00:00:00.000Z",
@@ -797,6 +805,17 @@ test("TC-LC23 show-run points at the transcript instead of parsing it, per runti
     key: "loop-slack-1-r2",
     output: "claude round",
   });
+  repo.appendRound("loop-slack-1", {
+    runId: "loop-slack-1-r3",
+    at: "2026-11-06T01:00:00.000Z",
+    trigger: "tick",
+    outcome: "ok",
+    bot: "acp-bot",
+    roundId: 53,
+    jobId: `job-${jz}`,
+    key: "loop-slack-1-r3",
+    output: "acp round",
+  });
   // No stored handle: the resolver walks each runtime's real layout under a home we control.
   const prevHome = process.env.HOME;
   process.env.HOME = config.home;
@@ -808,6 +827,7 @@ test("TC-LC23 show-run points at the transcript instead of parsing it, per runti
     );
     mkdirSync(join(config.home, ".claude/projects/proj"), { recursive: true });
     writeFileSync(join(config.home, ".claude/projects/proj/sess-y.jsonl"), "{}\n");
+    writeFileSync(join(config.home, ".claude/projects/proj/sess-z.jsonl"), "{}\n");
     const shown = await run(["show-run", "loop-slack-1-r1"], config);
     assert.match(
       shown.out,
@@ -819,6 +839,12 @@ test("TC-LC23 show-run points at the transcript instead of parsing it, per runti
     assert.match(
       claudeShown.out,
       new RegExp(`claude round\\nread:\\t${config.home}/\\.claude/projects/proj/sess-y\\.jsonl`),
+    );
+    // The configured agent is a command name: the runtime family is its first word.
+    const acpShown = await run(["show-run", "loop-slack-1-r3"], config);
+    assert.match(
+      acpShown.out,
+      new RegExp(`acp round\\nread:\\t${config.home}/\\.claude/projects/proj/sess-z\\.jsonl`),
     );
   } finally {
     if (prevHome === undefined) delete process.env.HOME;

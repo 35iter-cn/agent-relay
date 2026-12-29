@@ -113,8 +113,6 @@ export function createConversationRepository(
           channel: textOrNull(thread?.channel),
           agentSessionId: latestAgentSessionIdForKey(db, key),
         };
-        if (round.harness_session_file)
-          entry.harnessSessionFile = String(round.harness_session_file);
         if (round.thread_id != null) entry.threadId = Number(round.thread_id);
         return entry;
       }
@@ -132,7 +130,6 @@ export function createConversationRepository(
         channel: textOrNull(row.channel),
         agentSessionId: agentSessionIdForConversation(db, row.id),
       };
-      if (row.harness_session_file) entry.harnessSessionFile = String(row.harness_session_file);
       if (row.delivery_ctx)
         entry.deliveryCtx = JSON.parse(String(row.delivery_ctx)) as DeliveryContext;
       if (row.notice_id) entry.noticeId = String(row.notice_id);
@@ -174,10 +171,6 @@ export function createConversationRepository(
               "UPDATE loop_rounds SET thread_id = (SELECT id FROM threads WHERE thread_ts = ?) WHERE id = ?",
             ).run(String(target.messageId), Number(round.id));
         }
-        db.query("UPDATE loop_rounds SET harness_session_file = ? WHERE id = ?").run(
-          target.harnessSessionFile ?? null,
-          Number(round.id),
-        );
         return;
       }
       const id =
@@ -189,7 +182,6 @@ export function createConversationRepository(
         delivery_ctx: target.deliveryCtx ?? null,
         notice_id: target.noticeId ?? null,
         reset_reason: "resetReason" in target ? (target.resetReason ?? null) : undefined,
-        harness_session_file: target.harnessSessionFile ?? null,
         root_message_id: target.messageId ?? null,
         session: target.session ?? null,
       });

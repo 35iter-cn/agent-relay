@@ -85,7 +85,6 @@ export interface LoopRoundEntry {
   round?: number;
   roundId?: number | null;
   agentSessionId?: string | null;
-  sessionFile?: string | null;
   trigger?: string | null;
   lateMs?: number | null;
   jobId?: string | null;

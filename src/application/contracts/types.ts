@@ -39,7 +39,6 @@ export interface RoundRow {
   loop_id: string;
   round: number;
   agent_session_id?: string | null;
-  harness_session_file?: string | null;
   thread_id?: number | null;
   started_at?: number | null;
   job_id?: string | null;

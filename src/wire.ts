@@ -27,6 +27,7 @@ import { ensurePrivateDir, fileMtimeMs } from "./infra/fs/fs.ts";
 import { readSessionSignal } from "./adapters/workers/signals.ts";
 import { readBootId } from "./infra/process/boot.ts";
 import { readProcStartTicks } from "./adapters/shared/proc.ts";
+import { locateTranscript } from "./adapters/shared/transcript-locate.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { createRepositories } from "./adapters/persistence/repositories.ts";
 import { createUnitOfWork } from "./adapters/persistence/unit-of-work.ts";
@@ -337,6 +338,15 @@ export function createCore({
   const turnActivity = new TurnActivity({
     conversations: convs,
     files: { readSignal: readSessionSignal, mtimeMs: fileMtimeMs },
+    // No stored path any more: a live round keeps the handle its harness reported in memory, and anything
+    // after a restart resolves the transcript from the job's session id per that runtime's layout.
+    transcriptFor: (key) => {
+      const sid = convs.get(key)?.agentSessionId ?? null;
+      if (!sid) return null;
+      const bot = String(botIdOfJob(latestJobFor(key)) ?? "");
+      const agent = String(config.bots?.[bot]?.agent ?? "");
+      return locateTranscript({ agent, sessionId: sid, home: config.home })?.path ?? null;
+    },
   });
   const stallWatch = new StallWatch({
     activity: turnActivity,
