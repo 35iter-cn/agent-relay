@@ -129,7 +129,8 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
 - `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 在配置里可选（省略或被拒绝时回退到 `thinking_face`）：工作区自定义 emoji 名，用作该 bot 的进度 reaction；同名同图也是它在 Slack 里的头像/图标。完整的新 bot 配置仍应创建工作区 emoji、设置应用图标，并把该 emoji 名写到这里——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
 - `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
-- 顶层只接受 `bots`、`groups` 与 `autoUpgrade`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
+- `workdir` — 可选，所有 worker 的启动目录，省略时为 `~/code`。填绝对路径或以 `~/` 开头的路径。每次启动 worker 都会检查；目录不存在或不是目录时，worker 改在系统临时目录启动，并记录 `workdir-fallback` 警告。
+- 顶层只接受 `bots`、`groups`、`autoUpgrade` 与 `workdir`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
 
 切勿把这些 token 提交进仓库。
 

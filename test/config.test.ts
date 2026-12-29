@@ -220,3 +220,24 @@ test("TC-CFG19 autoUpgrade is an optional boolean that defaults to on", () => {
     );
   }
 });
+
+test("TC-CFG20 workdir is an optional absolute or ~/ path that defaults to ~/code", () => {
+  const home = join(tmpdir(), "relay-home");
+  const load = (body, env = {}) =>
+    createConfig({ env: { HOME: home, AGENT_RELAY_CONFIG_DIR: configDirWith(body), ...env } });
+  assert.equal(load(base).cwd, join(home, "code"));
+  const absolute = join(tmpdir(), "relay-work");
+  const set = load({ ...base, workdir: absolute });
+  assert.equal(set.configProblem, null);
+  assert.equal(set.cwd, absolute);
+  assert.equal(load({ ...base, workdir: "~/projects/app" }).cwd, join(home, "projects", "app"));
+  assert.equal(load({ ...base, workdir: "~" }).cwd, home);
+  assert.equal(load(base, { AGENT_RELAY_WORKDIR: absolute }).cwd, join(home, "code"));
+  for (const value of ["", "  ", "projects", "~other/app", 1, null, true]) {
+    assert.match(
+      load({ ...base, workdir: value }).configProblem,
+      /config\.workdir: expected an absolute or ~\/ path/,
+      String(value),
+    );
+  }
+});

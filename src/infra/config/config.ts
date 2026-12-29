@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
 import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
@@ -17,9 +17,24 @@ export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
 
-const TOP_KEYS = new Set(["bots", "groups", "autoUpgrade"]);
+const TOP_KEYS = new Set(["bots", "groups", "autoUpgrade", "workdir"]);
 const BOT_KEYS = new Set(["name", "icon", "appToken", "botToken", "botUser", "agent"]);
 const GROUP_KEYS = new Set(["name", "channel"]);
+
+function isHomeRelative(value: string): boolean {
+  return value === "~" || value.startsWith("~/") || value.startsWith(`~${sep}`);
+}
+
+function workdirOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const dir = value.trim();
+  return dir && (isAbsolute(dir) || isHomeRelative(dir)) ? dir : null;
+}
+
+function resolveWorkdir(home: string, workdir: string | null): string {
+  if (!workdir) return join(home, "code");
+  return isHomeRelative(workdir) ? join(home, workdir.slice(1)) : workdir;
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -36,11 +51,18 @@ export function normalizeConfig(
   bots: Record<string, BotConfig>;
   groups: GroupConfig[];
   autoUpgrade: boolean;
+  workdir: string | null;
   problems: string[];
 } {
   const problems: string[] = [];
   if (!isPlainObject(raw))
-    return { bots: {}, groups: [], autoUpgrade: true, problems: ["config: expected an object"] };
+    return {
+      bots: {},
+      groups: [],
+      autoUpgrade: true,
+      workdir: null,
+      problems: ["config: expected an object"],
+    };
 
   for (const key of Object.keys(raw)) {
     if (!TOP_KEYS.has(key)) problems.push(`config.${key}: unknown key`);
@@ -49,6 +71,10 @@ export function normalizeConfig(
   if (raw.autoUpgrade !== undefined && typeof raw.autoUpgrade !== "boolean")
     problems.push("config.autoUpgrade: expected a boolean");
   const autoUpgrade = raw.autoUpgrade !== false;
+
+  const workdir = workdirOf(raw.workdir);
+  if (raw.workdir !== undefined && !workdir)
+    problems.push("config.workdir: expected an absolute or ~/ path");
 
   const bots: Record<string, BotConfig> = {};
   if (!Array.isArray(raw.bots)) {
@@ -131,7 +157,7 @@ export function normalizeConfig(
     });
   }
 
-  return { bots, groups, autoUpgrade, problems };
+  return { bots, groups, autoUpgrade, workdir, problems };
 }
 
 export function readConfigFile(file: string) {
@@ -154,12 +180,12 @@ export function configDirOf(env: NodeJS.ProcessEnv = process.env) {
 export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } = {}) {
   const home = env.HOME || env.USERPROFILE || homedir();
   const configDir = configDirOf(env);
-  const cwd = env.AGENT_RELAY_WORKDIR ?? join(home, "code");
   const file = join(configDir, CONFIG_FILE);
   const loaded = readConfigFile(file);
   const normalized = loaded.config
     ? normalizeConfig(loaded.config)
-    : { bots: {}, groups: [], autoUpgrade: true, problems: [] };
+    : { bots: {}, groups: [], autoUpgrade: true, workdir: null, problems: [] };
+  const cwd = resolveWorkdir(home, normalized.workdir);
   const problem = loaded.missing
     ? `missing-config: ${file}`
     : (loaded.problem ??

@@ -148,7 +148,8 @@ Create `~/.config/agent-relay/config.json`:
 - `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is optional in config (falls back to `thinking_face` if omitted or rejected): the name of a custom workspace emoji used as the bot's progress reaction; the same name/image is the bot's avatar/icon in Slack. For a finished new-bot setup, still create the workspace emoji and set the app image, then put that emoji name here — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
 - `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
 - `autoUpgrade` — optional boolean, `true` when omitted. Set it to `false` to stop the daemon from [upgrading itself](#upgrading).
-- Only `bots`, `groups` and `autoUpgrade` are accepted at the top level; unknown keys are refused at startup. There is no `allowedUser` key: any human in a channel where the bot is present can message it.
+- `workdir` — optional directory every worker starts in, `~/code` when omitted. Use an absolute path or one starting with `~/`. Each worker start checks it; when it is missing or not a directory, the worker starts in the OS temp directory and a `workdir-fallback` warning is logged.
+- Only `bots`, `groups`, `autoUpgrade` and `workdir` are accepted at the top level; unknown keys are refused at startup. There is no `allowedUser` key: any human in a channel where the bot is present can message it.
 
 Never commit these tokens.
 

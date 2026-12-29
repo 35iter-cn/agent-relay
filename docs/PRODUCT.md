@@ -40,7 +40,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   operator's settings). The relay does not gate commands or wrap the agent in a
   filesystem jail.
 - **No `allowedUser` / channel whitelist.** Config accepts only `bots`,
-  `groups` and `autoUpgrade` at the top level; unknown keys are refused. Any human in a channel
+  `groups`, `autoUpgrade` and `workdir` at the top level; unknown keys are refused. Any human in a channel
   where the bot is present can message it — by design. See
   [`SECURITY.md`](SECURITY.md).
 - **Slack only for now.** The platform surface is `PlatformAdapter`; the only
@@ -69,13 +69,16 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   or queued, the daemon backs up the state database, installs the tag, refreshes
   the startup trigger with the new package, and restarts gracefully; the new
   process posts `N1003`. Failures are logged and retried at the next check.
+- **Worker directory.** Workers start in `workdir` (`~/code` by default). A
+  missing or non-directory path falls back to the OS temp directory at each
+  worker start.
 - **One progress reaction.** Only the newest user message being handled carries
   the bot's progress reaction. An accepted interject moves it there on every
   harness.
 - **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
-  and the `autoUpgrade` switch live there. Runtime behaviour numbers live in code —
+  and the `autoUpgrade` and `workdir` settings live there. Runtime behaviour numbers live in code —
   `src/application/shared/limits.ts` — and change with a test, not a knob. The
   one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
   (comma-separated `key=ms`) to shorten named limits so time-based cases can
@@ -83,7 +86,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   active overrides are logged, it is stripped from worker environments, and an
   unset variable changes nothing.
 - **Process-identity environment only.** Allowed env vars are `HOME` /
-  `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_WORKDIR`,
+  `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`,
   `AGENT_RELAY_PLATFORM`, the per-turn `AGENT_RELAY_SELF_CHAIN`,
   `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`, plus exactly one of
   `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`, and the
