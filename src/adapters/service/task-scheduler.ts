@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESTART_EXIT_CODE } from "../../application/shared/limits.ts";
 import { selfCommand } from "../shared/self.ts";
@@ -161,7 +161,12 @@ export function taskSchedulerAdapter(
   const elevated = deps.elevated;
   const schtasks = (...args: string[]) => run(["schtasks", ...args]);
 
-  return {
+  const exists = deps.exists ?? existsSync;
+  const read =
+    deps.read ??
+    ((file: string, encoding?: BufferEncoding) => readFileSync(file, encoding ?? "utf8"));
+
+  const adapter: ServiceAdapter = {
     kind: "task-scheduler",
     async status(): Promise<ServiceStatus> {
       const res = await schtasks("/Query", "/TN", TASK_NAME);
@@ -215,6 +220,13 @@ export function taskSchedulerAdapter(
         startup: admin ? `boot (S4U) as ${user}` : `logon as ${user}`,
       };
     },
+    async refresh(): Promise<ServiceAction> {
+      if (!exists(wrapperPath)) return adapter.install();
+      const [execPath, cliPath] = self();
+      if (read(wrapperPath, "utf8") !== wrapperScript({ execPath, cliPath }))
+        return { ok: false, error: `task-entry-changed ${wrapperPath}` };
+      return { ok: true, user, startup: "unchanged" };
+    },
     async uninstall(): Promise<ServiceAction> {
       const res = await schtasks("/Delete", "/TN", TASK_NAME, "/F");
       remove(xmlPath, { force: true });
@@ -225,4 +237,5 @@ export function taskSchedulerAdapter(
         : { ok: false, error: `schtasks /Delete: ${res.stderr.trim() || res.code}` };
     },
   };
+  return adapter;
 }

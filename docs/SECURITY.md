@@ -8,8 +8,8 @@ the product. Product intent: [`PRODUCT.md`](PRODUCT.md).
 
 The operator runs one relay as their own OS user. Slack tokens and state live under
 `~/.config/agent-relay/`. Workers are local coding agents with the same privileges
-as that user. The network face is Slack Socket Mode outbound — there is no public
-HTTP endpoint.
+as that user. The network face is Slack Socket Mode outbound plus an outbound
+GitHub release check for automatic upgrades — there is no public HTTP endpoint.
 
 | Asset                                     | Who may touch it                                    |
 | ----------------------------------------- | --------------------------------------------------- |
@@ -44,6 +44,10 @@ this product.
   startup output, and talks HTTP Basic to that loopback port only.
 - **Socket Mode.** Inbound Slack events arrive over the app's outbound WebSocket;
   no public webhook URL is required or exposed.
+- **Automatic upgrades trust the project's GitHub releases.** Only a non-prerelease
+  `vX.Y.Z` tag newer than the running version is installed, always from
+  `github:35iter-cn/agent-relay`. The pre-upgrade database backup is `0600` in a
+  `0700` `backups/` directory. `"autoUpgrade": false` turns the check off.
 
 ## Intentionally trusted — do not "harden" these
 

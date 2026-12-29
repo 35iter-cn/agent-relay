@@ -36,8 +36,12 @@ test("TC-RN1 extracts the requested version section and appends the install comm
       "",
       "## Install",
       "",
+      "Read the notes above first. Any upgrade steps they name take precedence over these commands.",
+      "",
       "```bash",
       "bun add -g github:35iter-cn/agent-relay#v0.1.0",
+      "agent-relay service install",
+      "agent-relay restart",
       "```",
     ].join("\n") + "\n",
   );

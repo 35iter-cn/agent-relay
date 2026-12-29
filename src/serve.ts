@@ -21,6 +21,10 @@ import type { InboundDelivery } from "./application/contracts/messaging.ts";
 import { ConfigError } from "./application/contracts/config.ts";
 import { ioOf, type CliIo } from "./adapters/cli/io.ts";
 import { errorMessage, errorStack } from "./domain/shared/errors.ts";
+import { createUpgradeHost, isGlobalInstall } from "./adapters/upgrade/github-release.ts";
+import { backupStateDb } from "./infra/sqlite/backup.ts";
+import { PACKAGE_DIR } from "./infra/config/config.ts";
+import type { UpgradeHost } from "./application/contracts/upgrade.ts";
 
 /**
  * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
@@ -45,6 +49,7 @@ export interface ServeDeps {
   createPlatform?: typeof createPlatform;
   createCore?: typeof createCore;
   log?: Log;
+  upgradeHost?: UpgradeHost | null;
 }
 
 export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
@@ -114,6 +119,15 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
   const repos = deps.repos ?? (db ? createRepositories(db) : null);
   const adapter = (deps.createPlatform ?? createPlatform)({ config, deps: { repos } });
+  const upgradeHost =
+    deps.upgradeHost !== undefined
+      ? deps.upgradeHost
+      : db && config.autoUpgrade !== false && isGlobalInstall(PACKAGE_DIR)
+        ? createUpgradeHost(config, {
+            packageDir: PACKAGE_DIR,
+            backupState: (from) => backupStateDb(db, join(config.configDir, "backups"), from),
+          })
+        : null;
   const core = (deps.createCore ?? createCore)({
     adapter,
     config,
@@ -121,6 +135,7 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       db,
       repos,
       workerFactoryForKind: createWorkerFactory,
+      upgradeHost,
       ...uatCoreDeps(uatLimits),
     },
   });
@@ -133,6 +148,10 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       .then(() => core.startDueJobs())
       .then(() => core.startDueDeliveries())
       .then(() => core.startDueLoops())
+      .then(() => {
+        if (upgradeHost)
+          core.checkUpgrade().catch((error) => log("warn", "auto-upgrade", errorMessage(error)));
+      })
       .catch((error) => log("error", "command", errorStack(error)));
   let wakeTimer: ReturnType<typeof setTimeout> | null = null;
   let drainChain: Promise<unknown> = Promise.resolve();

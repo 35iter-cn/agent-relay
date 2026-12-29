@@ -10,6 +10,7 @@ import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { parseAt } from "../../domain/shared/time.ts";
+import { AUTO_UPGRADE_BY, parseUpgradeReason } from "../../domain/upgrade/version.ts";
 
 export interface RestartDeps {
   appendLog: (record: Record<string, unknown>) => void;
@@ -195,10 +196,12 @@ export class RestartService {
       `waited ${Math.round(waitedMs / 1000)}s`,
       `finished ${finished}`,
     ];
-    if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);
+    const upgrade = req.by === AUTO_UPGRADE_BY ? parseUpgradeReason(req.reason) : null;
+    if (upgrade) parts.unshift(`v${upgrade.from} -> v${upgrade.to}`);
+    else if (String(req.reason ?? "").trim()) parts.push(`reason ${String(req.reason).trim()}`);
     try {
       await this.notices.emit({
-        head: messageText("N1002", at),
+        head: messageText(upgrade ? "N1003" : "N1002", at),
         text: parts.join(" · "),
         group: SYSTEM_GROUP,
         at,

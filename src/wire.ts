@@ -89,6 +89,8 @@ import type {
 } from "./application/contracts/runtime.ts";
 import type { PromptLibrary } from "./application/contracts/prompts.ts";
 import type { SqliteDb } from "./storage.ts";
+import { AutoUpgrade } from "./application/recovery/auto-upgrade.ts";
+import type { UpgradeHost } from "./application/contracts/upgrade.ts";
 
 export interface CoreDeps extends RuntimeDeps {
   now?: () => number;
@@ -114,6 +116,7 @@ export interface CoreDeps extends RuntimeDeps {
   syntheticSettleMs?: number;
   loopThrottleMs?: number;
   backlogLimit?: number;
+  upgradeHost?: UpgradeHost | null;
 }
 
 export function createCore({
@@ -830,8 +833,12 @@ export function createCore({
     adapter,
     prune: { pruneOldFiles },
   });
+  const autoUpgrade = deps.upgradeHost
+    ? new AutoUpgrade({ host: deps.upgradeHost, restart, restartRepo, now, appendLog })
+    : null;
   return {
     repos,
+    checkUpgrade: async () => (autoUpgrade ? autoUpgrade.tick() : "off"),
     handle: (inbound: TurnInbound) => supervisors!.accept(inbound.key, inbound),
     recover: () => bootRecovery.recover(),
     onReady: () => bootRecovery.onReady(),

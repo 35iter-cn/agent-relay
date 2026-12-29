@@ -696,3 +696,119 @@ test("TC-SVC22 Windows uninstall removes the wrapper with the task XML", async (
   assert.equal((await adapter.uninstall()).ok, true);
   assert.deepEqual(removed, ["/home/x/agent-relay-task.xml", "/home/x/agent-relay-task.cmd"]);
 });
+
+function memoryFs(calls) {
+  const written = new Map();
+  return {
+    written,
+    deps: {
+      exists: (p) => written.has(p),
+      read: (p) => written.get(p) ?? "",
+      write: (p, content) => written.set(p, content),
+      mkdir: () => {},
+      remove: (p) => written.delete(p),
+      run: async (args) => {
+        calls.push(args.join(" "));
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+}
+
+test("TC-SVC23 launchd refresh leaves a loaded trigger alone and refuses a moved entry", async () => {
+  const calls = [];
+  const { written, deps } = memoryFs(calls);
+  const systemPlistPath = "/Library/LaunchDaemons/agent-relay.plist";
+  const plist = launchdPlist({ execPath: EXEC, cliPath: CLI, user: "alice" });
+  written.set(systemPlistPath, plist);
+  const base = { ...deps, uid: 501, systemPlistPath };
+  const same = launchdAdapter(configFor("/home/x"), { ...base, selfCommand: () => [EXEC, CLI] });
+  assert.deepEqual(await same.refresh(), { ok: true, startup: "unchanged" });
+  const moved = launchdAdapter(configFor("/home/x"), {
+    ...base,
+    selfCommand: () => [EXEC, "/pkg/agent-relay/src/main.ts"],
+  });
+  assert.deepEqual(await moved.refresh(), {
+    ok: false,
+    error: `launchd-entry-changed ${systemPlistPath}`,
+  });
+  assert.deepEqual(calls, []);
+  assert.deepEqual([...written.entries()], [[systemPlistPath, plist]]);
+  written.clear();
+  assert.equal((await same.refresh()).ok, true);
+  assert.ok(calls.some((line) => line.startsWith("launchctl bootstrap gui/501")));
+});
+
+test("TC-SVC24 task scheduler refresh keeps the registered task and refuses a moved entry", async () => {
+  const calls = [];
+  const { written, deps } = memoryFs(calls);
+  const wrapperPath = "/home/x/agent-relay-task.cmd";
+  const wrapper = wrapperScript({ execPath: "C:\\bun.exe", cliPath: "C:\\pkg\\main.ts" });
+  written.set(wrapperPath, wrapper);
+  const base = { ...deps, wrapperPath, user: "DOMAIN\\hao", elevated: false };
+  const same = taskSchedulerAdapter(configFor("/home/x"), {
+    ...base,
+    selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\main.ts"],
+  });
+  assert.equal((await same.refresh()).startup, "unchanged");
+  const moved = taskSchedulerAdapter(configFor("/home/x"), {
+    ...base,
+    selfCommand: () => ["C:\\bun.exe", "C:\\pkg\\next.ts"],
+  });
+  assert.deepEqual(await moved.refresh(), {
+    ok: false,
+    error: `task-entry-changed ${wrapperPath}`,
+  });
+  assert.deepEqual(calls, []);
+  assert.equal(written.get(wrapperPath), wrapper);
+  written.clear();
+  assert.equal((await same.refresh()).ok, true);
+  assert.ok(calls.some((line) => line.startsWith("schtasks /Create")));
+});
+
+test("TC-SVC25 systemd install keeps the unit's login shell when SHELL is unset", async () => {
+  const { deps, written, adapter } = systemdHarness({ env: {} });
+  const unitPath = join(deps.unitDir, UNIT_NAME);
+  written.set("/bin/bash", "");
+  written.set(
+    unitPath,
+    systemdUnit({ execPath: EXEC, cliPath: "/old/cli.mjs", shell: "/bin/bash" }),
+  );
+  const result = await adapter.install();
+  assert.equal(result.shell, "/bin/bash");
+  assert.equal(
+    written.get(unitPath),
+    systemdUnit({ execPath: EXEC, cliPath: CLI, shell: "/bin/bash" }),
+  );
+});
+
+test("TC-SVC26 service install --refresh uses the adapter's refresh and falls back to install", async () => {
+  const calls = [];
+  const fake = {
+    kind: "fake",
+    install: async () => (calls.push("install"), { ok: true }),
+    refresh: async () => (calls.push("refresh"), { ok: true, startup: "unchanged" }),
+  };
+  const refreshed = await invoke(
+    handleServiceCommand,
+    ["install", "--refresh"],
+    configFor("/tmp"),
+    {
+      service: fake,
+    },
+  );
+  assert.equal(refreshed.code, 0);
+  assert.match(refreshed.out, /startup: unchanged/);
+  await invoke(handleServiceCommand, ["install", "--refresh"], configFor("/tmp"), {
+    service: { kind: "fake", install: fake.install },
+  });
+  assert.deepEqual(calls, ["refresh", "install"]);
+  const refused = await invoke(handleServiceCommand, ["install", "--refresh"], configFor("/tmp"), {
+    service: {
+      kind: "fake",
+      refresh: async () => ({ ok: false, error: "launchd-entry-changed /x" }),
+    },
+  });
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.err, /launchd-entry-changed/);
+});

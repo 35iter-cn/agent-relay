@@ -155,7 +155,7 @@ export async function statusCommand(config: RelayConfig, deps: CommandDeps = {})
 // ── service: the trigger that keeps the daemon alive, one per platform ──
 
 async function serviceCommand(
-  { verb }: ParsedCommand,
+  { verb, flags }: ParsedCommand,
   config: RelayConfig,
   deps: CommandDeps = {},
 ): Promise<void> {
@@ -164,7 +164,8 @@ async function serviceCommand(
   const svc = deps.service ?? serviceFor(config, deps);
   if (!verb) return reject("action-required");
   if (verb === "install") {
-    const result = await svc.install();
+    const result =
+      flags?.refresh === true && svc.refresh ? await svc.refresh() : await svc.install();
     if (!result.ok) {
       // A drop-in that already owns ExecStart is the user's; install refuses and names it.
       if (result.error === "drop-in") return reject(`drop-in-overrides-execstart ${result.path}`);
@@ -174,8 +175,12 @@ async function serviceCommand(
       `installed (${svc.kind})${result.shell ? ` — through ${result.shell} -lc` : ""}\n`,
     );
     if (result.startup) io.stdout.write(`startup: ${result.startup}\n`);
+    const holder = (deps.readLock ?? readLock)(config.configDir);
+    const daemonRunning = Boolean(holder && (deps.alive ?? isLockHolderAlive)(holder));
     // Explicit install-stage ledger backfill; failures are non-fatal — every later open retries.
-    if (deps.legacyImport) {
+    if (deps.legacyImport && daemonRunning) {
+      io.stdout.write("ledger: backfill left to the next daemon start\n");
+    } else if (deps.legacyImport) {
       try {
         const backfilled = Number(deps.legacyImport(config.loopHistoryDir) ?? 0);
         io.stdout.write(
@@ -215,7 +220,7 @@ async function serviceCommand(
 const SERVICE_VERBS = [
   {
     verb: "install",
-    usage: "service install",
+    usage: "service install [--refresh]",
     detail: [
       "write this platform's trigger so the supervisor runs the daemon and pulls it back after a restart",
       "Linux: a systemd user unit; macOS: a LaunchAgent as your user or a LaunchDaemon when run with sudo; Windows: a logon task, or a boot S4U task when run elevated",
@@ -226,6 +231,8 @@ const SERVICE_VERBS = [
       "no usable $SHELL (unknown shell or a path with whitespace): ExecStart is the direct [bun, index.ts, serve]",
       "a login shell reads ~/.profile, not ~/.bashrc: bash keeps PATH in ~/.profile, fish in config.fish",
       "refuses when a drop-in already overrides ExecStart, or when there is no supervisor (no-supervisor)",
+      "while the daemon runs, the state db is left untouched; the next daemon start migrates it and backfills the ledger",
+      "--refresh keeps a running macOS or Windows trigger as it is when its entry is unchanged, and refuses when the entry moved",
       "reports a legacy `agent-relay@<platform>.service` still enabled — both triggers would race for the pid lock",
     ],
     example: "service install",
@@ -359,7 +366,12 @@ export class ServiceCommand extends CliCommand {
       summary: "the trigger that keeps the daemon alive: install, uninstall or status",
       page: serviceHelp,
       actions: ["install", "uninstall", "status"],
-      options: [],
+      options: [
+        [
+          "--refresh",
+          "with install: keep a running macOS or Windows trigger in place when its entry is unchanged",
+        ],
+      ],
     });
   }
   run(parsed: ParsedCommand, config: RelayConfig, deps: CommandDeps) {

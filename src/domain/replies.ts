@@ -19,6 +19,7 @@ export const MESSAGES = {
   E5002: () => "Loop round aborted",
   N1001: () => "Relay started",
   N1002: () => "Relay restarted",
+  N1003: () => "Relay upgraded",
   N2001: () => "Loop paused",
   N2002: () => "Loop hit rate limit",
   N3001: () => "The job is stuck",

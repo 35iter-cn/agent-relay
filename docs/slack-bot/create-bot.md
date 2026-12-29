@@ -169,7 +169,7 @@ disables the DM composer ("sending messages to this app is turned off").
 7. **Avatar and custom emoji (required).** Do not consider a new bot complete until both the app
    avatar and the workspace custom emoji are configured. Follow
    [Avatar and custom emoji](#avatar-and-custom-emoji-required) below.
-8. **Start or restart.** On a fresh host run `agent-relay service install` once, then
+8. **Start or restart.** On a fresh host run `agent-relay service install`, then
    `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running,
    `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show
    `socket-hello <id>` for every configured bot. Install as an administrator/elevated user to

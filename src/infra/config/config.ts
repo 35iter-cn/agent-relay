@@ -17,7 +17,7 @@ export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
 
-const TOP_KEYS = new Set(["bots", "groups"]);
+const TOP_KEYS = new Set(["bots", "groups", "autoUpgrade"]);
 const BOT_KEYS = new Set(["name", "icon", "appToken", "botToken", "botUser", "agent"]);
 const GROUP_KEYS = new Set(["name", "channel"]);
 
@@ -32,14 +32,23 @@ function cleanEmoji(value: unknown): string {
 export function normalizeConfig(
   raw: unknown,
   { defaultAgent = DEFAULT_WORKER_BIN }: { defaultAgent?: string } = {},
-): { bots: Record<string, BotConfig>; groups: GroupConfig[]; problems: string[] } {
+): {
+  bots: Record<string, BotConfig>;
+  groups: GroupConfig[];
+  autoUpgrade: boolean;
+  problems: string[];
+} {
   const problems: string[] = [];
   if (!isPlainObject(raw))
-    return { bots: {}, groups: [], problems: ["config: expected an object"] };
+    return { bots: {}, groups: [], autoUpgrade: true, problems: ["config: expected an object"] };
 
   for (const key of Object.keys(raw)) {
     if (!TOP_KEYS.has(key)) problems.push(`config.${key}: unknown key`);
   }
+
+  if (raw.autoUpgrade !== undefined && typeof raw.autoUpgrade !== "boolean")
+    problems.push("config.autoUpgrade: expected a boolean");
+  const autoUpgrade = raw.autoUpgrade !== false;
 
   const bots: Record<string, BotConfig> = {};
   if (!Array.isArray(raw.bots)) {
@@ -122,7 +131,7 @@ export function normalizeConfig(
     });
   }
 
-  return { bots, groups, problems };
+  return { bots, groups, autoUpgrade, problems };
 }
 
 export function readConfigFile(file: string) {
@@ -150,7 +159,7 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
   const loaded = readConfigFile(file);
   const normalized = loaded.config
     ? normalizeConfig(loaded.config)
-    : { bots: {}, groups: [], problems: [] };
+    : { bots: {}, groups: [], autoUpgrade: true, problems: [] };
   const problem = loaded.missing
     ? `missing-config: ${file}`
     : (loaded.problem ??
@@ -164,6 +173,7 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
     configProblem: problem,
     bots: normalized.bots,
     groups: normalized.groups,
+    autoUpgrade: normalized.autoUpgrade,
     logDir: join(configDir, "logs"),
     promptsDir: join(SRC_DIR, "..", "prompts"),
     userPromptsDir: join(configDir, "prompts"),

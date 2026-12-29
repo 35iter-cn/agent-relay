@@ -964,6 +964,36 @@ test("TC-SV3 serve boots once: recover, then one tick per drain phase, and shutd
   assert.deepEqual(exits, [0]);
 });
 
+test("TC-SV9 serve hands an upgrade host to the core and checks it after each tick", async () => {
+  const config = makeConfig();
+  openStateDb(config.stateDb()).close();
+  const calls = [];
+  const host = { runningVersion: "0.2.0" };
+  let given = null;
+  const core = coreStub(calls, {
+    checkUpgrade: async () => {
+      calls.push("upgrade");
+      return "current";
+    },
+  });
+  const built = await serve(config, {
+    on: () => {},
+    exit: () => {},
+    setInterval: () => ({ unref() {} }),
+    acquireLock: () => ({ release() {} }),
+    createPlatform: () => ({ start: async ({ onReady }) => onReady() }),
+    createCore: ({ deps }) => {
+      given = deps.upgradeHost;
+      return core;
+    },
+    upgradeHost: host,
+  });
+  await settle();
+  assert.equal(given, host);
+  assert.deepEqual(calls.slice(-2), ["loops", "upgrade"]);
+  built.shutdown();
+});
+
 test("TC-SV8 an emptied event loop is logged once and anchored instead of exiting", async () => {
   const config = makeConfig();
   openStateDb(config.stateDb()).close();
@@ -1216,7 +1246,8 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   try {
     for (const [argv, code, pattern] of cases) {
       cli.reset();
-      await new Cli({ config, io: cli.io }).run(argv);
+      const history = { findRound: () => null, listRounds: () => [] };
+      await new Cli({ config, io: cli.io, history }).run(argv);
       assert.equal(cli.code(), code, argv.join(" "));
       if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
     }
@@ -1504,6 +1535,24 @@ test("TC-SVC1 service install passes injected deps through to the ledger backfil
   assert.equal(cli.code(), 0);
   assert.deepEqual(seen, [config.loopHistoryDir]);
   assert.match(cli.out.join(""), /ledger: 2 round entries in the state db\n/);
+});
+
+test("TC-SVC27 service install leaves the state db alone while the daemon runs", async () => {
+  const config = makeConfig();
+  withLiveLock(config);
+  const cli = makeCliIo();
+  const seen = [];
+  await service.handle(["install"], config, {
+    io: cli.io,
+    service: { kind: "systemd", install: async () => ({ ok: true }) },
+    legacyImport: (dir) => {
+      seen.push(dir);
+      return 2;
+    },
+  });
+  assert.equal(cli.code(), 0);
+  assert.deepEqual(seen, []);
+  assert.match(cli.out.join(""), /ledger: backfill left to the next daemon start\n/);
 });
 
 test("TC-UP3 with a supervisor installed, up starts the service and waits for the lock", async () => {

@@ -4,7 +4,8 @@ Each pull request that changes agent-relay includes a Markdown fragment in this 
 frontmatter declares the bump (`patch`, `minor`, or `major` for `"agent-relay"`), and the body is
 the user-facing changelog entry that becomes the release note. The first body line is the bullet;
 continuation lines are indented under it. Before 1.0.0 a breaking change uses `minor` plus a
-`BREAKING:` paragraph in the body; from 1.0.0 on it must use `major`.
+`BREAKING:` paragraph in the body; from 1.0.0 on it must use `major`. A change that alters how an operator upgrades lists the
+commands to run, in order.
 
 Pure docs/chore PRs may carry the `skip-changelog` label instead of a fragment.
 

@@ -30,6 +30,7 @@ export interface RelayConfig {
   configProblem: string | null;
   bots: Record<string, BotConfig>;
   groups: GroupConfig[];
+  autoUpgrade?: boolean;
   logDir: string;
   promptsDir: string;
   userPromptsDir: string;

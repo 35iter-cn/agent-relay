@@ -128,14 +128,15 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
 
 - `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 在配置里可选（省略或被拒绝时回退到 `thinking_face`）：工作区自定义 emoji 名，用作该 bot 的进度 reaction；同名同图也是它在 Slack 里的头像/图标。完整的新 bot 配置仍应创建工作区 emoji、设置应用图标，并把该 emoji 名写到这里——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
-- 顶层只接受 `bots` 与 `groups`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
+- `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
+- 顶层只接受 `bots`、`groups` 与 `autoUpgrade`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
 
 切勿把这些 token 提交进仓库。
 
 ### 4. 启动
 
 ```bash
-agent-relay service install   # 安装启动触发器（只需一次）
+agent-relay service install   # 写入启动触发器；升级说明要求时再跑一次
 agent-relay up                # 启动守护进程
 agent-relay status            # 检查是否在运行
 ```
@@ -186,16 +187,31 @@ agent-relay conversation reload | status
 
 - **Linux：** 用 `loginctl enable-linger <user>` 可在未登录时于开机启用用户单元。
 - **macOS：** 以当前用户安装会写入登录时启动的 LaunchAgent；`sudo agent-relay service install` 会写入系统 LaunchDaemon，在开机时以调用用户身份运行。LaunchDaemon 只有 launchd 的最小 `PATH`；若 harness 在 `~/.bun/bin`、`/opt/homebrew/bin` 等路径，请把 `agent` 设为绝对路径或包装脚本。
-- **Windows：** 无管理员权限时注册登录任务；在提升权限的终端中则用 S4U 注册开机任务。升级后请再跑一次 `agent-relay service install`，以便任务拿到 restart 包装脚本。
+- **Windows：** 无管理员权限时注册登录任务；在提升权限的终端中则用 S4U 注册开机任务。
 
 ## 升级
 
+每次升级前，先读目标版本的 [GitHub Release](https://github.com/35iter-cn/agent-relay/releases) 说明和对应的 `CHANGELOG.md` 小节；跨版本升级时，中间跳过的版本也要读。然后按说明的顺序执行其中点名的每一步。
+
 ```bash
+# 先读目标版本的发布说明
 bun add -g github:35iter-cn/agent-relay#vX.Y.Z   # 任一已发布 tag；装旧 tag 即回滚
+agent-relay service install                      # 刷新启动触发器
+# 执行发布说明点名的其他安装后步骤
 agent-relay restart
+agent-relay status
+agent-relay --version
 ```
 
-`restart` 会等待飞行中的轮次结束，然后由启动触发器拉起新版本。没有 `update` 或 `rollback` 命令。
+`service install` 在首次安装时写入启动触发器，升级时重写它。守护进程运行期间它不碰状态库，由下一次启动完成迁移。在 macOS 和 Windows 上，`agent-relay service install --refresh` 会在守护进程入口未变时保留正在运行的触发器。如果 `service install` 因 drop-in 覆盖了 `ExecStart` 而拒绝，请先自行更新该 drop-in 再重启。
+
+`restart` 会等待飞行中的轮次结束，然后由启动触发器拉起新版本。没有 `update` 或 `rollback` 命令。回滚不会降低状态库的 schema，需要恢复升级前的备份。
+
+### 自动升级
+
+从 GitHub 全局安装、并由启动触发器运行的守护进程，会在启动时和之后每 6 小时检查一次最新正式版，忽略预发布版本。正式版比当前运行版本新时，守护进程会等到没有 running 或 queued 的任务；尚未到期的定时任务和 loop 不会阻塞升级。随后它把状态库备份到 `~/.config/agent-relay/backups/`，安装该 tag，执行新版本的 `service install --refresh`，再优雅重启。新版本会向 `system` group 发送带新旧版本号的 `N1003` 通知。
+
+升级失败只写日志，并在下一次检查时重试。如果 `service install` 拒绝（例如存在 drop-in），守护进程不会重启。在 `config.json` 中设置 `"autoUpgrade": false` 可关闭自动升级；回滚前也应先关闭。
 
 ## 常见问题
 

@@ -32,6 +32,7 @@ export interface ServiceAdapter {
   start(): Promise<ServiceAction>;
   stop(): Promise<ServiceAction>;
   install(): Promise<ServiceAction>;
+  refresh?(): Promise<ServiceAction>;
   uninstall(): Promise<ServiceAction>;
 }
 

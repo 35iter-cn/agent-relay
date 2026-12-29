@@ -62,3 +62,8 @@ export const THREAD_RETENTION_MS = 30 * 86_400_000;
 
 /** Test-only timing override, read by `serve.ts` on UAT daemons; never a product knob. */
 export const UAT_LIMITS_ENV = "AGENT_RELAY_UAT_LIMITS";
+
+export const AUTO_UPGRADE_CHECK_MS = 6 * 3_600_000;
+export const AUTO_UPGRADE_FETCH_MS = 15_000;
+export const AUTO_UPGRADE_INSTALL_MS = 5 * 60_000;
+export const AUTO_UPGRADE_BACKUPS = 3;

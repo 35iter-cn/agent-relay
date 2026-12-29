@@ -204,3 +204,19 @@ test("TC-CFG17 the shipped live-shaped config resolves cleanly", () => {
   assert.equal(loaded.groups.length, 2);
   assert.equal(loaded.bots.pi.icon, "pi");
 });
+
+test("TC-CFG19 autoUpgrade is an optional boolean that defaults to on", () => {
+  const load = (body) =>
+    createConfig({ env: { HOME: "/home/tester", AGENT_RELAY_CONFIG_DIR: configDirWith(body) } });
+  assert.equal(load(base).autoUpgrade, true);
+  assert.equal(load({ ...base, autoUpgrade: true }).autoUpgrade, true);
+  const off = load({ ...base, autoUpgrade: false });
+  assert.equal(off.configProblem, null);
+  assert.equal(off.autoUpgrade, false);
+  for (const value of ["false", 0, null]) {
+    assert.match(
+      load({ ...base, autoUpgrade: value }).configProblem,
+      /config\.autoUpgrade: expected a boolean/,
+    );
+  }
+});

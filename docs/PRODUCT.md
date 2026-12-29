@@ -39,15 +39,17 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 - **No permission sandbox.** Tool approval is the harness's job (and the
   operator's settings). The relay does not gate commands or wrap the agent in a
   filesystem jail.
-- **No `allowedUser` / channel whitelist.** Config accepts only `bots` and
-  `groups` at the top level; unknown keys are refused. Any human in a channel
+- **No `allowedUser` / channel whitelist.** Config accepts only `bots`,
+  `groups` and `autoUpgrade` at the top level; unknown keys are refused. Any human in a channel
   where the bot is present can message it — by design. See
   [`SECURITY.md`](SECURITY.md).
 - **Slack only for now.** The platform surface is `PlatformAdapter`; the only
   implementation is `src/adapters/slack/`.
 - **No `update` / `rollback` commands.** Versions are tagged releases
-  ([`release.md`](release.md)); upgrade or roll back by installing the desired
-  release tag, then running `restart`.
+  ([`release.md`](release.md)). A manual upgrade or rollback reads the target
+  release notes, installs that tag, runs the steps the notes name, then runs
+  `restart`. The daemon also follows newer official releases on its own unless
+  `config.json` sets `"autoUpgrade": false`.
 
 ## Product invariants
 
@@ -62,10 +64,18 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   source of truth. Unfinished work is recovered on boot. `restart` asks the
   daemon to exit `RESTART_EXIT_CODE` (75) once quiet; the startup trigger brings
   the new code up.
+- **Automatic upgrades.** A supervised global install checks the latest official
+  release at startup and every 6 hours. When it is newer and no job is running
+  or queued, the daemon backs up the state database, installs the tag, refreshes
+  the startup trigger with the new package, and restarts gracefully; the new
+  process posts `N1003`. Failures are logged and retried at the next check.
+- **One progress reaction.** Only the newest user message being handled carries
+  the bot's progress reaction. An accepted interject moves it there on every
+  harness.
 - **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
-  lives there. Runtime behaviour numbers live in code —
+  and the `autoUpgrade` switch live there. Runtime behaviour numbers live in code —
   `src/application/shared/limits.ts` — and change with a test, not a knob. The
   one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
   (comma-separated `key=ms`) to shorten named limits so time-based cases can

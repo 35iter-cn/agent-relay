@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo as osUserInfo } from "node:os";
 import { join } from "node:path";
 import { selfCommand } from "../shared/self.ts";
@@ -96,7 +96,11 @@ export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       ? { domain: "system", target: `system/${LABEL}` }
       : { domain: `gui/${uid}`, target: `gui/${uid}/${LABEL}` };
 
-  return {
+  const read =
+    deps.read ??
+    ((file: string, encoding?: BufferEncoding) => readFileSync(file, encoding ?? "utf8"));
+
+  const adapter: ServiceAdapter = {
     kind: "launchd",
     async status(): Promise<ServiceStatus> {
       const path = installedPath();
@@ -152,6 +156,15 @@ export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
         startup: system ? `boot (LaunchDaemon) as ${user}` : `login (LaunchAgent) as ${user}`,
       };
     },
+    async refresh(): Promise<ServiceAction> {
+      const path = installedPath();
+      if (!exists(path)) return adapter.install();
+      const [execPath, cliPath] = self();
+      const current = read(path, "utf8");
+      const entry = `<string>${xmlEscape(execPath)}</string>\n\t\t<string>${xmlEscape(cliPath)}</string>`;
+      if (!current.includes(entry)) return { ok: false, error: `launchd-entry-changed ${path}` };
+      return { ok: true, startup: "unchanged" };
+    },
     async uninstall(): Promise<ServiceAction> {
       const path = installedPath();
       if (!exists(path)) return { ok: true };
@@ -161,4 +174,5 @@ export function launchdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       return { ok: true };
     },
   };
+  return adapter;
 }

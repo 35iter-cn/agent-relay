@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { INSTALL } from "./release-notes.mjs";
+import { installBlock } from "./release-notes.mjs";
 
 const LEVELS = { patch: 0, minor: 1, major: 2 };
 
@@ -49,7 +49,7 @@ export function renderSnapshotNotes(bumps, tag, changesetDir) {
       `### ${level[0].toUpperCase()}${level.slice(1)} Changes\n\n${bodies.join("\n\n")}`,
     );
   }
-  return `${sections.join("\n\n")}\n\n## Install\n\n\`\`\`bash\nbun add -g ${INSTALL}#${tag}\n\`\`\`\n`;
+  return `${sections.join("\n\n")}\n\n${installBlock(tag).join("\n")}\n`;
 }
 
 export function buildSnapshot({ packageJson, changesetDir, timestamp }) {

@@ -166,7 +166,11 @@ export function systemdAdapter(config: ServiceConfig, deps: ServiceDeps = {}): S
       const override = dropInOverride({ dropInDir, readdir, read });
       if (override) return { ok: false, error: "drop-in", path: override };
       const [execPath, cliPath] = self();
-      const wanted = "loginShell" in deps ? deps.loginShell : (deps.env ?? process.env).SHELL;
+      const previous = exists(unitPath)
+        ? (/^ExecStart=(\S+) -lc 'exec /m.exec(read(unitPath))?.[1] ?? null)
+        : null;
+      const wanted =
+        "loginShell" in deps ? deps.loginShell : ((deps.env ?? process.env).SHELL ?? previous);
       const shell = typeof wanted === "string" && exists(wanted) ? wanted : null;
       mkdir(unitDir, { recursive: true });
       // An existing unit is copied aside before it is replaced, so a bad install is recoverable.

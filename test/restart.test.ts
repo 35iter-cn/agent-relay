@@ -656,3 +656,63 @@ test("TC-RS22 status survives a daemon that cannot take the question", async () 
   assert.equal(code, 1);
   assert.match(out, /slack: daemon not running; no restart to report/);
 });
+
+function upgradeHost(calls) {
+  let installed = "0.2.0";
+  return {
+    runningVersion: "0.2.0",
+    installedVersion: () => installed,
+    latestRelease: async () => ({ tag: "v0.3.0", prerelease: false, draft: false }),
+    supervised: async () => true,
+    backupState: () => "/backups/relay-0.2.0.db",
+    installRelease: async (version) => {
+      calls.push(version);
+      installed = version;
+      return { ok: true };
+    },
+    refreshService: async () => ({ ok: true }),
+  };
+}
+
+test("TC-RS27 an auto-upgrade restart posts N1003 with both versions instead of N1002", async () => {
+  const calls = [];
+  const { core, notices, logEvents } = harness({
+    state: {
+      jobs: { "job-1": { ...runningJob(), status: "scheduled" } },
+      meta: {
+        schemaVersion: 5,
+        jobSeq: 0,
+        noticeSeq: 0,
+        loopRoundStamps: [],
+        bootNotice: { bootId: "b1", at: "2026-11-20T01:00:00.000Z" },
+      },
+    },
+    deps: { upgradeHost: upgradeHost(calls) },
+  });
+  assert.equal(await core.checkUpgrade(), "restarting");
+  assert.deepEqual(calls, ["0.3.0"]);
+  assert.equal(core.state.restart.status, "pending");
+  assert.equal(core.state.restart.waitMs, 0);
+  assert.equal(await core.checkRestart(), "stopping");
+  await core.onReady();
+  assert.equal(core.state.restart.status, "done");
+  assert.match(noticeText(notices), /^N1003:.* Relay upgraded$/m);
+  assert.doesNotMatch(noticeText(notices), /N1002/);
+  assert.ok(
+    notices.some((item) => item.group === "system" && /v0\.2\.0 -> v0\.3\.0/.test(item.text ?? "")),
+  );
+  assert.equal(logEvents().filter((event) => event.event === "upgrade-restart").length, 1);
+});
+
+test("TC-RS28 running and queued jobs hold an auto-upgrade back, and no host means off", async () => {
+  for (const status of ["running", "queued"]) {
+    const calls = [];
+    const { core } = harness({
+      state: { jobs: { "job-1": { ...runningJob(), status } } },
+      deps: { upgradeHost: upgradeHost(calls) },
+    });
+    assert.equal(await core.checkUpgrade(), "waiting", status);
+    assert.deepEqual(calls, []);
+  }
+  assert.equal(await harness().core.checkUpgrade(), "off");
+});

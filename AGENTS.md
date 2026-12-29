@@ -53,10 +53,17 @@ why in the PR.
 The daemon runs from an installed package, not a checkout, and bun is the
 prerequisite — `src/main.ts`'s shebang is `#!/usr/bin/env bun`.
 
+Before every upgrade, read the target GitHub Release notes and the matching
+`CHANGELOG.md` section, and run every step they name in their order.
+
 ```bash
+# read the target GitHub Release notes and the matching CHANGELOG.md section first
 bun add -g github:35iter-cn/agent-relay#vX.Y.Z         # install a release tag
-agent-relay service install                            # write the trigger (once)
-agent-relay restart                                   # after an upgrade, pull the new code in
+agent-relay service install                            # write or refresh the trigger
+# run every other post-install step those notes name
+agent-relay restart                                    # after an upgrade, pull the new code in
+agent-relay status
+agent-relay --version
 ```
 
 Releases follow Changesets — read [`docs/release.md`](docs/release.md): every PR that changes
@@ -65,6 +72,8 @@ the code carries a `.changeset/*.md` fragment, and merging to `main` runs
 annotated `vX.Y.Z` tag, and publishes the GitHub Release. `restart` asks the running daemon to
 exit 75 once nothing is queued or running; the trigger pulls the new version back up. There is
 no `update` or `rollback` command; roll back by reinstalling an older tag.
+Unless `config.json` sets `"autoUpgrade": false`, the daemon also upgrades itself
+to a newer official release; see [`docs/release.md`](docs/release.md#automatic-upgrades).
 
 **`restart` tears down the worker cgroup.** An agent upgrading from inside its
 own relay turn is in that cgroup, so send the reply first and request the restart
@@ -77,5 +86,6 @@ workspace, never the local daemon that serves your own session: install the
 pushed commit there, exercise its bots, and leave the local install alone.
 Restarting or reinstalling the local relay tears down the worker running you.
 Unit tests and `bun run e2e` stay local. Which machine and workspace that is
-lives outside this repository. The UAT cases themselves are in
+lives outside this repository. Set `"autoUpgrade": false` in that install's
+`config.json` so it stays on the commit under test. The UAT cases themselves are in
 [`docs/UAT.md`](docs/UAT.md).

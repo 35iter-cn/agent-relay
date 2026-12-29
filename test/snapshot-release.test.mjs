@@ -54,7 +54,9 @@ test("TC-SN2 notes group entries by level and pin the beta install tag", () => {
   assert.ok(result.notes.indexOf("### Minor Changes") < result.notes.indexOf("### Patch Changes"));
   assert.ok(result.notes.includes("- Rework internals.\n\n  - detail line"));
   assert.ok(
-    result.notes.includes("bun add -g github:35iter-cn/agent-relay#v0.2.0-beta.20261228120000"),
+    result.notes.includes(
+      "bun add -g github:35iter-cn/agent-relay#v0.2.0-beta.20261228120000\nagent-relay service install\nagent-relay restart\n",
+    ),
   );
   rmSync(dir, { recursive: true, force: true });
 });
