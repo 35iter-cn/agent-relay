@@ -127,12 +127,19 @@ Adapters:
 - **ACP pools** (`acp-pool.ts`, `claude.ts`, `grok.ts`, `omp-pool.ts`):
   accumulate assistant chunks per slot, clear intermediate text on tool
   boundaries, map `tool_call`/`tool_call_update` to tool events, and emit one
-  `turn_settled` when the prompt is truly idle. Profiles map native stop reasons
-  (`stopReasonMap`) and may declare `stripTurnEnv` for pooled sessions that no
-  longer receive per-turn `AGENT_RELAY_*` identity variables. omp spawns
+  `turn_settled` when the prompt is truly idle. Every profile sends the same
+  `ACP_CLIENT_CAPABILITIES`: `fs.readTextFile` / `writeTextFile` false,
+  `terminal` false, and no `elicitation` form/url declaration. The relay
+  implements none of the ACP `terminal/*`, `fs/*`, or `elicitation/create`
+  client methods, so agents do not route shell/file tools through the relay and
+  standard ACP agents do not register an interactive ask tool; a custom ask
+  request (Grok's `_x.ai/ask_user_question`) is still declined if it arrives.
+  Profiles map native stop reasons (`stopReasonMap`) and may declare
+  `stripTurnEnv` for pooled sessions that no longer receive per-turn
+  `AGENT_RELAY_*` identity variables. omp spawns
   `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 4h`,
   native `_session/steering`, and `session/new` / `session/load` with
-  `{ cwd, mcpServers: [] }`.
+  `{ cwd, mcpServers: [] }`; its local bash-executor provides `PI_SESSION_ID`.
 - **opencode** (`opencode.ts`): keeps only the final assistant text of the
   current step, discards tool-call step text, emits activity/tool frames during
   the step, and one `turn_settled` on `finishTurn`.

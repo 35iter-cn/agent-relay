@@ -20,6 +20,11 @@ export type AcpContentBlock =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
 
+export const ACP_CLIENT_CAPABILITIES = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+} as const;
+
 export function contentOf(text: unknown, images?: WorkerPromptInput["images"]): AcpContentBlock[] {
   const content: AcpContentBlock[] = [{ type: "text", text: String(text ?? "") }];
   for (const image of images ?? []) {
