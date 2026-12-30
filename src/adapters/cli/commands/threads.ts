@@ -2,7 +2,6 @@ import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
 import { ioOf, refuse } from "../io.ts";
 import {
-  advanceCursors,
   mergeMessages,
   newestTs,
   selectWindow,
@@ -16,6 +15,7 @@ import {
 import { fetchConversationMembers, fetchThreadReplies } from "../../slack/thread-reader.ts";
 import { createIdentityResolver } from "../../slack/identity.ts";
 import { errorMessage } from "../../../domain/shared/errors.ts";
+import { parseSlackTs } from "../../../domain/shared/time.ts";
 import { log } from "../../../application/shared/log.ts";
 import type { BotConfig, RelayConfig } from "../../../application/contracts/config.ts";
 import type { FetchLike } from "../../slack/thread-reader.ts";
@@ -24,13 +24,15 @@ import type { CliFlags, CommandDeps, ParsedCommand } from "../types.ts";
 const THREAD_VERBS = [
   {
     verb: "read",
-    usage: "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>] [--all]",
+    usage:
+      "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>] [--before <ts>]",
     detail: [
-      "the incremental read of one Slack thread: JSON out, every message in the window, including the bot itself",
-      "each message carries id (ts), username, user_id and user_type; members is the channel roster and members_more says another page exists",
+      "the paged read of one Slack thread: JSON out, at most three messages per read, oldest first, including the bot itself",
+      "each message carries ts (its Slack timestamp), username, user_id and user_type; members is the channel roster and members_more says another page exists",
       "channel, thread and bot default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT",
-      "--through <ts> stops at that message, inclusive: a wake reads the trigger and everything before it",
-      "--all ignores this bot's cursor and returns the whole cached thread — a fresh session rebuilding its context uses it; the cursor still advances",
+      "--through <ts> ends the page at that message, inclusive: a wake reads its trigger and the history below it",
+      "--before <ts> takes only messages strictly below it — page backwards with the oldest ts just read",
+      "bounds are seconds.microseconds; anything else is refused",
     ],
     example:
       "agent-relay thread read --channel C0123 --thread 1794634082.877169 --through 1794634082.877169",
@@ -49,7 +51,7 @@ const THREAD_SECTIONS = [
 ];
 
 const THREAD_SUMMARY = [
-  "read one thread's messages, from the cursors the session already has",
+  "read one thread's messages a page at a time, three at most, ending at a bound",
   "defaults come from the environment this round runs in",
 ];
 
@@ -80,7 +82,7 @@ export interface ReadThreadOptions {
   config: RelayConfig;
   fetchFn?: FetchLike;
   through?: string | null;
-  all?: boolean;
+  before?: string | null;
 }
 
 export async function readThread({
@@ -91,12 +93,11 @@ export async function readThread({
   config,
   fetchFn = undefined,
   through = null,
-  all = false,
+  before = null,
 }: ReadThreadOptions) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
   const since = newestTs(store.messages);
-  const bound = String(through ?? "").trim() || null;
   let stale = false;
   let error: string | null = null;
   try {
@@ -122,18 +123,7 @@ export async function readThread({
       .filter(Boolean),
   );
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn });
-  // `--all` is for a session that has just lost its context: the cursor it still holds
-  // belongs to a context that no longer exists, so the whole cached thread is the window.
-  // It is a read, not a rewind: the cursor still advances to the newest message seen.
-  const window = selectWindow(store.messages, {
-    cursor: all ? null : store.cursors?.[botId],
-    botUser,
-    through: bound,
-  });
-  store.cursors = advanceCursors(store.cursors, {
-    botIds: [botId],
-    through: bound ?? newestTs(store.messages),
-  });
+  const window = selectWindow(store.messages, { botUser, through, before });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
 
@@ -164,7 +154,7 @@ export async function readThread({
   const members = await Promise.all(memberIds.map((id) => person(id)));
   const messages = await Promise.all(
     window.messages.map(async (message) => ({
-      id: message.id,
+      ts: message.ts,
       ...(await person(message.author, message.isBot || botUsers.has(message.author))),
       content: message.content,
     })),
@@ -175,7 +165,6 @@ export async function readThread({
     thread,
     bot: botId,
     latest: window.latest,
-    cursor: store.cursors[botId] ?? null,
     stale,
     messages,
     members,
@@ -196,7 +185,10 @@ async function threadCommand(
   const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
   const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
   const through = flagText(flags, "through");
-  const all = flags.all === true;
+  const before = flagText(flags, "before");
+  if (through && before) return reject("through-and-before");
+  if ((through && parseSlackTs(through) == null) || (before && parseSlackTs(before) == null))
+    return reject(through ? "bad-through-ts" : "bad-before-ts");
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
   const botId =
@@ -218,7 +210,7 @@ async function threadCommand(
     bots,
     config,
     through,
-    all,
+    before,
     ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
   });
   io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -235,9 +227,12 @@ export class ThreadCommand extends CliCommand {
       options: [
         ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
         ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
-        ["--bot <id>", "whose cursors, defaults to AGENT_RELAY_BOT"],
-        ["--through <ts>", "read up to and including this message"],
-        ["--all", "read the whole cached thread, ignoring this bot's cursor"],
+        ["--bot <id>", "which bot's token reads it, defaults to AGENT_RELAY_BOT"],
+        ["--through <ts>", "end the page at this message, inclusive (seconds.microseconds)"],
+        [
+          "--before <ts>",
+          "take only messages strictly below this one; pages backwards (seconds.microseconds)",
+        ],
       ],
     });
   }

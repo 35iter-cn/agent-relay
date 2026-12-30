@@ -21,7 +21,7 @@ import { renderPrompt } from "../src/domain/shared/prompt.ts";
 import { pruneOldFiles } from "../src/infra/fs/retention.ts";
 import { workerFromChild } from "./fixtures/rpc-stub.ts";
 import { hashOf } from "../src/domain/jobs/delivery.ts";
-import { configureTimeZone } from "../src/domain/shared/time.ts";
+import { configureTimeZone, formatSlackTs } from "../src/domain/shared/time.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { conversationIdForKey } from "../src/adapters/persistence/queries.ts";
 import { seedState, wrapCoreWithState, emptyState } from "./fixtures/db-state.ts";
@@ -6427,4 +6427,24 @@ test("TC-ST41 cancel during grok initialize cannot kill relay or prompt the canc
   } finally {
     child.emit("exit", 0, null);
   }
+});
+
+test("TC-ST42 a restarted conversation resumes with the restart moment as its activation ts", async () => {
+  const { core, dir, clock } = await runningJob();
+  clock.now = Date.parse("2026-12-30T09:00:00.250Z");
+  const cmdDir = join(dir, ".config/agent-relay/relay-fake.cmd");
+  mkdirSync(cmdDir, { recursive: true });
+  writeFileSync(
+    join(cmdDir, "1-restart.json"),
+    JSON.stringify({ op: "restart-job", job: jobIdOf(core), at: isoAt(clock.now) }),
+  );
+  assert.equal(await core.drainCommands(), 1);
+  const restarted = Object.values(core.state.jobs).find((job) => job.auto === "stall-restart");
+  assert.ok(restarted, "a restarted job is queued");
+  assert.match(restarted.inbound.messageId ?? "", /^\d+\.\d{6}$/, "the ts is Slack form");
+  assert.equal(
+    restarted.inbound.messageId,
+    formatSlackTs(Date.parse("2026-12-30T09:00:00.250Z")),
+    "the resume activates at the restart moment, not the old message ts",
+  );
 });

@@ -261,6 +261,7 @@ export class PromptLibraryService implements PromptLibrary {
     schedule_name = "",
     schedule_at = "",
     schedule_late_seconds = "",
+    schedule_ts = "",
     brief,
     full: _full = false,
   }: ScheduledPromptArgs): string => {
@@ -270,11 +271,13 @@ export class PromptLibraryService implements PromptLibrary {
     v.schedule_name = String(schedule_name ?? "").trim();
     v.schedule_at = String(schedule_at ?? "").trim();
     v.schedule_late_seconds = String(schedule_late_seconds ?? "").trim();
+    v.schedule_ts = String(schedule_ts ?? "").trim();
     v.brief = String(brief ?? "").trim();
     let template = this.read(SCHEDULED_FILE);
     if (!v.schedule_name) template = this.dropInner(template, "name");
     if (!v.schedule_at) template = this.dropInner(template, "at");
     if (!v.schedule_late_seconds) template = this.dropInner(template, "late");
+    if (!v.schedule_ts) template = this.dropInner(template, "ts");
     return this.render(template, v, "scheduled").trim();
   };
   scheduledSteer = (args: ScheduledPromptArgs): string => {

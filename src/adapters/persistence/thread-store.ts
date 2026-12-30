@@ -7,7 +7,6 @@ export interface ThreadStoreFile {
   channel?: string | null;
   thread?: string | null;
   updatedAt?: string | null;
-  cursors?: Record<string, string>;
   messages?: RawMessage[];
 }
 
@@ -15,7 +14,6 @@ export interface ThreadStore {
   channel: string | null;
   thread: string | null;
   updatedAt: string | null;
-  cursors: Record<string, string>;
   messages: ThreadMessage[];
 }
 
@@ -33,7 +31,7 @@ export function readThreadStore(
   file: string,
   { channel = null, thread = null }: { channel?: string | null; thread?: string | null } = {},
 ): ThreadStore {
-  const empty: ThreadStore = { channel, thread, updatedAt: null, cursors: {}, messages: [] };
+  const empty: ThreadStore = { channel, thread, updatedAt: null, messages: [] };
   let raw: ThreadStoreFile | null;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
@@ -45,7 +43,6 @@ export function readThreadStore(
     channel: raw?.channel ?? channel,
     thread: raw?.thread ?? thread,
     updatedAt: raw?.updatedAt ?? null,
-    cursors: raw?.cursors && typeof raw.cursors === "object" ? { ...raw.cursors } : {},
     messages,
   };
 }
@@ -57,7 +54,6 @@ export function writeThreadStore(file: string, store: ThreadStore): ThreadStore 
     channel: store.channel ?? null,
     thread: store.thread ?? null,
     updatedAt: store.updatedAt ?? new Date().toISOString(),
-    cursors: store.cursors ?? {},
     messages: store.messages ?? [],
   };
   const tmp = `${file}.${process.pid}.tmp`;

@@ -1,3 +1,5 @@
+import { parseSlackTs } from "../shared/time.ts";
+
 /** Slack messages stay raw Markdown: the model reads them, nothing renders them. */
 
 export interface ThreadMessage {
@@ -66,54 +68,43 @@ export function newestTs(messages: ThreadMessage[] | null | undefined): string |
   return newest;
 }
 
+const READ_PAGE_SIZE = 3;
+
 /**
- * Window the bot has not read yet: strictly newer than its cursor. The bot's own
- * messages are kept and marked `self`; `author` already says who spoke, and a
- * delivery check needs to see the bot's own line. `through` caps the window at the
- * message that woke this turn (inclusive); a wake round never sees what the person
- * sent after it. If the cursor has already moved past `through` (another session read
- * the same thread first), the trigger itself is still returned so the agent knows
- * which message it is answering. The cursor is advanced by the caller after a
- * successful read.
+ * One page of the thread: the newest messages at or below `through`, strictly below
+ * `before`, never more than three, oldest first. Timestamps compare as integer
+ * microseconds. The bot's own messages are kept and marked `self`; `author` already
+ * says who spoke. `latest` echoes the bound this read used, or the newest message
+ * returned when no bound was given.
  */
 export function selectWindow(
   messages: ThreadMessage[],
   {
-    cursor = null,
     botUser = null,
     through = null,
-  }: { cursor?: string | null; botUser?: string | null; through?: string | null } = {},
+    before = null,
+  }: { botUser?: string | null; through?: string | null; before?: string | null } = {},
 ) {
-  const after = String(cursor ?? "").trim();
-  const bound = String(through ?? "").trim() || null;
-  const fresh = (messages ?? []).filter(
-    (message) => (after ? message.id > after : true) && (bound ? message.id <= bound : true),
-  );
-  let visible = fresh;
-  if (bound && !visible.length) {
-    const trigger = (messages ?? []).find((message) => message.id === bound);
-    if (trigger) visible = [trigger];
+  const cap = parseSlackTs(through);
+  const floor = parseSlackTs(before);
+  const ranked: Array<{ message: ThreadMessage; ts: number }> = [];
+  for (const message of messages ?? []) {
+    const ts = parseSlackTs(message.ts);
+    if (ts == null) continue;
+    if (cap != null && ts > cap) continue;
+    if (floor != null && ts >= floor) continue;
+    ranked.push({ message, ts });
   }
-  const tagged = visible.map((message) => ({
-    ...message,
-    self: Boolean(botUser && message.author === botUser),
-  }));
-  return { messages: tagged, latest: bound ?? tagged.at(-1)?.id ?? null };
-}
-
-/** Advance per-bot cursors to the newest message seen in this read (own replies included). */
-export function advanceCursors(
-  cursors: Record<string, string> | null | undefined,
-  { botIds = [], through = null }: { botIds?: string[]; through?: string | null } = {},
-) {
-  const next: Record<string, string> = { ...(cursors ?? {}) };
-  if (!through) return next;
-  for (const botId of botIds) {
-    if (!botId) continue;
-    const previous = String(next[botId] ?? "");
-    if (!previous || through > previous) next[botId] = through;
-  }
-  return next;
+  ranked.sort((a, b) => b.ts - a.ts);
+  const tagged = ranked
+    .slice(0, READ_PAGE_SIZE)
+    .reverse()
+    .map(({ message }) => ({
+      ...message,
+      self: Boolean(botUser && message.author === botUser),
+    }));
+  const bound = String(through ?? "").trim() || String(before ?? "").trim() || null;
+  return { messages: tagged, latest: bound ?? tagged.at(-1)?.ts ?? null };
 }
 
 export const THREAD_READ_HINT =

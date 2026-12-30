@@ -23,7 +23,7 @@ import type { PlatformAdapter } from "../contracts/messaging.ts";
 import { log } from "../shared/log.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
-import { isoAt } from "../../domain/shared/time.ts";
+import { formatSlackTs, isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -242,6 +242,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     const prompt = [String(text ?? "").trim(), deps.platform.prompts.restartPrompt()]
       .filter(Boolean)
       .join("\n\n");
+    const loop = kindOf(base) === "loop" ? deps.ops.loopOfRound(base) : null;
     const inbound: TurnInbound = {
       ...base.inbound,
       key,
@@ -249,11 +250,11 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       noticeId: null,
       name: null,
       promptFile: null,
+      ...(loop ? {} : { messageId: formatSlackTs(deps.clock.now()) }),
       dedupeId: `stall-restart-${deps.clock.now()}`,
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,
     };
-    const loop = kindOf(base) === "loop" ? deps.ops.loopOfRound(base) : null;
     const created = deps.stores.jobs.build(inbound, deps.clock.isoNow, { auto: "stall-restart" });
     if (loop) {
       new Job(created).asLoop(
