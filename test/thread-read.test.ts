@@ -534,3 +534,49 @@ test("TC-MB67 through with before is refused, and so is a bound that is not seco
   assert.equal(cli.code(), 3);
   assert.match(cli.err.join(""), /bad-before-ts/);
 });
+test("TC-MB68 the reading bot comes from AGENT_RELAY_BOT: --bot refuses, env selects, missing bot answers need-bot", async () => {
+  const config = fakeConfig();
+  const single = { ...config, bots: { pi: config.bots.pi } };
+  const baseEnv = { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0" };
+  const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "A")], has_more: false }]);
+  const cli = makeCliIo();
+
+  await thread.handle(["read", "--bot", "grok"], config, {
+    env: { ...baseEnv, AGENT_RELAY_BOT: "pi" },
+    fetchFn,
+    io: cli.io,
+  });
+  assert.equal(cli.code(), 3);
+  assert.deepEqual(cli.out, [], "the flag no longer exists to pick another bot's token");
+  assert.match(cli.err.join(""), /--bot/);
+
+  cli.reset();
+  await thread.handle(["read"], config, {
+    env: { ...baseEnv, AGENT_RELAY_BOT: "grok" },
+    fetchFn,
+    io: cli.io,
+  });
+  assert.equal(cli.code(), 0);
+  assert.deepEqual(
+    JSON.parse(cli.out.pop()).messages.map((m) => m.content),
+    ["A"],
+    "the environment's bot reads the page",
+  );
+
+  cli.reset();
+  await thread.handle(["read"], config, { env: baseEnv, fetchFn, io: cli.io });
+  const needBot = JSON.parse(cli.out.pop());
+  assert.equal(needBot.ok, false);
+  assert.equal(needBot.error, "need-bot");
+  assert.equal(cli.code(), 0, "an unreadable read still answers in the same JSON shape");
+
+  cli.reset();
+  await thread.handle(["read"], single, { env: baseEnv, fetchFn, io: cli.io });
+  const oneBot = JSON.parse(cli.out.pop());
+  assert.equal(oneBot.ok, true);
+  assert.deepEqual(
+    oneBot.messages.map((m) => m.content),
+    ["A"],
+    "a single-bot install reads with no environment bot at all",
+  );
+});

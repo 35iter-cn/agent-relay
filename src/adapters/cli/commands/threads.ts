@@ -24,12 +24,11 @@ import type { CliFlags, CommandDeps, ParsedCommand } from "../types.ts";
 const THREAD_VERBS = [
   {
     verb: "read",
-    usage:
-      "thread read [--channel <id>] [--thread <ts>] [--bot <id>] [--through <ts>] [--before <ts>]",
+    usage: "thread read [--channel <id>] [--thread <ts>] [--through <ts>] [--before <ts>]",
     detail: [
       "the paged read of one Slack thread: JSON out, at most three messages per read, oldest first, including the bot itself",
       "each message carries ts (its Slack timestamp), username, user_id and user_type; members is the channel roster and members_more says another page exists",
-      "channel, thread and bot default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD / AGENT_RELAY_BOT",
+      "channel and thread default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD; the reading bot is this round's AGENT_RELAY_BOT — a manual read outside a round sets it in the environment",
       "--through <ts> ends the page at that message, inclusive: a wake reads its trigger and the history below it",
       "--before <ts> takes only messages strictly below it — page backwards with the oldest ts just read",
       "bounds are seconds.microseconds; anything else is refused",
@@ -191,10 +190,7 @@ async function threadCommand(
     return reject(through ? "bad-through-ts" : "bad-before-ts");
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
-  const botId =
-    flagText(flags, "bot") ||
-    String(env.AGENT_RELAY_BOT ?? "").trim() ||
-    (botIds.length === 1 ? botIds[0] : "");
+  const botId = String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
   const unreadable = (error: unknown) =>
     io.stdout.write(
       `${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`,
@@ -227,7 +223,6 @@ export class ThreadCommand extends CliCommand {
       options: [
         ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
         ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
-        ["--bot <id>", "which bot's token reads it, defaults to AGENT_RELAY_BOT"],
         ["--through <ts>", "end the page at this message, inclusive (seconds.microseconds)"],
         [
           "--before <ts>",
