@@ -47,7 +47,7 @@ function controllableWorker({ steerable = true } = {}) {
     kill() {},
     stderrTail: () => "",
     emit(record) {
-      if (record.type === "agent_settled") worker.streaming = false;
+      if (record.type === "turn_settled") worker.streaming = false;
       for (const fn of [...listeners]) fn(record);
     },
     close: async () => {},
@@ -193,10 +193,11 @@ test("TC-AP5a single emoji: accepted → running → cleared", async () => {
   );
 
   worker.emit({
-    type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+    type: "turn_settled",
+    text: "ok",
+    stopReason: "stop",
+    aborted: false,
   });
-  worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
   assert.deepEqual(
     reactions.filter((r) => r.op === "remove").map((r) => [r.name, r.messageId]),
@@ -215,7 +216,7 @@ test("TC-AP5b interrupt clears the emoji", async () => {
   );
   assert.ok(job);
   core.cancel(job.key, "stop");
-  worker.emit({ type: "agent_settled", aborted: true });
+  worker.emit({ type: "turn_settled", text: "", stopReason: "aborted", aborted: true });
   await tick(80);
   assert.ok(
     reactions.some((r) => r.op === "remove" && r.name === PROGRESS_EMOJI && r.messageId === "M-e2"),
@@ -280,10 +281,11 @@ test("TC-AP11c a delayed progress reaction is still removed when the turn finish
   worker.emit({ type: "turn_start" });
   await tick(5);
   worker.emit({
-    type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+    type: "turn_settled",
+    text: "done",
+    stopReason: "stop",
+    aborted: false,
   });
-  worker.emit({ type: "agent_settled", aborted: false });
   await tick(200);
   assert.ok(
     reactions.some((r) => r.op === "add" && r.name === PROGRESS_EMOJI),
@@ -306,7 +308,7 @@ test("TC-AP11e the prompt is not blocked by a slow reaction", async () => {
   await tick(250);
   assert.ok(reactions.some((r) => r.op === "add" && r.messageId === "M-p1"));
 
-  worker.emit({ type: "agent_settled", aborted: false });
+  worker.emit({ type: "turn_settled", text: "", stopReason: "stop", aborted: false });
   await tick(50);
 });
 
@@ -331,10 +333,11 @@ test("TC-AP11d a steer message gets the same emoji and is cleared with the turn"
   assert.equal(job.steers?.[0]?.messageId, "M-s2");
 
   worker.emit({
-    type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+    type: "turn_settled",
+    text: "ok",
+    stopReason: "stop",
+    aborted: false,
   });
-  worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
   assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s1"));
   assert.ok(reactions.some((r) => r.op === "remove" && r.messageId === "M-s2"));
@@ -365,10 +368,11 @@ test("TC-AP41 consecutive steers keep one emoji on the newest message", async ()
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].steers.length, 2);
   worker.emit({
-    type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason: "stop" },
+    type: "turn_settled",
+    text: "ok",
+    stopReason: "stop",
+    aborted: false,
   });
-  worker.emit({ type: "agent_settled", aborted: false });
   await tick(80);
   assert.deepEqual(liveMarks(reactions), []);
 });
@@ -387,7 +391,7 @@ test("TC-AP43 an interject that replaces the turn also leaves one emoji on the n
   const { core, reactions, worker } = harness({ steerable: false });
   worker.steerMode = "none";
   worker.abort = async () => {
-    worker.emit({ type: "agent_settled", aborted: true });
+    worker.emit({ type: "turn_settled", text: "", stopReason: "aborted", aborted: true });
     return { ok: true };
   };
   const base = conversation("th-i");

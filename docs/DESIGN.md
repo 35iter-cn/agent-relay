@@ -41,7 +41,7 @@ collaborators across that gap.
 | `src/storage.ts`                                                      | Shared SQLite driver types used by persistence and composition                                                                                                                                                                                                                                                                                |
 | `src/application/shared/limits.ts`                                    | Fixed runtime limits (not config knobs)                                                                                                                                                                                                                                                                                                       |
 | `src/adapters/slack/`                                                 | Sole platform: Socket Mode, routing, hops, API, uploads, threads                                                                                                                                                                                                                                                                              |
-| `src/adapters/workers/`                                               | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), ACP, factory, relay shim                                                                                                                                                                                                                                                    |
+| `src/adapters/workers/`                                               | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), shared ACP pool + omp pool, event normalization, factory, relay shim                                                                                                                                                                                                        |
 | `src/adapters/persistence/`                                           | SQLite repositories, souls, prompt files, loop history                                                                                                                                                                                                                                                                                        |
 | `src/adapters/cli/`                                                   | Command tree, dispatch via command queue, help                                                                                                                                                                                                                                                                                                |
 | `src/adapters/service/`                                               | systemd / launchd / Windows task wrappers (exit 75)                                                                                                                                                                                                                                                                                           |
@@ -101,21 +101,75 @@ Scheduled fires, loop rounds, and boot recovery do not touch the inbox directly:
 they emit `start-now`, whose `drain-inbox` effect lets one owner start queued work
 under the concurrency cap.
 
+## Worker event contract and harness adapters
+
+Harness adapters translate their native protocol into one neutral event
+contract; the kernel has no harness branches and no narration threshold
+(`src/application/contracts/runtime.ts`):
+
+- **Lifecycle:** `turn_start`, `turn_waiting`.
+- **Activity only:** `session_activity`, `tool_execution_start`,
+  `tool_execution_end`. These feed the stall watchdog, progress receipts, and
+  synthetic turn timing; they never deliver text.
+- **Interaction control:** `interaction_request` (declined or handled by the
+  kernel).
+- **The only delivery-bearing terminal:** `turn_settled` with `{ text,
+  stopReason, aborted, handled?, via?, promptId? }`. `stopReason` is normalized
+  to `stop` / `length` / `error` / `rate_limit` / `aborted`; `length` logs
+  `answer-truncated`, `rate_limit` ends `E3003` without an empty retry.
+
+Adapters:
+
+- **pi RPC** (`pi.ts`): `message_end` for a non-`toolUse` assistant message
+  remembers the final text/stopReason; `toolUse` frames and
+  `message_start`/`message_update`/`turn_end` become `session_activity`;
+  `agent_settled` emits one `turn_settled`.
+- **ACP pools** (`acp-pool.ts`, `claude.ts`, `grok.ts`, `omp-pool.ts`):
+  accumulate assistant chunks per slot, clear intermediate text on tool
+  boundaries, map `tool_call`/`tool_call_update` to tool events, and emit one
+  `turn_settled` when the prompt is truly idle. Profiles map native stop reasons
+  (`stopReasonMap`) and may declare `stripTurnEnv` for pooled sessions that no
+  longer receive per-turn `AGENT_RELAY_*` identity variables. omp spawns
+  `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 4h`,
+  native `_session/steering`, and `session/new` / `session/load` with
+  `{ cwd, mcpServers: [] }`.
+- **opencode** (`opencode.ts`): keeps only the final assistant text of the
+  current step, discards tool-call step text, emits activity/tool frames during
+  the step, and one `turn_settled` on `finishTurn`.
+- **Pooling lifecycle:** an empty session close sends only `session/close`;
+  idle recycle closes the slot, and an empty or 4h-idle pool (no running,
+  prompt-busy, wake, or unexpired claim) is terminated and swept. A pool process
+  exit settles every slot as an exit failure (job `E2002`); other pools and
+  subsequent `session/load` recovery are unaffected.
+- **Pooled CLI identity:** explicit `AGENT_RELAY_CONVERSATION_ID` /
+  `AGENT_RELAY_LOOP_ROUND_ID` win; otherwise `PI_SESSION_ID` is resolved by the
+  daemon-injected read-only lookup over the latest job with that
+  `agent_session_id` to derive the conversation or loop round plus
+  channel/thread/bot.
+
 ## Delivery semantics
 
 Delivery has two categories, decided by `isConversationCategory`
 (`src/domain/jobs/model.ts`): conversation, scheduled, wake, and auto-wake share
-one policy; loop rounds are the other.
+one policy; loop rounds are the other. In both, **one job turn posts at most
+one terminal message** (long terminal text is still split into Slack chunks and
+recorded as `job_parts`):
 
-- **Conversation category.** Every answer segment and every narration of
-  `NARRATION_MIN_CHARS` (120) or more posts as it ends; an empty turn is retried
-  once; a restart resumes the turn.
-- **Loop round.** Drops narration; posts its first settle message at once to the
-  loop group under the round title; later settle messages of the same round reply
-  into that message's thread; an empty or all-quiet round is quiet. A wake or
-  schedule aimed at a loop round follows the round's rules and never falls back
-  to the default channel. The successor that resumes or restarts a loop round is
-  a loop round too.
+- **Conversation category.** The `turn_settled` text posts once; an empty turn
+  is retried once; a restart resumes the turn. Consecutive native steers join
+  the same job and do not deliver until its single terminal; a steer sitting at
+  the settle boundary is drained into a `steer-resend` successor job instead of
+  being dropped. A non-native harness (`steerMode=none`) replaces the running
+  turn: the cancelled turn posts no terminal and the new turn posts once.
+- **Loop round.** Posts its one terminal to the loop group under the round
+  title; an empty or all-quiet round is quiet. A wake or schedule aimed at a
+  loop round follows the round's rules and never falls back to the default
+  channel. The successor that resumes or restarts a loop round is a loop round
+  too.
+- **Auto-wake / synthetic turn.** With no active job, `turn_start` opens a
+  synthetic job that holds the session busy; `turn_settled` delivers its text
+  once (empty text is quiet). Internal steers such as `ask-unavailable` and a
+  `--join` wake ride the host turn and add no delivery of their own.
 
 Kinds still differ in prompts, reload, and notices.
 

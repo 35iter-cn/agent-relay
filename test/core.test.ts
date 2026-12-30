@@ -1416,7 +1416,7 @@ test("TC-RS26 a resumed loop round whose closing message holds the quiet word po
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
-test("TC-LR32 a loop round posts its first settle message while the turn is still open", async () => {
+test("TC-LR32 a loop round posts its settle message only after the turn settles", async () => {
   const child = fakeRpcChild({ hold: true, answer: null });
   const seen = [];
   const { core } = harness({
@@ -1452,23 +1452,20 @@ test("TC-LR32 a loop round posts its first settle message while the turn is stil
     `${JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first conclusion" }], stopReason: "stop" } })}\n`,
   );
   await tick();
-  assert.equal(
-    job.status,
-    "running",
-    "the message posts before agent_settled: the turn is still open",
-  );
+  assert.equal(job.status, "running", "the turn is still open");
+  assert.deepEqual(seen, [], "non-terminal message_end frames do not deliver");
+  child.settle();
+  await tick();
+  await tick();
   assert.deepEqual(
     seen.map((item) => [item.kind, item.text, item.group]),
     [["notice", "loop-slack-1 · round 1\nfirst conclusion", "loop"]],
   );
-  child.settle();
-  await tick();
-  await tick();
   assert.equal(job.status, "done");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
-test("TC-LR33 later settle messages of a loop round reply into the first message's thread", async () => {
+test("TC-LR33 a loop round delivers only its final terminal message", async () => {
   const child = fakeRpcChild({
     frames: [
       { text: "main report", stopReason: "stop" },
@@ -1504,14 +1501,9 @@ test("TC-LR33 later settle messages of a loop round reply into the first message
   await tick();
   assert.deepEqual(
     seen.map((item) => [item.kind, item.text]),
-    [
-      ["notice", "loop-slack-1 · round 1\nmain report"],
-      ["reply", "add a note"],
-    ],
+    [["notice", "loop-slack-1 · round 1\nadd a note"]],
+    "only the final terminal becomes the round's one message",
   );
-  const reply = seen.find((item) => item.kind === "reply");
-  assert.equal(reply.replyTo, "n-1", "the reply threads under the round's first message");
-  assert.equal(reply.channel, "CLOOP");
   assert.equal(core.state.loops["loop-slack-1"].lastOutcome, "ok");
 });
 
@@ -2976,7 +2968,7 @@ test("TC-ST23 an rpc worker's open tool carries the command head, so the notice 
   await tick();
 });
 
-test("TC-RPC21 two answer segments are both delivered, in order", async () => {
+test("TC-RPC21 multiple stop messages in one turn deliver only the final terminal", async () => {
   const child = fakeRpcChild({
     frames: [
       { text: "first segment", stopReason: "stop" },
@@ -2991,11 +2983,11 @@ test("TC-RPC21 two answer segments are both delivered, in order", async () => {
   await tick();
   assert.deepEqual(
     replies.map((reply) => reply.text),
-    ["first segment", "second segment"],
+    ["second segment"],
   );
 });
 
-test("TC-RPC28 a trailing quiet-word segment is posted in a conversation", async () => {
+test("TC-RPC28 a trailing quiet-word terminal is posted in a conversation", async () => {
   const child = fakeRpcChild({
     frames: [
       { text: "the closing words", stopReason: "stop" },
@@ -3010,8 +3002,8 @@ test("TC-RPC28 a trailing quiet-word segment is posted in a conversation", async
   await tick();
   assert.deepEqual(
     replies.map((reply) => reply.text),
-    ["the closing words", "NOOP"],
-    "conversation replies are never filtered on the quiet word",
+    ["NOOP"],
+    "only the final terminal posts; conversation replies are never filtered on the quiet word",
   );
 });
 
@@ -3094,7 +3086,7 @@ test("TC-RPC22 the text riding on a toolUse frame is not delivered", async () =>
   );
 });
 
-test("TC-RPC22b a substantial toolUse narration is delivered as its own message ahead of the closing message", async () => {
+test("TC-RPC22b a substantial toolUse narration is dropped; only the closing terminal posts", async () => {
   const narration =
     "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
@@ -3112,8 +3104,8 @@ test("TC-RPC22b a substantial toolUse narration is delivered as its own message 
   await tick();
   assert.deepEqual(
     replies.map((reply) => reply.text),
-    [narration, "closing note"],
-    "the narration is its own message and the closing message stands alone",
+    ["closing note"],
+    "the substantial narration never posts; only the closing terminal does",
   );
 });
 
@@ -3154,7 +3146,7 @@ test("TC-RPC22d a loop round delivers only its closing message, never narration"
   assert.doesNotMatch(notice.text, /the batch run finished/, "the narration is not delivered");
 });
 
-test("TC-RPC22c a turn that ends without a closing message still delivers its narration", async () => {
+test("TC-RPC22c a turn that ends without a closing message never delivers its narration", async () => {
   const narration =
     "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
@@ -3165,8 +3157,14 @@ test("TC-RPC22c a turn that ends without a closing message still delivers its na
   });
   await core.handle(inbound({ text: "run the batch" }));
   await tick();
-  assert.equal(replies.length, 1, "the narration becomes the round's answer, not an empty turn");
-  assert.equal(replies[0].text, narration);
+  assert.equal(
+    replies.some((reply) => reply.text.includes("the batch run finished")),
+    false,
+    "narration on a tool boundary is never delivered",
+  );
+  const job = core.state.jobs[core.state.seen.m1];
+  assert.equal(job.status, "failed");
+  assert.equal(job.code, "E3001");
 });
 
 test("TC-RPC23 an error frame is never delivered as an answer segment", async () => {
@@ -3184,7 +3182,7 @@ test("TC-RPC23 an error frame is never delivered as an answer segment", async ()
   assert.match(job.raw, /the vendor refused/);
 });
 
-test("TC-RPC24 a scheduled or wake turn delivers every answer segment, in order", async () => {
+test("TC-RPC24 a scheduled or wake turn delivers only its final terminal", async () => {
   for (const kind of ["scheduled", "wake"]) {
     const child = fakeRpcChild({
       frames: [
@@ -3200,13 +3198,13 @@ test("TC-RPC24 a scheduled or wake turn delivers every answer segment, in order"
     await tick();
     assert.deepEqual(
       replies.map((reply) => reply.text),
-      ["first segment", "second segment"],
-      `${kind} streams like a conversation`,
+      ["second segment"],
+      `${kind} posts one terminal`,
     );
   }
 });
 
-test("TC-RPC47 a scheduled or wake turn posts substantial narration on its own, and drops short narration", async () => {
+test("TC-RPC47 a scheduled or wake turn drops tool-boundary narration, even above 120 chars", async () => {
   const narration =
     "the batch run finished; everything succeeded, nothing failed. Of 98 videos, 94 have kept segments; the 4 with zero keep were deleted from the source. The merged cut totals 6359 seconds and 1.84GB, concatenated in date order. The originals on the NAS were read-only throughout, not a byte touched. The keep/delete details for every video are recorded in the verdicts directory, ready to reconcile at any time.";
   assert.ok(narration.trim().length >= 120, "the test narration must clear the threshold");
@@ -3226,44 +3224,36 @@ test("TC-RPC47 a scheduled or wake turn posts substantial narration on its own, 
     await tick();
     assert.deepEqual(
       replies.map((reply) => reply.text),
-      [narration, "closing note"],
-      `${kind} uses the same 120-character narration rule as a conversation`,
+      ["closing note"],
+      `${kind} posts only the final terminal`,
     );
   }
 });
 
-test("TC-RPC25 a segment that fails on its own is delivered by the settle fallback", async () => {
+test("TC-RPC25 a single failing terminal is retried by delivery, not preceded by a segment", async () => {
   const child = fakeRpcChild({
     frames: [
       { text: "the failing segment", stopReason: "stop" },
       { text: "the sendable segment", stopReason: "stop" },
     ],
   });
-  let attempts = 0;
   const { core, replies } = harness({
     spawn: () => child,
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
       reply: async (ctx, text) => {
-        if (text === "the failing segment" && attempts < 3) {
-          attempts += 1;
-          const error = new Error("rate limited");
-          error.status = 429;
-          throw error;
-        }
         replies.push({ key: ctx.key, text });
         return { messageId: `m-${replies.length}` };
       },
     },
-    deps: { deliveryBackoffMs: [0, 0, 0] },
   });
   await core.handle(inbound({ text: "two questions" }));
   await tick();
-  assert.equal(attempts, 3, "every immediate attempt was used before the fallback");
   assert.deepEqual(
     replies.map((reply) => reply.text),
-    ["the sendable segment", "the failing segment"],
+    ["the sendable segment"],
+    "only the final terminal exists and it delivers once",
   );
 });
 
@@ -3378,7 +3368,7 @@ test("TC-RPC17 an image that cannot be read demotes to its path instead of vanis
   assert.match(prompt.message, /gone\.png/, "the path rides the text — nothing vanishes silently");
 });
 
-test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered text", async () => {
+test("TC-RPC8 an empty run ends E3001 and an aborted run never posts partial text", async () => {
   const empty = fakeRpcChild({ answer: null });
   const first = harness({
     spawn: () => empty,
@@ -3396,7 +3386,11 @@ test("TC-RPC8 an empty run ends E3001 and an aborted run keeps its delivered tex
   });
   await second.core.handle(inbound({ text: "do something" }));
   await tick();
-  assert.equal(second.replies.at(-1).text, "half");
+  assert.equal(
+    second.replies.some((reply) => reply.text === "half"),
+    false,
+  );
+  assert.match(second.replies.map((reply) => reply.text).join(""), /^E3001:/);
   assert.equal(Object.values(second.core.state.jobs).at(-1).status, "failed");
 });
 
@@ -3640,7 +3634,7 @@ test("TC-ST21 a core-interrupted ACP turn ends without the empty-retry prompt", 
       const emit = (record) => {
         for (const listener of [...listeners]) listener(record);
       };
-      emit({ type: "agent_settled", stopReason: "aborted" });
+      emit({ type: "turn_settled", text: "", stopReason: "aborted", aborted: true });
       resolvePrompt?.("started");
       return { ok: true };
     },
@@ -3829,14 +3823,11 @@ test("TC-RPC44 an ACP worker replaces the running turn instead of steering into 
         for (const listener of [...listeners]) listener(record);
       };
       emit({
-        type: "message_end",
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "half-finished answer" }],
-          stopReason: "aborted",
-        },
+        type: "turn_settled",
+        text: "half-finished answer",
+        stopReason: "aborted",
+        aborted: true,
       });
-      emit({ type: "agent_settled", aborted: true });
       resolvePrompt?.("started");
       return { ok: true };
     },
@@ -3919,6 +3910,35 @@ test("TC-RPC14 a reply in a notice's thread interjects the running turn instead 
     "every message sent mid-turn reaches the same turn",
   );
   assert.equal(child.written.filter((record) => record.type === "steer").length, 2);
+});
+
+test("TC-RPC14b consecutive steers join one job and its single terminal posts once", async () => {
+  const child = fakeRpcChild({ answer: "one final answer", hold: true });
+  const { core, replies } = harness({
+    spawn: () => child,
+    adapterOverrides: { worker: "pi", workerMode: "rpc" },
+  });
+  await core.handle(inbound({ text: "first", dedupeId: "m1", messageId: "m-1" }));
+  await tick();
+  await core.handle(inbound({ text: "steer one", dedupeId: "m2", messageId: "m-2" }));
+  await tick();
+  await core.handle(inbound({ text: "steer two", dedupeId: "m3", messageId: "m-3" }));
+  await tick();
+  const jobs = Object.values(core.state.jobs);
+  assert.equal(jobs.length, 1, "both follow-ups stay on the running job");
+  assert.deepEqual(
+    jobs[0].steers.map((steer) => steer.text),
+    ["steer one", "steer two"],
+  );
+  assert.equal(child.written.filter((record) => record.type === "steer").length, 2);
+  assert.equal(replies.length, 0, "steers do not deliver");
+  child.settle();
+  await tick();
+  assert.deepEqual(
+    replies.map((row) => row.text),
+    ["one final answer"],
+    "the job posts exactly one terminal after all consecutive steers",
+  );
 });
 
 test("TC-RPC15 a reply in a notice's thread with nothing running still lands on that conversation's key", async () => {
@@ -4061,7 +4081,9 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
   const jobs = Object.values(core.state.jobs);
   const resend = jobs.find((job) => job.auto === "steer-resend");
   assert.ok(removed.includes("m-2"), "the receipt is dropped before the resend job starts");
-  if (resend) assert.equal(resend.inbound.messageId, "m-2");
+  assert.ok(resend, "an unconsumed steer at the settle boundary creates a steer-resend successor");
+  assert.equal(resend.inbound.messageId, "m-2");
+  assert.equal(resend.inbound.text, "chime in");
 });
 
 test("TC-RPC45 a steer reaches the worker inside a message block naming the sender", async () => {
@@ -5085,16 +5107,7 @@ function settledWorker(answer) {
       worker.prompts.push(text);
       setImmediate(() => {
         for (const listener of [...listeners])
-          listener({
-            type: "message_end",
-            message: {
-              role: "assistant",
-              content: [{ type: "text", text: answer }],
-              stopReason: "stop",
-            },
-          });
-        for (const listener of [...listeners])
-          listener({ type: "agent_settled", aborted: false, stopReason: "stop" });
+          listener({ type: "turn_settled", text: answer, stopReason: "stop", aborted: false });
       });
       return Promise.resolve("started");
     },
@@ -5135,7 +5148,8 @@ function askableWorker({ steerMode = "native" } = {}) {
     },
     abort: async () => {
       worker.aborts += 1;
-      for (const listener of [...listeners]) listener({ type: "agent_settled", aborted: true });
+      for (const listener of [...listeners])
+        listener({ type: "turn_settled", text: "", stopReason: "aborted", aborted: true });
       resolvePrompt?.("started");
       return { ok: true };
     },
@@ -5248,17 +5262,11 @@ test("TC-ASK3 an ask on a worker with no native steer cancels the turn, and the 
     setTimeout(
       () =>
         worker.emit({
-          type: "message_end",
-          message: {
-            role: "assistant",
-            content: [{ type: "text", text: "continue on assumption: use defaults first" }],
-            stopReason: "stop",
-          },
+          type: "turn_settled",
+          text: "continue on assumption: use defaults first",
+          stopReason: "stop",
+          aborted: false,
         }),
-      5,
-    );
-    setTimeout(
-      () => worker.emit({ type: "agent_settled", stopReason: "stop", aborted: false }),
       10,
     );
     return Promise.resolve("started");

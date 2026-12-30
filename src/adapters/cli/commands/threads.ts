@@ -20,6 +20,7 @@ import { log } from "../../../application/shared/log.ts";
 import type { BotConfig, RelayConfig } from "../../../application/contracts/config.ts";
 import type { FetchLike } from "../../slack/thread-reader.ts";
 import type { CliFlags, CommandDeps, ParsedCommand } from "../types.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 
 const THREAD_VERBS = [
   {
@@ -28,7 +29,7 @@ const THREAD_VERBS = [
     detail: [
       "the paged read of one Slack thread: JSON out, at most three messages per read, oldest first, including the bot itself",
       "each message carries ts (its Slack timestamp), username, user_id and user_type; members is the channel roster and members_more says another page exists",
-      "channel and thread default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD; the reading bot is this round's AGENT_RELAY_BOT — a manual read outside a round sets it in the environment",
+      "channel and thread default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD, or the turn resolved from PI_SESSION_ID; the reading bot is this round's AGENT_RELAY_BOT or the resolved turn's bot — a manual read outside a round sets it in the environment",
       "--through <ts> returns the newest three messages strictly below it, oldest first — the message that woke you is already in this round's prompt",
       "to read further back, call again with --through set to the oldest ts just returned; pages never repeat a message",
       "bounds are seconds.microseconds; anything else is refused",
@@ -178,14 +179,14 @@ async function threadCommand(
   const reject = (reason: string) => refuse(reason, { io });
   if (!verb) return reject("action-required");
   if (verb !== "read") return reject("unknown-verb");
-  const env = deps.env ?? process.env;
-  const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
-  const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
+  const identity = resolveTurnIdentity(deps);
+  const channel = flagText(flags, "channel") || identity.channel;
+  const thread = flagText(flags, "thread") || identity.thread;
   const through = flagText(flags, "through");
   if (through && parseSlackTs(through) == null) return reject("bad-through-ts");
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
-  const botId = String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
+  const botId = identity.botId || (botIds.length === 1 ? botIds[0] : "");
   const unreadable = (error: unknown) =>
     io.stdout.write(
       `${JSON.stringify(unreadableThread({ channel, thread, bot: botId, error }), null, 2)}\n`,

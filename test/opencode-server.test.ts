@@ -223,7 +223,7 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
   }
 });
 
-test("TC-OS2 a prompt maps each step to one message_end with the step's finish", async () => {
+test("TC-OS2 a prompt emits activity and one terminal turn_settled, dropping tool-boundary text", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_2", "th-abc");
@@ -262,21 +262,22 @@ test("TC-OS2 a prompt maps each step to one message_end with the step's finish",
     const types = events.map((record) => record.type);
     assert.equal(types[0], "turn_waiting");
     assert.ok(types.includes("turn_start"));
-    assert.equal(types.at(-1), "agent_settled");
-    const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 2, "one message_end per step, not one per execution");
-    assert.equal(ends[0].message.role, "assistant");
-    assert.equal(ends[0].message.content[0].text, "partial");
-    assert.equal(ends[0].message.stopReason, "toolUse", "tool-calls maps to toolUse");
-    assert.equal(ends[1].message.content[0].text, "final answer");
-    assert.equal(ends[1].message.stopReason, "stop");
+    assert.equal(types.at(-1), "turn_settled");
+    assert.equal(
+      events.some((record) => record.type === "message_end"),
+      false,
+    );
+    const settled = events.find((record) => record.type === "turn_settled");
+    assert.equal(settled?.text, "final answer");
+    assert.equal(settled?.stopReason, "stop");
+    assert.ok(!JSON.stringify(events).includes("partial"));
   } finally {
     await manager.close();
     server.stop();
   }
 });
 
-test("TC-OS3 a replayed assistantMessageID emits no second message_end and no second agent_settled", async () => {
+test("TC-OS3 a replayed assistantMessageID emits no second terminal and no second settle", async () => {
   const server = fakeOpencodeServer();
   const { manager } = managerFor(server);
   const facade = manager.sessionWorker("ses_test_3", "th-abc");
@@ -306,11 +307,9 @@ test("TC-OS3 a replayed assistantMessageID emits no second message_end and no se
     await tick(30);
     replay();
     await tick(40);
-    const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 1, "the replay is dropped by assistantMessageID");
-    assert.equal(ends[0].message.content[0].text, "once");
-    const settles = events.filter((record) => record.type === "agent_settled");
-    assert.equal(settles.length, 1, "the replay must not settle the turn a second time");
+    const settles = events.filter((record) => record.type === "turn_settled");
+    assert.equal(settles.length, 1, "the replay is dropped by assistantMessageID");
+    assert.equal(settles[0].text, "once");
   } finally {
     await manager.close();
     server.stop();
@@ -415,12 +414,10 @@ test("TC-OS22 an answer step and a background-result confirmation step each surv
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_22" } });
     await tick(40);
 
-    const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 2, "the answer and the confirmation are separate messages");
-    assert.equal(ends[0].message.content[0].text, answer, "the answer survives whole");
-    assert.equal(ends[0].message.stopReason, "stop");
-    assert.equal(ends[1].message.content[0].text, confirmation);
-    assert.equal(ends[1].message.stopReason, "stop");
+    const ends = events.filter((record) => record.type === "turn_settled");
+    assert.equal(ends.length, 1, "one terminal carries both answer and confirmation");
+    assert.equal(ends[0].text, `${answer}\n\n${confirmation}`);
+    assert.equal(ends[0].stopReason, "stop");
   } finally {
     await manager.close();
     server.stop();
@@ -475,14 +472,9 @@ test("TC-OS23 a replayed text block does not join twice into the answer", async 
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_23" } });
     await tick(40);
 
-    const ends = events.filter((record) => record.type === "message_end");
-    assert.equal(ends.length, 2);
-    assert.equal(
-      ends[0].message.content[0].text,
-      "first block",
-      "the replayed block keeps its place, once",
-    );
-    assert.equal(ends[1].message.content[0].text, "second block");
+    const ends = events.filter((record) => record.type === "turn_settled");
+    assert.equal(ends.length, 1);
+    assert.equal(ends[0].text, "first block\n\nsecond block", "the replayed block joins once");
   } finally {
     await manager.close();
     server.stop();
@@ -524,10 +516,10 @@ test("TC-OS24 two text parts of one assistant message both survive", async () =>
     server.state.push({ type: "session.execution.succeeded", data: { sessionID: "ses_test_24" } });
     await tick(40);
 
-    const ends = events.filter((record) => record.type === "message_end");
+    const ends = events.filter((record) => record.type === "turn_settled");
     assert.equal(ends.length, 1);
     assert.equal(
-      ends[0].message.content[0].text,
+      ends[0].text,
       "part one\n\npart two",
       "ordinal separates the parts of one message",
     );
@@ -562,11 +554,11 @@ test("TC-OS6 child and unknown session events never reach a facade", async () =>
     });
     await tick(40);
     assert.deepEqual(
-      events.filter((record) => record.type === "message_end"),
+      events.filter((record) => record.type === "turn_settled"),
       [],
     );
     assert.equal(
-      events.some((record) => record.type === "agent_settled"),
+      events.some((record) => record.type === "turn_settled"),
       false,
     );
   } finally {
@@ -726,9 +718,7 @@ test("TC-OS14 two sessions prompt at once and each answer stays on its own facad
     await tick(40);
 
     const texts = (events) =>
-      events
-        .filter((record) => record.type === "message_end")
-        .map((record) => record.message.content[0].text);
+      events.filter((record) => record.type === "turn_settled").map((record) => record.text);
     assert.deepEqual(texts(eventsA), ["answer-a"]);
     assert.deepEqual(texts(eventsB), ["answer-b"]);
   } finally {
@@ -1108,8 +1098,7 @@ test(
       await parent.state();
       const events = [];
       parent.onEvent((record) => events.push({ ...record, at: Date.now() }));
-      const textOf = (record) =>
-        (record.message?.content ?? []).map((part) => part.text ?? "").join("");
+      const textOf = (record) => String(record.text ?? "");
       await parent.prompt({
         text:
           "Use the subagent tool (agent explore) with a task that runs `sleep 5` in the shell " +
@@ -1122,12 +1111,12 @@ test(
       let wake = null;
       let firstSettle = null;
       while (Date.now() < deadline && !wake) {
-        firstSettle = events.find((record) => record.type === "agent_settled") ?? null;
+        firstSettle = events.find((record) => record.type === "turn_settled") ?? null;
         if (firstSettle) {
           wake =
             events.find(
               (record) =>
-                record.type === "message_end" &&
+                record.type === "turn_settled" &&
                 record.at > firstSettle.at &&
                 textOf(record).includes("PONG-POC"),
             ) ?? null;
@@ -1140,7 +1129,7 @@ test(
       );
       assert.ok(
         wake,
-        `expected a server-initiated parent turn carrying PONG-POC after the first settle, got ${JSON.stringify(events.filter((record) => record.type === "message_end").map(textOf))}`,
+        `expected a server-initiated parent turn carrying PONG-POC after the first settle, got ${JSON.stringify(events.filter((record) => record.type === "turn_settled").map(textOf))}`,
       );
     } finally {
       await manager.close();

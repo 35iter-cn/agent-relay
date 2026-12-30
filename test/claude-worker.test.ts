@@ -101,8 +101,7 @@ test("TC-CW2 claude ACP worker handshakes, prompts, and emits Pi-shaped settle e
   assert.equal(disposition, "started");
   assert.ok(events.includes("turn_waiting"), `expected turn_waiting before content, got ${events}`);
   assert.ok(events.includes("turn_start"), `expected turn_start on first content, got ${events}`);
-  assert.ok(events.includes("message_end"));
-  assert.ok(events.includes("agent_settled"));
+  assert.ok(events.includes("turn_settled"));
   const prompt = child.written.find((m) => m.method === "session/prompt");
   assert.equal(prompt.params.sessionId, "sess-claude-1");
   assert.match(JSON.stringify(prompt.params.prompt), /hi/);
@@ -159,11 +158,10 @@ test("TC-CW4 a cost-bearing usage_update settles an auto-wake round with its tex
     frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }),
   );
   child.stdout.emit("data", frame(USAGE_WITH_COST));
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
-  const end = events.find((record) => record.type === "message_end");
-  assert.equal(end?.message?.content?.[0]?.text, "sleep done");
+  assert.equal(settled[0].text, "sleep done");
 });
 
 test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async () => {
@@ -182,7 +180,7 @@ test("TC-CW5 a cost-less usage_update does not settle an auto-wake round", async
     frame({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "sleep done" } }),
   );
   child.stdout.emit("data", frame({ sessionUpdate: "usage_update", used: 12677, size: 262144 }));
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 0);
 });
 
 test("TC-CW6 a cost frame does not double-settle while the relay awaits its own prompt result", async () => {
@@ -199,13 +197,13 @@ test("TC-CW6 a cost frame does not double-settle while the relay awaits its own 
   const pending = worker.prompt({ text: "hi" });
   await new Promise((resolve) => setTimeout(resolve, 0));
   child.stdout.emit("data", frame(USAGE_WITH_COST));
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 0);
   child.stdout.emit(
     "data",
     `${JSON.stringify({ jsonrpc: "2.0", id: child.heldPromptId, result: { stopReason: "end_turn" } })}\n`,
   );
   await pending;
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 1);
 });
 
 test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
@@ -220,7 +218,7 @@ test("TC-CW7 a cost frame with no text this turn does not settle", async () => {
   worker.onEvent((record) => events.push(record));
   await worker.state();
   child.stdout.emit("data", frame(USAGE_WITH_COST));
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 0);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 0);
 });
 
 test("TC-CW8 a round that ends after a tool call still settles on the cost frame", async () => {
@@ -247,7 +245,7 @@ test("TC-CW8 a round that ends after a tool call still settles on the cost frame
     frame({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }),
   );
   child.stdout.emit("data", frame(USAGE_WITH_COST));
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
 });

@@ -9,6 +9,7 @@ import { renderHelp } from "../help.ts";
 import { readNoticeText, readStdinText, reportSent, sendCommand } from "../plumbing.ts";
 import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, ParsedCommand } from "../types.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 
 const SOUL_ACTIONS = new Set(["set", "list", "show", "delete", "load", "unload"]);
 
@@ -113,13 +114,13 @@ async function soulCommand(
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
-  const env = deps.env ?? process.env;
   const stdin = deps.stdin ?? process.stdin;
   if (!verb) return reject("action-required");
   if (!SOUL_ACTIONS.has(verb)) return reject("unknown-verb");
-  const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
-  const hasConversation = Number.isFinite(conversationId) && conversationId > 0;
-  const inRound = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID));
+  const identity = resolveTurnIdentity(deps);
+  const conversationId = identity.conversationId;
+  const hasConversation = conversationId != null;
+  const inRound = identity.loopRoundId != null;
   const name = String(verb === "set" ? (flags.name ?? "") : (positional[0] ?? "")).trim();
   const wantsWrite = verb === "set" || verb === "delete";
   if (wantsWrite) {
@@ -140,7 +141,7 @@ async function soulCommand(
       op: "soul-set",
       name,
       content: text,
-      conversationId: hasConversation ? conversationId : null,
+      conversationId: conversationId,
       terminal: !hasConversation,
     });
     return reportSent(sent, "saved", io);
@@ -148,7 +149,7 @@ async function soulCommand(
   if (verb === "list") {
     const sent = await dispatch(config, {
       op: "soul-list",
-      conversationId: hasConversation ? conversationId : null,
+      conversationId: conversationId,
     });
     const payload = sent?.result ?? null;
     if (payload?.refused) return reject(payload.refused);
@@ -183,7 +184,7 @@ async function soulCommand(
     const sent = await dispatch(config, {
       op: "soul-delete",
       name,
-      conversationId: hasConversation ? conversationId : null,
+      conversationId: conversationId,
       terminal: !hasConversation,
     });
     return reportSent(sent, "deleted", io);
@@ -192,7 +193,11 @@ async function soulCommand(
   if (!hasConversation || inRound) return reject("not-in-turn");
   if (verb === "load") {
     if (!name) return reject("name-required");
-    const sent = await dispatch(config, { op: "soul-load", name, conversationId });
+    const sent = await dispatch(config, {
+      op: "soul-load",
+      name,
+      conversationId: conversationId as number,
+    });
     const payload = sent?.result ?? null;
     if (payload?.refused) return reject(payload.refused);
     if (!sent?.delivered) {
@@ -205,7 +210,10 @@ async function soulCommand(
     );
     return;
   }
-  const sent = await dispatch(config, { op: "soul-unload", conversationId });
+  const sent = await dispatch(config, {
+    op: "soul-unload",
+    conversationId: conversationId as number,
+  });
   return reportSent(sent, "unloaded", io);
 }
 

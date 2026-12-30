@@ -43,6 +43,7 @@ export interface CliOptions {
   version?: string;
   history?: CommandDeps["history"];
   legacyImport?: CommandDeps["legacyImport"];
+  identity?: CommandDeps["identity"];
 }
 
 export class Cli {
@@ -95,6 +96,7 @@ export class Cli {
       ...(startDaemon ? { startDaemon } : {}),
       ...(this.options.history ? { history: this.options.history } : {}),
       ...(this.options.legacyImport ? { legacyImport: this.options.legacyImport } : {}),
+      ...(this.options.identity ? { identity: this.options.identity } : {}),
     };
     for (const command of COMMANDS) {
       addOne(program, command, { config, deps, io: this.resolvedIo });

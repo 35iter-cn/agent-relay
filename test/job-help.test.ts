@@ -68,7 +68,10 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(overview, /unique for good/);
   assert.match(overview, /steer this body into a round already running/);
   assert.match(overview, /default 6h/);
-  assert.match(overview, /AGENT_RELAY_CONVERSATION_ID or AGENT_RELAY_LOOP_ROUND_ID/);
+  assert.match(
+    overview,
+    /AGENT_RELAY_CONVERSATION_ID \/ AGENT_RELAY_LOOP_ROUND_ID, or the turn resolved from PI_SESSION_ID/,
+  );
   assert.match(overview, /example:/);
   assert.doesNotMatch(overview, /--key /, "schedule has no conversation key flag");
   assert.doesNotMatch(overview, /--conversation/, "target comes from the environment, not a flag");

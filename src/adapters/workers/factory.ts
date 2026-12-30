@@ -1,6 +1,6 @@
 import { PiWorker } from "./pi.ts";
 import { createGrokPooledWorker } from "./grok.ts";
-import { OmpWorker } from "./omp.ts";
+import { createOmpPooledWorker } from "./omp-pool.ts";
 import { createClaudePooledWorker } from "./claude.ts";
 import { createOpencodeServerWorker } from "./opencode.ts";
 import { usableWorkdir } from "./workdir.ts";
@@ -21,7 +21,8 @@ function factoryFor(kind: string): WorkerFactory {
       createGrokPooledWorker({ ...opts, bin: opts.bin ?? "grok" });
   }
   if (kind === "omp") {
-    return (opts: WorkerFactoryOptions) => new OmpWorker({ ...opts, bin: opts.bin ?? "omp" });
+    return (opts: WorkerFactoryOptions) =>
+      createOmpPooledWorker({ ...opts, bin: opts.bin ?? "omp" });
   }
   if (kind === "opencode") {
     return (opts: WorkerFactoryOptions) =>

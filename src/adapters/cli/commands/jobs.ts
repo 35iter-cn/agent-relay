@@ -1,5 +1,6 @@
 import { PLATFORM, type RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, CommandPayload, ParsedCommand } from "../types.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { renderHelp } from "../help.ts";
@@ -87,8 +88,8 @@ const SCHEDULE_VERBS = [
     usage: "schedule --name <n> [--in <dur> | --at <iso>]\n[--grace <dur>] [--join]",
     detail: [
       "the body comes from stdin to EOF, at least 1 byte and at most 8 KiB",
-      "the target is this turn's conversation or loop round (AGENT_RELAY_CONVERSATION_ID or AGENT_RELAY_LOOP_ROUND_ID); there is no flag for another target",
-      "outside a relay turn (neither id in the environment) the create is refused",
+      "the target is this turn's conversation or loop round (AGENT_RELAY_CONVERSATION_ID / AGENT_RELAY_LOOP_ROUND_ID, or the turn resolved from PI_SESSION_ID); there is no flag for another target",
+      "outside a relay turn (no id in the environment and no resolvable PI_SESSION_ID) the create is refused",
       "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d. 0m means now",
       "<at> is an ISO timestamp with an offset",
       "name: [a-z0-9][a-z0-9._-]{0,63}, unique for good",
@@ -219,6 +220,7 @@ async function scheduleCommand(
   const env = deps.env ?? process.env;
   const action = verb || "create";
   const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
+  const identity = resolveTurnIdentity(deps);
   if (action === "list") {
     if (!active) return refuse("bad-platform", { io });
     const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
@@ -234,13 +236,9 @@ async function scheduleCommand(
     return;
   }
   if (action !== "create") return refuse("unknown-verb", { io });
-  // the target comes only from the env this round's spawn injected: schedule only schedules for the current session/round, it does not accept another id from the CLI
-  const conversationId = Number.isFinite(Number(env.AGENT_RELAY_CONVERSATION_ID))
-    ? Number(env.AGENT_RELAY_CONVERSATION_ID)
-    : null;
-  const targetRoundId = Number.isFinite(Number(env.AGENT_RELAY_LOOP_ROUND_ID))
-    ? Number(env.AGENT_RELAY_LOOP_ROUND_ID)
-    : null;
+  // the target comes only from this round's identity (env or the turn resolved from PI_SESSION_ID); schedule never accepts another id from the CLI
+  const conversationId = identity.conversationId;
+  const targetRoundId = identity.loopRoundId;
   const name = jobCancelName(flags, []);
   if (!active) return refuse("bad-platform", { io });
   if (!conversationId && !targetRoundId) return refuse("missing-target", { io });

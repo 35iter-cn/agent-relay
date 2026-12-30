@@ -1,8 +1,7 @@
 import { log } from "../shared/log.ts";
 import { INTERACTION_REQUEST } from "../contracts/workers.ts";
-import { isConversationCategory, kindOf } from "../../domain/jobs/model.ts";
+import { kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
-import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 import { isBusyError, isEmptyTurn, mayRetryEmpty } from "./turn-rules.ts";
 import { TurnPrompt } from "./turn-prompt.ts";
 import { TurnInteraction } from "./turn-interaction.ts";
@@ -23,11 +22,9 @@ export type { TurnWorkerDeps } from "./turn-deps.ts";
 import type { TurnWorkerDeps } from "./turn-deps.ts";
 import type { ConversationRecord } from "../../domain/threads/types.ts";
 import type {
-  DeliverySegment,
   InteractionRecord,
   JobInboundRecord,
   JobRecord,
-  RoundState,
   TurnOutcome,
   TurnRunRecord,
 } from "../contracts/runtime.ts";
@@ -53,15 +50,8 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
     clearTurnWaiting,
     scheduleIdleClose,
   } = input.lifecycle;
-  const {
-    deliverRoundMessage,
-    finishRound,
-    loopOfRound,
-    rememberDeliveryCtx,
-    roundTargetOf,
-    sendAnswerSegment,
-  } = input.delivery;
-  const { isAnswerSegment, isScheduledLike, sessionBound, readStartTicks } = input.rules;
+  const { finishRound, loopOfRound, rememberDeliveryCtx } = input.delivery;
+  const { isScheduledLike, sessionBound, readStartTicks } = input.rules;
   const { markTurnStarted, markTurnWaiting, startProgress, probe } = input.flow;
   const { attachments, adapter, prompts, appendLog } = input.platform;
   const { now, instanceId, isoNow } = input.clock;
@@ -224,50 +214,38 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       const run: TurnRunRecord = {
         text: "",
         stopReason: null,
-        segments: [],
-        undelivered: [],
-        sending: Promise.resolve(),
-        index: 0,
       };
-      const roundState: RoundState = {
-        loop: roundTargetOf(job),
-        posted: false,
-        sent: false,
-        primaryMessageId: null,
-        primaryChannel: null,
-      };
-      if (roundState.loop) {
-        const recorded = convs.get(key);
-        roundState.posted = Boolean(recorded?.messageId);
-        roundState.primaryMessageId = recorded?.messageId ? String(recorded.messageId) : null;
-        roundState.primaryChannel = recorded?.channel ? String(recorded.channel) : null;
-      }
-      const deliverSegments = isConversationCategory(job) && !roundState.loop;
       let settle: ((value: TurnOutcome) => void) | undefined;
       let settled = new Promise<TurnOutcome>((resolve) => (settle = resolve));
       clearSyntheticBuffer(key);
       rememberDeliveryCtx(key, inbound);
       const onJobEvent = (record: InteractionRecord) => {
         reload();
-        if (record.type === "agent_settled") {
+        if (record.type === "turn_settled") {
+          const text = String(record.text ?? "");
+          run.text = text;
+          run.stopReason = record.stopReason ?? null;
           clearTurnWaiting(job);
-          // The turn's shape at the moment it settled: how much of the answer the
-          // harness actually put on the wire, and which path ended it. Without this
-          // a silent round leaves nothing behind to tell "no frames" from "frames lost".
           appendLog({
             event: "turn-settled",
             job: job.id,
             key,
-            stopReason: record.stopReason ?? null,
+            stopReason: run.stopReason,
             via: record.via ?? null,
             promptId: record.promptId ?? null,
-            chars: record.chars ?? run.text.length,
-            segments: run.segments.length,
+            chars: text.length,
             emptyRetry: Boolean(job.emptyRetryAt),
           });
+          if (run.stopReason === "length")
+            appendLog({
+              event: "answer-truncated",
+              job: job.id,
+              key,
+              index: 1,
+            });
           settle!({
             aborted: Boolean(record.aborted) || job.status === "interrupted",
-            stopReason: record.stopReason ?? null,
+            stopReason: run.stopReason,
           });
           return;
         }
@@ -332,67 +310,6 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           }
           return;
         }
-        if (record.type === "message_end" && record.message?.role === "assistant") {
-          const content = Array.isArray(record.message?.content) ? record.message.content : [];
-          const reason = record.message?.stopReason ?? null;
-          const text = content
-            .filter((part) => part && part.type === "text")
-            .map((part) => part.text ?? "")
-            .join("");
-          if (reason === "toolUse") {
-            const substantial = String(text ?? "").trim().length >= NARRATION_MIN_CHARS;
-            if (!substantial || !deliverSegments) return;
-            run.index += 1;
-            const segment: DeliverySegment = { index: run.index, text, stopReason: reason };
-            run.segments.push(segment);
-            appendLog({
-              event: "answer-segment",
-              job: job.id,
-              key: job.key,
-              index: segment.index,
-              chars: text.length,
-              stopReason: reason,
-            });
-            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
-            return;
-          }
-          if (!isAnswerSegment(reason, text)) {
-            if (reason) {
-              run.text = text;
-              run.stopReason = reason;
-            }
-            return;
-          }
-          run.text = text;
-          run.stopReason = reason;
-          run.index += 1;
-          const segment: DeliverySegment = { index: run.index, text, stopReason: reason };
-          run.segments.push(segment);
-          appendLog({
-            event: "answer-segment",
-            job: job.id,
-            key: job.key,
-            index: segment.index,
-            chars: text.length,
-            stopReason: reason,
-          });
-          if (reason === "length")
-            appendLog({
-              event: "answer-truncated",
-              job: job.id,
-              key: job.key,
-              index: segment.index,
-            });
-          if (deliverSegments) {
-            run.sending = run.sending.then(() => sendAnswerSegment(job, segment, run));
-            return;
-          }
-          if (roundState.loop) {
-            run.sending = run.sending.then(() =>
-              deliverRoundMessage(job, segment, run, roundState),
-            );
-          }
-        }
       };
       input.flow.runtime.setHandler(key, onJobEvent);
       const offExit = worker.onExit(({ code, signal }) => settle!({ exit: true, code, signal }));
@@ -445,7 +362,6 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
       }
 
       let outcome: TurnOutcome = disposition === "handled" ? { handled: true } : await settled;
-      await run.sending;
       // An ask cancelled the turn (see noteInteractionRequest). The round is not over: the
       // harness is idle now, and the note says who saw the question. Its answer is the round's.
       // A further ask in that answer cancels it again; `ASK_DECLINE_LIMIT` ends the loop.
@@ -455,14 +371,10 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
         jobs.save(job);
         run.text = "";
         run.stopReason = null;
-        run.segments = [];
-        run.index = 0;
-        run.undelivered = [];
         settled = new Promise<TurnOutcome>((resolve) => (settle = resolve));
         try {
           await worker.prompt({ text: prompts.message("ask-unavailable.md") });
           outcome = await settled;
-          await run.sending;
         } catch (error) {
           log("warn", "ask-restart", errorMessage(error));
           break;
@@ -506,14 +418,10 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           });
           run.text = "";
           run.stopReason = null;
-          run.segments = [];
-          run.index = 0;
-          run.undelivered = [];
           settled = new Promise((resolve) => (settle = resolve));
           try {
             await worker.prompt({ text: prompts.message("empty-retry.md") });
             outcome = await settled;
-            await run.sending;
           } catch (error) {
             log("warn", "empty-retry", errorMessage(error));
           }
@@ -546,44 +454,13 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           status: "failed",
         });
       }
-      const pendingAnswer = run.undelivered.join("\n\n");
-      const deliveredSegments = deliverSegments && run.segments.length > 0;
-      const roundPosted = roundState.posted;
-      const roundSent = roundState.sent;
       if (outcome.aborted || stopReason === "error") {
-        if (pendingAnswer) {
-          return result(job, inbound, {
-            text: pendingAnswer,
-            status: "failed",
-            delivered: deliveredSegments,
-          });
-        }
-        // What was already delivered is not followed by a code; a turn that produced
-        // nothing at all ends with E3001 and keeps the reason in job.raw.
-        if (deliveredSegments || roundSent) {
-          return result(job, inbound, {
-            text: roundSent ? run.text : null,
-            status: "failed",
-            delivered: true,
-          });
-        }
         return result(job, inbound, {
           code: stopReason === NO_QUOTA_STOP ? "E3003" : "E3001",
           raw: run.text || `stop=${stopReason ?? "aborted"}`,
           status: "failed",
         });
       }
-      if (pendingAnswer)
-        return result(job, inbound, {
-          text: pendingAnswer,
-          status: "answered",
-        });
-      if (deliveredSegments)
-        return result(job, inbound, {
-          text: null,
-          status: "answered",
-          delivered: true,
-        });
       if (!run.text) {
         // A loop round with nothing to say is a quiet round, not a failure. A harness that
         // spent its quota is not quiet though: it is a failed round, and three of them pause
@@ -599,12 +476,6 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
           status: "failed",
         });
       }
-      if (roundPosted)
-        return result(job, inbound, {
-          text: run.text,
-          status: "answered",
-          delivered: true,
-        });
       return result(job, inbound, {
         text: run.text,
         status: "answered",

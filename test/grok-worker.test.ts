@@ -101,8 +101,7 @@ test("TC-MB13b grok ACP worker handshakes, prompts, and emits Pi-shaped settle e
   assert.equal(disposition, "started");
   assert.ok(events.includes("turn_waiting"), `expected turn_waiting before content, got ${events}`);
   assert.ok(events.includes("turn_start"), `expected turn_start on first content, got ${events}`);
-  assert.ok(events.includes("message_end"));
-  assert.ok(events.includes("agent_settled"));
+  assert.ok(events.includes("turn_settled"));
   assert.ok(events.indexOf("turn_waiting") < events.indexOf("turn_start"));
   const prompt = child.written.find((m) => m.method === "session/prompt");
   assert.equal(prompt.params.sessionId, "sess-grok-1");
@@ -180,7 +179,7 @@ function fakeAcpChildWithFrames(frames) {
   return child;
 }
 
-test("TC-MB13d text before a tool call closes as toolUse, so only the closing message reaches Slack", async () => {
+test("TC-MB13d text before a tool call is dropped; only the closing terminal text reaches Slack", async () => {
   const child = fakeAcpChildWithFrames([
     { sessionUpdate: "agent_thought_chunk", content: { text: "let me think first" } },
     {
@@ -188,7 +187,7 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
       content: { text: "let me check the local time first." },
     },
     { sessionUpdate: "tool_call", toolCallId: "c1", title: "date" },
-    { sessionUpdate: "tool_call_update", toolCallId: "c1" },
+    { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" },
     { sessionUpdate: "agent_message_chunk", content: { text: "It's 3:09 PM now." } },
   ]);
   const worker = newGrokWorker({
@@ -197,21 +196,24 @@ test("TC-MB13d text before a tool call closes as toolUse, so only the closing me
     cwd: "/tmp",
     deps: { spawn: () => child },
   });
-  const ends = [];
-  worker.onEvent((record) => {
-    if (record.type === "message_end") ends.push(record.message);
-  });
+  const events = [];
+  worker.onEvent((record) => events.push(record));
   await worker.state();
   await worker.prompt({ text: "what time is it" });
-  assert.equal(ends.length, 2, "one message per tool-call boundary plus the closing one");
-  assert.equal(ends[0].stopReason, "toolUse", "the pre-tool narration is dropped by core");
-  assert.equal(ends[0].content[0].text, "let me check the local time first.");
-  assert.equal(ends[1].stopReason, "stop");
-  assert.equal(ends[1].content[0].text, "It's 3:09 PM now.");
+  const settled = events.filter((record) => record.type === "turn_settled");
+  assert.equal(settled.length, 1);
+  assert.equal(settled[0].stopReason, "stop");
+  assert.equal(settled[0].text, "It's 3:09 PM now.");
   assert.ok(
-    !JSON.stringify(ends).includes("let me think first"),
+    !JSON.stringify(events).includes("let me check the local time first."),
+    "pre-tool narration never becomes a message",
+  );
+  assert.ok(
+    !JSON.stringify(events).includes("let me think first"),
     "thought chunks never become messages",
   );
+  assert.ok(events.some((record) => record.type === "tool_execution_start"));
+  assert.ok(events.some((record) => record.type === "tool_execution_end"));
 });
 
 function fakeAcpHeldChild() {
@@ -256,7 +258,7 @@ test("TC-MB13e a cancelled grok turn settles with aborted, not as a lost answer"
   });
   const settled = [];
   worker.onEvent((record) => {
-    if (record.type === "agent_settled") settled.push(record);
+    if (record.type === "turn_settled") settled.push(record);
   });
   await worker.state();
   const running = worker.prompt({ text: "run it" });
@@ -479,7 +481,7 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
     })}\n`,
   );
   assert.equal((await worker.state()).isStreaming, true);
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 1);
   child.stdout.emit(
     "data",
     `${JSON.stringify({
@@ -496,16 +498,13 @@ test("TC-MB18 a stale ACP RPC result cannot settle the next prompt", async () =>
     `${JSON.stringify({ jsonrpc: "2.0", id: newPromptId, result: { stopReason: "end_turn" } })}\n`,
   );
   await second;
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.deepEqual(
     settled.map((record) => record.stopReason),
     ["aborted", "stop"],
   );
   assert.ok(
-    events.some(
-      (record) =>
-        record.type === "message_end" && record.message?.content?.[0]?.text === "new answer",
-    ),
+    events.some((record) => record.type === "turn_settled" && record.text === "new answer"),
   );
   await worker.close();
 });

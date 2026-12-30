@@ -57,9 +57,10 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of idle, the next conversation turn
   drops the harness session and starts cold.
 - **Thread replies and chunked delivery.** Answers post in-thread; long text is
-  chunked at the adapter's `chunkLimit` (Slack: 8 000). Conversation-category
-  turns post answer segments and substantial narration as they end; loop rounds
-  drop narration and post settle messages under the round title.
+  chunked at the adapter's `chunkLimit` (Slack: 8 000). Every job turn delivers
+  once, from its terminal `turn_settled` text; streamed deltas and tool-boundary
+  narration are activity only, never messages. Loop rounds post their one
+  terminal under the round title and stay quiet on NOOP.
 - **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
   source of truth. Unfinished work is recovered on boot. `restart` asks the
   daemon to exit `RESTART_EXIT_CODE` (75) once quiet; the startup trigger brings
@@ -85,10 +86,14 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   run; only `serve.ts` reads it, unknown keys or bad values refuse to start,
   active overrides are logged, it is stripped from worker environments, and an
   unset variable changes nothing.
-- **Process-identity environment only.** Allowed env vars are `HOME` /
-  `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`,
-  `AGENT_RELAY_PLATFORM`, the per-turn `AGENT_RELAY_SELF_CHAIN`,
-  `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`, plus exactly one of
-  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`, and the
-  test-only `AGENT_RELAY_UAT_LIMITS` described above. A new product knob is a
-  `config.json` key, never an environment variable.
+- **Process environment plus pooled session identity.** Worker processes get
+  only `HOME` / `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_PLATFORM`,
+  the test-only `AGENT_RELAY_UAT_LIMITS`, and — for non-pooled workers — the
+  per-turn `AGENT_RELAY_SELF_CHAIN`, `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`,
+  and `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`. Shared-pool
+  workers (Claude, Grok, omp) strip those per-turn variables at spawn; the
+  harness session's own `PI_SESSION_ID` (injected by omp for tool shells) is
+  resolved through the daemon's read-only DB lookup to recover the turn's
+  conversation or loop round, channel, thread, and bot. Explicit
+  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID` always win. A new
+  product knob is a `config.json` key, never an environment variable.

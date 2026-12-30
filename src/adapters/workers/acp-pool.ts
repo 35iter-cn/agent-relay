@@ -87,6 +87,8 @@ export interface AcpPoolProfile {
   maxAgeMs: number;
   handshake: AcpPoolHandshake;
   sessionNewParams: (cwd: string) => Record<string, unknown>;
+  stopReasonMap?: Record<string, string>;
+  stripTurnEnv?: boolean;
 }
 
 const CLAIM_TTL_MS = 60_000;
@@ -119,6 +121,7 @@ export class AcpPool {
   private readonly defaultArgs: string[];
   private readonly cwd: string | undefined;
   private readonly env: Record<string, string>;
+  private readonly stopReasonMap: Record<string, string>;
   private readonly now: () => number;
   private readonly handshakeMs: number;
   private readonly handshake: AcpPoolHandshake;
@@ -191,7 +194,21 @@ export class AcpPool {
     this.args = options.args ?? null;
     this.defaultArgs = options.defaultArgs ?? profile.defaultArgs;
     this.cwd = options.cwd;
-    this.env = options.env ?? {};
+    const env: Record<string, string> = { ...(options.env ?? {}) };
+    if (profile.stripTurnEnv) {
+      for (const name of [
+        "AGENT_RELAY_KEY",
+        "AGENT_RELAY_CONVERSATION_ID",
+        "AGENT_RELAY_LOOP_ROUND_ID",
+        "AGENT_RELAY_SELF_CHAIN",
+        "AGENT_RELAY_BOT",
+        "AGENT_RELAY_CHANNEL",
+        "AGENT_RELAY_THREAD",
+      ])
+        delete env[name];
+    }
+    this.env = env;
+    this.stopReasonMap = profile.stopReasonMap ?? {};
     this.now = options.now ?? (() => Date.now());
     this.handshakeMs = options.handshakeMs ?? HANDSHAKE_MS;
     this.byKey = options.byKey ?? null;
@@ -449,20 +466,6 @@ export class AcpPool {
     return this.parentMap.get(id) ?? (this.slotMap.has(id) ? id : null);
   }
 
-  private closeAssistantMessage(slot: AcpPoolSlot, sessionId: string, reason: string): void {
-    if (!slot.assistantText) return;
-    this.emitFor(sessionId, {
-      type: "message_end",
-      message: {
-        role: "assistant",
-        content: [{ type: "text", text: slot.assistantText }],
-        stopReason: reason,
-      },
-    });
-    slot.assistantText = "";
-    this.emitFor(sessionId, { type: "message_start", message: { role: "assistant" } });
-  }
-
   private touchActivity(sessionId: string): void {
     const slot = this.slotMap.get(sessionId);
     if (!slot) return;
@@ -504,50 +507,58 @@ export class AcpPool {
     }
     const updateKind = sessionUpdateKind(update);
     if (!isContentUpdate(updateKind)) return;
+    const openTurn = () => {
+      if (slot.turnOpen) return;
+      slot.turnOpen = true;
+      slot.firstContentAt = this.now();
+      this.emitFor(sessionId, { type: "turn_start" });
+    };
     if (isTextOpenUpdate(updateKind)) {
+      openTurn();
       const content = rec(update.content);
       const contentList = Array.isArray(update.content) ? update.content : [];
       const first = rec(contentList[0]);
       const chunk = content.text ?? update.text ?? first.text ?? "";
-      if (!slot.turnOpen) {
-        slot.turnOpen = true;
-        slot.firstContentAt = this.now();
-        this.emitFor(sessionId, { type: "turn_start" });
-        this.emitFor(sessionId, { type: "message_start", message: { role: "assistant" } });
-      }
       if (chunk) {
         slot.assistantText += String(chunk);
         slot.turnHadText = true;
-        slot.lastActivityAt = this.now();
-        this.emitFor(sessionId, {
-          type: "message_update",
-          message: { role: "assistant", content: [{ type: "text", text: slot.assistantText }] },
-        });
+        this.touchActivity(sessionId);
       }
       return;
     }
     if (updateKind === "tool_call" || updateKind === "tool_call_update") {
-      if (updateKind === "tool_call") this.closeAssistantMessage(slot, sessionId, "toolUse");
-      if (!slot.turnOpen) {
-        slot.turnOpen = true;
-        slot.firstContentAt = this.now();
-        this.emitFor(sessionId, { type: "turn_start" });
+      openTurn();
+      if (updateKind === "tool_call") slot.assistantText = "";
+      const status = String(update.status ?? "").toLowerCase();
+      const terminal = ["completed", "failed", "cancelled", "canceled"].includes(status);
+      const toolCallId = update.toolCallId ?? update.tool_call_id ?? null;
+      const toolName =
+        typeof update.title === "string" && update.title
+          ? update.title
+          : typeof update.kind === "string" && update.kind
+            ? update.kind
+            : null;
+      if (updateKind === "tool_call") {
+        this.emitFor(sessionId, {
+          type: "tool_execution_start",
+          toolName,
+          toolCallId,
+          args: update.rawInput ?? update.raw_input ?? null,
+        });
+      } else if (terminal) {
+        this.emitFor(sessionId, {
+          type: "tool_execution_end",
+          toolName,
+          toolCallId,
+          isError: status === "failed",
+        });
       }
-      slot.lastActivityAt = this.now();
-      this.emitFor(sessionId, {
-        type: "message_update",
-        message: { role: "assistant", content: [] },
-        tool: update,
-      });
+      this.touchActivity(sessionId);
       return;
     }
     if (updateKind === "agent_thought_chunk" || updateKind === "plan") {
-      if (!slot.turnOpen) {
-        slot.turnOpen = true;
-        slot.firstContentAt = this.now();
-        this.emitFor(sessionId, { type: "turn_start" });
-      }
-      slot.lastActivityAt = this.now();
+      openTurn();
+      this.touchActivity(sessionId);
     }
   }
 
@@ -561,24 +572,14 @@ export class AcpPool {
     if (!parentId) return;
     const slot = this.slotMap.get(parentId);
     if (!slot) return;
+    const mapped = this.stopReasonMap[stopReason] ?? stopReason;
     const reason =
-      stopReason === "cancelled" || stopReason === "cancel"
+      mapped === "cancelled" || mapped === "cancel"
         ? "aborted"
-        : stopReason === "end_turn"
+        : mapped === "end_turn"
           ? "stop"
-          : stopReason;
-    const chars = slot.assistantText.length;
-    if (slot.assistantText) {
-      this.emitFor(parentId, {
-        type: "message_end",
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: slot.assistantText }],
-          stopReason: reason,
-        },
-      });
-    }
-    if (slot.turnOpen) this.emitFor(parentId, { type: "turn_end" });
+          : mapped;
+    const text = slot.assistantText;
     slot.turnOpen = false;
     slot.promptBusy = false;
     slot.running = false;
@@ -587,10 +588,10 @@ export class AcpPool {
     slot.assistantText = "";
     slot.turnHadText = false;
     this.emitFor(parentId, {
-      type: "agent_settled",
+      type: "turn_settled",
+      text,
       stopReason: reason,
       aborted: reason === "aborted",
-      chars,
       via: detail.via ?? null,
       promptId: detail.promptId ?? null,
     });
@@ -789,7 +790,8 @@ export class AcpPool {
     }
     const stopReason = String(result?.stopReason ?? result?.stop_reason ?? "end_turn");
     const meta = result && typeof result._meta === "object" ? (result._meta as Frame) : {};
-    this.settleTurn(sessionId, stopReason, { via: "rpc", promptId: meta.promptId ?? null });
+    const finalStop = meta.stopReason ?? meta.stop_reason ?? stopReason;
+    this.settleTurn(sessionId, String(finalStop), { via: "rpc", promptId: meta.promptId ?? null });
     return "started";
   }
 

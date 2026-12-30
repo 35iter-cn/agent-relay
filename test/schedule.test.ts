@@ -606,7 +606,7 @@ function rpcChild({ answer = "answer" } = {}) {
 test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a new job", async () => {
   const child = rpcChild();
   child.hold = true;
-  const { core, adapter } = harness({ spawn: () => child, rpc: true });
+  const { core, adapter, replies } = harness({ spawn: () => child, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   await core.handle({
@@ -639,6 +639,9 @@ test("TC-SC3 a --join schedule lands as a steer on the running turn instead of a
     "a wake is the relay's own brief, not a person's message",
   );
   child.settle();
+  await tick();
+  assert.equal(replies.length, 1, "the joined wake adds no delivery of its own");
+  assert.equal(replies[0].text, "answer");
 });
 
 test("TC-SC4 a --join schedule on an idle conversation still starts its own round", async () => {
@@ -655,7 +658,7 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   const clock = { value: Date.parse("2026-11-05T20:00:00+08:00") };
   const child = rpcChild();
   child.hold = true;
-  const { core, adapter } = harness({ spawn: () => child, clock, rpc: true });
+  const { core, adapter, replies } = harness({ spawn: () => child, clock, rpc: true });
   adapter.worker = "pi";
   adapter.workerMode = "rpc";
   const made = await core.scheduleJob({
@@ -693,6 +696,9 @@ test("TC-SC5 a due wake job merges into a running turn instead of queueing behin
   assert.match(steer.message, /<developer kind="steer">/);
   assert.doesNotMatch(steer.message, /<sender>/);
   child.settle();
+  await tick();
+  assert.equal(replies.length, 1, "the merged wake rides the host job's single terminal");
+  assert.equal(replies[0].text, "answer");
 });
 
 test("TC-SJ20 a conversation whose session is gone fails with E4003 instead of a fresh common block", async () => {

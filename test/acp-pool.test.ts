@@ -140,7 +140,7 @@ test("TC-AP1 open two sessions on one pid; frames route by sessionId", async () 
   await pool.prompt({ sessionId: b.sessionId, text: "b" });
   assert.ok(eventsA.includes("turn_waiting"));
   assert.ok(eventsA.includes("turn_start"));
-  assert.ok(eventsA.includes("agent_settled"));
+  assert.ok(eventsA.includes("turn_settled"));
   assert.ok(eventsB.includes("turn_start"));
   assert.ok(eventsA.indexOf("turn_waiting") < eventsA.indexOf("turn_start"));
 });
@@ -233,7 +233,7 @@ test("TC-AP7 sessionWorker facade exposes poolId and routes prompt", async () =>
   const events = [];
   worker.onEvent((r) => events.push(r.type));
   await worker.prompt({ text: "via-facade" });
-  assert.ok(events.includes("agent_settled"));
+  assert.ok(events.includes("turn_settled"));
 });
 
 test("TC-AP7b child session updates do not deliver on unknown child id", async () => {
@@ -324,7 +324,7 @@ test("TC-AP16 a cancelled pooled turn settles with aborted, not as a lost answer
   await worker.abort();
   await running;
 
-  const settled = events.filter((record) => record.type === "agent_settled").at(-1);
+  const settled = events.filter((record) => record.type === "turn_settled").at(-1);
   assert.equal(settled?.stopReason, "aborted");
   assert.equal(settled?.aborted, true, "a cancelled turn says so, so core never asks it again");
 });
@@ -344,12 +344,12 @@ test("TC-AP21 a vendor rate_limit survives to the settled event, with no text", 
   pool.onEvent(sessionId, (record) => events.push(record));
   await pool.prompt({ sessionId, text: "any quota left?" });
 
-  const settled = events.filter((record) => record.type === "agent_settled").at(-1);
+  const settled = events.filter((record) => record.type === "turn_settled").at(-1);
   assert.equal(settled?.stopReason, "rate_limit");
-  assert.equal(settled?.chars, 0, "nothing was put on the wire");
+  assert.equal(settled?.text, "", "nothing was put on the wire");
   assert.equal(settled?.aborted, false, "not a cancel: the user did not stop this");
   assert.equal(
-    events.some((record) => record.type === "message_end"),
+    events.some((record) => record.type === "turn_settled" && record.text),
     false,
   );
 });
@@ -618,7 +618,7 @@ test("TC-AP27 a cost-bearing usage_update settles an idle pooled slot", async ()
     "data",
     `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: a.sessionId, update: { sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } } } })}\n`,
   );
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
   assert.equal(settled[0].via, "usage_update");
@@ -652,7 +652,7 @@ test("TC-AP28 a pooled round that ends after a tool call still settles on the co
     "data",
     f({ sessionUpdate: "usage_update", cost: { amount: 1, currency: "USD" } }),
   );
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.equal(settled.length, 1);
   assert.equal(settled[0].stopReason, "stop");
 });
@@ -701,7 +701,7 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
   );
   await first;
   assert.equal(pool.slots.get(sessionId)?.promptBusy, true);
-  assert.equal(events.filter((record) => record.type === "agent_settled").length, 1);
+  assert.equal(events.filter((record) => record.type === "turn_settled").length, 1);
   child.stdout.emit(
     "data",
     `${JSON.stringify({
@@ -718,16 +718,13 @@ test("TC-AP29 a stale pooled RPC result cannot settle the next prompt", async ()
     `${JSON.stringify({ jsonrpc: "2.0", id: newPromptId, result: { stopReason: "end_turn" } })}\n`,
   );
   await second;
-  const settled = events.filter((record) => record.type === "agent_settled");
+  const settled = events.filter((record) => record.type === "turn_settled");
   assert.deepEqual(
     settled.map((record) => record.stopReason),
     ["aborted", "stop"],
   );
   assert.ok(
-    events.some(
-      (record) =>
-        record.type === "message_end" && record.message?.content?.[0]?.text === "new answer",
-    ),
+    events.some((record) => record.type === "turn_settled" && record.text === "new answer"),
   );
 });
 
@@ -912,7 +909,7 @@ test("TC-AP37 lazy workers retain early listeners and live capabilities", async 
     assert.equal(worker.pid, children[0].pid);
     assert.equal(worker.steerMode, "native");
     await worker.prompt({ text: "hello" });
-    assert.ok(events.includes("agent_settled"));
+    assert.ok(events.includes("turn_settled"));
     children[0].emit("exit", 0, null);
     assert.equal(exits.length, 1);
   } finally {

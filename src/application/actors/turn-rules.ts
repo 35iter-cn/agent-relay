@@ -7,7 +7,7 @@ export function isBusyError(error: unknown): boolean {
 }
 
 /**
- * A round that ended with nothing on the wire: no segments, no text, and no stop of its own.
+ * A round that ended with no terminal answer text.
  * A dead harness is excluded — its session is gone, so "say that again" has nobody to reach.
  */
 export function isEmptyTurn(
@@ -15,14 +15,7 @@ export function isEmptyTurn(
   outcome: TurnOutcome,
   worker: WorkerHandle | null | undefined,
 ): boolean {
-  return (
-    !outcome.handled &&
-    !outcome.exit &&
-    !outcome.aborted &&
-    !worker?.exited?.() &&
-    !run.text &&
-    run.segments.length === 0
-  );
+  return !outcome.handled && !outcome.exit && !outcome.aborted && !worker?.exited?.() && !run.text;
 }
 
 /**
