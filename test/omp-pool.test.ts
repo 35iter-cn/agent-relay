@@ -137,6 +137,14 @@ test("TC-OM1 omp pool spawns ACP with auto-approve and strips per-turn identity 
   const opened = await pool.open({ key: "k-omp" });
   assert.equal(captured.bin, "omp");
   assert.deepEqual(captured.args, ["--mode", "acp", "--auto-approve"]);
+  const initialize = child.written.find((msg) => msg.method === "initialize");
+  assert.equal(
+    initialize?.params?.clientCapabilities?.terminal,
+    false,
+    "omp bash uses its local executor",
+  );
+  assert.equal(initialize?.params?.clientCapabilities?.fs?.readTextFile, false);
+  assert.equal(initialize?.params?.clientCapabilities?.fs?.writeTextFile, false);
   assert.equal(captured.env.HOME, "/home/test");
   assert.equal(captured.env.AGENT_RELAY_PLATFORM, "slack");
   assert.equal(captured.env.AGENT_RELAY_CONFIG_DIR, "/tmp/cfg");
