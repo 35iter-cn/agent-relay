@@ -90,10 +90,11 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   only `HOME` / `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_PLATFORM`,
   the test-only `AGENT_RELAY_UAT_LIMITS`, and — for non-pooled workers — the
   per-turn `AGENT_RELAY_SELF_CHAIN`, `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`,
-  and `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`. Shared-pool
-  workers (Claude, Grok, omp) strip those per-turn variables at spawn; the
-  harness session's own `PI_SESSION_ID` (injected by omp for tool shells) is
-  resolved through the daemon's read-only DB lookup to recover the turn's
-  conversation or loop round, channel, thread, and bot. Explicit
-  `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID` always win. A new
-  product knob is a `config.json` key, never an environment variable.
+  and `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`. The pooled
+  omp worker strips those per-turn variables at spawn; its harness session's own
+  `PI_SESSION_ID` (injected by omp for tool shells) is resolved through the
+  daemon's read-only DB lookup to recover the turn's conversation or loop
+  round, channel, thread, and bot. Explicit `AGENT_RELAY_CONVERSATION_ID` /
+  `AGENT_RELAY_LOOP_ROUND_ID` always win. Claude and Grok retain their existing
+  per-turn environment. A new product knob is a `config.json` key, never an
+  environment variable.
