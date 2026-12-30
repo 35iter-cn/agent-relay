@@ -68,7 +68,71 @@ export class PiWorker implements WorkerHandle {
   }
 
   onEvent(listener: WorkerListener): () => boolean {
-    return this.worker.onEvent(listener);
+    let text = "";
+    let stopReason: string | null = null;
+    const textOf = (record: Record<string, unknown>): string => {
+      const message = record.message;
+      if (!message || typeof message !== "object") return "";
+      const content = (message as { content?: unknown }).content;
+      if (!Array.isArray(content)) return "";
+      return content
+        .filter(
+          (part) =>
+            part && typeof part === "object" && (part as { type?: unknown }).type === "text",
+        )
+        .map((part) => String((part as { text?: unknown }).text ?? ""))
+        .join("");
+    };
+    return this.worker.onEvent((record) => {
+      const raw = record as Record<string, unknown>;
+      const type = String(raw.type ?? "");
+      if (type === "message_end") {
+        const message = raw.message;
+        if (!message || typeof message !== "object") return;
+        const role = (message as { role?: unknown }).role;
+        if (role !== "assistant") return;
+        const reason = (message as { stopReason?: unknown }).stopReason;
+        const stop = reason == null ? null : String(reason);
+        if (stop === "toolUse") {
+          text = "";
+          stopReason = null;
+          listener({ type: "session_activity" });
+          return;
+        }
+        text = textOf(raw);
+        stopReason = stop;
+        return;
+      }
+      if (type === "agent_settled") {
+        const settledStop = raw.stopReason == null ? stopReason : String(raw.stopReason);
+        const settledText = text;
+        text = "";
+        stopReason = null;
+        listener({
+          type: "turn_settled",
+          text: settledText,
+          stopReason: settledStop,
+          aborted: Boolean(raw.aborted),
+          via: raw.via == null ? null : String(raw.via),
+          promptId: raw.promptId == null ? null : String(raw.promptId),
+        });
+        return;
+      }
+      if (type === "message_start" || type === "message_update" || type === "turn_end") {
+        listener({ type: "session_activity" });
+        return;
+      }
+      if (
+        type === "turn_start" ||
+        type === "turn_waiting" ||
+        type === "session_activity" ||
+        type === "tool_execution_start" ||
+        type === "tool_execution_end" ||
+        type === "interaction_request"
+      ) {
+        listener(record);
+      }
+    });
   }
 
   onExit(listener: (exited: WorkerExit) => void): () => boolean {

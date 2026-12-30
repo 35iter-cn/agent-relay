@@ -4,19 +4,14 @@ import { utf8Bytes } from "../../domain/shared/bytes.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { DeliveryDeps } from "../contracts/delivery.ts";
 import type { DeliveryPort } from "../contracts/delivery-port.ts";
-import type {
-  DeliverySegment,
-  JobRecord,
-  RoundState,
-  TurnRunRecord,
-} from "../contracts/runtime.ts";
+import type { JobRecord } from "../contracts/runtime.ts";
 import { deliveryError, hashOf, isRetryable, planParts } from "../../domain/jobs/delivery.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
 import { mediaHash } from "../../domain/jobs/media.ts";
 import { roundTitle } from "../../domain/loops/round.ts";
 import { LOOP_GROUP } from "../shared/consts.ts";
-import { isAnswerSegment, isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
+import { isQuietAnswer, isQuietBody } from "./delivery-rules.ts";
 import { DeliveryControls } from "./delivery-controls.ts";
 import { DeliveryRetry } from "./delivery-retry.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
@@ -101,7 +96,6 @@ export class DeliveryRuntime implements DeliveryPort {
     this.announceUndelivered = retry.announceUndelivered;
     this.replyNow = retry.replyNow;
   }
-  isAnswerSegment = isAnswerSegment;
   isQuietBody = isQuietBody;
   isQuietAnswer = isQuietAnswer;
   replyToJob = async (job: JobRecord | null, text: string) => {
@@ -280,221 +274,9 @@ export class DeliveryRuntime implements DeliveryPort {
       this.jobs.save(job);
     }
     await this.clearProgress(job);
+    if (!failed && job.answer != null)
+      this.deps.stores.runtime.rememberText(job.key, String(job.answer));
     return { failed, retryable: failed ? isRetryable(failure) : false };
-  };
-  sendAnswerSegment = async (job: JobRecord, segment: DeliverySegment, run: TurnRunRecord) => {
-    const media = this.mediaFor({ answer: segment.text });
-    const plan = planParts({
-      answer: media ? media.text : segment.text,
-      parts: [],
-      chunkLimit: this.adapter.chunkLimit,
-      canEdit: false,
-      media,
-    });
-    try {
-      let sent = 0;
-      // The answer goes to the platform before the job records it (that is today's order);
-      // whatever state the turn already decided on is on disk before the first frame.
-      for (const step of plan) {
-        if (step.action === "skip") continue;
-        let messageId: string | null = null;
-        if (step.kind === "media") await this.adapter.postMedia(this.sendContext(job), step.files);
-        else messageId = await this.replyNow(job, step.text ?? "");
-        const nextIndex = (job.parts ?? []).length;
-        new Job(job).setPart({
-          i: nextIndex,
-          messageId,
-          hash: step.hash ?? hashOf(step.text ?? ""),
-          sentAt: this.isoNow(),
-          kind: step.kind === "media" ? "media" : "stream",
-        });
-        new Job(job).touch(this.isoNow());
-        this.jobs.save(job);
-        sent += 1;
-      }
-      this.appendLog({
-        event: "answer-sent",
-        job: job.id,
-        key: job.key,
-        index: segment.index,
-        chars: segment.text.length,
-        parts: sent,
-      });
-      this.deps.stores.runtime.rememberText(job.key, segment.text);
-    } catch (error) {
-      run.undelivered.push(segment.text);
-      this.appendLog({
-        event: "answer-failed",
-        job: job.id,
-        key: job.key,
-        index: segment.index,
-        error: errorMessage(error),
-      });
-    }
-  };
-  deliverRoundMessage = async (
-    job: JobRecord,
-    segment: DeliverySegment,
-    run: TurnRunRecord,
-    roundState: RoundState,
-  ) => {
-    const media = this.mediaPort.extractMedia(segment.text);
-    const text = media.text.trim();
-    const files = media.files;
-    if (isQuietBody(text) && !files.length) {
-      this.appendLog({
-        event: "answer-quiet",
-        job: job.id,
-        key: job.key,
-        index: segment.index,
-        chars: text.length,
-      });
-      return;
-    }
-    if (roundState.posted) {
-      const ctx = {
-        key: job.key,
-        channel: roundState.primaryChannel,
-        replyTo: roundState.primaryMessageId,
-        botId: this.botIdOfJob(job),
-      };
-      try {
-        const sent = await this.adapter.reply(ctx, text);
-        roundState.sent = true;
-        if (files.length) await this.adapter.postMedia(ctx, files);
-        new Job(job).setPart({
-          i: (job.parts ?? []).length,
-          messageId: sent?.messageId ?? null,
-          hash: hashOf(text),
-          sentAt: this.isoNow(),
-        });
-        this.appendLog({
-          event: "answer-sent",
-          job: job.id,
-          key: job.key,
-          index: segment.index,
-          chars: text.length,
-          parts: 1,
-        });
-      } catch (error) {
-        run.undelivered.push(segment.text);
-        this.appendLog({
-          event: "answer-failed",
-          job: job.id,
-          key: job.key,
-          index: segment.index,
-          error: errorMessage(error),
-        });
-      }
-      return;
-    }
-    const loop = roundState.loop;
-    let notice: Awaited<ReturnType<NoticePort["emit"]>> | null = null;
-    for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt += 1) {
-      try {
-        notice = await this.notices.emit({
-          head: roundTitle(
-            loop ? { id: loop.id, title: loop.title ?? null } : { id: "", title: null },
-            loop?.round ?? 0,
-          ),
-          text,
-          group: LOOP_GROUP,
-          botId: this.botIdOfJob(job),
-        });
-        break;
-      } catch (error) {
-        log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
-        new Job(job).recordDeliveryAttempt({ attempt, failedAt: this.isoNow() });
-        if (attempt < MAX_DELIVERY_ATTEMPTS) await this.waitBackoff(attempt);
-      }
-    }
-    if (!notice) {
-      run.undelivered.push(segment.text);
-      this.appendLog({
-        event: "answer-failed",
-        job: job.id,
-        key: job.key,
-        index: segment.index,
-        error: "notice-failed",
-      });
-      return;
-    }
-    roundState.posted = true;
-    roundState.sent = true;
-    roundState.primaryMessageId = notice.messageId ? String(notice.messageId) : null;
-    roundState.primaryChannel = notice.channel ? String(notice.channel) : null;
-    new Job(job).bindNotice(notice.id);
-    new Job(job).setPart({
-      i: 0,
-      messageId: notice.messageId ?? null,
-      hash: hashOf(text),
-      sentAt: this.isoNow(),
-    });
-    const entry = this.convs.get(job.key);
-    if (entry) {
-      new Thread(entry).touch({
-        ...(notice.messageId ? { messageId: String(notice.messageId) } : {}),
-        ...(notice.channel ? { channel: String(notice.channel) } : {}),
-      });
-      this.convs.save(entry);
-    }
-    if (notice.messageId && loop) {
-      this.loops.attachRoundThread({
-        loopId: loop.id,
-        round: loop.round,
-        messageTs: notice.messageId,
-        channel: job.inbound?.channel ?? null,
-        at: this.now(),
-      });
-    }
-    if (files.length) {
-      const ctx = {
-        key: job.key,
-        channel: notice.channel ?? null,
-        replyTo: notice.messageId ?? null,
-        botId: this.botIdOfJob(job),
-      };
-      try {
-        const posted = await this.adapter.postMedia(ctx, files);
-        new Job(job).setPart({
-          i: 1,
-          kind: "media",
-          messageId: null,
-          hash: mediaHash(files),
-          sentAt: this.isoNow(),
-        });
-        if (posted?.degraded) {
-          new Job(job).markCode("E4001");
-          this.appendLog({
-            event: "delivery-degraded",
-            code: "E4001",
-            job: job.id,
-            key: job.key,
-            scope: "media",
-            landed: "thread",
-          });
-        }
-      } catch (error) {
-        log("warn", "round-media", job.id, errorMessage(error));
-        new Job(job).markCode("E4001");
-        this.appendLog({
-          event: "delivery-degraded",
-          code: "E4001",
-          job: job.id,
-          key: job.key,
-          scope: "media",
-          landed: "thread",
-        });
-      }
-    }
-    this.appendLog({
-      event: "answer-sent",
-      job: job.id,
-      key: job.key,
-      index: segment.index,
-      chars: text.length,
-      parts: 1,
-    });
   };
   settleRoundDelivery = async (job: JobRecord, delivered: unknown) => {
     if (delivered) {
@@ -510,6 +292,17 @@ export class DeliveryRuntime implements DeliveryPort {
     const text = media.text.trim();
     const files = media.files;
     if (!text && !files.length) return this.deliverRound(job);
+    if (isQuietBody(text) && !files.length) {
+      new Job(job).settleDelivery({ at: this.isoNow() });
+      this.jobs.save(job);
+      this.appendLog({
+        event: "round-noop",
+        job: job.id,
+        key: job.key,
+        bytes: utf8Bytes(text),
+      });
+      return job.status;
+    }
     const ctx = {
       key: job.key,
       channel: entry?.channel ?? null,

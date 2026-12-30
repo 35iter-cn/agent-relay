@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 
 ## Why agent-relay
 
-- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp` over RPC, `grok` and `claude` (`claude-agent-acp`) over ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
+- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp`, `grok` and `claude` (`claude-agent-acp`) over pooled ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
 - **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or Windows — and connect its bots to the same Slack workspace. A startup trigger (systemd user unit, launchd, or Windows scheduled task) keeps the daemon alive across logins and restarts.
 - **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop` rounds run agents on a timetable, keep round history, pause after repeated failures, and post results to the right Slack channel. An agent can also schedule its own next check from inside a conversation.
 - **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread: bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)` keeps its own resumable session, and agents page through the thread with `agent-relay thread read` — time-bounded reads of at most three messages each.
@@ -48,9 +48,9 @@ https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 | Harness                                         | Config value (`bots[].agent`) | Protocol              |
 | ----------------------------------------------- | ----------------------------- | --------------------- |
 | pi (default)                                    | `pi`                          | RPC                   |
-| omp                                             | `omp`                         | RPC                   |
-| Grok                                            | `grok`                        | ACP                   |
-| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp`            | ACP                   |
+| omp                                             | `omp`                         | ACP (pooled)          |
+| Grok                                            | `grok`                        | ACP (pooled)          |
+| Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp`            | ACP (pooled)          |
 | OpenCode                                        | `opencode`                    | local HTTP/SSE server |
 
 Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).

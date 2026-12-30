@@ -116,8 +116,8 @@ test("TC-CP1 two Claude sessions share one pooled process and route by sessionId
     a.onEvent((record) => eventsA.push(record));
     b.onEvent((record) => eventsB.push(record));
     await Promise.all([a.prompt({ text: "from a" }), b.prompt({ text: "from b" })]);
-    assert.ok(eventsA.some((record) => record.type === "agent_settled"));
-    assert.ok(eventsB.some((record) => record.type === "agent_settled"));
+    assert.ok(eventsA.some((record) => record.type === "turn_settled"));
+    assert.ok(eventsB.some((record) => record.type === "turn_settled"));
     assert.ok(
       eventsA.every(
         (record) =>

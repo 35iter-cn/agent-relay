@@ -4,6 +4,7 @@ import { renderHelp } from "../help.ts";
 import { sendCommand } from "../plumbing.ts";
 import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, ParsedCommand } from "../types.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 
 const CONVERSATION_ACTIONS = new Set(["reload", "status"]);
 
@@ -70,11 +71,10 @@ async function conversationCommand(
   const io = ioOf(deps);
   const reject = (reason: string) => refuse(reason, { io });
   const dispatch = deps.sendCommand ?? sendCommand;
-  const env = deps.env ?? process.env;
   if (!verb) return reject("action-required");
   if (!CONVERSATION_ACTIONS.has(verb)) return reject("unknown-verb");
-  const conversationId = Number(env.AGENT_RELAY_CONVERSATION_ID);
-  if (!Number.isFinite(conversationId) || conversationId <= 0) return reject("not-in-turn");
+  const conversationId = resolveTurnIdentity(deps).conversationId;
+  if (conversationId == null) return reject("not-in-turn");
   const sent = await dispatch(config, {
     op: verb === "reload" ? "conversation-reload" : "conversation-status",
     conversationId,

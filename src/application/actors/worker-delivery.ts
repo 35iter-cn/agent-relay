@@ -35,7 +35,7 @@ export class WorkerDelivery {
         }
         return;
       }
-      if (record?.type === "agent_settled" && releaseWaiter(key))
+      if (record?.type === "turn_settled" && releaseWaiter(key))
         this.input.clock.timers.setTimeout(drainInbox, 0);
       const handler = runtime.handlerFor(key);
       if (handler) {
@@ -90,13 +90,5 @@ export class WorkerDelivery {
       dedupeId: `synthetic-${key}-${now()}`,
       kind: "conversation",
     };
-  };
-
-  assistantTextOf = (record: InteractionRecord): string => {
-    const content = Array.isArray(record?.message?.content) ? record.message.content : [];
-    return content
-      .filter((part) => part && part.type === "text")
-      .map((part) => part.text ?? "")
-      .join("");
   };
 }

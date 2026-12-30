@@ -253,3 +253,65 @@ export function latestAgentSessionIdForKey(db: SqliteDb, key: unknown): string |
   const value = row?.agent_session_id;
   return value == null ? null : String(value);
 }
+
+export interface HarnessSessionIdentity {
+  conversationId: number | null;
+  loopRoundId: number | null;
+  channel: string | null;
+  thread: string | null;
+  botId: string | null;
+}
+
+/** Resolve the turn identity for a harness session id recorded on jobs.agent_session_id. */
+export function identityForHarnessSession(
+  db: SqliteDb,
+  sessionId: unknown,
+): HarnessSessionIdentity | null {
+  const sid = String(sessionId ?? "").trim();
+  if (!sid) return null;
+  const row = db
+    .query(
+      `SELECT j.conversation_id, j.target_loop_round_id, j.kind, j.channel, j.thread,
+              j.reply_to, j.bot_id, lr.id AS loop_round_id, lr.thread_id AS loop_thread_id,
+              c.bot_id AS conversation_bot_id, t.thread_ts, t.channel AS thread_channel,
+              lp.bot_id AS loop_bot_id
+       FROM jobs j
+       LEFT JOIN conversations c ON c.id = j.conversation_id
+       LEFT JOIN threads t ON t.id = c.thread_id
+       LEFT JOIN loop_rounds lr ON lr.job_id = j.id OR lr.id = j.target_loop_round_id
+       LEFT JOIN loops lp ON lp.id = lr.loop_id
+       WHERE j.agent_session_id = ?
+       ORDER BY j.id DESC LIMIT 1`,
+    )
+    .get(sid);
+  if (!row) return null;
+  const conversationId = row.conversation_id == null ? null : Number(row.conversation_id);
+  const loopRoundId =
+    row.target_loop_round_id != null
+      ? Number(row.target_loop_round_id)
+      : row.loop_round_id != null
+        ? Number(row.loop_round_id)
+        : row.kind === "loop"
+          ? 0
+          : null;
+  const loopId = loopRoundId === 0 ? null : loopRoundId;
+  const channel = textOrNull(row.channel) ?? textOrNull(row.thread_channel) ?? null;
+  const thread =
+    textOrNull(row.thread) ?? textOrNull(row.reply_to) ?? textOrNull(row.thread_ts) ?? null;
+  const botId =
+    textOrNull(row.bot_id) ??
+    textOrNull(row.conversation_bot_id) ??
+    textOrNull(row.loop_bot_id) ??
+    null;
+  if (conversationId == null && loopId == null) return null;
+  return {
+    conversationId:
+      conversationId != null && Number.isFinite(conversationId) && conversationId > 0
+        ? conversationId
+        : null,
+    loopRoundId: loopId != null && Number.isFinite(loopId) && loopId > 0 ? loopId : null,
+    channel,
+    thread,
+    botId,
+  };
+}

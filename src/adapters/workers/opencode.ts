@@ -77,10 +77,11 @@ function stepStopReason(finish: unknown): string {
 type TurnState = {
   started: boolean;
   settled: boolean;
-  replayed: boolean;
   texts: Map<string, string>;
   messageId: string | null;
   seq: number;
+  finalText: string;
+  finalReason: string | null;
 };
 
 type SessionState = {
@@ -369,10 +370,11 @@ export class OpencodeServerManager {
       sessionState.turn = {
         started: false,
         settled: false,
-        replayed: false,
         texts: new Map<string, string>(),
         messageId: null,
         seq: 0,
+        finalText: "",
+        finalReason: null,
       };
     sessionState.executing = true;
     this.touch(sessionState);
@@ -382,16 +384,16 @@ export class OpencodeServerManager {
     }
   }
 
-  private flushMessages(sessionState: SessionState, turn: TurnState, reason: string): boolean {
+  private consumeStep(turn: TurnState, reason: string): void {
     const text = [...turn.texts.values()].join("\n\n");
     turn.texts.clear();
-    if (!text) return true;
-    if (!this.remember(sessionState, turn.messageId)) return false;
-    this.emitFor(sessionState, {
-      type: "message_end",
-      message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
-    });
-    return true;
+    if (reason === "toolUse") {
+      turn.finalText = "";
+      turn.finalReason = null;
+      return;
+    }
+    if (text) turn.finalText = turn.finalText ? `${turn.finalText}\n\n${text}` : text;
+    turn.finalReason = reason;
   }
 
   private finishTurn(sessionState: SessionState, reason: string): void {
@@ -406,15 +408,21 @@ export class OpencodeServerManager {
       return;
     }
     turn.settled = true;
-    if (turn.replayed || !this.flushMessages(sessionState, turn, reason)) {
+    const remaining = [...turn.texts.values()].join("\n\n");
+    turn.texts.clear();
+    const text = turn.finalText || remaining;
+    const stopReason =
+      reason === "error" || reason === "aborted" ? reason : (turn.finalReason ?? reason);
+    if (turn.messageId && !this.remember(sessionState, turn.messageId)) {
       this.settleWaiters(sessionState);
       this.armIdle();
       return;
     }
     this.emitFor(sessionState, {
-      type: "agent_settled",
-      stopReason: reason,
-      ...(reason === "aborted" ? { aborted: true } : {}),
+      type: "turn_settled",
+      text,
+      stopReason,
+      ...(stopReason === "aborted" ? { aborted: true } : {}),
     });
     this.settleWaiters(sessionState);
     this.armIdle();
@@ -453,12 +461,7 @@ export class OpencodeServerManager {
     }
     if (type === "session.step.ended") {
       const turn = sessionState.turn;
-      if (
-        turn &&
-        !turn.settled &&
-        !this.flushMessages(sessionState, turn, stepStopReason(data.finish))
-      )
-        turn.replayed = true;
+      if (turn && !turn.settled) this.consumeStep(turn, stepStopReason(data.finish));
       this.touch(sessionState, { activity: true });
       return;
     }

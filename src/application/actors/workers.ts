@@ -1,19 +1,16 @@
 import { log } from "../shared/log.ts";
 import { INTERACTION_REQUEST, workerKindFromBin } from "../contracts/workers.ts";
 import type {
-  DeliverySegment,
   InteractionRecord,
   JobInboundRecord,
   JobRecord,
   TurnInbound,
-  TurnRunRecord,
   WorkerFactory,
   WorkerHandle,
 } from "../contracts/runtime.ts";
 import { isFinished } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { Thread } from "../../domain/threads/entity.ts";
-import { NARRATION_MIN_CHARS } from "../shared/limits.ts";
 
 export type { WorkersDeps } from "./workers-deps.ts";
 import type { WorkersDeps } from "./workers-deps.ts";
@@ -25,9 +22,7 @@ import type { WorkerPort } from "../contracts/worker-port.ts";
 
 export class WorkersRuntime implements WorkerPort {
   private drainInbox;
-  private isAnswerSegment;
   private keyIsBusy;
-  private sendAnswerSegment;
   private adapter;
   private config;
   private deps;
@@ -45,16 +40,13 @@ export class WorkersRuntime implements WorkerPort {
   attachSessionDelivery;
   rememberDeliveryCtx;
   deliveryInboundFor;
-  assistantTextOf;
   private workerRuntime;
   clearIdleTimer;
   clearSyntheticBuffer;
   scheduleIdleClose;
   constructor(private readonly input: WorkersDeps) {
     this.drainInbox = this.input.ops.drainInbox;
-    this.isAnswerSegment = this.input.platform.isAnswerSegment;
     this.keyIsBusy = this.input.ops.keyIsBusy;
-    this.sendAnswerSegment = this.input.ops.sendAnswerSegment;
     this.adapter = this.input.platform.adapter;
     this.config = this.input.platform.config;
     this.deps = this.input.stores.deps;
@@ -75,7 +67,6 @@ export class WorkersRuntime implements WorkerPort {
     this.attachSessionDelivery = deliveryTools.attachSessionDelivery;
     this.rememberDeliveryCtx = deliveryTools.rememberDeliveryCtx;
     this.deliveryInboundFor = deliveryTools.deliveryInboundFor;
-    this.assistantTextOf = deliveryTools.assistantTextOf;
     this.workerRuntime = this.input.ops.workerRuntime;
     const idleTools = new WorkerIdleController(this.input);
     this.clearIdleTimer = idleTools.clearIdleTimer;
@@ -134,35 +125,31 @@ export class WorkersRuntime implements WorkerPort {
     if (!job) return;
     const entry = this.convs.get(key);
     const text = String(buf.text ?? "").trim();
-    const run: TurnRunRecord = buf.run ?? {
-      text: "",
-      stopReason: null,
-      segments: [],
-      undelivered: [],
-      sending: Promise.resolve(),
-      index: 0,
-    };
     try {
-      await run.sending;
-      if (!text && !run.index) {
+      if (!text) {
         this.appendLog({ event: "answer-quiet", job: job.id, key, index: 1, chars: text.length });
         new Job(job).markQuiet({ at: this.isoNow() });
       } else {
-        if (text) {
-          if (text === this.input.stores.runtime.lastTextFor(key)) {
-            this.appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
-          }
-          run.index += 1;
-          await this.sendAnswerSegment(job, { index: run.index, text, stopReason: "stop" }, run);
+        if (text === this.input.stores.runtime.lastTextFor(key)) {
+          this.appendLog({ event: "synthetic-duplicate", job: job.id, key, chars: text.length });
         }
-        if (run.undelivered.length) {
+        new Job(job).applyResult({
+          status: "answered",
+          answer: text,
+          raw: null,
+          at: this.isoNow(),
+        });
+        this.jobs.save(job);
+        const outcome = await this.input.ops.deliver(job);
+        if (outcome.failed) {
           new Job(job).fail({
             error: "synthetic-delivery",
-            answer: run.undelivered.join("\n\n"),
+            answer: text,
             at: this.isoNow(),
           });
         } else {
-          new Job(job).markDelivered({ at: this.isoNow(), answer: text || null });
+          this.input.stores.runtime.rememberText(key, text);
+          new Job(job).markDelivered({ at: this.isoNow(), answer: text });
         }
       }
     } catch (error) {
@@ -213,21 +200,20 @@ export class WorkersRuntime implements WorkerPort {
   handleSessionOrphanEvent = async (key: string, record: InteractionRecord): Promise<void> => {
     const type = record?.type;
     if (type === "session_activity") {
-      // Child-session frames: activity only, never text and never a delivery.
       if (this.input.stores.runtime.syntheticFor(key)) this.armSyntheticSettle(key);
       return;
     }
     if (type === "tool_execution_start") {
       this.markSyntheticTool(key, true);
+      if (this.input.stores.runtime.syntheticFor(key)) this.armSyntheticSettle(key);
       return;
     }
     if (type === "tool_execution_end") {
       this.markSyntheticTool(key, false);
+      if (this.input.stores.runtime.syntheticFor(key)) this.armSyntheticSettle(key);
       return;
     }
     if (type === INTERACTION_REQUEST) {
-      // An auto-wake turn has no job yet, so there is nothing to steer or bill: record it
-      // and leave the tool result to tell the model. Silence here is what hid the first one.
       this.appendLog({
         event: "ask-declined",
         job: null,
@@ -241,64 +227,7 @@ export class WorkersRuntime implements WorkerPort {
       });
       return;
     }
-    if (type === "message_update" && record.tool) {
-      const status = String(
-        record.tool?.status ?? record.tool?.toolCall?.status ?? "",
-      ).toLowerCase();
-      this.markSyntheticTool(
-        key,
-        !["completed", "failed", "cancelled", "canceled"].includes(status),
-      );
-      return;
-    }
-    if (type === "agent_settled") {
-      await this.finishSyntheticJob(key);
-      return;
-    }
-    if (type === "message_end" && record.message?.role === "assistant") {
-      const reason = record.message?.stopReason ?? null;
-      const body = this.assistantTextOf(record);
-      if (!this.isAnswerSegment(reason, body)) {
-        // A tool boundary ends a message but not the turn. Substantial narration posts now
-        // as its own message; short narration is dropped.
-        if (reason === "toolUse") {
-          const held = this.input.stores.runtime.syntheticFor(key);
-          if (held) held.text = "";
-          if (String(body ?? "").trim().length < NARRATION_MIN_CHARS) return;
-          const job = this.openSyntheticJob(key);
-          if (!job) return;
-          const buf = this.input.stores.runtime.syntheticFor(key) ?? {
-            text: "",
-            timer: null,
-            openTool: false,
-          };
-          buf.jobId = job.id;
-          buf.text = "";
-          buf.run = buf.run ?? {
-            text: "",
-            stopReason: null,
-            segments: [],
-            undelivered: [],
-            sending: Promise.resolve(),
-            index: 0,
-          };
-          this.input.stores.runtime.setSynthetic(key, buf);
-          const run = buf.run;
-          run.index += 1;
-          const segment: DeliverySegment = { index: run.index, text: body, stopReason: reason };
-          this.appendLog({
-            event: "answer-segment",
-            job: job.id,
-            key,
-            index: segment.index,
-            chars: body.length,
-            stopReason: reason,
-          });
-          run.sending = run.sending.then(() => this.sendAnswerSegment(job, segment, run));
-          this.armSyntheticSettle(key);
-        }
-        return;
-      }
+    if (type === "turn_start") {
       const job = this.openSyntheticJob(key);
       if (!job) return;
       const buf = this.input.stores.runtime.syntheticFor(key) ?? {
@@ -307,29 +236,28 @@ export class WorkersRuntime implements WorkerPort {
         openTool: false,
       };
       buf.jobId = job.id;
-      buf.text = body;
+      buf.text = "";
+      buf.openTool = false;
+      this.input.stores.runtime.setSynthetic(key, buf);
+      this.armSyntheticSettle(key);
+      return;
+    }
+    if (type === "turn_settled") {
+      let job = this.syntheticJobFor(key);
+      if (!job) job = this.openSyntheticJob(key);
+      if (!job) return;
+      const buf = this.input.stores.runtime.syntheticFor(key) ?? {
+        text: "",
+        timer: null,
+        openTool: false,
+      };
+      buf.jobId = job.id;
+      buf.text = String(record.text ?? "");
       buf.openTool = false;
       this.input.stores.runtime.setSynthetic(key, buf);
       await this.finishSyntheticJob(key);
       return;
     }
-    if (type === "turn_start" || type === "message_start") return;
-    if (type !== "message_update") return;
-    const text = this.assistantTextOf(record).trim();
-    if (!text) return;
-    // First assistant text frame of an unowned turn: this is the synthetic job's start.
-    const job = this.openSyntheticJob(key);
-    if (!job) return;
-    const buf = this.input.stores.runtime.syntheticFor(key) ?? {
-      text: "",
-      timer: null,
-      openTool: false,
-    };
-    buf.jobId = job.id;
-    buf.text = text;
-    buf.openTool = false;
-    this.input.stores.runtime.setSynthetic(key, buf);
-    this.armSyntheticSettle(key);
   };
   workerFactoryFor = (kind: string): WorkerFactory => {
     if (this.deps.workerFactory) return this.deps.workerFactory;

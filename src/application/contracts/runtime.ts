@@ -125,13 +125,16 @@ export interface InteractionRecord {
   toolCallId?: string | null;
   declinedWith?: string | null;
   type?: string;
+  text?: string | null;
   stopReason?: string | null;
   via?: string | null;
   promptId?: string | null;
   chars?: number;
   aborted?: boolean;
+  handled?: boolean;
   toolName?: string | null;
   args?: unknown;
+  isError?: boolean;
   message?: MessageRecord | null;
   tool?: { status?: string; toolCall?: { status?: string } } | null;
 }
@@ -147,18 +150,9 @@ export interface MessagePart {
   text?: string;
 }
 
-export interface DeliverySegment {
-  index: number;
-  text: string;
-  stopReason: string | null;
-}
 export interface TurnRunRecord {
   text: string;
   stopReason: string | null;
-  segments: DeliverySegment[];
-  undelivered: string[];
-  sending: Promise<void>;
-  index: number;
 }
 export interface RoundState {
   loop: RoundLoop | null;

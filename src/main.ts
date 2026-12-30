@@ -7,6 +7,7 @@ import {
   createRoundHistoryRepository,
   importLegacyLedger,
 } from "./adapters/persistence/round-history.ts";
+import { identityForHarnessSession } from "./adapters/persistence/queries.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import type { SqliteDb } from "./storage.ts";
 import { createConfig } from "./infra/config/config.ts";
@@ -51,6 +52,9 @@ export async function main(argv: string[] = process.argv.slice(2), io: Partial<C
         createRoundHistoryRepository(dbFor()).listRounds(loopId, options),
     },
     legacyImport: (dir: string) => importLegacyLedger(dbFor(), dir),
+    identity: {
+      forHarnessSession: (sessionId: string) => identityForHarnessSession(dbFor(), sessionId),
+    },
   }).run(argv);
 }
 

@@ -43,6 +43,16 @@ export interface CommandDeps extends ServiceDeps {
   };
   /** Idempotent JSONL→SQLite ledger backfill against the composition root's db handle. */
   legacyImport?: (dir: string) => number;
+  /** Read-only harness-session → turn identity lookup, injected by the composition root. */
+  identity?: {
+    forHarnessSession(sessionId: string): {
+      conversationId: number | null;
+      loopRoundId: number | null;
+      channel: string | null;
+      thread: string | null;
+      botId: string | null;
+    } | null;
+  };
   stdin?: AsyncIterable<unknown> & { isTTY?: boolean; read?: unknown };
   isTTY?: boolean;
   readLock?: (dir: string) => LockInfo | null;

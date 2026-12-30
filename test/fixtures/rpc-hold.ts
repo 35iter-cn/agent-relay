@@ -40,14 +40,11 @@ process.stdin.on("data", (chunk) => {
       if (!answer) continue;
       const emit = () => {
         out({
-          type: "message_end",
-          message: {
-            role: "assistant",
-            content: [{ type: "text", text: answer }],
-            stopReason: "final",
-          },
+          type: "turn_settled",
+          text: answer,
+          stopReason: exitCode ? "error" : "stop",
+          aborted: false,
         });
-        out({ type: "agent_settled", aborted: false });
         if (exitCode) process.exit(exitCode);
       };
       if (delayMs > 0) setTimeout(emit, delayMs);

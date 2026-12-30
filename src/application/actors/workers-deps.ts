@@ -4,8 +4,6 @@ import type {
   KeyBusy,
   JobCallback,
   JobRecord,
-  DeliverySegment,
-  TurnRunRecord,
   ProbeResult,
   RuntimeDeps,
   SpawnFn,
@@ -38,11 +36,7 @@ export interface WorkersDepsOps {
   drainInbox: () => void;
   probe: (key: string, job?: JobRecord) => Promise<ProbeResult>;
   releaseWaiter: (key: string) => boolean;
-  sendAnswerSegment: (
-    job: JobRecord,
-    segment: DeliverySegment,
-    run: TurnRunRecord,
-  ) => Promise<void>;
+  deliver: (job: JobRecord) => Promise<{ failed: boolean; retryable: boolean }>;
   spawn: SpawnFn;
   workerRuntime: WorkerRuntimePort;
   keyIsBusy: KeyBusy;
@@ -53,7 +47,6 @@ export interface WorkersDepsPlatform {
   appendLog: (record: Record<string, unknown>) => void;
   botIdOfJob: JobCallback;
   config: RelayConfig;
-  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
 }
 
 export interface WorkersDeps {

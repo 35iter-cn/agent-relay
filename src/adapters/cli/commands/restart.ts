@@ -10,6 +10,7 @@ import { sendCommand } from "../plumbing.ts";
 import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { RestartRecord } from "../../../application/contracts/runtime.ts";
 import type { CliFlags, CommandDeps, DispatchResult, ParsedCommand } from "../types.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 
 /**
  * One restart slot, rendered for `restart status`. The slot comes from the daemon;
@@ -55,7 +56,13 @@ async function requestRestartAll(config: RelayConfig, flags: CliFlags, deps: Com
     }
     ask = parsedWait;
   }
-  const by = process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "";
+  const identity = resolveTurnIdentity(deps);
+  const by =
+    identity.conversationId != null
+      ? String(identity.conversationId)
+      : identity.loopRoundId != null
+        ? String(identity.loopRoundId)
+        : "";
   const lines: string[] = [];
   let code = 0;
   if (!flags["no-trigger"]) {
@@ -185,13 +192,20 @@ async function restartCommand(
   }
   if (action === "cancel") {
     const dispatch = deps.sendCommand ?? sendCommand;
+    const identity = resolveTurnIdentity(deps);
+    const by =
+      identity.conversationId != null
+        ? String(identity.conversationId)
+        : identity.loopRoundId != null
+          ? String(identity.loopRoundId)
+          : "";
     let code = 0;
     let line = "";
     let sent: DispatchResult | null = null;
     try {
       sent = await dispatch(config, {
         op: "restart-cancel",
-        by: process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || "",
+        by,
       });
     } catch {
       sent = { delivered: false, result: null, file: "" };

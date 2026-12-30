@@ -431,11 +431,10 @@ export function createCore({
         keyIsBusy: busy.keyIsBusy,
         probe: busy.probe,
         releaseWaiter: busy.releaseWaiter,
-        sendAnswerSegment: delivery.sendAnswerSegment,
+        deliver: delivery.deliver,
         spawn,
       },
       platform: {
-        isAnswerSegment: delivery.isAnswerSegment,
         adapter,
         config,
         appendLog,
@@ -533,12 +532,10 @@ export function createCore({
       delivery: {
         deliver: delivery.deliver,
         deliverRound: delivery.deliverRound,
-        deliverRoundMessage: delivery.deliverRoundMessage,
         finishRound: tracker.finishRound,
         loopOfRound: tracker.loopOfRound,
         rememberDeliveryCtx: workersModule.rememberDeliveryCtx,
         roundTargetOf: tracker.roundTargetOf,
-        sendAnswerSegment: delivery.sendAnswerSegment,
         settleRoundDelivery: delivery.settleRoundDelivery,
       },
       platform: {
@@ -551,7 +548,6 @@ export function createCore({
         botIdOfJob,
       },
       rules: {
-        isAnswerSegment: delivery.isAnswerSegment,
         isScheduledLike: support.isScheduledLike,
         pruneSeen: support.pruneSeen,
         scheduledBrief: support.scheduledBrief,

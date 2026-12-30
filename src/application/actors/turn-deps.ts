@@ -18,9 +18,6 @@ import type {
   SeenStore,
   JobRecord,
   JobInboundRecord,
-  DeliverySegment,
-  TurnRunRecord,
-  RoundState,
   RoundLoop,
   ProbeResult,
   RuntimeDeps,
@@ -81,18 +78,7 @@ export interface TurnLifecycleDeps {
 export interface TurnDeliveryDeps {
   deliver: (job: JobRecord) => Promise<{ failed: boolean; retryable: boolean }>;
   deliverRound: (job: JobRecord) => Promise<unknown>;
-  deliverRoundMessage: (
-    job: JobRecord,
-    segment: DeliverySegment,
-    run: TurnRunRecord,
-    state: RoundState,
-  ) => Promise<void>;
   settleRoundDelivery: (job: JobRecord, delivered: unknown) => Promise<unknown>;
-  sendAnswerSegment: (
-    job: JobRecord,
-    segment: DeliverySegment,
-    run: TurnRunRecord,
-  ) => Promise<void>;
   rememberDeliveryCtx: (key: string, inbound: JobInboundRecord) => void;
   finishRound: (job: JobRecord) => Promise<void>;
   loopOfRound: (job: JobRecord) => RoundLoop | null;
@@ -110,7 +96,6 @@ export interface TurnPlatformDeps {
 }
 
 export interface TurnRulesDeps {
-  isAnswerSegment: (reason: string | null | undefined, text: string) => boolean;
   isScheduledLike: (job: JobRecord) => boolean;
   scheduledBrief: (job: JobRecord) => string;
   scheduledFields: (job: JobRecord) => Record<string, string>;
