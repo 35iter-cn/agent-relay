@@ -1,5 +1,11 @@
 # agent-relay
 
+## 0.3.1
+
+### Patch Changes
+
+- Keep the Slack socket connection alive through heartbeat jitter and recover from a silent socket: a missing pong is only declared after three ping intervals instead of one, and a stale connection whose socket never fires `close` settles and reconnects instead of leaving the daemon silently deaf until restart.
+
 ## 0.3.0
 
 ### Minor Changes
