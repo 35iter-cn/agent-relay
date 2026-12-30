@@ -11,18 +11,34 @@ interface WebSocketLike {
 
 export type SocketCtor = new (url: string) => WebSocketLike;
 
+export interface SocketTimings {
+  pingMs?: number;
+  serverPingTimeoutMs?: number;
+  pongTimeoutMs?: number;
+  helloTimeoutMs?: number;
+  closeTimeoutMs?: number;
+}
+
 export interface SocketClientDeps {
   Socket: SocketCtor;
   fetchFn: SlackFetch;
   alertOnce: (kind: string, text: string) => void;
+  timings?: SocketTimings;
 }
 
 const PING_MS = 10_000;
 const SERVER_PING_TIMEOUT_MS = 30_000;
-const PONG_TIMEOUT_MS = 10_000;
+/**
+ * The pong timeout is checked on every ping tick before the next ping is sent, so
+ * it has to cover a full ping interval plus scheduling jitter. Equal to PING_MS it
+ * left only the RTT as margin and killed healthy sockets whenever the event loop
+ * was busy; three ping intervals keep a live connection up.
+ */
+const PONG_TIMEOUT_MS = 3 * PING_MS;
 const REFRESH_MS = 0;
 const MIN_REFRESH_MS = 60_000;
 const HELLO_TIMEOUT_MS = 15_000;
+const CLOSE_TIMEOUT_MS = 5_000;
 const HEARTBEAT_LOG_EVERY = 3;
 
 export function heartbeatVerdict(
@@ -58,7 +74,12 @@ export type Conn = {
   refreshTimer?: ReturnType<typeof setTimeout>;
 };
 
-export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientDeps) {
+export function createSocketClient({ Socket, fetchFn, alertOnce, timings = {} }: SocketClientDeps) {
+  const pingMs = timings.pingMs ?? PING_MS;
+  const serverPingTimeoutMs = timings.serverPingTimeoutMs ?? SERVER_PING_TIMEOUT_MS;
+  const pongTimeoutMs = timings.pongTimeoutMs ?? PONG_TIMEOUT_MS;
+  const helloTimeoutMs = timings.helloTimeoutMs ?? HELLO_TIMEOUT_MS;
+  const closeTimeoutMs = timings.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
   async function openSocket(appToken: string): Promise<string> {
     const res = await fetchFn("https://slack.com/api/apps.connections.open", {
       method: "POST",
@@ -94,10 +115,26 @@ export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientD
         (conn.settle = (why) => ((conn.why = conn.why ?? why), resolve(conn.why ?? why))),
     );
 
+    /**
+     * A socket that never fires `close` after close/terminate must not wedge the
+     * reconnect loop: settle `waitClosed` on a timer as a last resort.
+     */
+    const settleAfterTimeout = (why: string): void => {
+      setTimeout(() => {
+        if (conn.closed) return;
+        log("warn", "close-timeout", why);
+        try {
+          ws.terminate();
+        } catch {}
+        conn.settle(why);
+      }, closeTimeoutMs).unref();
+    };
+
     const stale = (reason: string): void => {
       if (conn.why) return;
       conn.why = `stale:${reason}`;
       log("warn", "ping-timeout", reason);
+      clearInterval(conn.beatTimer);
       try {
         ws.terminate();
       } catch {
@@ -105,6 +142,7 @@ export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientD
           ws.close();
         } catch {}
       }
+      settleAfterTimeout(conn.why);
     };
 
     conn.shutdown = (why: string): void => {
@@ -114,19 +152,13 @@ export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientD
       try {
         ws.close();
       } catch {}
-      setTimeout(() => {
-        if (conn.closed) return;
-        log("warn", "close-timeout", why);
-        try {
-          ws.terminate();
-        } catch {}
-      }, 5_000).unref();
+      settleAfterTimeout(why);
     };
 
     let beats = 0;
     conn.beatTimer = setInterval(() => {
       const now = Date.now();
-      const verdict = heartbeatVerdict(conn, now);
+      const verdict = heartbeatVerdict(conn, now, { serverPingTimeoutMs, pongTimeoutMs });
       if (verdict) return stale(verdict);
       beats += 1;
       if (beats % HEARTBEAT_LOG_EVERY === 0)
@@ -142,7 +174,7 @@ export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientD
         log("warn", "ping", String(error));
         stale("ping-failed");
       }
-    }, PING_MS);
+    }, pingMs);
 
     ws.addEventListener("open", () => (conn.lastServerPingAt = Date.now()));
     ws.addEventListener("ping", () => (conn.lastServerPingAt = Date.now()));
@@ -214,7 +246,7 @@ export function createSocketClient({ Socket, fetchFn, alertOnce }: SocketClientD
       const timer = setTimeout(() => {
         conn.shutdown("hello-timeout");
         reject(new Error("hello timeout"));
-      }, HELLO_TIMEOUT_MS);
+      }, helloTimeoutMs);
       conn.onHello = () => {
         clearTimeout(timer);
         resolve(conn);

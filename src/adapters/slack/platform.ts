@@ -24,7 +24,7 @@ import type {
 } from "../../application/contracts/messaging.ts";
 import type { MediaFile } from "../../domain/jobs/types.ts";
 import type { Repositories } from "../persistence/repositories.ts";
-import type { SocketCtor } from "./socket.ts";
+import type { SocketCtor, SocketTimings } from "./socket.ts";
 import type { SlackContext, SlackEvent, SlackFetch } from "./types.ts";
 import {
   CHUNK_LIMIT,
@@ -54,6 +54,7 @@ export interface PlatformDeps {
   abortSignal?: AbortSignal | null;
   repos?: Repositories | null;
   botDirectory?: ReturnType<typeof createBotDirectory>;
+  socketTimings?: SocketTimings;
 }
 
 export function createPlatform({
@@ -156,7 +157,12 @@ export function createPlatform({
 
   const alertOnce = createAlerter({ repos });
 
-  const { openSocket, connect } = createSocketClient({ Socket, fetchFn, alertOnce });
+  const { openSocket, connect } = createSocketClient({
+    Socket,
+    fetchFn,
+    alertOnce,
+    timings: deps.socketTimings,
+  });
 
   const runtimes = new Map<string, ReturnType<typeof createRuntime>>();
   const mediaUploaders = new Map<string, ReturnType<typeof createMediaUploader>>();
