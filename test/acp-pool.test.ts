@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { GrokPoolManager, GrokPool, resetGrokPoolManagers } from "../src/adapters/workers/grok.ts";
+import { ClaudePool } from "../src/adapters/workers/claude.ts";
+import { OmpPool } from "../src/adapters/workers/omp-pool.ts";
+import { ACP_CLIENT_CAPABILITIES } from "../src/adapters/workers/acp-pool.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
 function fakePoolChild({
@@ -995,4 +998,87 @@ test("TC-AP40 close during opening removes the slot after the open completes", a
   assert.equal(result.status, "rejected");
   assert.ok(child.written.some((msg) => msg.method === "session/close"));
   await manager.close();
+});
+
+test("TC-AC1 every ACP pool declares the same client capabilities with no terminal, fs, or elicitation", async () => {
+  const seen = [];
+  const makeChild = () => {
+    const child = new EventEmitter();
+    child.pid = 525252;
+    child.written = [];
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    let seq = 0;
+    child.stdin = {
+      writable: true,
+      write: (chunk) => {
+        const msg = JSON.parse(String(chunk).trim());
+        child.written.push(msg);
+        queueMicrotask(() => {
+          if (msg.method === "initialize") {
+            child.stdout.emit(
+              "data",
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  protocolVersion: 1,
+                  agentCapabilities: { loadSession: true, sessionCapabilities: { close: {} } },
+                  _meta: { steering: { supported: true } },
+                },
+              })}\n`,
+            );
+          } else if (msg.method === "authenticate" || msg.method === "session/close") {
+            child.stdout.emit(
+              "data",
+              `${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} })}\n`,
+            );
+          } else if (msg.method === "session/new") {
+            seq += 1;
+            child.stdout.emit(
+              "data",
+              `${JSON.stringify({
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: { sessionId: `sess-${seq}` },
+              })}\n`,
+            );
+          }
+        });
+        return true;
+      },
+      end: () => {},
+    };
+    child.kill = () => {
+      child.emit("exit", 0, null);
+      return true;
+    };
+    seen.push(child);
+    return child;
+  };
+  for (const [name, Pool] of [
+    ["claude", ClaudePool],
+    ["grok", GrokPool],
+    ["omp", OmpPool],
+  ]) {
+    const child = makeChild();
+    const pool = new Pool({
+      bin: name,
+      cwd: "/tmp",
+      deps: { spawn: () => child, maxSessions: 3, maxAgeMs: 60_000 },
+    });
+    await pool.open({ key: `k-${name}` });
+    const initialize = child.written.find((msg) => msg.method === "initialize");
+    assert.deepEqual(initialize?.params?.clientCapabilities, ACP_CLIENT_CAPABILITIES, name);
+    assert.equal(initialize?.params?.clientCapabilities?.terminal, false, name);
+    assert.equal(initialize?.params?.clientCapabilities?.fs?.readTextFile, false, name);
+    assert.equal(initialize?.params?.clientCapabilities?.fs?.writeTextFile, false, name);
+    assert.equal(
+      Object.hasOwn(initialize?.params?.clientCapabilities ?? {}, "elicitation"),
+      false,
+      `${name}: no elicitation/form capability is advertised`,
+    );
+    await pool.close();
+  }
+  assert.equal(seen.length, 3);
 });

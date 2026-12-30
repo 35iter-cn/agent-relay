@@ -1,4 +1,5 @@
 import {
+  ACP_CLIENT_CAPABILITIES,
   AcpPool,
   AcpPoolManager,
   type AcpPoolHandshake,
@@ -13,10 +14,7 @@ const OMP_POOL_MAX_AGE_MS = 4 * 3_600_000;
 const OMP_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) =>
   request("initialize", {
     protocolVersion: 1,
-    clientCapabilities: {
-      fs: { readTextFile: false, writeTextFile: false },
-      terminal: false,
-    },
+    clientCapabilities: ACP_CLIENT_CAPABILITIES,
   });
 
 const OMP_POOL_PROFILE: AcpPoolProfile = {

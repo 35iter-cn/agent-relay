@@ -38,7 +38,9 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   does not install harnesses, choose providers, or authenticate them.
 - **No permission sandbox.** Tool approval is the harness's job (and the
   operator's settings). The relay does not gate commands or wrap the agent in a
-  filesystem jail.
+  filesystem jail. ACP pools also declare no client terminal, filesystem, or
+  elicitation capability, so agents use their own tools and no interactive ask
+  UI is promised to them.
 - **No `allowedUser` / channel whitelist.** Config accepts only `bots`,
   `groups`, `autoUpgrade` and `workdir` at the top level; unknown keys are refused. Any human in a channel
   where the bot is present can message it — by design. See
