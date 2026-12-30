@@ -15,13 +15,6 @@ export const CONVERSATION_RELOAD_IDLE_MS = 30 * 60_000;
 /** No ACP terminal: flush the buffered closing message after this much silence. */
 export const SYNTHETIC_SETTLE_MS = 10 * 60_000;
 export const SYNTHETIC_TOOL_MAX_MS = 90 * 60_000;
-/**
- * Narration posted as its own message. Text an assistant writes before a tool call
- * (stopReason toolUse) is dropped by default; in a conversation-category turn, narration
- * at least this long posts the moment it ends. A loop round never posts narration.
- * Short narration stays inside the session. Changing this is a code change, not a knob.
- */
-export const NARRATION_MIN_CHARS = 120;
 /** Default harness binary; a bot may name its own under bots[].agent. */
 export const DEFAULT_WORKER_BIN = "pi";
 

@@ -1,11 +1,6 @@
 const QUIET_WORD = "NOOP";
 const QUIET_DECORATION = /[`*_~]/g;
 
-export function isAnswerSegment(reason: string | null | undefined, text: unknown): boolean {
-  if (reason !== "stop" && reason !== "length") return false;
-  return String(text ?? "").trim().length > 0;
-}
-
 export function isQuietBody(text: unknown): boolean {
   const body = String(text ?? "");
   if (!body.trim()) return true;
