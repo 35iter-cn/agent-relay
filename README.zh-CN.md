@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 - **一个 Slack 工作区管齐本机 Agent。** 给每个 Agent 配一个 Slack bot，并在配置里选择 harness：`pi`（RPC）、`omp`（RPC）、`grok` 与 `claude`（`claude-agent-acp`，ACP），或 `opencode`（本地 HTTP/SSE）。继续用你已有的 Agent 与模型配置——relay 的配置里只有 Slack token（不含 LLM 厂商密钥），没有托管服务，代码留在本机。
 - **跑在代码所在的机器上，可跨机部署。** 每台机器跑一个守护进程——Linux、macOS 或 Windows——并把 bot 接到同一 Slack 工作区。启动触发器（systemd 用户单元、launchd 或 Windows 计划任务）会在登录与重启后把守护进程拉起来。
 - **内置定时检查与循环。** 一次性的 `schedule` 任务和 cron 驱动的 `loop` 轮次按时间表跑 Agent，保留轮次历史，连续失败后暂停，并把结果发到对应 Slack 频道。Agent 也可以在对话里给自己排下一次检查。
-- **以 thread 为中心的多 bot 协作。** 多个 bot 可共享频道与 thread：普通消息路由到正确的 bot，`@` 提及可把工作交给另一个 bot；每个 `(thread, bot)` 有独立可恢复会话，Agent 可用 `agent-relay thread read` 增量读 thread。
+- **以 thread 为中心的多 bot 协作。** 多个 bot 可共享频道与 thread：普通消息路由到正确的 bot，`@` 提及可把工作交给另一个 bot；每个 `(thread, bot)` 有独立可恢复会话，Agent 用 `agent-relay thread read` 按时间分页读 thread，每次最多 3 条。
 - **面向长时间任务。** SQLite 状态与重启恢复、排队轮次、卡住与预算看门狗、取消与转向、分块重试回复与附件、可回复的状态通知——重启或工具卡住时，任务不会凭空消失。
 
 ## 支持的 Agent
