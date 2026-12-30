@@ -71,28 +71,25 @@ export function newestTs(messages: ThreadMessage[] | null | undefined): string |
 const READ_PAGE_SIZE = 3;
 
 /**
- * One page of the thread: the newest messages at or below `through`, strictly below
- * `before`, never more than three, oldest first. Timestamps compare as integer
- * microseconds. The bot's own messages are kept and marked `self`; `author` already
- * says who spoke. `latest` echoes the bound this read used, or the newest message
- * returned when no bound was given.
+ * One page of the thread: the newest messages strictly below `through`, never more
+ * than three, oldest first. Timestamps compare as integer microseconds; the bound
+ * itself is not part of its own page — an agent reading its own round already holds
+ * that message in its prompt. The bot's own messages are kept and marked `self`;
+ * `author` already says who spoke. `latest` echoes the bound this read used, or the
+ * newest message returned when no bound was given. Reading further back means
+ * calling again with `through` set to the oldest ts just returned: every page starts
+ * strictly below the previous one, so pages never repeat a message.
  */
 export function selectWindow(
   messages: ThreadMessage[],
-  {
-    botUser = null,
-    through = null,
-    before = null,
-  }: { botUser?: string | null; through?: string | null; before?: string | null } = {},
+  { botUser = null, through = null }: { botUser?: string | null; through?: string | null } = {},
 ) {
   const cap = parseSlackTs(through);
-  const floor = parseSlackTs(before);
   const ranked: Array<{ message: ThreadMessage; ts: number }> = [];
   for (const message of messages ?? []) {
     const ts = parseSlackTs(message.ts);
     if (ts == null) continue;
-    if (cap != null && ts > cap) continue;
-    if (floor != null && ts >= floor) continue;
+    if (cap != null && ts >= cap) continue;
     ranked.push({ message, ts });
   }
   ranked.sort((a, b) => b.ts - a.ts);
@@ -103,7 +100,7 @@ export function selectWindow(
       ...message,
       self: Boolean(botUser && message.author === botUser),
     }));
-  const bound = String(through ?? "").trim() || String(before ?? "").trim() || null;
+  const bound = String(through ?? "").trim() || null;
   return { messages: tagged, latest: bound ?? tagged.at(-1)?.ts ?? null };
 }
 

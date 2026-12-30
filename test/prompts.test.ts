@@ -139,11 +139,12 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
     /Put attachments \(images \/ video \/ PDF \/ Office etc.\) at the end of the reply/,
   );
   assert.match(delivery, /!\[caption\]\(\/absolute\/path\.ext\)/);
-  assert.match(conversation, /read the thread history with `thread read`/);
+  assert.match(conversation, /Read the thread history with `agent-relay thread read`/);
   assert.match(conversation, /write a native Slack mention <@U…>/);
   assert.match(conversation, /at most 3 messages/);
-  assert.match(conversation, /page further back with `--before/);
+  assert.match(conversation, /oldest `ts` just returned/);
   assert.doesNotMatch(conversation, /whole thread/);
+  assert.doesNotMatch(conversation, /--before/);
   assert.doesNotMatch(identityText + delivery + conversation, /NOOP/);
 });
 
@@ -272,9 +273,10 @@ test("TC-P25 the cold-start note says the context is dropped and rebuilds from t
   const text = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
   const note = text.slice(text.indexOf('<developer kind="reload">'), text.indexOf("</developer>"));
   assert.match(note, /Your old context has been dropped and you are now a fresh session/);
-  assert.match(note, /page by page/);
-  assert.match(note, /thread read --through <ts>/);
+  assert.match(note, /at most 3 messages strictly below/);
+  assert.match(note, /thread read --through <this round's ts>/);
   assert.doesNotMatch(note, /--all/);
+  assert.doesNotMatch(note, /--before/);
   assert.doesNotMatch(
     note,
     /conversation id/,

@@ -24,13 +24,13 @@ import type { CliFlags, CommandDeps, ParsedCommand } from "../types.ts";
 const THREAD_VERBS = [
   {
     verb: "read",
-    usage: "thread read [--channel <id>] [--thread <ts>] [--through <ts>] [--before <ts>]",
+    usage: "thread read [--channel <id>] [--thread <ts>] [--through <ts>]",
     detail: [
       "the paged read of one Slack thread: JSON out, at most three messages per read, oldest first, including the bot itself",
       "each message carries ts (its Slack timestamp), username, user_id and user_type; members is the channel roster and members_more says another page exists",
       "channel and thread default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD; the reading bot is this round's AGENT_RELAY_BOT — a manual read outside a round sets it in the environment",
-      "--through <ts> ends the page at that message, inclusive: a wake reads its trigger and the history below it",
-      "--before <ts> takes only messages strictly below it — page backwards with the oldest ts just read",
+      "--through <ts> returns the newest three messages strictly below it, oldest first — the message that woke you is already in this round's prompt",
+      "to read further back, call again with --through set to the oldest ts just returned; pages never repeat a message",
       "bounds are seconds.microseconds; anything else is refused",
     ],
     example:
@@ -50,7 +50,7 @@ const THREAD_SECTIONS = [
 ];
 
 const THREAD_SUMMARY = [
-  "read one thread's messages a page at a time, three at most, ending at a bound",
+  "read one thread's messages a page at a time, three at most, strictly below a bound",
   "defaults come from the environment this round runs in",
 ];
 
@@ -81,7 +81,6 @@ export interface ReadThreadOptions {
   config: RelayConfig;
   fetchFn?: FetchLike;
   through?: string | null;
-  before?: string | null;
 }
 
 export async function readThread({
@@ -92,7 +91,6 @@ export async function readThread({
   config,
   fetchFn = undefined,
   through = null,
-  before = null,
 }: ReadThreadOptions) {
   const file = threadStoreFile(config.configDir, channel, thread);
   const store = readThreadStore(file, { channel, thread });
@@ -122,7 +120,7 @@ export async function readThread({
       .filter(Boolean),
   );
   const identity = createIdentityResolver({ bots, configDir: config.configDir, fetchFn });
-  const window = selectWindow(store.messages, { botUser, through, before });
+  const window = selectWindow(store.messages, { botUser, through });
   store.updatedAt = new Date().toISOString();
   writeThreadStore(file, store);
 
@@ -184,10 +182,7 @@ async function threadCommand(
   const channel = flagText(flags, "channel") || String(env.AGENT_RELAY_CHANNEL ?? "").trim();
   const thread = flagText(flags, "thread") || String(env.AGENT_RELAY_THREAD ?? "").trim();
   const through = flagText(flags, "through");
-  const before = flagText(flags, "before");
-  if (through && before) return reject("through-and-before");
-  if ((through && parseSlackTs(through) == null) || (before && parseSlackTs(before) == null))
-    return reject(through ? "bad-through-ts" : "bad-before-ts");
+  if (through && parseSlackTs(through) == null) return reject("bad-through-ts");
   const bots = slackBotsOf(config);
   const botIds = Object.keys(bots);
   const botId = String(env.AGENT_RELAY_BOT ?? "").trim() || (botIds.length === 1 ? botIds[0] : "");
@@ -206,7 +201,6 @@ async function threadCommand(
     bots,
     config,
     through,
-    before,
     ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
   });
   io.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -223,10 +217,9 @@ export class ThreadCommand extends CliCommand {
       options: [
         ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
         ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
-        ["--through <ts>", "end the page at this message, inclusive (seconds.microseconds)"],
         [
-          "--before <ts>",
-          "take only messages strictly below this one; pages backwards (seconds.microseconds)",
+          "--through <ts>",
+          "newest three messages strictly below this one; pages back by repeating it (seconds.microseconds)",
         ],
       ],
     });

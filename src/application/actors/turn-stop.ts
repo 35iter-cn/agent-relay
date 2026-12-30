@@ -23,7 +23,7 @@ import type { PlatformAdapter } from "../contracts/messaging.ts";
 import { log } from "../shared/log.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { messageText, replyText } from "../../domain/replies.ts";
-import { formatSlackTs, isoAt } from "../../domain/shared/time.ts";
+import { isoAt } from "../../domain/shared/time.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
@@ -250,7 +250,6 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       noticeId: null,
       name: null,
       promptFile: null,
-      ...(loop ? {} : { messageId: formatSlackTs(deps.clock.now()) }),
       dedupeId: `stall-restart-${deps.clock.now()}`,
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,

@@ -6429,22 +6429,51 @@ test("TC-ST41 cancel during grok initialize cannot kill relay or prompt the canc
   }
 });
 
-test("TC-ST42 a restarted conversation resumes with the restart moment as its activation ts", async () => {
-  const { core, dir, clock } = await runningJob();
+test("TC-ST42 a restarted conversation keeps its delivery id and resumes with the restart moment as the prompt ts", async () => {
+  const clock = { now: Date.parse("2026-12-26T13:00:00.000Z") };
+  const children = [];
+  const built = harness({
+    sessions: ["fs-th-abc"],
+    deps: { now: () => clock.now, stallGraceMs: 5 },
+    spawn: () => {
+      const child = controlledChild();
+      children.push(child);
+      return child;
+    },
+  });
+  await built.core.handle(inbound({ dedupeId: "m-origin", messageId: "1798614517.113149" }));
+  const original = Object.values(built.core.state.jobs).find((item) => item.key === "th-abc");
+  assert.equal(original?.inbound.messageId, "1798614517.113149", "the round carries its Slack ts");
+
   clock.now = Date.parse("2026-12-30T09:00:00.250Z");
-  const cmdDir = join(dir, ".config/agent-relay/relay-fake.cmd");
+  const cmdDir = join(built.dir, ".config/agent-relay/relay-fake.cmd");
   mkdirSync(cmdDir, { recursive: true });
   writeFileSync(
     join(cmdDir, "1-restart.json"),
-    JSON.stringify({ op: "restart-job", job: jobIdOf(core), at: isoAt(clock.now) }),
+    JSON.stringify({ op: "restart-job", job: jobIdOf(built.core), at: isoAt(clock.now) }),
   );
-  assert.equal(await core.drainCommands(), 1);
-  const restarted = Object.values(core.state.jobs).find((job) => job.auto === "stall-restart");
+  assert.equal(await built.core.drainCommands(), 1);
+  const restarted = Object.values(built.core.state.jobs).find(
+    (job) => job.auto === "stall-restart",
+  );
   assert.ok(restarted, "a restarted job is queued");
-  assert.match(restarted.inbound.messageId ?? "", /^\d+\.\d{6}$/, "the ts is Slack form");
   assert.equal(
     restarted.inbound.messageId,
-    formatSlackTs(Date.parse("2026-12-30T09:00:00.250Z")),
-    "the resume activates at the restart moment, not the old message ts",
+    "1798614517.113149",
+    "delivery, progress reactions and receipts keep the original Slack message id",
+  );
+
+  for (const child of children) child.finish(0);
+  const deadline = Date.now() + 2_000;
+  while (built.prompts().length < 2 && Date.now() < deadline) await tick();
+  const resumed = built
+    .prompts()
+    .find((prompt) => /The previous round was terminated/.test(prompt));
+  assert.ok(resumed, "the successor runs a full prompt");
+  const activation = formatSlackTs(Date.parse("2026-12-30T09:00:00.250Z"));
+  assert.match(
+    resumed,
+    new RegExp(`<ts>${activation.replace(".", "\\.")}</ts>`),
+    "the resume prompt activates at the restart moment",
   );
 });

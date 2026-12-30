@@ -81,17 +81,17 @@ test("TC-MB20 a page holds at most three messages, oldest first, with the bot's 
   assert.equal(page.latest, "5.0", "without a bound, latest is the newest message returned");
 });
 
-test("TC-MB21 --before pages strictly below the message it names", () => {
+test("TC-MB21 --through excludes the message it names", () => {
   const messages = mergeMessages([msg("1.0", "one"), msg("2.0", "two"), msg("3.0", "three")]);
-  const page = selectWindow(messages, { botUser: BOT, before: "3.0" });
+  const page = selectWindow(messages, { botUser: BOT, through: "3.0" });
   assert.deepEqual(
     page.messages.map((m) => m.id),
     ["1.0", "2.0"],
-    "the named message is not in its own page",
+    "the named message is not part of its own page",
   );
   assert.equal(page.latest, "3.0", "latest echoes the bound this read used");
 
-  const bottom = selectWindow(messages, { botUser: BOT, before: "1.0" });
+  const bottom = selectWindow(messages, { botUser: BOT, through: "1.0" });
   assert.deepEqual(bottom.messages, [], "nothing survives a bound at the oldest message");
   assert.equal(bottom.latest, "1.0");
 });
@@ -363,18 +363,18 @@ test("TC-MB32 a name that cannot be resolved falls back to the raw id, never to 
   assert.equal(out.messages[0].content, "<@UGHOST> are you there?");
 });
 
-test("TC-MB42 --through ends the page at the named message, inclusive", () => {
+test("TC-MB42 --through ends the page strictly below the named message", () => {
   const messages = mergeMessages([msg("1.0", "one"), msg("2.0", "two"), msg("3.0", "three")]);
   const window = selectWindow(messages, { botUser: BOT, through: "2.0" });
   assert.deepEqual(
     window.messages.map((m) => m.id),
-    ["1.0", "2.0"],
-    "the trigger is in its own first page, with the history below it",
+    ["1.0"],
+    "the bound itself stays out of its own page — that message is already in the round's prompt",
   );
   assert.equal(window.latest, "2.0");
 });
 
-test("TC-MB43 a wake round's page ends at its trigger and repeats identically", async () => {
+test("TC-MB43 a wake round's page ends strictly below its activation ts and repeats identically", async () => {
   const config = fakeConfig();
   const first = replyFetch([
     {
@@ -389,15 +389,15 @@ test("TC-MB43 a wake round's page ends at its trigger and repeats identically", 
     botId: "pi",
     bots: config.bots,
     config,
-    through: "1796189699.000001",
+    through: "1796189699.500000",
     fetchFn: first.fetchFn,
   });
   assert.deepEqual(
     one.messages.map((m) => m.content),
     ["A"],
-    "B was sent later and is not this round's instruction",
+    "the activation bound sits between A and B: only A is below it",
   );
-  assert.equal(one.latest, "1796189699.000001");
+  assert.equal(one.latest, "1796189699.500000");
 
   const second = replyFetch([{ ok: true, messages: [], has_more: false }]);
   const two = await readThread({
@@ -406,7 +406,7 @@ test("TC-MB43 a wake round's page ends at its trigger and repeats identically", 
     botId: "pi",
     bots: config.bots,
     config,
-    through: "1796189699.000001",
+    through: "1796189699.500000",
     fetchFn: second.fetchFn,
   });
   assert.deepEqual(
@@ -414,7 +414,23 @@ test("TC-MB43 a wake round's page ends at its trigger and repeats identically", 
     ["A"],
     "reading the same bound again returns the same page",
   );
-  assert.equal(two.latest, "1796189699.000001");
+  assert.equal(two.latest, "1796189699.500000");
+
+  const three = await readThread({
+    channel: "C1",
+    thread: "1796189699.000001",
+    botId: "pi",
+    bots: config.bots,
+    config,
+    through: "1796189700.500000",
+    fetchFn: second.fetchFn,
+  });
+  assert.deepEqual(
+    three.messages.map((m) => m.content),
+    ["A", "B"],
+    "a later round with a higher activation bound sees B too",
+  );
+  assert.equal(three.latest, "1796189700.500000");
 });
 
 test("TC-MB44 a bound that matches no message still takes the nearest ones below it", () => {
@@ -434,7 +450,7 @@ test("TC-MB45 the CLI accepts --through and reports the bounded window", async (
     { ok: true, messages: [msg("1.0", "A"), msg("2.0", "B")], has_more: false },
   ]);
   const cli = makeCliIo();
-  await thread.handle(["read", "--through", "1.0"], config, {
+  await thread.handle(["read", "--through", "2.0"], config, {
     env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
     fetchFn,
     io: cli.io,
@@ -445,11 +461,11 @@ test("TC-MB45 the CLI accepts --through and reports the bounded window", async (
     ["A"],
   );
   assert.equal(out.messages[0].ts, "1.0");
-  assert.equal(out.latest, "1.0");
+  assert.equal(out.latest, "2.0");
   assert.equal("cursor" in out, false);
 });
 
-test("TC-MB66 a long thread pages back three at a time until nothing is left", async () => {
+test("TC-MB66 repeating --through with the oldest ts walks back without repeats", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([
     {
@@ -475,8 +491,8 @@ test("TC-MB66 a long thread pages back three at a time until nothing is left", a
   });
   assert.deepEqual(
     firstPage.messages.map((m) => m.ts),
-    ["3.0", "4.0", "5.0"],
-    "the newest three below the bound, oldest first",
+    ["2.0", "3.0", "4.0"],
+    "the newest three strictly below the bound, oldest first",
   );
 
   const older = await readThread({
@@ -485,14 +501,19 @@ test("TC-MB66 a long thread pages back three at a time until nothing is left", a
     botId: "pi",
     bots: config.bots,
     config,
-    before: "3.0",
+    through: "2.0",
     fetchFn,
   });
   assert.deepEqual(
     older.messages.map((m) => m.ts),
-    ["1.0", "2.0"],
-    "the next page starts strictly below the last one",
+    ["1.0"],
+    "the next page starts strictly below the previous one",
   );
+  const seen = new Set([
+    ...firstPage.messages.map((m) => m.ts),
+    ...older.messages.map((m) => m.ts),
+  ]);
+  assert.equal(seen.size, 4, "no message is read twice while paging back");
 
   const bottom = await readThread({
     channel: "C1",
@@ -500,26 +521,22 @@ test("TC-MB66 a long thread pages back three at a time until nothing is left", a
     botId: "pi",
     bots: config.bots,
     config,
-    before: "1.0",
+    through: "1.0",
     fetchFn,
   });
   assert.deepEqual(bottom.messages, [], "paging stops at an empty page");
 });
 
-test("TC-MB67 through with before is refused, and so is a bound that is not seconds.microseconds", async () => {
+test("TC-MB67 --through is the only bound flag and it must be seconds.microseconds", async () => {
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "A")], has_more: false }]);
   const cli = makeCliIo();
   const env = { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" };
 
-  await thread.handle(["read", "--through", "1.0", "--before", "2.0"], config, {
-    env,
-    fetchFn,
-    io: cli.io,
-  });
+  await thread.handle(["read", "--before", "2.0"], config, { env, fetchFn, io: cli.io });
   assert.equal(cli.code(), 3);
   assert.deepEqual(cli.out, [], "a refused command prints no page");
-  assert.match(cli.err.join(""), /through-and-before/);
+  assert.match(cli.err.join(""), /--before/);
 
   for (const bad of ["2026-12-30T09:00:00Z", "1798614845", "1.0000001"]) {
     cli.reset();
@@ -528,12 +545,8 @@ test("TC-MB67 through with before is refused, and so is a bound that is not seco
     assert.deepEqual(cli.out, [], `${bad} prints no page`);
     assert.match(cli.err.join(""), /bad-through-ts/);
   }
-
-  cli.reset();
-  await thread.handle(["read", "--before", "nope"], config, { env, fetchFn, io: cli.io });
-  assert.equal(cli.code(), 3);
-  assert.match(cli.err.join(""), /bad-before-ts/);
 });
+
 test("TC-MB68 the reading bot comes from AGENT_RELAY_BOT: --bot refuses, env selects, missing bot answers need-bot", async () => {
   const config = fakeConfig();
   const single = { ...config, bots: { pi: config.bots.pi } };
