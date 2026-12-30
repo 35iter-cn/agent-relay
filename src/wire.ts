@@ -314,7 +314,7 @@ export function createCore({
     sessions: repos.workerSessions,
     workerEnv: () => workerEnvWithShim(config.configDir),
   });
-  const support = new ScheduleSupport({ prompts: promptPort, seen });
+  const support = new ScheduleSupport({ prompts: promptPort, seen, clock: { now } });
   const tracker = new LoopRoundTracker({
     clock: {
       isoNow,

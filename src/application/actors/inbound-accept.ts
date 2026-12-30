@@ -58,7 +58,7 @@ export interface ActorTurnOps {
 
 export function makeActorTurn(input: TurnDeps): ActorTurnOps {
   const steer = makeTurnSteer({
-    clock: { isoNow: input.clock.isoNow },
+    clock: { isoNow: input.clock.isoNow, now: input.clock.now },
     stores: {
       jobs: input.stores.jobs,
       convs: input.stores.convs,

@@ -5,6 +5,7 @@ import { Thread } from "../../domain/threads/entity.ts";
 import type { JobInboundRecord, JobRecord } from "../contracts/runtime.ts";
 import type { ActorState } from "./actor-state.ts";
 import { kindOf } from "../../domain/jobs/model.ts";
+import { formatSlackTs } from "../../domain/shared/time.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 
 export class TurnPrompt {
@@ -90,6 +91,11 @@ export class TurnPrompt {
     return reload;
   };
 
+  resumeInbound = (job: JobRecord, inbound: JobInboundRecord): JobInboundRecord =>
+    job.auto === "stall-restart"
+      ? { ...inbound, messageId: formatSlackTs(this.input.clock.now()) }
+      : inbound;
+
   buildPrompt = (
     job: JobRecord,
     entry: ConversationRecord,
@@ -120,6 +126,6 @@ export class TurnPrompt {
       const notice = notices.get(job.noticeId);
       if (notice) return prompts.noticeReply({ ...base, notice });
     }
-    return prompts.conversation(base);
+    return prompts.conversation({ ...base, inbound: this.resumeInbound(job, inbound) });
   };
 }

@@ -139,8 +139,12 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
     /Put attachments \(images \/ video \/ PDF \/ Office etc.\) at the end of the reply/,
   );
   assert.match(delivery, /!\[caption\]\(\/absolute\/path\.ext\)/);
-  assert.match(conversation, /read the thread history with `thread read`/);
+  assert.match(conversation, /Read the thread history with `agent-relay thread read`/);
   assert.match(conversation, /write a native Slack mention <@U…>/);
+  assert.match(conversation, /at most 3 messages/);
+  assert.match(conversation, /oldest `ts` just returned/);
+  assert.doesNotMatch(conversation, /whole thread/);
+  assert.doesNotMatch(conversation, /--before/);
   assert.doesNotMatch(identityText + delivery + conversation, /NOOP/);
 });
 
@@ -269,7 +273,10 @@ test("TC-P25 the cold-start note says the context is dropped and rebuilds from t
   const text = render("slack", "conversation", { reload: { reason: "idle", previous: "ses-old" } });
   const note = text.slice(text.indexOf('<developer kind="reload">'), text.indexOf("</developer>"));
   assert.match(note, /Your old context has been dropped and you are now a fresh session/);
-  assert.match(note, /`agent-relay thread read --all`/);
+  assert.match(note, /at most 3 messages strictly below/);
+  assert.match(note, /thread read --through <this round's ts>/);
+  assert.doesNotMatch(note, /--all/);
+  assert.doesNotMatch(note, /--before/);
   assert.doesNotMatch(
     note,
     /conversation id/,
@@ -673,7 +680,7 @@ test("TC-P30 the loop message points at the loop's own prompt file", () => {
   assert.match(loop, /prompt: \/cfg\/prompts\/loops\/signals-slack\/prompt\.md/);
 });
 
-test("TC-P29 scheduled and wake render the message with kind, name, at, late", () => {
+test("TC-P29 scheduled and wake render the message with kind, name, at, late and ts", () => {
   const prompts = builtin();
   const base = { platform: "slack", adapter, inbound: { ...inbound, text: "check it" } };
   const full = prompts.scheduled({
@@ -682,11 +689,12 @@ test("TC-P29 scheduled and wake render the message with kind, name, at, late", (
     schedule_name: "vps",
     schedule_at: "2026-12-20T09:00:00+08:00",
     schedule_late_seconds: "3",
+    schedule_ts: "1798614845.936099",
     brief: "check it",
   });
   assert.equal(
     full,
-    `<message kind="scheduled">\n<name>vps</name>\n<at>2026-12-20T09:00:00+08:00</at>\n<late>3s</late>\n\ncheck it\n</message>`,
+    `<message kind="scheduled">\n<name>vps</name>\n<at>2026-12-20T09:00:00+08:00</at>\n<late>3s</late>\n<ts>1798614845.936099</ts>\n\ncheck it\n</message>`,
   );
 
   const bare = prompts.scheduled({ ...base, task_kind: "scheduled", brief: "check it" });
@@ -699,4 +707,33 @@ test("TC-P29 scheduled and wake render the message with kind, name, at, late", (
     brief: "wake up",
   });
   assert.equal(wake, `<message kind="wake">\n<name>watcher</name>\n\nwake up\n</message>`);
+});
+
+test("TC-P31 a scheduled or wake round carries its activation ts beside the scheduled time", () => {
+  const prompts = builtin();
+  const base = { platform: "slack", adapter, inbound: { ...inbound, text: "check it" } };
+  for (const task_kind of ["scheduled", "wake"]) {
+    const text = prompts.scheduled({
+      ...base,
+      task_kind,
+      schedule_name: "vps",
+      schedule_at: "2026-12-20T09:00:00+08:00",
+      schedule_ts: "1798614845.936099",
+      brief: "check it",
+    });
+    assert.match(text, new RegExp(`<message kind="${task_kind}">`));
+    assert.match(text, /<at>2026-12-20T09:00:00\+08:00<\/at>/, "at stays the scheduled time");
+    assert.match(
+      text,
+      /<ts>1798614845\.936099<\/ts>/,
+      `${task_kind} carries the activation ts of this round`,
+    );
+    assert.doesNotMatch(text, /\{\{/);
+  }
+});
+
+test("TC-P32 a loop round carries no activation ts and never asks for a thread read", () => {
+  const text = render("slack", "loop");
+  assert.doesNotMatch(text, /<ts>/);
+  assert.doesNotMatch(text, /thread read/);
 });

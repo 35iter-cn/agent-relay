@@ -75,6 +75,7 @@ export type PromptValues = {
   schedule_name?: string;
   schedule_at?: string;
   schedule_late_seconds?: string;
+  schedule_ts?: string;
   brief?: string;
 };
 
@@ -93,6 +94,7 @@ export interface ScheduledPromptArgs extends PromptArgs {
   schedule_name?: string;
   schedule_at?: string;
   schedule_late_seconds?: string;
+  schedule_ts?: string;
   brief?: string;
   full?: boolean;
 }

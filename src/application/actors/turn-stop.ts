@@ -242,6 +242,7 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
     const prompt = [String(text ?? "").trim(), deps.platform.prompts.restartPrompt()]
       .filter(Boolean)
       .join("\n\n");
+    const loop = kindOf(base) === "loop" ? deps.ops.loopOfRound(base) : null;
     const inbound: TurnInbound = {
       ...base.inbound,
       key,
@@ -253,7 +254,6 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
       text: prompt,
       rootText: base.inbound?.rootText ?? prompt,
     };
-    const loop = kindOf(base) === "loop" ? deps.ops.loopOfRound(base) : null;
     const created = deps.stores.jobs.build(inbound, deps.clock.isoNow, { auto: "stall-restart" });
     if (loop) {
       new Job(created).asLoop(

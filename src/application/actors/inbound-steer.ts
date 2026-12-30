@@ -21,11 +21,13 @@ import { log } from "../shared/log.ts";
 import { isFinished, kindOf } from "../../domain/jobs/model.ts";
 import { Job } from "../../domain/jobs/entity.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
+import { formatSlackTs } from "../../domain/shared/time.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
 
 export interface TurnSteerDepsClock {
   isoNow: () => string;
+  now: () => number;
 }
 
 export interface TurnSteerDepsStores {
@@ -214,7 +216,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
   const steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
     const { attachments, appendLog } = deps.platform;
     const { jobs } = deps.stores;
-    const { isoNow } = deps.clock;
+    const { isoNow, now } = deps.clock;
     const target = await steerTarget({ ...inbound, kind });
     if (!target) return null;
     const promptText =
@@ -227,6 +229,7 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
             schedule_at: String(inbound.dueAt ?? ""),
             schedule_late_seconds:
               Number(inbound.lateMs) > 0 ? String(Math.round(Number(inbound.lateMs) / 1000)) : "",
+            schedule_ts: formatSlackTs(now()),
             brief: String(inbound.text ?? ""),
           })
         : inbound.text;

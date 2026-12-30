@@ -143,7 +143,7 @@ export function makeTurnRunner(input: TurnWorkerDeps): TurnRunnerOps {
         job,
         entry,
         inbound,
-        prompts.turnMessage({ adapter: adapter, inbound }),
+        prompts.turnMessage({ adapter: adapter, inbound: promptTools.resumeInbound(job, inbound) }),
         false,
       );
     const built = buildPrompt(job, entry, full);
