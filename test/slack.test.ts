@@ -132,12 +132,17 @@ test("TC-11 a missing server ping terminates the connection", () => {
 test("TC-11 a missing pong terminates the connection", () => {
   const now = 1_000_000;
   assert.equal(
-    heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 11_000 }, now),
+    heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 31_000 }, now),
     "no-pong",
   );
   assert.equal(
     heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 2_000 }, now),
     null,
+  );
+  assert.equal(
+    heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: now - 11_000 }, now),
+    null,
+    "a ping-interval plus jitter since the last pong is still a live connection",
   );
   assert.equal(heartbeatVerdict({ lastServerPingAt: now - 1_000, lastPongAt: null }, now), null);
 });
@@ -2116,4 +2121,81 @@ test("TC-MB65 mentioning another local bot does not post N5001", async () => {
     "please <@UGROK> continue",
   );
   assert.equal(posts.length, 1);
+});
+
+test("TC-MB66 a stale socket whose terminate never fires close still reconnects", async () => {
+  const logs: string[] = [];
+  const previousLog = setLog((...parts) => logs.push(parts.map(String).join(" ")));
+  const controller = new AbortController();
+  const opens: string[] = [];
+
+  class SilentSocket {
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    url: string;
+    constructor(url: string) {
+      this.url = url;
+      queueMicrotask(() => {
+        this.emit("open");
+        this.emit("message", {
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
+        });
+        this.emit("pong");
+      });
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() {}
+    terminate() {}
+    emit(type: string, event?: unknown) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+
+  const fetchFn = async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).includes("apps.connections.open")) {
+      opens.push(
+        String((init?.headers as Record<string, string> | undefined)?.Authorization ?? ""),
+      );
+      return { ok: true, json: async () => ({ ok: true, url: "wss://slack.test/pi" }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+
+  const adapter = createPlatform({
+    config: slackConfig(),
+    deps: {
+      fetch: fetchFn as never,
+      WebSocket: SilentSocket as never,
+      abortSignal: controller.signal,
+      socketTimings: { pingMs: 5, pongTimeoutMs: 20, closeTimeoutMs: 15, helloTimeoutMs: 200 },
+    },
+  });
+  const started = adapter.start({ onMessage: async () => {}, onReady: () => {} });
+  try {
+    const deadline = Date.now() + 3_000;
+    while (opens.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(opens.length >= 2, "the daemon opened a replacement socket after the stale one");
+    assert.ok(logs.some((line) => line.includes("ping-timeout no-pong")));
+    assert.ok(
+      logs.some((line) => line.includes("close-timeout stale:no-pong")),
+      "the close-event fallback fired for the silent terminate",
+    );
+    assert.ok(
+      logs.some((line) => line.includes("connection-lost pi stale:no-pong")),
+      "waitClosed resolved without a socket close event",
+    );
+  } finally {
+    controller.abort();
+    await started;
+    setLog(previousLog);
+  }
 });
