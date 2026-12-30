@@ -98,3 +98,20 @@ test("TC-SN5 repeat betas keep the open cycle's target instead of bumping again"
   assert.equal(result.version, "v0.2.0-beta.20261228150000");
   rmSync(dir, { recursive: true, force: true });
 });
+
+test("TC-SN6 an explicit main base version wins over a stale branch package version", () => {
+  const dir = withFragments({
+    "fix.md": '---\n"agent-relay": patch\n---\n\nFix one.\n',
+  });
+  const result = buildSnapshot({
+    packageJson: { version: "0.3.0" },
+    changesetDir: join(dir, ".changeset"),
+    timestamp: "20261228120000",
+    baseVersion: "0.3.1",
+  });
+  assert.equal(result.version, "v0.3.2-beta.20261228120000");
+  assert.ok(
+    result.notes.includes("bun add -g github:35iter-cn/agent-relay#v0.3.2-beta.20261228120000"),
+  );
+  rmSync(dir, { recursive: true, force: true });
+});

@@ -37,6 +37,16 @@ computed after the merge, so concurrent PRs never guess each other's version.
 
 A change that alters how an operator upgrades lists the commands to run, in order, in its fragment.
 
+## Beta snapshots
+
+Pushing a commit whose message contains `[pre-release]` to a non-`main` branch runs the
+`snapshot-beta` workflow. It computes the next version from `origin/main`'s `package.json` plus
+the branch's changeset fragments, writes the beta version only into the commit referenced by
+the prerelease tag, and publishes `vX.Y.Z-beta.<timestamp>` as a GitHub prerelease. The branch's
+`package.json` is not changed, so merging the branch later needs no version cleanup; install a
+beta by tag (`bun add -g github:35iter-cn/agent-relay#vX.Y.Z-beta.<timestamp>`), and auto-upgrade
+ignores prereleases.
+
 ## Installing and upgrading
 
 Install and upgrade by tag, never by commit sha. Before every upgrade, read the target version's
