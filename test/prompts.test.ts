@@ -135,8 +135,8 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
   assert.match(identityText, /^- workspace: \{\{workspace\}\}/m);
   assert.match(delivery, /do not call the Slack API \/ Slack MCP/);
   assert.match(delivery, /Slack MCP is connected to a different workspace/);
-  assert.match(delivery, /Only a reply that ends without a tool call is delivered/);
-  assert.match(delivery, /text written alongside a tool call is not/);
+  assert.match(delivery, /Only the reply you end without calling a tool is delivered/);
+  assert.match(delivery, /text in a response that calls a tool is not/);
   assert.match(
     delivery,
     /Put attachments \(images \/ video \/ PDF \/ Office etc.\) at the end of the reply/,
