@@ -1659,28 +1659,23 @@ test("TC-21 a restart silently interrupts then resumes with a restart note", asy
   assert.equal(replies.length, 0);
 });
 
-test("TC-21g a job that finished in a crash window still loses its progress mark and receipts", async () => {
+test("TC-21g a job that finished in a crash window still clears its agent-session status", async () => {
   const state = jobState({ status: "done" });
-  state.jobs["job-1"].progress = { mode: "reaction", messageId: "om_1", name: "thinking_face" };
-  state.jobs["job-1"].receipts = [{ messageId: "om_9", channel: "c1", name: "thinking_face" }];
+  state.jobs["job-1"].progress = { mode: "agent_session", messageId: "t1", name: null };
   const marks = [];
-  const removed = [];
   const { core } = harness({
     state,
     adapterOverrides: {
-      onProgressDone: async ({ progress }) => marks.push(progress.messageId),
-      removeReceipt: async ({ messageId, channel }) => removed.push([messageId, channel]),
+      onProgressDone: async ({ progress }) => marks.push(progress.mode),
     },
   });
   await core.recover();
   assert.deepEqual(
     marks,
-    ["om_1"],
-    "the mark the finished job never cleared comes off on the next start",
+    ["agent_session"],
+    "the status the finished job never cleared returns to active on the next start",
   );
-  assert.deepEqual(removed, [["om_9", "c1"]], "and so do the receipts it was holding");
   assert.equal(core.state.jobs["job-1"].progress, null);
-  assert.deepEqual(core.state.jobs["job-1"].receipts, []);
   assert.equal(await core.recover(), 0, "the second start has nothing left to clean");
 });
 
@@ -2621,26 +2616,52 @@ test("TC-ST19 a restart cuts the old job at its last progress and leaves the new
   assert.equal(restarted.stallCancelled, undefined);
 });
 
-test("TC-ST20 a finished job clears its reaction after settle", async () => {
+test("TC-ST20 a finished job returns its agent-session status to active after settle", async () => {
   const marks = [];
   const { core } = harness({
     adapterOverrides: {
-      onProgress: async ({ messageId }) => {
-        marks.push({ op: "add", messageId });
-        return { mode: "reaction", messageId, name: "thinking_face" };
+      onProgress: async () => {
+        marks.push("processing");
+        return { mode: "agent_session", messageId: "m-1", name: null };
       },
       onProgressDone: async ({ progress }) => {
-        marks.push({ op: "remove", messageId: progress?.messageId });
+        if (progress) marks.push("active");
       },
     },
   });
   await core.handle(inbound({ messageId: "m-1" }));
   await tick();
-  assert.ok(marks.some((r) => r.op === "add" && r.messageId === "m-1"));
+  assert.deepEqual(marks, ["processing", "active"]);
   const job = Object.values(core.state.jobs).find((item) => item.key === "th-abc");
   assert.equal(job.progress, null);
-  assert.deepEqual(job.receipts ?? [], []);
-  assert.ok(marks.some((r) => r.op === "remove" && r.messageId === "m-1"));
+});
+
+test("TC-AS6 the native stop event cancels the thread's unfinished job and clears status", async () => {
+  const marks = [];
+  const { core, replies } = harness({
+    adapterOverrides: {
+      maxWorkers: 0,
+      onProgress: async () => {
+        marks.push("processing");
+        return { mode: "agent_session", messageId: "th-stop", name: null };
+      },
+      onProgressDone: async ({ progress }) => {
+        if (progress) marks.push("active");
+      },
+    },
+  });
+  await core.handle(
+    inbound({ key: "fs-th-stop", session: "fs-th-stop", thread: "th-stop", messageId: "m-stop" }),
+  );
+  await tick();
+  const job = Object.values(core.state.jobs).find((item) => item.key === "fs-th-stop");
+  assert.equal(job.status, "queued");
+  assert.deepEqual(marks, ["processing"]);
+  await core.stopSession({ channel: "c1", thread: "th-stop", botId: "pi" });
+  await tick();
+  assert.equal(job.status, "cancelled");
+  assert.deepEqual(marks, ["processing", "active"]);
+  assert.ok(replies.some((item) => String(item.text).startsWith("E1003:")));
 });
 
 test("TC-42 the first turn carries no stall section and no job list", async () => {
@@ -3983,58 +4004,50 @@ test("TC-RPC10 the same key reuses one rpc child across turns", async () => {
   assert.equal(spawned, 1);
 });
 
-test("TC-RPC12 a steer gets a receipt on the steered message and the receipt is removed after delivery", async () => {
+test("TC-RPC12 a steer keeps the thread status processing until the turn settles", async () => {
   const child = fakeRpcChild({ answer: "answer", hold: true });
   const marks = [];
-  const receiptCtx = [];
-  const receipts = [];
-  const removed = [];
   const { core } = harness({
     spawn: () => child,
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
-      onProgress: async ({ messageId }) => (
-        marks.push(messageId),
-        { mode: "reaction", messageId, name: "thinking_face" }
-      ),
-      onProgressDone: async ({ progress }) => progress && marks.push(`done:${progress.messageId}`),
-      addReceipt: async (ctx) => (
-        receiptCtx.push(ctx),
-        receipts.push(ctx.messageId),
-        { messageId: ctx.messageId, name: "thinking_face" }
-      ),
-      removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
+      onProgress: async () => {
+        marks.push("processing");
+        return { mode: "agent_session", messageId: "m-1", name: null };
+      },
+      onProgressDone: async ({ progress }) => {
+        if (progress) marks.push("active");
+      },
     },
   });
   await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c1" }));
   await tick();
   await core.handle(inbound({ text: "chime in", dedupeId: "m2", messageId: "m-2", channel: "c1" }));
   await tick();
-  assert.deepEqual(marks, ["m-1", "done:m-1"], "the steer takes the mark off m-1 at once");
-  assert.deepEqual(removed, []);
+  assert.deepEqual(marks, ["processing"], "the steer keeps the thread status processing");
   child.settle();
   await tick();
-  assert.deepEqual(marks, ["m-1", "done:m-1"]);
-  assert.deepEqual(receipts, ["m-2"]);
-  assert.equal(receiptCtx[0].key, "th-abc", "the receipt carries the turn's key");
-  assert.ok(removed.includes("m-2"));
+  assert.deepEqual(marks, ["processing", "active"]);
   const job = Object.values(core.state.jobs)[0];
-  assert.deepEqual(job.receipts, []);
   assert.equal(job.steers[0].messageId, "m-2");
 });
 
-test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not the default group", async () => {
+test("TC-RPC42 a steer does not set a second status in another channel", async () => {
   const child = fakeRpcChild({ answer: "answer", hold: true });
-  const removed = [];
+  const calls = [];
   const { core } = harness({
     spawn: () => child,
     adapterOverrides: {
       worker: "pi",
       workerMode: "rpc",
-      addReceipt: async ({ messageId, channel }) => ({ messageId, channel, name: "mark" }),
-      removeReceipt: async ({ messageId, channel, receipt }) =>
-        removed.push({ messageId, channel, receiptChatId: receipt.channel }),
+      onProgress: async (ctx) => {
+        calls.push({ op: "processing", channel: ctx.channel, key: ctx.key });
+        return { mode: "agent_session", messageId: ctx.replyTo ?? "m-1", name: null };
+      },
+      onProgressDone: async (ctx) => {
+        if (ctx.progress) calls.push({ op: "active", channel: ctx.channel, key: ctx.key });
+      },
     },
   });
   await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c-channel" }));
@@ -4045,30 +4058,18 @@ test("TC-RPC42 the receipt is removed in the channel the steer arrived in, not t
   await tick();
   child.settle();
   await tick();
-  const steerRemoved = removed.find((row) => row.messageId === "m-2");
-  assert.deepEqual(steerRemoved, {
-    messageId: "m-2",
-    channel: "c-channel",
-    receiptChatId: "c-channel",
-  });
-  assert.ok(
-    removed.every((row) => row.channel === "c-channel" && row.receiptChatId === "c-channel"),
-    "accept + steer receipts leave in the channel they arrived in",
-  );
+  assert.deepEqual(calls, [
+    { op: "processing", channel: "c-channel", key: "th-abc" },
+    { op: "active", channel: "c-channel", key: "th-abc" },
+  ]);
 });
 
-test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered message", async () => {
+test("TC-RPC13 an unconsumed steer re-sends on the steered message", async () => {
   const child = fakeRpcChild({ answer: "answer", pendingMessageCount: 1, hold: true });
   child.pendingMessageCount = 1;
-  const removed = [];
   const { core } = harness({
     spawn: () => child,
-    adapterOverrides: {
-      worker: "pi",
-      workerMode: "rpc",
-      addReceipt: async ({ messageId }) => ({ messageId, name: "mark" }),
-      removeReceipt: async ({ receipt }) => removed.push(receipt.messageId),
-    },
+    adapterOverrides: { worker: "pi", workerMode: "rpc" },
   });
   await core.handle(inbound({ text: "first sentence", messageId: "m-1", channel: "c1" }));
   await tick();
@@ -4080,7 +4081,6 @@ test("TC-RPC13 an unconsumed steer drops its receipt and re-sends on the steered
   await tick();
   const jobs = Object.values(core.state.jobs);
   const resend = jobs.find((job) => job.auto === "steer-resend");
-  assert.ok(removed.includes("m-2"), "the receipt is dropped before the resend job starts");
   assert.ok(resend, "an unconsumed steer at the settle boundary creates a steer-resend successor");
   assert.equal(resend.inbound.messageId, "m-2");
   assert.equal(resend.inbound.text, "chime in");

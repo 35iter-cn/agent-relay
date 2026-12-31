@@ -74,7 +74,6 @@ for (const [name, body] of [
 
 const repliesPath = join(dir, "replies.jsonl");
 const progressSeen = [];
-const receiptsCleared = [];
 let workerPid = null;
 
 const adapter = {
@@ -96,15 +95,7 @@ const adapter = {
     appendFileSync(repliesPath, `${JSON.stringify({ key: "notice", text })}\n`);
     return { messageId: `notice-${Date.now()}` };
   },
-  addReceipt: async ({ messageId }) => ({
-    messageId: messageId ?? "m-1",
-    name: "thinking_face",
-    channel: "c1",
-  }),
-  removeReceipt: async ({ receipt }) => {
-    receiptsCleared.push(receipt?.name ?? "thinking_face");
-  },
-  onProgress: async () => ({ mode: "reaction", messageId: "m-1", name: "thinking_face" }),
+  onProgress: async () => ({ mode: "agent_session", messageId: "m-1", name: null }),
   onProgressDone: async (ctx) => {
     progressSeen.push(ctx.progress);
   },
@@ -299,11 +290,9 @@ check(
   `pid=${workerPid}`,
 );
 check(
-  "E-6 progress/receipts are cleared after the reaction is done",
-  job?.progress === null &&
-    (job?.receipts ?? []).length === 0 &&
-    (receiptsCleared.length > 0 || (progressSeen.length > 0 && Boolean(progressSeen[0]))),
-  `progress=${JSON.stringify(job?.progress)} receipts=${JSON.stringify(job?.receipts)} cleared=${JSON.stringify(receiptsCleared)} seen=${JSON.stringify(progressSeen)}`,
+  "E-6 progress is cleared after the agent-session status is done",
+  job?.progress === null && progressSeen.length > 0 && Boolean(progressSeen[0]),
+  `progress=${JSON.stringify(job?.progress)} seen=${JSON.stringify(progressSeen)}`,
 );
 
 check("E-7 relay wrote no agent-hours ledger", !existsSync(join(dir, ".config/agent-hours")));

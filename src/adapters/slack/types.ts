@@ -84,21 +84,12 @@ export interface SlackContext {
   thread?: string | null;
   botId?: string | null;
   key?: string;
-  receipt?: unknown;
+  jobId?: string | null;
   progress?: unknown;
-}
-
-export interface SlackReplyReceipt {
-  messageId?: string | null;
-  name?: string | null;
-  channel?: string | null;
-  botId?: string | null;
 }
 
 export interface SlackProgress {
   mode?: string;
-  messageId?: string | null;
-  name?: string | null;
 }
 
 export interface SlackBotIdentity {

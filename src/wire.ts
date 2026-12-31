@@ -76,7 +76,7 @@ import { WorkersRuntime } from "./application/actors/workers.ts";
 import { WorkerRuntime } from "./application/actors/worker-runtime.ts";
 import { BootRecovery } from "./application/recovery/boot-recover.ts";
 import { StatePrune } from "./application/recovery/state-prune.ts";
-import type { PlatformAdapter } from "./application/contracts/messaging.ts";
+import type { PlatformAdapter, SessionStop } from "./application/contracts/messaging.ts";
 import type { RelayConfig } from "./application/contracts/config.ts";
 import { systemTimers } from "./infra/time/timers.ts";
 import type { ConversationRecord } from "./domain/threads/types.ts";
@@ -472,7 +472,6 @@ export function createCore({
         clearSyntheticBuffer: workersModule.clearSyntheticBuffer,
         clearTurnWaiting: (job) => turnState.clearTurnWaiting(job),
         dropQueued: delivery.dropQueued,
-        dropReceipts: busy.dropReceipts,
         isScheduled: support.isScheduled,
         latestJobFor,
         loopOfRound: tracker.loopOfRound,
@@ -611,11 +610,9 @@ export function createCore({
           await delivery.settleRoundDelivery(record, delivered ?? false);
         else if (isConversationCategory(record)) {
           const outcome = await delivery.deliver(record);
-          await busy.dropReceipts(record);
           if (!outcome.failed) return { type: "delivery-settled" };
           return { type: "delivery-failed", retryable: outcome.retryable };
         } else await delivery.deliverRound(record);
-        await busy.dropReceipts(record);
         if (kindOf(record) === "loop") await tracker.finishRound(record);
       },
       clearProgress: async (job) => {
@@ -801,7 +798,6 @@ export function createCore({
         loopBusy: (id) => loopRunner.loopBusy(id),
         purgeLoopEverywhere: (id) => loopRunner.purgeLoopEverywhere(id),
       },
-      turn: { dropReceipts: busy.dropReceipts, drainInbox: requestDrain },
       route: (job: JobRecord, event: TurnEvent) => routeEvent(job.key, job.id, event),
       stop: {
         interrupt: (job, opts) => supervisors!.interrupt(job, opts),
@@ -832,12 +828,39 @@ export function createCore({
   const autoUpgrade = deps.upgradeHost
     ? new AutoUpgrade({ host: deps.upgradeHost, restart, restartRepo, now, appendLog })
     : null;
+  const stopSession = async ({ channel, thread, botId }: SessionStop) => {
+    const key = adapter.sessionFor(thread, botId);
+    const activeId = convs.get(key)?.activeJob ?? null;
+    const targets = jobs
+      .list()
+      .filter((job) => job && job.key === key && !isFinished(job) && job.status !== "scheduled")
+      .sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId));
+    appendLog({
+      event: "session-stop-request",
+      channel,
+      thread,
+      botId,
+      key,
+      jobs: targets.map((job) => job.id),
+    });
+    for (const job of targets) await supervisors!.cancelJob({ job: job.id });
+    if (!targets.length)
+      await adapter.onProgressDone({
+        key,
+        channel,
+        thread,
+        replyTo: thread,
+        botId,
+        progress: { mode: "agent_session" },
+      });
+  };
   return {
     repos,
     checkUpgrade: async () => (autoUpgrade ? autoUpgrade.tick() : "off"),
     handle: (inbound: TurnInbound) => supervisors!.accept(inbound.key, inbound),
     recover: () => bootRecovery.recover(),
     onReady: () => bootRecovery.onReady(),
+    stopSession,
     cancel: (key: string) => supervisors!.cancel(key),
     cancelJob: (input?: { job?: string | null }) => supervisors!.cancelJob(input),
     restartJob: (input?: { job?: string | null; text?: string }) => supervisors!.restartJob(input),

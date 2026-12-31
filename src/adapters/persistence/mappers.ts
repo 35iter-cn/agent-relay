@@ -48,16 +48,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
       ...(part.uncertain_since != null ? { uncertainSince: num(part.uncertain_since) } : {}),
       ...(part.kind ? { kind: String(part.kind) } : {}),
     }));
-  const receipts = db
-    .query("SELECT * FROM job_receipts WHERE job_id = ? ORDER BY seq")
-    .all(num(row.id))
-    .map((item) => ({
-      channel: textOrNull(item.channel),
-      messageId: textOrNull(item.message_id),
-      at: iso(item.at),
-      ...(item.name ? { name: String(item.name) } : {}),
-      ...(item.bot_id ? { botId: String(item.bot_id) } : {}),
-    }));
   const steers = db
     .query("SELECT * FROM job_steers WHERE job_id = ? ORDER BY seq")
     .all(num(row.id))
@@ -136,7 +126,6 @@ export function jobFromRow(db: SqliteDb, row: DbRow): JobRecord {
     error: row.error_text == null ? null : String(row.error_text),
     ...(row.error_code ? { code: String(row.error_code) } : {}),
     parts,
-    receipts,
     steers,
     inbound,
     conversationId: numOrNull(row.conversation_id),

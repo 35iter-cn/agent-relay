@@ -26,6 +26,9 @@ export const STALL_SILENCE_MS = 10 * 60_000;
 export const STALL_TOOL_MS = 10 * 60_000;
 export const STALL_CHECK_MS = 60_000;
 
+/** Re-send Slack agent session `processing` before its one-hour timeout. */
+export const AGENT_STATUS_REFRESH_MS = 30 * 60_000;
+
 /** Bot→bot handoffs in one thread before a person has to speak again. */
 export const MAX_RELAY_HOPS = 60;
 

@@ -17,7 +17,6 @@ export type {
   InboundRecord,
   JobInboundRecord,
   JobInbound,
-  JobReceipt,
   JobSteer,
   ToolActivity,
   JobActivity,
@@ -193,7 +192,6 @@ export type InterruptFn = (
   opts?: { notice?: boolean },
 ) => Promise<unknown> | unknown;
 export type GuardBacklogFn = (job: JobRecord) => boolean;
-export type DropReceiptsFn = (job: JobRecord) => Promise<unknown> | void;
 
 export interface DeliveryOps {
   deliver(job: JobRecord): Promise<unknown>;
@@ -212,9 +210,5 @@ export interface StopOps {
   interrupt(job: JobRecord, opts?: { notice?: boolean }): Promise<unknown> | unknown;
   reapWorker(pid: unknown): Promise<unknown>;
   spawnSuccessor(job: JobRecord, key: string, raw: string): JobRecord;
-}
-export interface TurnOps {
-  dropReceipts(job: JobRecord): Promise<unknown>;
-  drainInbox(): void;
 }
 export type { RestartRecord } from "../../domain/restart/types.ts";

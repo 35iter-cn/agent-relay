@@ -13,7 +13,6 @@ import type {
 } from "../contracts/runtime.ts";
 import type { ActorState } from "./actor-state.ts";
 import type { WorkerHandle } from "../contracts/runtime.ts";
-import type { Receipt } from "../contracts/messaging.ts";
 import type { Notice } from "../../domain/notices/types.ts";
 import type { JobKind } from "../../domain/jobs/types.ts";
 import type { PlatformAdapter } from "../contracts/messaging.ts";
@@ -68,8 +67,6 @@ export interface TurnSteerOps {
   keyIsBusy(key: string, job?: JobRecord | null): boolean;
   handleNoticeReply(inbound: TurnInbound, notice: Notice): Promise<string>;
   steerTarget(inbound: TurnInbound): Promise<{ worker: WorkerHandle; job: JobRecord } | null>;
-  addReceipt(inbound: TurnInbound, key?: string): Promise<Receipt | null>;
-  dropReceipts(job: JobRecord): Promise<void>;
   steerIntoRunning(
     inbound: TurnInbound,
     kind: SteerKind,
@@ -172,47 +169,6 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     return snapshot.kind === "busy" ? { worker, job: active } : null;
   };
 
-  const addReceipt = async (inbound: TurnInbound, key: string = inbound.key ?? "") => {
-    const { adapter } = deps.platform;
-    try {
-      const receipt = await adapter.addReceipt({
-        messageId: inbound.messageId ?? null,
-        channel: inbound.channel ?? null,
-        thread: inbound.thread ?? null,
-        key,
-      });
-      return receipt
-        ? { ...receipt, messageId: receipt.messageId ?? inbound.messageId ?? null }
-        : null;
-    } catch (error) {
-      log("warn", "receipt-add", errorMessage(error));
-      return null;
-    }
-  };
-
-  const dropReceipts = async (passed: JobRecord) => {
-    const { adapter } = deps.platform;
-    const { jobs } = deps.stores;
-    const job = jobs.get(String(passed.id)) ?? passed;
-    const receipts = job.receipts ?? [];
-    new Job(job).clearReceipts();
-    jobs.save(job);
-    if (!receipts.length) return;
-    for (const receipt of receipts) {
-      try {
-        await adapter.removeReceipt({
-          messageId: receipt.messageId ?? null,
-          channel: receipt.channel ?? job.inbound?.channel ?? null,
-          botId: receipt.botId ?? job.inbound?.botId ?? null,
-          key: job.key,
-          receipt,
-        });
-      } catch (error) {
-        log("warn", "receipt-remove", errorMessage(error));
-      }
-    }
-  };
-
   const steerIntoRunning = async (inbound: TurnInbound, kind: JobKind) => {
     const { attachments, appendLog } = deps.platform;
     const { jobs } = deps.stores;
@@ -305,11 +261,6 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return false;
-    const receipt = await addReceipt(inbound, target.job.key);
-    if (receipt) {
-      await deps.fns.clearProgress(target.job);
-      await dropReceipts(target.job);
-    }
     const current = jobs.get(String(target.job.id)) ?? target.job;
     new Job(current).addSteer({
       ts: inbound.dedupeId,
@@ -320,11 +271,6 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
       disposition,
       consumed: false,
     });
-    if (receipt) {
-      new Job(current).addReceipt(receipt);
-      jobs.save(current);
-      if (isFinished(current)) await dropReceipts(current);
-    }
     new Job(current).touch(isoNow());
     jobs.save(current);
     appendLog({
@@ -344,8 +290,6 @@ export function makeTurnSteer(deps: TurnSteerDeps): TurnSteerOps {
     keyIsBusy,
     handleNoticeReply,
     steerTarget,
-    addReceipt,
-    dropReceipts,
     steerIntoRunning,
     replaceRunningTurn,
     deliveredAsSteer,

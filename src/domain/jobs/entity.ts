@@ -2,7 +2,6 @@ import type {
   JobActivity,
   JobLease,
   JobPart,
-  JobReceipt,
   JobRecord,
   JobStatus,
   ToolActivity,
@@ -420,16 +419,6 @@ export class Job<T extends JobAggregateShape = JobAggregateShape> {
   clearWaiting(): T {
     this.record.waitingFirstFrame = false;
     this.record.turnWaitingAt = null;
-    return this.record;
-  }
-
-  clearReceipts(): T {
-    this.record.receipts = [];
-    return this.record;
-  }
-
-  addReceipt(receipt: JobReceipt): T {
-    this.record.receipts = [...(this.record.receipts ?? []), receipt];
     return this.record;
   }
 

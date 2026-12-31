@@ -96,7 +96,7 @@ export class TurnInteraction {
   drainUnconsumedSteers = async (passed: JobRecord, worker: WorkerHandle): Promise<void> => {
     const { steers, jobs } = this.input.stores;
     const { appendLog } = this.input.platform;
-    const { dropReceipts, drainInbox } = this.input.flow;
+    const { drainInbox } = this.input.flow;
     const { isoNow } = this.input.clock;
     const job = jobs.get(String(passed.id)) ?? passed;
     const pending = steers.pendingSteers(job.id);
@@ -124,7 +124,6 @@ export class TurnInteraction {
       log("warn", "steer-clear", errorMessage(error));
     }
     markTaken();
-    await dropReceipts(job);
     const text = pending
       .map((steer: PendingSteer) => steer.text)
       .filter(Boolean)

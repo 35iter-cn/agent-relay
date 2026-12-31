@@ -9,8 +9,6 @@ export function adapterSurface() {
     edit: async () => true,
     onProgress: async () => null,
     onProgressDone: async () => {},
-    addReceipt: async () => null,
-    removeReceipt: async () => {},
     prune: () => {},
     selfContext: (key) => ({
       channel: null,

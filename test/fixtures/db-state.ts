@@ -9,7 +9,6 @@ import type { ConversationRecord } from "../../src/domain/threads/types.ts";
 import type {
   BootNoticeRecord,
   JobRecord,
-  JobReceipt,
   JobSteer,
   LoopRecord,
   NoticeRecord,
@@ -78,7 +77,6 @@ export type SeededJob = JobSeed & {
   noop: boolean;
   ephemeral: boolean;
   parts: JobPart[];
-  receipts: JobReceipt[];
   steers: JobSteer[];
   inbound: JobRecord["inbound"];
 };
@@ -211,7 +209,6 @@ export function normalizeJob(id: string, job: JobSeed = {}): SeededJob {
     noop: Boolean(job.noop),
     ephemeral: Boolean(job.ephemeral),
     parts: Array.isArray(job.parts) ? job.parts : [],
-    receipts: Array.isArray(job.receipts) ? job.receipts : [],
     steers: Array.isArray(job.steers) ? job.steers : [],
     inbound: {
       text: inbound.text ?? job.text ?? "",

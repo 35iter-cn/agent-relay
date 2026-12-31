@@ -75,9 +75,10 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 - **Worker directory.** Workers start in `workdir` (`~/code` by default). A
   missing or non-directory path falls back to the OS temp directory at each
   worker start.
-- **One progress reaction.** Only the newest user message being handled carries
-  the bot's progress reaction. An accepted interject moves it there on every
-  harness.
+- **Agent Sessions status.** Each bot reports thread progress with Slack's
+  `agents.sessions.setStatus` (`processing` while work is in flight, `active`
+  when the thread has no unfinished job) and wires the native stop button to
+  cancel that thread's work. Progress does not use emoji reactions.
 - **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)

@@ -334,7 +334,6 @@ test("application never assigns persisted aggregate lifecycle fields directly", 
   const fields = [
     "status",
     "parts",
-    "receipts",
     "steers",
     "answer",
     "code",

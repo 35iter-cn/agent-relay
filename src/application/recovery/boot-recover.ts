@@ -8,7 +8,6 @@ import type {
   RestartOps,
   ScheduleOps,
   StopOps,
-  TurnOps,
 } from "../contracts/runtime.ts";
 import type { NoticePort } from "../contracts/notice.ts";
 import type { TurnEvent } from "../../domain/jobs/turn-machine.ts";
@@ -40,7 +39,6 @@ export interface BootRecoveryDepsOps {
   restart: RestartOps;
   schedule: ScheduleOps;
   stop: StopOps;
-  turn: TurnOps;
   route: (job: JobRecord, event: TurnEvent) => Promise<void>;
 }
 
@@ -86,7 +84,7 @@ export class BootRecovery {
   }
 
   async recover(): Promise<number> {
-    const { schedule, turn, stop, delivery } = this.deps.ops;
+    const { schedule, stop, delivery } = this.deps.ops;
     const { jobs, loops } = this.deps.stores;
     const { adapter, appendLog, instanceId, readStartTicks, probeAlive, kill } = this.deps.platform;
     schedule.migrateScheduledPrompts();
@@ -100,17 +98,14 @@ export class BootRecovery {
     for (const job of jobs.list()) {
       try {
         if (isFinished(job) || job.status === "interrupted") {
-          if (job.progress || (job.receipts ?? []).length) {
-            if (job.progress) {
-              try {
-                await adapter.onProgressDone(ctxOf(job));
-              } catch (error) {
-                log("warn", "progress-done", errorMessage(error));
-              }
-              new Job(job).dropProgress();
-              jobs.save(job);
+          if (job.progress) {
+            try {
+              await adapter.onProgressDone(ctxOf(job));
+            } catch (error) {
+              log("warn", "progress-done", errorMessage(error));
             }
-            await turn.dropReceipts(job);
+            new Job(job).dropProgress();
+            jobs.save(job);
             touched += 1;
           }
           continue;

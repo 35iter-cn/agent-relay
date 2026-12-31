@@ -54,7 +54,6 @@ export interface TurnFlowDeps {
   startProgress: JobVoidCallback;
   hasProgress: (jobId: unknown) => boolean;
   clearProgress: JobVoidCallback;
-  dropReceipts: (job: JobRecord) => Promise<unknown>;
   runtime: ActorState;
   markTurnStarted: (job: JobRecord) => Promise<void>;
   markTurnWaiting: (job: JobRecord) => void | Promise<void>;

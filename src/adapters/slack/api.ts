@@ -9,7 +9,8 @@ import { errorMessage } from "../../domain/shared/errors.ts";
 import { log } from "../../application/shared/log.ts";
 import type { RelayConfig } from "../../application/contracts/config.ts";
 import type { MediaFile } from "../../domain/jobs/types.ts";
-import type { ProgressMark, Receipt } from "../../application/contracts/messaging.ts";
+import type { ProgressMark } from "../../application/contracts/messaging.ts";
+import { AGENT_STATUS_REFRESH_MS } from "../../application/shared/limits.ts";
 import type {
   SlackApiFn,
   SlackApiResult,
@@ -18,7 +19,6 @@ import type {
   SlackFile,
   SlackMessage,
   SlackProgress,
-  SlackReplyReceipt,
   SlackUploaderCtx,
 } from "./types.ts";
 
@@ -26,7 +26,6 @@ export const CHUNK_LIMIT = 8_000;
 const DOWNLOAD_TIMEOUT_MS = 15_000;
 export const FILES_ALERT =
   "relay: Slack attachment download failed — check that the app has files:read and has been reinstalled";
-export const PROGRESS_EMOJI = "thinking_face";
 const PERMANENT_REPLY_ERRORS = new Set([
   "invalid_thread_ts",
   "thread_not_found",
@@ -51,15 +50,15 @@ const PERMISSION_ERRORS = new Set([
   "account_inactive",
   "token_revoked",
 ]);
-const REACTION_SCOPE_ERRORS = new Set(["missing_scope", "not_allowed_token_type"]);
-const ALREADY_PROGRESSED = new Set(["already_reacted"]);
-const ALREADY_CLEANED = new Set(["no_reaction", "message_not_found"]);
-
-export function decideProgressMode(error: string | null | undefined): string {
-  if (!error || ALREADY_PROGRESSED.has(error)) return "reaction";
-  if (PERMISSION_ERRORS.has(error)) return "denied";
-  return "none";
-}
+const AGENT_STATUS_ERRORS = new Set([
+  "missing_scope",
+  "not_allowed_token_type",
+  "not_authorized",
+  "invalid_auth",
+  "not_authed",
+  "account_inactive",
+  "token_revoked",
+]);
 
 export const MEDIA_ALERT =
   "relay: Slack attachment failed to send — check that the app has files:write and has been reinstalled";
@@ -177,47 +176,102 @@ export async function sendMarkdown(
 export interface RuntimeDeps {
   api: SlackApiFn | null;
   defaultChannel: string | null;
-  emoji?: string;
+  statusRefreshMs?: number;
+  setTimer?: typeof setTimeout;
+  clearTimer?: typeof clearTimeout;
 }
 
-export function createRuntime({ api, defaultChannel, emoji = PROGRESS_EMOJI }: RuntimeDeps) {
-  let effectiveEmoji = emoji;
-  let fallbackLogged = false;
-  let permissionLogged = false;
+type StatusEntry = {
+  channel: string;
+  thread: string;
+  jobs: Set<string>;
+  timer: ReturnType<typeof setTimeout> | null;
+};
 
-  async function addReaction(
+export function createRuntime({
+  api,
+  defaultChannel,
+  statusRefreshMs = AGENT_STATUS_REFRESH_MS,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+}: RuntimeDeps) {
+  const statuses = new Map<string, StatusEntry>();
+  const statusChains = new Map<string, Promise<SlackApiResult>>();
+  let statusFailureLogged = false;
+
+  function statusTarget(
     ctx: SlackContext,
-    name: string,
-  ): Promise<{ res: SlackApiResult; name: string }> {
-    const target = { channel: ctx?.channel ?? defaultChannel, timestamp: ctx.messageId, name };
-    const res = await api!("reactions.add", target);
-    if (!res.ok && res.error === "invalid_name" && name !== PROGRESS_EMOJI) {
-      if (!fallbackLogged) {
-        log("warn", "emoji-fallback", name, PROGRESS_EMOJI);
-        fallbackLogged = true;
-      }
-      effectiveEmoji = PROGRESS_EMOJI;
-      return {
-        res: await api!("reactions.add", { ...target, name: PROGRESS_EMOJI }),
-        name: PROGRESS_EMOJI,
-      };
-    }
-    return { res, name };
+  ): { channel: string; thread: string; key: string } | null {
+    const channel = ctx?.channel ?? defaultChannel;
+    const thread = ctx?.thread ?? ctx?.replyTo ?? ctx?.messageId;
+    if (!api || !channel || !thread) return null;
+    return { channel: String(channel), thread: String(thread), key: `${channel}:${thread}` };
   }
 
-  function logDenied(error: string): void {
-    if (permissionLogged) return;
-    permissionLogged = true;
-    if (REACTION_SCOPE_ERRORS.has(error)) {
+  function logStatusFailure(error: string): void {
+    if (statusFailureLogged) return;
+    statusFailureLogged = true;
+    if (AGENT_STATUS_ERRORS.has(error)) {
       log(
         "warn",
-        "reactions-missing-scope",
+        "agent-status-denied",
         error,
-        "reinstall the app with reactions:write to get progress reactions",
+        "enable Agent View in the Slack app manifest, reinstall the app with assistant:write, and restart the relay",
       );
     } else {
-      log("warn", "progress-denied", error);
+      log("warn", "agent-status-unavailable", error);
     }
+  }
+
+  async function setStatus(
+    target: { channel: string; thread: string },
+    status: "processing" | "active",
+  ): Promise<SlackApiResult> {
+    const res = await api!("agents.sessions.setStatus", {
+      channel_id: target.channel,
+      thread_ts: target.thread,
+      status,
+    });
+    if (!res.ok) logStatusFailure(res.error ?? "unknown");
+    return res;
+  }
+
+  function queueStatus(
+    target: { key: string; channel: string; thread: string },
+    status: "processing" | "active",
+  ): Promise<SlackApiResult> {
+    const previous = statusChains.get(target.key) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(() => setStatus(target, status));
+    statusChains.set(target.key, next);
+    void next
+      .finally(() => {
+        if (statusChains.get(target.key) === next) statusChains.delete(target.key);
+      })
+      .catch(() => undefined);
+    return next;
+  }
+
+  function clearRefresh(entry: StatusEntry | undefined): void {
+    if (!entry?.timer) return;
+    clearTimer(entry.timer);
+    entry.timer = null;
+  }
+
+  function scheduleRefresh(entry: StatusEntry): void {
+    if (entry.timer || !entry.jobs.size) return;
+    entry.timer = setTimer(() => {
+      entry.timer = null;
+      if (!entry.jobs.size) return;
+      void queueStatus(
+        { key: `${entry.channel}:${entry.thread}`, channel: entry.channel, thread: entry.thread },
+        "processing",
+      )
+        .catch((error) => log("warn", "agent-status-refresh", errorMessage(error)))
+        .finally(() => {
+          if (entry.jobs.size) scheduleRefresh(entry);
+        });
+    }, statusRefreshMs);
+    entry.timer.unref?.();
   }
 
   async function postMessage(ctx: SlackContext, text: string): Promise<{ messageId: string }> {
@@ -257,59 +311,35 @@ export function createRuntime({ api, defaultChannel, emoji = PROGRESS_EMOJI }: R
     },
 
     async onProgress(ctx: SlackContext): Promise<ProgressMark | null> {
-      if (!api || !ctx.messageId) return null;
-      const { res, name } = await addReaction(ctx, effectiveEmoji);
-      const mode = decideProgressMode(res.ok ? null : res.error);
-      if (mode === "reaction") return { mode: "reaction", messageId: String(ctx.messageId), name };
-      if (mode === "denied") {
-        logDenied(res.error ?? "");
-        return null;
+      const target = statusTarget(ctx);
+      if (!target) return null;
+      const jobId = String(ctx.jobId ?? ctx.messageId ?? `job-${Date.now()}`);
+      let entry = statuses.get(target.key);
+      if (!entry) {
+        entry = { channel: target.channel, thread: target.thread, jobs: new Set(), timer: null };
+        statuses.set(target.key, entry);
       }
-      log("warn", "progress-unavailable", res.error ?? "unknown");
-      return null;
-    },
-
-    async addReceipt(ctx: SlackContext): Promise<Receipt | null> {
-      if (!api || !ctx.messageId) return null;
-      const { res, name } = await addReaction(ctx, effectiveEmoji);
-      if (
-        !res.ok &&
-        !ALREADY_PROGRESSED.has(res.error ?? "") &&
-        !ALREADY_CLEANED.has(res.error ?? "")
-      ) {
-        if (PERMISSION_ERRORS.has(res.error ?? "")) logDenied(res.error ?? "");
-        else log("warn", "receipt-add", res.error ?? "");
-        return null;
-      }
-      // The receipt remembers where it was put: it is removed long after the inbound
-      // context is gone, and the fallback channel is the default group, not this message's.
-      return { messageId: String(ctx.messageId), name, channel: ctx?.channel ?? defaultChannel };
-    },
-
-    async removeReceipt(ctx: SlackContext): Promise<void> {
-      const receipt = ctx.receipt as SlackReplyReceipt | null | undefined;
-      if (!api || !receipt?.messageId) return;
-      const res = await api("reactions.remove", {
-        channel: ctx?.channel ?? receipt.channel ?? defaultChannel,
-        timestamp: receipt.messageId,
-        name: receipt.name ?? effectiveEmoji,
-      });
-      if (!res.ok && !ALREADY_CLEANED.has(res.error ?? ""))
-        log("warn", "receipt-remove", res.error ?? "");
+      entry.jobs.add(jobId);
+      const res = await queueStatus(target, "processing");
+      scheduleRefresh(entry);
+      return res.ok ? { mode: "agent_session", messageId: target.thread, name: null } : null;
     },
 
     async onProgressDone(ctx: SlackContext): Promise<void> {
-      const entry = ctx.progress as SlackProgress | null | undefined;
-      if (!api || !entry) return;
-      if (entry.mode === "reaction") {
-        const res = await api("reactions.remove", {
-          channel: ctx?.channel ?? defaultChannel,
-          timestamp: entry.messageId ?? ctx.messageId,
-          name: entry.name ?? effectiveEmoji,
-        });
-        if (!res.ok && !ALREADY_CLEANED.has(res.error ?? ""))
-          log("warn", "progress-remove", res.error ?? "");
+      const target = statusTarget(ctx);
+      if (!target) return;
+      const jobId = String(ctx.jobId ?? ctx.messageId ?? `job-${Date.now()}`);
+      const entry = statuses.get(target.key);
+      if (entry) {
+        entry.jobs.delete(jobId);
+        if (entry.jobs.size) return;
+        clearRefresh(entry);
+        statuses.delete(target.key);
+        await queueStatus(target, "active");
+        return;
       }
+      const progress = ctx.progress as SlackProgress | null | undefined;
+      if (progress?.mode === "agent_session") await queueStatus(target, "active");
     },
   };
 }

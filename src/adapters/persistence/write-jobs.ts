@@ -1,4 +1,4 @@
-import type { JobRecord, JobReceipt, JobSteer } from "../../application/contracts/runtime.ts";
+import type { JobRecord, JobSteer } from "../../application/contracts/runtime.ts";
 import type { SqlValue, SqliteDb } from "../../storage.ts";
 import type { JobPart } from "../../domain/jobs/types.ts";
 
@@ -220,23 +220,6 @@ export function saveJob(
         opt(item.kind),
       );
     }
-  }
-  if (Array.isArray(job.receipts)) {
-    db.query("DELETE FROM job_receipts WHERE job_id = ?").run(id);
-    const insertReceipt = db.prepare(
-      "INSERT INTO job_receipts (job_id,seq,channel,message_id,at,name,bot_id) VALUES (?,?,?,?,?,?,?)",
-    );
-    job.receipts.forEach((item: JobReceipt, seq: number) => {
-      insertReceipt.run(
-        id,
-        seq,
-        opt(item.channel),
-        opt(item.messageId),
-        ms(item.at),
-        opt(item.name),
-        opt(item.botId),
-      );
-    });
   }
   saveJobRuntime(db, job);
   // Inbound attachments: rewritten wholesale, same shape as job_parts. mime is not stored (the table

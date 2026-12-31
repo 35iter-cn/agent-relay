@@ -19,11 +19,11 @@ export interface ProgressMark {
   name: string | null;
 }
 
-export interface Receipt {
-  messageId: string;
-  name: string;
-  channel: string | null;
-  botId?: string | null;
+export interface SessionStop {
+  channel: string;
+  thread: string;
+  botId: string;
+  user?: string | null;
 }
 
 export interface NoticeResult {
@@ -61,7 +61,7 @@ export interface InboundDelivery {
   attachments: InboundAttachment[];
 }
 
-export type ReplyTarget = Partial<ReplyContext> & { key: string; receipt?: unknown };
+export type ReplyTarget = Partial<ReplyContext> & { key: string };
 
 export interface PlatformAdapter {
   name: string;
@@ -82,8 +82,6 @@ export interface PlatformAdapter {
   edit(ctx: ReplyTarget, messageId: string | null, text: string): Promise<boolean>;
   onProgress(ctx: ReplyTarget): Promise<ProgressMark | null>;
   onProgressDone(ctx: ReplyTarget): Promise<void>;
-  addReceipt(ctx: ReplyTarget): Promise<Receipt | null>;
-  removeReceipt(ctx: ReplyTarget): Promise<void>;
   prune(): Promise<void> | void;
   postNotice(
     text: string,
@@ -96,6 +94,7 @@ export interface PlatformAdapter {
   ): Promise<NoticeResult>;
   start(handlers: {
     onMessage: (msg: InboundDelivery) => Promise<void>;
+    onSessionStopped?: (stop: SessionStop) => Promise<void> | void;
     onReady?: () => void;
   }): Promise<void>;
 }

@@ -190,6 +190,9 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       onMessage: async (inbound: InboundDelivery) => {
         await core.handle(inbound);
       },
+      onSessionStopped: async (stop) => {
+        await core.stopSession(stop);
+      },
       onReady: () => {
         core.onReady().catch((error) => log("error", "boot-notice", errorStack(error)));
         boot().catch((error) => log("error", "boot", errorStack(error)));

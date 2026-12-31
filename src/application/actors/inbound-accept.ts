@@ -34,7 +34,7 @@ export interface TurnBindings {
 export interface TurnDeps {
   clock: TurnClockDeps;
   stores: TurnStoreDeps;
-  flow: Omit<TurnFlowDeps, "probe" | "dropReceipts" | "drainInbox">;
+  flow: Omit<TurnFlowDeps, "probe" | "drainInbox">;
   lifecycle: TurnLifecycleDeps;
   delivery: TurnDeliveryDeps;
   platform: TurnPlatformDeps;
@@ -52,7 +52,6 @@ export interface ActorTurnOps {
   probe(key: string): Promise<{ kind: string; pending: number }>;
   releaseWaiter(key: string): boolean;
   keyIsBusy(key: string, job?: JobRecord | null): boolean;
-  dropReceipts(job: JobRecord): Promise<void>;
   runner(): TurnRunnerOps;
 }
 
@@ -92,7 +91,6 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
       startProgress: input.flow.startProgress,
       hasProgress: input.flow.hasProgress,
       clearProgress: input.flow.clearProgress,
-      dropReceipts: steer.dropReceipts,
       runtime: input.flow.runtime,
       markTurnStarted: input.flow.markTurnStarted,
       markTurnWaiting: input.flow.markTurnWaiting,
@@ -154,7 +152,6 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
           at: input.clock.isoNow(),
         });
         input.bindings.threadService.clearActive(entry, job.id);
-        await steer.dropReceipts(latest);
         input.stores.jobs.save(latest);
         input.flow.runtime.clearInbound(job.id);
         input.bindings.requestDrain();
@@ -168,7 +165,6 @@ export function makeActorTurn(input: TurnDeps): ActorTurnOps {
     probe: steer.probe,
     releaseWaiter: steer.releaseWaiter,
     keyIsBusy: steer.keyIsBusy,
-    dropReceipts: steer.dropReceipts,
     runner: () => worker,
   };
 }

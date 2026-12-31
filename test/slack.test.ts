@@ -6,7 +6,6 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { stripMentions, acceptsEvent, createPlatform } from "../src/adapters/slack/platform.ts";
 import {
-  decideProgressMode,
   createRuntime,
   createAttachmentDownloader,
   createMediaUploader,
@@ -211,14 +210,16 @@ function fakeApi(handlers = {}) {
   return { api, calls };
 }
 
-function harness({ handlers, api, emoji } = {}) {
+function harness({ handlers, api, statusRefreshMs, setTimer, clearTimer } = {}) {
   const logs = [];
   const fake = api === undefined ? fakeApi(handlers) : { api, calls: [] };
   setLog((level, ...args) => logs.push([level, ...args]));
   const runtime = createRuntime({
     api: fake.api,
     defaultChannel: "CTESTCHANNEL",
-    emoji,
+    statusRefreshMs,
+    setTimer,
+    clearTimer,
   });
   return { runtime, calls: fake.calls, logs };
 }
@@ -238,149 +239,151 @@ function progressCtx(over = {}) {
   };
 }
 
-test("AC-1 a reaction marks the user message while the job runs", async () => {
-  const { runtime, calls } = harness({ handlers: { "reactions.add": { ok: true } } });
+test("AC-1 progress sets the bot's agent session status to processing", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
   const entry = await runtime.onProgress(progressCtx());
   assert.deepEqual(entry, {
-    mode: "reaction",
+    mode: "agent_session",
     messageId: "1792558469.808939",
-    name: "thinking_face",
+    name: null,
   });
   assert.deepEqual(calls[0], [
-    "reactions.add",
-    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+    "agents.sessions.setStatus",
+    { channel_id: "CTESTCHANNEL", thread_ts: "1792558469.808939", status: "processing" },
   ]);
+  assert.equal(
+    calls.some(([method]) => String(method).startsWith("reactions.")),
+    false,
+  );
 });
 
-test("AC-1 without a message id nothing is marked", async () => {
+test("AC-1 a thread reply uses its root thread_ts", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
+  await runtime.onProgress(
+    progressCtx({ messageId: "1792558500.000001", replyTo: "1792558469.808939" }),
+  );
+  assert.equal(calls[0][1].thread_ts, "1792558469.808939");
+});
+
+test("AC-1 without a channel or thread nothing is marked", async () => {
   const { runtime, calls } = harness({ handlers: {} });
-  assert.equal(await runtime.onProgress(progressCtx({ messageId: null })), null);
+  assert.equal(
+    await runtime.onProgress(
+      progressCtx({ channel: null, messageId: null, replyTo: null, thread: null }),
+    ),
+    null,
+  );
   assert.equal(calls.length, 0);
 });
 
-test("AC-2 the reaction is removed after the job ends", async () => {
-  const { runtime, calls, logs } = harness({ handlers: { "reactions.remove": { ok: true } } });
-  const progress = { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" };
+test("AC-2 the status returns to active after the job ends", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
+  const progress = await runtime.onProgress(progressCtx());
   await runtime.onProgressDone(progressCtx({ progress }));
-  assert.deepEqual(calls[0], [
-    "reactions.remove",
-    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
-  ]);
-  assert.deepEqual(logs, []);
-});
-
-test("AC-2 an already removed reaction is not an error", async () => {
-  const { runtime, logs } = harness({
-    handlers: { "reactions.remove": { ok: false, error: "no_reaction" } },
-  });
-  const progress = { mode: "reaction", messageId: "1792558469.808939", name: "thinking_face" };
-  await runtime.onProgressDone(progressCtx({ progress }));
-  assert.deepEqual(logs, []);
-});
-
-test("TC-RC1 a receipt remembers the channel it was put in, and is removed there", async () => {
-  const { runtime, calls } = harness({
-    handlers: { "reactions.add": { ok: true }, "reactions.remove": { ok: true } },
-  });
-  const receipt = await runtime.addReceipt({
-    messageId: "1792558469.808939",
-    channel: "COWNCHANNEL",
-    thread: null,
-  });
-  assert.equal(receipt.channel, "COWNCHANNEL");
-  await runtime.removeReceipt({ messageId: receipt.messageId, receipt });
-  assert.deepEqual(calls.at(-1), [
-    "reactions.remove",
-    { channel: "COWNCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
-  ]);
-});
-
-test("AC-6 an unknown emoji falls back to thinking_face and still marks the message", async () => {
-  const { runtime, calls, logs } = harness({
-    emoji: "not_a_real_emoji",
-    handlers: {
-      "reactions.add": (params) =>
-        params.name === "not_a_real_emoji" ? { ok: false, error: "invalid_name" } : { ok: true },
-    },
-  });
-  const entry = await runtime.onProgress(progressCtx());
-  assert.deepEqual(entry, {
-    mode: "reaction",
-    messageId: "1792558469.808939",
-    name: "thinking_face",
-  });
   assert.deepEqual(
-    calls.map(([method, params]) => [method, params.name]),
+    calls.map(([method, params]) => [method, params.status]),
     [
-      ["reactions.add", "not_a_real_emoji"],
-      ["reactions.add", "thinking_face"],
+      ["agents.sessions.setStatus", "processing"],
+      ["agents.sessions.setStatus", "active"],
     ],
   );
-  assert.deepEqual(logs, [["warn", "emoji-fallback", "not_a_real_emoji", "thinking_face"]]);
-
-  const second = await runtime.onProgress(progressCtx());
-  assert.deepEqual(second, {
-    mode: "reaction",
-    messageId: "1792558469.808939",
-    name: "thinking_face",
-  });
-  assert.equal(calls.at(-1)[1].name, "thinking_face");
 });
 
-test("AC-12 a missing scope logs once and posts no message", async () => {
+test("TC-AS1 a second job keeps the thread processing until the last job ends", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
+  await runtime.onProgress(progressCtx({ jobId: "j1", messageId: "M1" }));
+  await runtime.onProgress(progressCtx({ jobId: "j2", messageId: "M2" }));
+  await runtime.onProgressDone(progressCtx({ jobId: "j1", messageId: "M1" }));
+  assert.equal(calls.at(-1)[1].status, "processing");
+  assert.equal(calls.filter(([, p]) => p.status === "active").length, 0);
+  await runtime.onProgressDone(progressCtx({ jobId: "j2", messageId: "M2" }));
+  assert.deepEqual(
+    calls.map(([, p]) => p.status),
+    ["processing", "processing", "active"],
+  );
+});
+
+test("TC-AS2 separate threads track their status independently", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
+  await runtime.onProgress(progressCtx({ jobId: "j1", replyTo: "T1" }));
+  await runtime.onProgress(progressCtx({ jobId: "j2", replyTo: "T2" }));
+  await runtime.onProgressDone(progressCtx({ jobId: "j1", replyTo: "T1" }));
+  assert.deepEqual(calls.at(-1)[1], {
+    channel_id: "CTESTCHANNEL",
+    thread_ts: "T1",
+    status: "active",
+  });
+});
+
+test("TC-AS3 processing is refreshed before Slack's one-hour timeout", async () => {
+  const scheduled = [];
+  const cleared = [];
+  const { runtime, calls } = harness({
+    handlers: { "agents.sessions.setStatus": { ok: true } },
+    setTimer: (fn, ms) => {
+      const handle = { fn, ms };
+      scheduled.push(handle);
+      return {
+        unref() {},
+        id: 1,
+      };
+    },
+    clearTimer: (handle) => cleared.push(handle),
+  });
+  const progress = await runtime.onProgress(progressCtx());
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0].ms, 30 * 60_000);
+  scheduled[0].fn();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(
+    calls.map(([, p]) => p.status),
+    ["processing", "processing"],
+  );
+  await runtime.onProgressDone(progressCtx({ progress }));
+  assert.equal(cleared.length, 1);
+});
+
+test("AC-6 a failed status call logs an actionable warning and does not fall back to reactions", async () => {
   const { runtime, calls, logs } = harness({
-    handlers: { "reactions.add": { ok: false, error: "missing_scope" } },
+    handlers: { "agents.sessions.setStatus": { ok: false, error: "not_authorized" } },
   });
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.equal(await runtime.onProgress(progressCtx()), null);
   assert.equal(calls.length, 2);
-  assert.ok(calls.every(([method]) => method === "reactions.add"));
+  assert.ok(calls.every(([method]) => method === "agents.sessions.setStatus"));
   assert.deepEqual(logs, [
     [
       "warn",
-      "reactions-missing-scope",
-      "missing_scope",
-      "reinstall the app with reactions:write to get progress reactions",
+      "agent-status-denied",
+      "not_authorized",
+      "enable Agent View in the Slack app manifest, reinstall the app with assistant:write, and restart the relay",
     ],
   ]);
 });
 
-test("AC-12 an auth failure logs progress-denied, not a scope hint", async () => {
+test("AC-6 an unrelated status error logs agent-status-unavailable", async () => {
   const { runtime, logs } = harness({
-    handlers: { "reactions.add": { ok: false, error: "invalid_auth" } },
+    handlers: { "agents.sessions.setStatus": { ok: false, error: "ratelimited" } },
   });
   assert.equal(await runtime.onProgress(progressCtx()), null);
-  assert.deepEqual(logs, [["warn", "progress-denied", "invalid_auth"]]);
+  assert.deepEqual(logs, [["warn", "agent-status-unavailable", "ratelimited"]]);
 });
 
-test("AC-13 already_reacted still returns a reaction so it can be removed later", async () => {
-  const { runtime, calls, logs } = harness({
-    handlers: {
-      "reactions.add": { ok: false, error: "already_reacted" },
-      "reactions.remove": { ok: true },
-    },
-  });
-  const entry = await runtime.onProgress(progressCtx());
-  assert.deepEqual(entry, {
-    mode: "reaction",
-    messageId: "1792558469.808939",
-    name: "thinking_face",
-  });
-  await runtime.onProgressDone(progressCtx({ progress: entry }));
-  assert.deepEqual(calls.at(-1), [
-    "reactions.remove",
-    { channel: "CTESTCHANNEL", timestamp: "1792558469.808939", name: "thinking_face" },
+test("AC-7 boot recovery clears a stored agent-session progress mark", async () => {
+  const { runtime, calls } = harness({ handlers: { "agents.sessions.setStatus": { ok: true } } });
+  await runtime.onProgressDone(progressCtx({ progress: { mode: "agent_session" } }));
+  assert.deepEqual(calls, [
+    [
+      "agents.sessions.setStatus",
+      { channel_id: "CTESTCHANNEL", thread_ts: "1792558469.808939", status: "active" },
+    ],
   ]);
-  assert.deepEqual(logs, []);
 });
 
-test("an unrelated progress error leaves the message unmarked", async () => {
-  const { runtime, calls, logs } = harness({
-    handlers: { "reactions.add": { ok: false, error: "ratelimited" } },
-  });
-  assert.equal(await runtime.onProgress(progressCtx()), null);
-  assert.equal(calls.length, 1);
-  assert.deepEqual(logs, [["warn", "progress-unavailable", "ratelimited"]]);
+test("TC-AS4 a missing progress mark with no tracked entry makes no API call", async () => {
+  const { runtime, calls } = harness({ handlers: {} });
+  await runtime.onProgressDone(progressCtx());
+  assert.equal(calls.length, 0);
 });
 
 test("AC-4 replies carry the thread and return the ts", async () => {
@@ -480,7 +483,7 @@ test("AC-5 without a bot token a reply fails instead of disappearing", async () 
   assert.equal(error.retryable, false, "Without a token, retrying any number of times is useless");
   assert.equal(error.code, "no-token");
   assert.equal(await runtime.edit(progressCtx(), "1792559000.000002", "x"), false);
-  await runtime.onProgressDone(progressCtx({ progress: { mode: "reaction", messageId: "m" } }));
+  await runtime.onProgressDone(progressCtx({ progress: { mode: "agent_session" } }));
   assert.deepEqual(logs, []);
 });
 
@@ -569,24 +572,6 @@ test("TC-19 a bot with no token means no dedupe, not a failed reply", async () =
     null,
   );
   assert.deepEqual(logs, ["warn locate-reply no bot token for pi"]);
-});
-
-test("the progress emoji is configurable", async () => {
-  const { runtime, calls } = harness({
-    handlers: { "reactions.add": { ok: true } },
-    emoji: "hourglass_flowing_sand",
-  });
-  assert.equal((await runtime.onProgress(progressCtx())).name, "hourglass_flowing_sand");
-  assert.equal(calls[0][1].name, "hourglass_flowing_sand");
-});
-
-test("decideProgressMode maps slack errors onto the degradation ladder", () => {
-  assert.equal(decideProgressMode(null), "reaction");
-  assert.equal(decideProgressMode("already_reacted"), "reaction");
-  assert.equal(decideProgressMode("missing_scope"), "denied");
-  assert.equal(decideProgressMode("not_allowed_token_type"), "denied");
-  assert.equal(decideProgressMode("invalid_auth"), "denied");
-  assert.equal(decideProgressMode("ratelimited"), "none");
 });
 
 test("slack refuses to start with a bad config", async () => {
@@ -1104,6 +1089,92 @@ test("TC-MB5 one process opens one Socket Mode connection per bot", async () => 
   assert.deepEqual([...hellos].sort(), ["grok", "pi"]);
 });
 
+test("TC-AS5 agent_session_stopped routes to onSessionStopped without message handling", async () => {
+  const stops = [];
+  const messages = [];
+  const controller = new AbortController();
+  class StopSocket {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      const bot = String(url).includes("/grok") ? "grok" : "pi";
+      queueMicrotask(() => {
+        this.#emit("open");
+        this.#emit("message", {
+          data: JSON.stringify({
+            type: "hello",
+            num_connections: 1,
+            debug_info: { approximate_connection_time: 3_600 },
+          }),
+        });
+        if (bot === "grok") {
+          this.#emit("message", {
+            data: JSON.stringify({
+              envelope_id: "e-stop",
+              type: "events_api",
+              payload: {
+                event: {
+                  type: "agent_session_stopped",
+                  channel: "CTEST",
+                  thread_ts: "1792558469.808939",
+                  user: "UTEST",
+                },
+              },
+            }),
+          });
+        }
+      });
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    send() {}
+    ping() {}
+    close() {
+      this.#emit("close");
+    }
+    terminate() {
+      this.#emit("close");
+    }
+    #emit(type, event) {
+      for (const fn of this.listeners.get(type) ?? []) fn(event);
+    }
+  }
+  const fetchFn = async (url, init) => {
+    if (String(url).includes("apps.connections.open")) {
+      const auth = init?.headers?.Authorization ?? "";
+      const bot = auth.includes("xapp-grok") ? "grok" : "pi";
+      return { ok: true, json: async () => ({ ok: true, url: `wss://slack.test/${bot}` }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const adapter = createPlatform({
+    config: slackConfig(dualBotSection()),
+    deps: {
+      repos: testCore().repos,
+      fetch: fetchFn,
+      WebSocket: StopSocket,
+      abortSignal: controller.signal,
+    },
+  });
+  const started = adapter.start({
+    onMessage: async (msg) => messages.push(msg),
+    onSessionStopped: (stop) => {
+      stops.push(stop);
+    },
+  });
+  const deadline = Date.now() + 2_000;
+  while (stops.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await started;
+  assert.deepEqual(stops, [
+    { channel: "CTEST", thread: "1792558469.808939", botId: "grok", user: "UTEST" },
+  ]);
+  assert.equal(messages.length, 0);
+});
+
 test("TC-MB6 reply and postNotice use the bot token that owns the turn", async () => {
   const auths = [];
   const fetchFn = async (url, init) => {
@@ -1130,81 +1201,56 @@ test("TC-MB6 reply and postNotice use the bot token that owns the turn", async (
   assert.ok(posts[3].auth.includes("xoxb-grok"));
 });
 
-test("TC-MB13 per-bot emoji reaches reactions.add, and an unset emoji falls back", async () => {
+test("TC-MB13 per-bot progress status uses the owning bot token", async () => {
   const calls = [];
   const fetchFn = async (url, init) => {
-    if (String(url).includes("reactions.add")) {
+    if (String(url).includes("agents.sessions.setStatus")) {
       calls.push({ auth: init.headers.Authorization, body: JSON.parse(init.body) });
     }
     return { ok: true, json: async () => ({ ok: true }) };
   };
   const section = dualBotSection();
-  section.bots[0].icon = ":pi:";
-  section.bots[1].icon = "grok";
   section.bots.push({ name: "omp", appToken: "xapp-omp", botToken: "xoxb-omp", botUser: "UOMP" });
   const adapter = createPlatform({
     config: slackConfig(section),
     deps: { fetch: fetchFn },
   });
 
-  const pi = await adapter.onProgress({ botId: "pi", channel: "CTEST", messageId: "1.1" });
-  const grok = await adapter.onProgress({ botId: "grok", channel: "CTEST", messageId: "1.2" });
-  const omp = await adapter.onProgress({ botId: "omp", channel: "CTEST", messageId: "1.3" });
-  assert.deepEqual(pi, { mode: "reaction", messageId: "1.1", name: "pi" });
-  assert.deepEqual(grok, { mode: "reaction", messageId: "1.2", name: "grok" });
-  assert.deepEqual(omp, { mode: "reaction", messageId: "1.3", name: "thinking_face" });
+  const pi = await adapter.onProgress({
+    jobId: "j-pi",
+    botId: "pi",
+    channel: "CTEST",
+    messageId: "1.1",
+    replyTo: "1.0",
+  });
+  const grok = await adapter.onProgress({
+    jobId: "j-grok",
+    botId: "grok",
+    channel: "CTEST",
+    messageId: "1.2",
+    replyTo: "1.0",
+  });
+  const omp = await adapter.onProgress({
+    jobId: "j-omp",
+    botId: "omp",
+    channel: "CTEST",
+    messageId: "1.3",
+    replyTo: "1.0",
+  });
+  assert.deepEqual(pi, { mode: "agent_session", messageId: "1.0", name: null });
+  assert.deepEqual(grok, { mode: "agent_session", messageId: "1.0", name: null });
+  assert.deepEqual(omp, { mode: "agent_session", messageId: "1.0", name: null });
   assert.deepEqual(
-    calls.map((c) => c.body.name),
-    ["pi", "grok", "thinking_face"],
+    calls.map((c) => c.body),
+    [
+      { channel_id: "CTEST", thread_ts: "1.0", status: "processing" },
+      { channel_id: "CTEST", thread_ts: "1.0", status: "processing" },
+      { channel_id: "CTEST", thread_ts: "1.0", status: "processing" },
+    ],
   );
   assert.ok(calls[0].auth.includes("xoxb-pi"));
   assert.ok(calls[1].auth.includes("xoxb-grok"));
   assert.ok(calls[2].auth.includes("xoxb-omp"));
-});
-
-test("TC-MB14 a steer receipt uses the bot that owns the turn", async () => {
-  const calls = [];
-  const fetchFn = async (url, init) => {
-    if (String(url).includes("reactions.add") || String(url).includes("reactions.remove")) {
-      calls.push({
-        method: String(url).split("/").pop(),
-        auth: init.headers.Authorization,
-        body: JSON.parse(init.body),
-      });
-    }
-    return { ok: true, json: async () => ({ ok: true }) };
-  };
-  const section = dualBotSection();
-  section.bots[1].icon = "grok";
-  const adapter = createPlatform({
-    config: slackConfig(section),
-    deps: { fetch: fetchFn },
-  });
-
-  const receipt = await adapter.addReceipt({
-    key: "slack-123-grok",
-    messageId: "1.1",
-    channel: "CTEST",
-  });
-  assert.equal(receipt.botId, "grok");
-  assert.equal(receipt.name, "grok");
-  await adapter.removeReceipt({
-    botId: receipt.botId,
-    key: "slack-123-grok",
-    messageId: receipt.messageId,
-    channel: receipt.channel,
-    receipt,
-  });
-
-  assert.deepEqual(
-    calls.map((c) => [c.method, c.body.name]),
-    [
-      ["reactions.add", "grok"],
-      ["reactions.remove", "grok"],
-    ],
-  );
-  assert.ok(calls[0].auth.includes("xoxb-grok"));
-  assert.ok(calls[1].auth.includes("xoxb-grok"));
 });
 
 test("TC-MB6b inbound events carry botId in the session key", async () => {

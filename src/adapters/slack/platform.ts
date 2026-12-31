@@ -28,7 +28,6 @@ import type { SocketCtor, SocketTimings } from "./socket.ts";
 import type { SlackContext, SlackEvent, SlackFetch } from "./types.ts";
 import {
   CHUNK_LIMIT,
-  PROGRESS_EMOJI,
   FILES_ALERT,
   createSlackApi,
   createRuntime,
@@ -173,7 +172,6 @@ export function createPlatform({
       createRuntime({
         api: bot.botToken ? apiFor(bot.botToken) : null,
         defaultChannel,
-        emoji: bot.icon ?? PROGRESS_EMOJI,
       }),
     );
     mediaUploaders.set(
@@ -241,9 +239,16 @@ export function createPlatform({
 
     async start({
       onMessage,
+      onSessionStopped,
       onReady,
     }: {
       onMessage: (msg: InboundDelivery) => Promise<void>;
+      onSessionStopped?: (stop: {
+        channel: string;
+        thread: string;
+        botId: string;
+        user?: string | null;
+      }) => Promise<void> | void;
       onReady?: () => void;
     }): Promise<void> {
       if (config.configProblem) {
@@ -263,6 +268,16 @@ export function createPlatform({
       }
       const handle = async (event: SlackEvent | undefined, botId: string): Promise<void> => {
         if (!event) return;
+        if (event.type === "agent_session_stopped") {
+          if (event.channel && event.thread_ts)
+            await onSessionStopped?.({
+              channel: event.channel,
+              thread: event.thread_ts,
+              botId,
+              user: event.user ?? null,
+            });
+          return;
+        }
         if (isMembershipEvent(event)) {
           membership.apply(event);
           return;
@@ -508,16 +523,6 @@ export function createPlatform({
 
     async onProgress(ctx: ReplyTarget) {
       return runtimeFor(ctx as SlackContext).onProgress(ctx as SlackContext);
-    },
-
-    async addReceipt(ctx: ReplyTarget) {
-      const id = botIdOf(ctx);
-      const receipt = await runtimeFor(ctx as SlackContext).addReceipt(ctx as SlackContext);
-      return receipt ? { ...receipt, botId: id } : receipt;
-    },
-
-    async removeReceipt(ctx: ReplyTarget) {
-      return runtimeFor(ctx as SlackContext).removeReceipt(ctx as SlackContext);
     },
 
     async onProgressDone(ctx: ReplyTarget) {

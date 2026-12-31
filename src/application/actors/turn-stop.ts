@@ -9,7 +9,6 @@ import { parseAt } from "../../domain/shared/time.ts";
 import { identifierLine } from "../shared/job-labels.ts";
 import type {
   ConversationStore,
-  DropReceiptsFn,
   JobCallback,
   JobRecord,
   JobStore,
@@ -46,7 +45,6 @@ export interface StopDepsOps {
   clearSyntheticBuffer: (key: string) => void;
   clearTurnWaiting: (job: JobRecord) => void;
   dropQueued: (key: string) => string[];
-  dropReceipts: DropReceiptsFn;
   isScheduled: (job: JobRecord) => boolean;
   latestJobFor: LatestJobLookup;
   notRunningText: () => string;
@@ -375,7 +373,6 @@ export function makeTurnStop(deps: StopDeps): TurnStopOps {
         if (entry) deps.stores.convs.save(entry);
       }
     }
-    await deps.ops.dropReceipts(job);
     new Job(job).interrupt({ scheduled: deps.ops.isScheduled(job), at: deps.clock.isoNow() });
     deps.stores.jobs.save(job);
     deps.platform.appendLog({ event: "interrupted", job: job.id, key: job.key });

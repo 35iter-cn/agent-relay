@@ -139,13 +139,6 @@ export type JobInbound = Inbound & {
   noticeId?: string | null;
 };
 
-export interface JobReceipt {
-  channel: string | null;
-  messageId: string | null;
-  at?: string | null;
-  name?: string | null;
-  botId?: string | null;
-}
 export interface JobSteer {
   ts: number | string;
   messageId: string | null;
@@ -198,7 +191,6 @@ export interface JobRecord extends Job {
   auto?: string | number | null;
   deliveryAttempts?: number;
   code?: string;
-  receipts?: JobReceipt[];
   steers?: JobSteer[];
   raw?: string | null;
   cutoffAt?: string | null;

@@ -90,7 +90,6 @@ function fakeTurn(executed: string[], accepted: string[] = []): ActorTurnOps {
     probe: async () => ({ kind: "absent", pending: 0 }),
     releaseWaiter: () => false,
     keyIsBusy: () => false,
-    dropReceipts: async () => {},
     runner: () => {
       throw new Error("runner not used in actor unit tests");
     },
