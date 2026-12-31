@@ -41,9 +41,10 @@ const inbound = {
   text: "the upstream mirror PR was overwritten by a force push — how do I recover?",
 };
 
-// Raised for split developer blocks + Slack-MCP workspace line on delivery, and again for the
-// English templates: the same rules render longer in English than in the Chinese originals.
-const FIRST_TURN_PROMPT_BUDGET = 2950;
+// Raised for split developer blocks + Slack-MCP workspace line on delivery, again for the
+// English templates: the same rules render longer in English than in the Chinese originals,
+// and again for the terminal-only delivery rule on the cold-start prompt.
+const FIRST_TURN_PROMPT_BUDGET = 3030;
 
 function render(platform, entry, extra = {}) {
   const prompts = builtin();
@@ -134,6 +135,8 @@ test("TC-P3 developer blocks cover identity, delivery, conversation", () => {
   assert.match(identityText, /^- workspace: \{\{workspace\}\}/m);
   assert.match(delivery, /do not call the Slack API \/ Slack MCP/);
   assert.match(delivery, /Slack MCP is connected to a different workspace/);
+  assert.match(delivery, /Only a reply that ends without a tool call is delivered/);
+  assert.match(delivery, /text written alongside a tool call is not/);
   assert.match(
     delivery,
     /Put attachments \(images \/ video \/ PDF \/ Office etc.\) at the end of the reply/,
