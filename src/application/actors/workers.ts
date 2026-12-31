@@ -89,9 +89,11 @@ export class WorkersRuntime implements WorkerPort {
     if (this.keyIsBusy(key)) return null;
     const inbound = this.deliveryInboundFor(key);
     const worker = this.input.stores.runtime.workerFor(key);
+    const loopRoundId = this.convs.get(key)?.loopRoundId ?? null;
     const created = this.jobs.build(inbound, this.isoNow, {
       ephemeral: true,
       status: "running",
+      ...(loopRoundId != null ? { targetRoundId: loopRoundId } : {}),
       instanceId: this.instanceId,
       lease: {
         pid: worker?.pid ?? null,

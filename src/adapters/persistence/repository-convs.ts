@@ -94,11 +94,15 @@ export function createConversationRepository(
         const roundJobSession = db
           .query("SELECT session FROM jobs WHERE key = ? ORDER BY id DESC LIMIT 1")
           .get(key)?.session;
+        const loopRow = db
+          .query("SELECT bot_id FROM loops WHERE id = ?")
+          .get(String(round.loop_id));
         const entry: ConversationRecord = {
           key,
           loopRoundId: Number(round.id),
           loopId: round.loop_id,
           round: Number(round.round),
+          botId: textOrNull(loopRow?.bot_id),
           session:
             roundJobSession == null
               ? `slack-${round.loop_id}-r${round.round}`

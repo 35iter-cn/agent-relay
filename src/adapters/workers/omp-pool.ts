@@ -9,7 +9,7 @@ import {
 } from "./acp-pool.ts";
 
 const OMP_POOL_MAX_SESSIONS = 3;
-const OMP_POOL_MAX_AGE_MS = 4 * 3_600_000;
+const OMP_POOL_MAX_AGE_MS = 24 * 3_600_000;
 
 const OMP_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) =>
   request("initialize", {

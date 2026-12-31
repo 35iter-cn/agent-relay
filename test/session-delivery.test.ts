@@ -17,8 +17,8 @@ import { seedPromptTree } from "./fixtures/prompts-seed.ts";
 
 configureTimeZone("Asia/Shanghai");
 
-test("TC-AP15a WORKER_IDLE_MS is hard-coded to 3h", () => {
-  assert.equal(WORKER_IDLE_MS, 3 * 60 * 60 * 1000);
+test("TC-AP15a WORKER_IDLE_MS is hard-coded to 24h", () => {
+  assert.equal(WORKER_IDLE_MS, 24 * 60 * 60 * 1000);
   assert.equal(SYNTHETIC_SETTLE_MS, 10 * 60 * 1000);
   assert.equal(MAX_WORKERS, 10);
 });
@@ -514,7 +514,7 @@ test("TC-AP12e pre-tool narration frames are not posted after settle", async () 
   );
 });
 
-test("TC-AP13 RPC idle 3h clock is reset by an active job and closes when idle", async () => {
+test("TC-AP13 RPC idle clock is reset by an active job and closes when idle", async () => {
   const { core, worker } = harness({ workerIdleMs: 60 });
   const base = {
     key: "th-abc",

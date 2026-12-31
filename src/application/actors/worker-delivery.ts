@@ -75,14 +75,15 @@ export class WorkerDelivery {
     const { now } = this.input.clock;
     const entry = convs.get(key);
     const ctx = entry?.deliveryCtx ?? {};
+    const anchor = entry?.deliveryCtx ? null : (entry?.messageId ?? null);
     return {
       key,
       session: entry?.session ?? key,
       channel: ctx.channel ?? entry?.channel ?? null,
-      replyTo: ctx.replyTo ?? null,
-      messageId: ctx.messageId ?? null,
-      thread: ctx.thread ?? null,
-      botId: ctx.botId ?? null,
+      replyTo: ctx.replyTo ?? anchor,
+      messageId: ctx.messageId ?? anchor,
+      thread: ctx.thread ?? anchor,
+      botId: ctx.botId ?? entry?.botId ?? null,
       authorId: ctx.authorId ?? null,
       channelPost: ctx.channelPost ?? null,
       text: "",

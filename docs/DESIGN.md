@@ -137,14 +137,14 @@ Adapters:
   Profiles map native stop reasons (`stopReasonMap`) and may declare
   `stripTurnEnv` for pooled sessions that no longer receive per-turn
   `AGENT_RELAY_*` identity variables. omp spawns
-  `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 4h`,
+  `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 24h`,
   native `_session/steering`, and `session/new` / `session/load` with
   `{ cwd, mcpServers: [] }`; its local bash-executor provides `PI_SESSION_ID`.
 - **opencode** (`opencode.ts`): keeps only the final assistant text of the
   current step, discards tool-call step text, emits activity/tool frames during
   the step, and one `turn_settled` on `finishTurn`.
 - **Pooling lifecycle:** an empty session close sends only `session/close`;
-  idle recycle closes the slot, and an empty or 4h-idle pool (no running,
+  idle recycle closes the slot, and an empty or 24h-idle pool (no running,
   prompt-busy, wake, or unexpired claim) is terminated and swept. A pool process
   exit settles every slot as an exit failure (job `E2002`); other pools and
   subsequent `session/load` recovery are unaffected.
