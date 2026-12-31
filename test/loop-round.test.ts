@@ -28,11 +28,50 @@ function fakeChild({ stdout = "round output", code = 0 } = {}) {
   return child;
 }
 
+function controllableWorker() {
+  const listeners = new Set();
+  const worker = {
+    mode: "rpc",
+    pid: 424243,
+    prompts: [],
+    exited: () => false,
+    onEvent(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onExit() {
+      return () => {};
+    },
+    async state() {
+      return { sessionId: "ses-loop" };
+    },
+    async command() {
+      return {};
+    },
+    async prompt(text) {
+      worker.prompts.push(typeof text === "string" ? text : String(text?.text ?? ""));
+      return "started";
+    },
+    async steer() {
+      return "queued";
+    },
+    kill() {},
+    stderrTail: () => "",
+    emit(record) {
+      for (const fn of [...listeners]) fn(record);
+    },
+    close: async () => {},
+  };
+  return worker;
+}
+
 function harness({
   state,
   adapterOverrides = {},
   spawn = () => fakeChild(),
   sections = true,
+  worker = null,
+  noticeChannel = null,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-loop-"));
   const sessionsDir = join(dir, "sessions");
@@ -83,13 +122,20 @@ function harness({
     sessionFor: (key) => `fs-${key}`,
     reply: async (ctx, text) => {
       const messageId = `m-${replies.length + 1}`;
-      replies.push({ key: ctx.key, text, messageId });
+      replies.push({
+        key: ctx.key,
+        text,
+        messageId,
+        channel: ctx.channel,
+        replyTo: ctx.replyTo,
+        botId: ctx.botId,
+      });
       return { messageId };
     },
     postNotice: async (text) => {
       const messageId = `n-${replies.length + 1}`;
-      replies.push({ key: "notice", text, messageId });
-      return { messageId };
+      replies.push({ key: "notice", text, messageId, channel: noticeChannel });
+      return { messageId, ...(noticeChannel ? { channel: noticeChannel } : {}) };
     },
     ...adapterOverrides,
   };
@@ -101,9 +147,10 @@ function harness({
       config,
       deps: {
         workerFactory: (options = {}) => {
-          const worker = workerFromChild(spawn(), options);
-          spawned.push(worker);
-          return worker;
+          if (worker) return worker;
+          const created = workerFromChild(spawn(), options);
+          spawned.push(created);
+          return created;
         },
         log: (level, ...parts) => logs.push([level, ...parts].join(" ")),
         db,
@@ -215,6 +262,36 @@ test("TC-GR2 a reply to the round returns to the group recorded on the conversat
   const reply = replies.find((item) => item.key === "loop-slack-1-r1");
   assert.ok(reply, "the wake was answered");
   assert.equal(reply.channel, "CLOOP");
+});
+
+test("TC-LR32 a loop round auto-wake settles into the round's first message thread", async () => {
+  const worker = controllableWorker();
+  const { core, replies } = harness({
+    state: { loops: { "loop-slack-1": seededLoop({ botId: "pi" }) } },
+    worker,
+    noticeChannel: "CLOOP",
+  });
+  await core.startDueLoops();
+  await settle();
+  worker.emit({ type: "turn_start" });
+  worker.emit({ type: "turn_settled", text: "round output", stopReason: "stop", aborted: false });
+  await settle();
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].messageId, "n-1");
+  worker.emit({ type: "turn_start" });
+  worker.emit({
+    type: "turn_settled",
+    text: "bg task finished",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await settle();
+  const wake = replies.find((item) => item.text === "bg task finished");
+  assert.ok(wake, `expected loop auto-wake reply, got ${JSON.stringify(replies)}`);
+  assert.equal(wake.key, "loop-slack-1-r1");
+  assert.equal(wake.channel, "CLOOP");
+  assert.equal(wake.replyTo, "n-1");
+  assert.equal(wake.botId, "pi");
 });
 
 test("TC-LR2 the round prompt points at the loop prompt file and never the previous output", async () => {

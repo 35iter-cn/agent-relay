@@ -5,7 +5,7 @@
 // identity (tokens, bots, groups) stays in config.json.
 
 /** A worker with no active job is closed after this long. */
-export const WORKER_IDLE_MS = 3 * 3_600_000;
+export const WORKER_IDLE_MS = 24 * 3_600_000;
 /**
  * A conversation idle this long is reloaded instead of resumed: the next turn drops the
  * harness session and starts cold. Resuming a stale context costs more than rebuilding it

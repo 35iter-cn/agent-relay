@@ -223,7 +223,7 @@ export class OpencodeServerManager {
     cwd,
     env = {},
     deps = {},
-    idleMs = 3 * 60 * 60 * 1000,
+    idleMs = 24 * 60 * 60 * 1000,
     startupMs = SERVER_STARTUP_MS,
     now = () => Date.now(),
   }: WorkerFactoryOptions = {}) {

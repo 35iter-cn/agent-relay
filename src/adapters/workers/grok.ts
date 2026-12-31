@@ -18,7 +18,7 @@ const GROK_PROMPT_COMPLETE_METHODS = ["session/prompt_complete", "_x.ai/session/
  * Cancel = notification `session/cancel`. Steer mid-turn is degraded (queued).
  */
 const GROK_POOL_MAX_SESSIONS = 3;
-const GROK_POOL_MAX_AGE_MS = 4 * 3_600_000;
+const GROK_POOL_MAX_AGE_MS = 24 * 3_600_000;
 
 const GROK_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) => {
   const init = await request("initialize", {
