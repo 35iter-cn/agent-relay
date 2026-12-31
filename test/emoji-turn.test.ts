@@ -198,6 +198,86 @@ test("TC-AP5b interrupt clears the status", async () => {
   assert.deepEqual(statuses(statusCalls), ["processing", "active"]);
 });
 
+test("TC-AP44 an auto-wake turn shows processing and returns to active after settle", async () => {
+  const { core, statusCalls, worker } = harness();
+  await core.handle(conversation("th-w", { dedupeId: "m-w1", messageId: "M-w1", text: "hello" }));
+  await tick(40);
+  worker.emit({
+    type: "turn_settled",
+    text: "first-answer",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+  assert.deepEqual(statuses(statusCalls), ["processing", "active"]);
+
+  worker.emit({ type: "turn_start" });
+  await tick(40);
+  const wake = Object.values(core.state.jobs).find((j) => j.key === "th-w" && j.ephemeral);
+  assert.ok(wake, "turn_start opens an ephemeral auto-wake job");
+  assert.deepEqual(statuses(statusCalls), ["processing", "active", "processing"]);
+
+  worker.emit({
+    type: "turn_settled",
+    text: "wake-body",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+  assert.deepEqual(statuses(statusCalls), ["processing", "active", "processing", "active"]);
+  assert.equal(wake.progress, null);
+});
+
+test("TC-AP45 a quiet auto-wake turn still clears processing", async () => {
+  const { core, statusCalls, worker } = harness();
+  await core.handle(
+    conversation("th-qw", { dedupeId: "m-qw1", messageId: "M-qw1", text: "hello" }),
+  );
+  await tick(40);
+  worker.emit({
+    type: "turn_settled",
+    text: "first-answer",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+
+  worker.emit({ type: "turn_start" });
+  await tick(40);
+  worker.emit({
+    type: "turn_settled",
+    text: "",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+  assert.deepEqual(statuses(statusCalls), ["processing", "active", "processing", "active"]);
+});
+
+test("TC-AP46 a terminal-only auto-wake without turn_start adds no status call", async () => {
+  const { core, statusCalls, worker } = harness();
+  await core.handle(
+    conversation("th-tw", { dedupeId: "m-tw1", messageId: "M-tw1", text: "hello" }),
+  );
+  await tick(40);
+  worker.emit({
+    type: "turn_settled",
+    text: "first-answer",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+
+  worker.emit({
+    type: "turn_settled",
+    text: "late-wake",
+    stopReason: "stop",
+    aborted: false,
+  });
+  await tick(80);
+  assert.deepEqual(statuses(statusCalls), ["processing", "active"]);
+});
+
 test("TC-AP11 a queued message keeps processing until the active turn ends, and queued cancel does not clear it", async () => {
   const { core, statusCalls } = harness({ steerable: false });
   const base = conversation("th-q");

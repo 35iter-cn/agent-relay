@@ -4,6 +4,7 @@ import type {
   KeyBusy,
   JobCallback,
   JobRecord,
+  JobVoidCallback,
   ProbeResult,
   RuntimeDeps,
   SpawnFn,
@@ -40,6 +41,8 @@ export interface WorkersDepsOps {
   spawn: SpawnFn;
   workerRuntime: WorkerRuntimePort;
   keyIsBusy: KeyBusy;
+  startProgress: JobVoidCallback;
+  clearProgress: JobVoidCallback;
 }
 
 export interface WorkersDepsPlatform {

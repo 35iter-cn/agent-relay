@@ -166,6 +166,7 @@ export class WorkersRuntime implements WorkerPort {
       }
       new Job(job).touch(this.isoNow());
       this.jobs.save(job);
+      await this.input.ops.clearProgress(job);
       new Job(job).setElapsed(this.now() - (job.startedAt ?? this.now()));
       this.appendLog({ event: "synthetic-close", job: job.id, key, status: job.status });
       this.scheduleIdleClose(key);
@@ -241,6 +242,7 @@ export class WorkersRuntime implements WorkerPort {
       buf.text = "";
       buf.openTool = false;
       this.input.stores.runtime.setSynthetic(key, buf);
+      this.input.ops.startProgress(job);
       this.armSyntheticSettle(key);
       return;
     }

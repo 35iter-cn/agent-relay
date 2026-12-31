@@ -433,6 +433,8 @@ export function createCore({
         releaseWaiter: busy.releaseWaiter,
         deliver: delivery.deliver,
         spawn,
+        startProgress: (job) => progress.startProgress(job),
+        clearProgress: (job) => progress.clearProgress(job),
       },
       platform: {
         adapter,
