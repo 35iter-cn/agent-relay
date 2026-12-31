@@ -1,6 +1,6 @@
 {
   "name": "agent-relay",
-  "version": "0.3.1",
+  "version": "0.4.0-beta.20261231152239",
   "private": true,
   "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "license": "MIT",
