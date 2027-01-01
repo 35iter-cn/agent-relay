@@ -142,6 +142,18 @@ export interface TurnRequest {
   agentSessionId?: string | null;
 }
 
+export interface TurnLoopInfo {
+  id: string;
+  title: string | null;
+  round: number;
+  prompt: string;
+  promptFile: string;
+  last: string;
+  trigger: string;
+  lateMs: number;
+  botId: string;
+}
+
 export const FINISHED_STATUSES = new Set<TurnStatus>([
   "done",
   "failed",

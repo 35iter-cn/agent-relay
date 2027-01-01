@@ -25,7 +25,7 @@ the boundary.
 | `src/operations/` | **Operations**: restart request/lifecycle, automatic upgrades, boot recovery, command queue handler, service wrappers, instance lock, transcript lookup                                                                 |
 | `src/infra/`    | Infrastructure: config, SQLite open/migrations, filesystem, logging, built-in prompts, timers, UAT limits, upgrade host                                                                                                  |
 | `src/cli/`      | CLI adapter: new-model command tree and command-file dispatch                                                                                                                                                            |
-| `src/main.ts`, `src/serve.ts`, `src/wire.ts` | Process entry, daemon boot, composition root                                                                                                                                                            |
+| `src/main.ts`, `src/serve.ts`, `src/composition.ts` | Process entry, daemon boot, composition root                                                                                                                                                            |
 
 Dependency direction:
 
@@ -35,8 +35,8 @@ Dependency direction:
 - A context never imports another context's `store.ts`; cross-context work goes
   through the other context's service methods or explicit values/events. Slack and
   harness details stay in `src/slack/` and `src/workers/`.
-- `src/wire.ts` is the only composition root; it constructs concrete collaborators
-  explicitly. `src/serve.ts` boots the daemon and ticks services.
+- `src/composition.ts` is the only composition root; it constructs concrete collaborators
+  explicitly and exports `createRelay`. `src/serve.ts` boots the daemon and ticks services.
 - Naming describes meaning, not a type role: no `*Port`, `*Impl`, or `*Dto`
   suffixes. Interfaces are named for what they are (`ConversationService`,
   `DeliveryService`, `ChatPlatform`, `WorkerFactory`, `TurnStore`).
@@ -126,7 +126,7 @@ resolved targets are refused as ambiguous.
 ## Dependency injection and conventions
 
 - Dependencies are explicit constructor/options objects; no runtime DI container.
-  `src/wire.ts` constructs stores, services, integrations and the command handler.
+  `src/composition.ts` constructs stores, services, integrations and the command handler.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
 - Logging uses the shared sink in `src/shared/log.ts` (`setLog` installs the
@@ -161,9 +161,9 @@ commands travel through the command queue (`src/operations/commands.ts`).
 ## Extension
 
 - **Platform.** Implement `ChatPlatform` in `src/shared/messaging.ts` and wire it in
-  `src/serve.ts` / `src/wire.ts`.
+  `src/serve.ts` / `src/composition.ts`.
 - **Harness.** Register in `src/workers/factory.ts` (`pi`, `grok`, `omp`, `codex`,
   `opencode`, `claude`). Unknown kinds throw.
 - **Context.** Add its model/store/service folder, table-owned migration, and wire
-  it in `src/wire.ts`; do not share tables across contexts.
+  it in `src/composition.ts`; do not share tables across contexts.
 - **Limit.** A behaviour number goes in `src/shared/limits.ts` with a test.

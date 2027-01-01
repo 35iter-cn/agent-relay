@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { PLATFORM, ConfigError, type RelayConfig } from "./infra/config/types.ts";
 import { log, setLog, type Log } from "./shared/log.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
-import { createCore } from "./wire.ts";
+import { createRelay } from "./composition.ts";
 import {
   parseUatLimits,
   formatUatLimits,
@@ -38,7 +38,7 @@ export interface ServeDeps {
   acquireLock?: (opts: { dir: string }) => { release: () => void } | null;
   db?: SqliteDb | null;
   createPlatform?: typeof createSlackPlatform;
-  createCore?: typeof createCore;
+  createRelay?: typeof createRelay;
   log?: Log;
   upgradeHost?: UpgradeHost | null;
 }
@@ -111,7 +111,7 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
             backupState: (from) => backupStateDb(db, join(config.configDir, "backups"), from),
           })
         : null;
-  const core = (deps.createCore ?? createCore)({
+  const core = (deps.createRelay ?? createRelay)({
     adapter,
     config,
     deps: {

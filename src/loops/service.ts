@@ -3,7 +3,7 @@ import { errorMessage } from "../shared/errors.ts";
 import { messageText } from "../notices/replies.ts";
 import type { NoticeService } from "../notices/service.ts";
 import type { MetaStore } from "../infra/meta.ts";
-import type { Turn, TurnRequest } from "../turns/model.ts";
+import type { Turn, TurnLoopInfo, TurnRequest } from "../turns/model.ts";
 import { LOOP_THROTTLE_MS } from "../shared/limits.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import {
@@ -90,6 +90,27 @@ export class LoopService {
 
   roundByTurn(turnId: string): RoundRecord | null {
     return this.deps.store.roundByTurn(turnId);
+  }
+
+  turnInfo(turn: Turn): TurnLoopInfo | null {
+    const state = turn.state;
+    if (!state.loopId) return null;
+    const loop = this.deps.store.get(state.loopId);
+    const round = state.loopRoundId != null ? this.deps.store.roundById(state.loopRoundId) : null;
+    if (!loop || !round) return null;
+    const promptFile = this.deps.prompts.canonicalPromptPath(this.deps.configDir, loop.id);
+    const source = this.deps.prompts.resolveLoopPrompt(promptFile);
+    return {
+      id: loop.id,
+      title: loop.title,
+      round: round.round,
+      prompt: source.text ?? state.promptText,
+      promptFile,
+      last: round.lastLine ?? "",
+      trigger: round.trigger ?? "resume",
+      lateMs: round.lateMs ?? 0,
+      botId: loop.botId ?? "pi",
+    };
   }
 
   roundTarget(id: number): {

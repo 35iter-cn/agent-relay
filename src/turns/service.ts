@@ -21,9 +21,11 @@ import {
   Turn,
   isConversationOrigin,
   isFinished,
+  type TurnLoopInfo,
   type TurnRequest,
   type TurnState,
 } from "./model.ts";
+export type { TurnLoopInfo };
 import { TurnStore } from "./store.ts";
 import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
 
@@ -47,18 +49,6 @@ export interface TurnLimits {
   loopNoticeMax?: number;
   tickMs?: number;
   deliveryRetryMs?: number;
-}
-
-export interface TurnLoopInfo {
-  id: string;
-  title: string | null;
-  round: number;
-  prompt: string;
-  promptFile: string;
-  last: string;
-  trigger: string;
-  lateMs: number;
-  botId: string;
 }
 
 export interface TurnServiceDeps {
@@ -1993,6 +1983,17 @@ export class TurnService {
       else running += 1;
     }
     return { running, queued, active: running + queued };
+  }
+
+  finishedSince(atMs: number): number {
+    return this.deps.store
+      .list()
+      .filter((turn) => isFinished(turn.state) && turn.state.updatedAt >= atMs).length;
+  }
+
+  busyCountsWithin(settleMs: number) {
+    const counts = this.busyCounts();
+    return { ...counts, fresh: this.finishedSince(this.deps.now() - settleMs) };
   }
 
   isBusyForConversation(conversationId: number): boolean {

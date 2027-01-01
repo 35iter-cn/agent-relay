@@ -3,7 +3,7 @@ import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { appendDailyJsonl } from "./infra/logging/log.ts";
-import { log, setLog, type Log } from "./shared/log.ts";
+import { setLog, type Log } from "./shared/log.ts";
 import {
   CONVERSATION_RELOAD_IDLE_MS,
   LOOP_NOTICE_MAX,
@@ -32,9 +32,9 @@ import {
   loopDir,
   resolveLoopPrompt,
 } from "./infra/prompts/files.ts";
-import { pruneOldFiles } from "./infra/fs/retention.ts";
+import { pruneRuntimeFiles } from "./operations/prune.ts";
 import { systemTimers } from "./infra/time/timers.ts";
-import { errorCode, errorMessage } from "./shared/errors.ts";
+import { errorCode } from "./shared/errors.ts";
 import { DELIVERY_BACKOFF_MS } from "./shared/consts.ts";
 import type { ChatPlatform, SessionStop } from "./shared/messaging.ts";
 import type { RelayConfig } from "./infra/config/types.ts";
@@ -51,7 +51,7 @@ import { DeliveryStore } from "./delivery/store.ts";
 import { DeliveryService } from "./delivery/service.ts";
 import { Prompts } from "./turns/prompts.ts";
 import { TurnStore } from "./turns/store.ts";
-import { TurnService, type TurnLoopInfo } from "./turns/service.ts";
+import { TurnService } from "./turns/service.ts";
 import { LoopStore } from "./loops/store.ts";
 import { LoopService, type LoopPrompts } from "./loops/service.ts";
 import { ScheduleStore } from "./schedules/store.ts";
@@ -61,7 +61,6 @@ import { AutoUpgrade } from "./operations/auto-upgrade.ts";
 import { Recovery } from "./operations/recovery.ts";
 import { CommandService } from "./operations/commands.ts";
 import { createCommandFiles } from "./operations/command-files.ts";
-import { isFinished } from "./turns/model.ts";
 
 export interface CoreDeps {
   now?: () => number;
@@ -87,7 +86,7 @@ export interface CoreDeps {
   upgradeHost?: UpgradeHost | null;
 }
 
-export function createCore({
+export function createRelay({
   adapter,
   config,
   deps = {},
@@ -285,26 +284,7 @@ export function createCore({
     appendLog,
     requestDrain: () => turns.requestDrain(),
     backlogLimit: deps.backlogLimit,
-    loopInfo: (turn): TurnLoopInfo | null => {
-      const state = turn.state;
-      if (!state.loopId) return null;
-      const loop = loopStore.get(state.loopId);
-      const round = state.loopRoundId != null ? loopStore.roundById(state.loopRoundId) : null;
-      if (!loop || !round) return null;
-      const promptFile = canonicalPromptPath(config.configDir, loop.id);
-      const source = resolveLoopPrompt(promptFile);
-      return {
-        id: loop.id,
-        title: loop.title,
-        round: round.round,
-        prompt: source.text ?? state.promptText,
-        promptFile,
-        last: round.lastLine ?? "",
-        trigger: round.trigger ?? "resume",
-        lateMs: round.lateMs ?? 0,
-        botId: loop.botId ?? "pi",
-      };
-    },
+    loopInfo: (turn) => loops.turnInfo(turn),
     roundTarget: (id) => loops.roundTarget(id),
     onRoundSettled: (turn, result) => loops.settleRound(turn, result),
     readStartTicks,
@@ -334,18 +314,8 @@ export function createCore({
     now,
     exitProcess,
     appendLog,
-    busyCounts: () => {
-      const counts = turns.busyCounts();
-      const settleMs = restartOpts.settleMs;
-      const fresh = turnsStore
-        .list()
-        .filter((turn) => isFinished(turn.state) && now() - turn.state.updatedAt < settleMs).length;
-      return { ...counts, fresh };
-    },
-    finishedSince: (requestedAt) =>
-      turnsStore
-        .list()
-        .filter((turn) => isFinished(turn.state) && turn.state.updatedAt >= requestedAt).length,
+    busyCounts: () => turns.busyCountsWithin(restartOpts.settleMs),
+    finishedSince: (requestedAt) => turns.finishedSince(requestedAt),
     waitMs: restartOpts.waitMs,
     settleMs: restartOpts.settleMs,
   });
@@ -400,18 +370,13 @@ export function createCore({
     startDueDeliveries: () => turns.tick(now()),
     startDueLoops: () => loops.startDue(now()),
     checkUpgrade: async () => autoUpgrade?.tick() ?? "skipped",
-    pruneLogs: () => {
-      const removed = pruneOldFiles(logDir, 72 * 3_600_000, now());
-      pruneOldFiles(commandDir, 10 * 60_000, now());
-      try {
-        const pruned = adapter.prune();
-        if (pruned && typeof (pruned as Promise<unknown>).catch === "function")
-          (pruned as Promise<unknown>).catch((error) => log("warn", "prune", errorMessage(error)));
-      } catch (error) {
-        log("warn", "prune", errorMessage(error));
-      }
-      return removed;
-    },
+    pruneLogs: () =>
+      pruneRuntimeFiles({
+        logDir,
+        commandDir,
+        now,
+        pruneUploads: () => adapter.prune(),
+      }),
     tick: async () => {
       await commands.drain();
       await restart.checkRestart();
