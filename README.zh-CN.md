@@ -14,7 +14,7 @@
 
 **在 Slack 里调度本机编码 Agent。**
 
-agent-relay 是一个自托管守护进程，把你机器上已经装好的编码 Agent——**pi、Claude Code、OpenCode、Grok 和 omp**——接到 Slack bot 后面。给 bot 发消息，Agent 就在代码所在的机器上跑，按 thread 隔离会话，并把结果回帖到 thread。它还支持定时任务与 cron 循环，以及可回复的状态通知。
+agent-relay 是一个自托管守护进程，把你机器上已经装好的编码 Agent——**pi、Claude Code、Codex、OpenCode、Grok 和 omp**——接到 Slack bot 后面。给 bot 发消息，Agent 就在代码所在的机器上跑，按 thread 隔离会话，并把结果回帖到 thread。它还支持定时任务与 cron 循环，以及可回复的状态通知。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Runtime: Bun ≥ 1.1](https://img.shields.io/badge/runtime-Bun%20%E2%89%A5%201.1-fbf0df)](https://bun.sh)
@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 
 ## 为什么用 agent-relay
 
-- **一个 Slack 工作区管齐本机 Agent。** 给每个 Agent 配一个 Slack bot，并在配置里选择 harness：`pi`（RPC）、`omp`（RPC）、`grok` 与 `claude`（`claude-agent-acp`，ACP），或 `opencode`（本地 HTTP/SSE）。继续用你已有的 Agent 与模型配置——relay 的配置里只有 Slack token（不含 LLM 厂商密钥），没有托管服务，代码留在本机。
+- **一个 Slack 工作区管齐本机 Agent。** 给每个 Agent 配一个 Slack bot，并在配置里选择 harness：`pi`（RPC）、`omp`、`grok`、`claude`（`claude-agent-acp`）与 `codex`（`codex-acp`）（ACP 池化），或 `opencode`（本地 HTTP/SSE）。继续用你已有的 Agent 与模型配置——relay 的配置里只有 Slack token（不含 LLM 厂商密钥），没有托管服务，代码留在本机。
 - **跑在代码所在的机器上，可跨机部署。** 每台机器跑一个守护进程——Linux、macOS 或 Windows——并把 bot 接到同一 Slack 工作区。启动触发器（systemd 用户单元、launchd 或 Windows 计划任务）会在登录与重启后把守护进程拉起来。
 - **内置定时检查与循环。** 一次性的 `schedule` 任务和 cron 驱动的 `loop` 轮次按时间表跑 Agent，保留轮次历史，连续失败后暂停，并把结果发到对应 Slack 频道。Agent 也可以在对话里给自己排下一次检查。
 - **以 thread 为中心的多 bot 协作。** 多个 bot 可共享频道与 thread：普通消息路由到正确的 bot，`@` 提及可把工作交给另一个 bot；每个 `(thread, bot)` 有独立可恢复会话，Agent 用 `agent-relay thread read` 按时间分页读 thread，每次最多 3 条。
@@ -48,18 +48,19 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 | Harness                                   | 配置值（`bots[].agent`） | 协议               |
 | ----------------------------------------- | ------------------------ | ------------------ |
 | pi（默认）                                | `pi`                     | RPC                |
-| omp                                       | `omp`                    | RPC                |
-| Grok                                      | `grok`                   | ACP                |
-| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp`       | ACP                |
+| omp                                       | `omp`                    | ACP（池化）        |
+| Codex（经 `codex-acp` 桥接）              | `codex-acp`              | ACP（池化）        |
+| Grok                                      | `grok`                   | ACP（池化）        |
+| Claude Code（经 `claude-agent-acp` 桥接） | `claude-agent-acp`       | ACP（池化）        |
 | OpenCode                                  | `opencode`               | 本地 HTTP/SSE 服务 |
 
-每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`claude-agent-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-agent-acp`）。
+每个 harness 都需要已安装、已登录，并在 `PATH` 上配置好可用模型。也可以传绝对路径或包装脚本；协议按可执行文件的 basename 判定（`grok`、`omp`、`codex-acp`、`claude-agent-acp` 等），无法识别的名称按 pi RPC 处理。`claude` 可作为 Claude worker 的别名（默认二进制为 `claude-agent-acp`）。
 
 ## 你需要准备什么
 
 - [bun](https://bun.sh) 1.1 或更新版本
 - 可安装 bot 的 Slack 工作区——没有的话可在 [slack.com/create](https://slack.com/create) 创建；你需要在该工作区安装应用的权限（通常是 owner/admin，或经管理员批准）
-- 已安装、已登录，并在 PATH 上配置好可用模型的编码 Agent harness——relay 只负责启动并与之通信。安装 harness、配置模型提供商、完成登录都不在 agent-relay 范围内；没有本机配置好的 Agent，relay 无法工作。默认 worker 是 `pi`；支持的 harness 二进制为 `pi`、`grok`、`omp`、`opencode` 与 `claude-agent-acp`。
+- 已安装、已登录，并在 PATH 上配置好可用模型的编码 Agent harness——relay 只负责启动并与之通信。安装 harness、配置模型提供商、完成登录都不在 agent-relay 范围内；没有本机配置好的 Agent，relay 无法工作。默认 worker 是 `pi`；支持的 harness 二进制为 `pi`、`grok`、`omp`、`codex-acp`、`opencode`、`claude-agent-acp` 与 `claude`。
 
   用各自的包或安装器把 harness 全局装好，并先在终端确认对应二进制能跑起来，再启动 relay。例如：
 
@@ -70,8 +71,13 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
   | omp      | `omp`              | `bun add -g @oh-my-pi/pi-coding-agent`                                                          |
   | opencode | `opencode`         | `curl -fsSL https://opencode.ai/install \| bash`                                                |
   | claude   | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`，然后 `bun add -g @agentclientprotocol/claude-agent-acp` |
+  | codex    | `codex-acp`        | `bun add -g @agentclientprotocol/codex-acp`                                                     |
 
-  claude harness 需要同时安装 Claude Code CLI（`claude`）和 ACP 桥接（`claude-agent-acp`）。relay 本身不会安装任何 harness。
+  claude harness 需要同时安装 Claude Code CLI（`claude`）和 ACP 桥接（`claude-agent-acp`）；`codex-acp` 自带兼容的 Codex 依赖，Codex 的模型与 provider 设置放在它自己的 `~/.codex/config.toml`。relay 本身不会安装任何 harness。
+
+### 面向 ACP 的 Codex 设置
+
+Codex 自己把模型、provider 与 catalog 配置放在 `~/.codex/config.toml` 和 `~/.codex/models.json`；relay 不读写这些文件。`codex-acp` 创建新会话时会设置 `agent-full-access` 的 ACP 模式，并接受 relay 的自动权限选择，因此 Codex bot 和其他池化 harness 一样可以无人值守运行。
 
 在 Windows 上，`pi` 的 shell 工具需要 Git Bash（或在 pi 设置里配置 `shellPath`），Agent 才能执行例如 `agent-relay thread read` 这类命令。
 
@@ -126,7 +132,7 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
 }
 ```
 
-- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 仅为旧配置保留，进度已改用 Slack 的 Agent Sessions 状态而不是 reaction emoji；应用头像在 Slack app 上配置——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
+- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`codex-acp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 仅为旧配置保留，进度已改用 Slack 的 Agent Sessions 状态而不是 reaction emoji；应用头像在 Slack app 上配置——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
 - `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
 - `workdir` — 可选，所有 worker 的启动目录，省略时为 `~/code`。填绝对路径或以 `~/` 开头的路径。每次启动 worker 都会检查；目录不存在或不是目录时，worker 改在系统临时目录启动，并记录 `workdir-fallback` 警告。

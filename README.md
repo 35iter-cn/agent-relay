@@ -14,7 +14,7 @@
 
 **Control your local coding agents from Slack.**
 
-agent-relay is a self-hosted daemon that puts the coding agents already installed on your machines — **pi, Claude Code, OpenCode, Grok and omp** — behind Slack bots. Message a bot, and the agent runs where your code lives, keeps each thread's conversation separate, and posts the answer back in the thread. It also runs agents on schedules and cron loops, and posts status notices you can reply to.
+agent-relay is a self-hosted daemon that puts the coding agents already installed on your machines — **pi, Claude Code, Codex, OpenCode, Grok and omp** — behind Slack bots. Message a bot, and the agent runs where your code lives, keeps each thread's conversation separate, and posts the answer back in the thread. It also runs agents on schedules and cron loops, and posts status notices you can reply to.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Runtime: Bun ≥ 1.1](https://img.shields.io/badge/runtime-Bun%20%E2%89%A5%201.1-fbf0df)](https://bun.sh)
@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 
 ## Why agent-relay
 
-- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp`, `grok` and `claude` (`claude-agent-acp`) over pooled ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
+- **One Slack workspace for all your local agents.** Give each agent its own Slack bot and pick its harness in config: `pi` over RPC, `omp`, `grok`, `claude` (`claude-agent-acp`) and `codex` (`codex-acp`) over pooled ACP, or `opencode` over its local HTTP/SSE server. You keep the agents and model setup you already use — the relay config holds only Slack tokens (no LLM provider keys), there is no hosted service, and your code stays on your machines.
 - **Runs where your code lives, across machines.** Run one daemon per machine — Linux, macOS, or Windows — and connect its bots to the same Slack workspace. A startup trigger (systemd user unit, launchd, or Windows scheduled task) keeps the daemon alive across logins and restarts.
 - **Scheduled checks and recurring loops built in.** One-shot `schedule` jobs and cron `loop` rounds run agents on a timetable, keep round history, pause after repeated failures, and post results to the right Slack channel. An agent can also schedule its own next check from inside a conversation.
 - **Thread-native multi-bot collaboration.** Several bots can share a channel and a thread: bare messages go to the right bot, `@`-mentions hand work to another bot, every `(thread, bot)` keeps its own resumable session, and agents page through the thread with `agent-relay thread read` — time-bounded reads of at most three messages each.
@@ -49,11 +49,12 @@ https://github.com/user-attachments/assets/e1dbeb2e-fe96-473b-ae8e-ef2a9866830c
 | ----------------------------------------------- | ----------------------------- | --------------------- |
 | pi (default)                                    | `pi`                          | RPC                   |
 | omp                                             | `omp`                         | ACP (pooled)          |
+| Codex (via the `codex-acp` bridge)              | `codex-acp`                   | ACP (pooled)          |
 | Grok                                            | `grok`                        | ACP (pooled)          |
 | Claude Code (via the `claude-agent-acp` bridge) | `claude-agent-acp`            | ACP (pooled)          |
 | OpenCode                                        | `opencode`                    | local HTTP/SSE server |
 
-Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).
+Each harness must already be installed, logged in, and configured with a working model on your `PATH`. You can also pass an absolute path or a wrapper script; the protocol follows the executable's basename (`grok`, `omp`, `codex-acp`, `claude-agent-acp`, and so on), and unrecognized names are treated as pi RPC. `claude` is accepted as an alias for the Claude worker (default binary `claude-agent-acp`).
 
 ## What you need
 
@@ -65,7 +66,7 @@ Each harness must already be installed, logged in, and configured with a working
   on your PATH — the relay only starts the agent and talks to it. Installing the harness,
   configuring its model provider, and authenticating it are outside agent-relay's scope;
   relay cannot work without a locally configured agent. The default worker is `pi`; the
-  supported harness binaries are `pi`, `grok`, `omp`, `opencode`, and `claude-agent-acp`.
+  supported harness binaries are `pi`, `grok`, `omp`, `codex-acp`, `opencode`, `claude-agent-acp`, and `claude`.
 
   Install the harness globally with its own package or installer, then check that its binary
   runs from a terminal before starting the relay. For example:
@@ -77,9 +78,19 @@ Each harness must already be installed, logged in, and configured with a working
   | omp      | `omp`              | `bun add -g @oh-my-pi/pi-coding-agent`                                                          |
   | opencode | `opencode`         | `curl -fsSL https://opencode.ai/install \| bash`                                                |
   | claude   | `claude-agent-acp` | `bun add -g @anthropic-ai/claude-code`, then `bun add -g @agentclientprotocol/claude-agent-acp` |
+  | codex    | `codex-acp`        | `bun add -g @agentclientprotocol/codex-acp`                                                     |
 
   The claude harness needs both the Claude Code CLI (`claude`) and the ACP bridge
-  (`claude-agent-acp`). relay itself does not install any harness.
+  (`claude-agent-acp`); `codex-acp` bundles its compatible Codex dependency, and Codex
+  model/provider settings live in Codex's own `~/.codex/config.toml`. relay itself does not
+  install any harness.
+
+### Codex settings for ACP
+
+Codex keeps its own model, provider, and catalog configuration in `~/.codex/config.toml` and
+`~/.codex/models.json`; the relay does not read or write those files. `codex-acp` starts each new
+session with the `agent-full-access` ACP mode and accepts the relay's automatic permission choice,
+so a Codex bot runs unattended like the other pooled harnesses.
 
 On Windows, `pi`'s shell tool needs Git Bash (or a `shellPath` set in pi's settings) so the agent can run commands such as `agent-relay thread read`.
 
@@ -145,7 +156,7 @@ Create `~/.config/agent-relay/config.json`:
 }
 ```
 
-- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is accepted for existing configs but progress now uses Slack's Agent Sessions status instead of a reaction emoji; the app's avatar is configured on the Slack app itself — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
+- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `codex-acp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is accepted for existing configs but progress now uses Slack's Agent Sessions status instead of a reaction emoji; the app's avatar is configured on the Slack app itself — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
 - `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
 - `autoUpgrade` — optional boolean, `true` when omitted. Set it to `false` to stop the daemon from [upgrading itself](#upgrading).
 - `workdir` — optional directory every worker starts in, `~/code` when omitted. Use an absolute path or one starting with `~/`. Each worker start checks it; when it is missing or not a directory, the worker starts in the OS temp directory and a `workdir-fallback` warning is logged.

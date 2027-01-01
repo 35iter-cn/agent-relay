@@ -253,7 +253,7 @@ the `features.app_home` DM settings:
 
 ## Out of scope here
 
-- Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `opencode` /
+- Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `codex-acp` / `opencode` /
   `claude-agent-acp`) — this is a prerequisite, not something the relay sets up; see the
   [README prerequisite](../../README.md#what-you-need). On Windows, `pi`'s shell tool also needs Git
   Bash (`shellPath` in pi's settings), or `pi` can answer but cannot run commands such as

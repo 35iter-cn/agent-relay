@@ -8,7 +8,7 @@ code is layered belongs in [`DESIGN.md`](DESIGN.md).
 
 agent-relay is a **single-user, self-hosted local daemon**. It bridges coding
 agents already installed on the machine — pi, Claude Code (via
-`claude-agent-acp`), OpenCode, Grok, omp — to Slack through Socket Mode. It is
+`claude-agent-acp`), Codex (`codex-acp`), OpenCode, Grok, omp — to Slack through Socket Mode. It is
 not a hosted service, not an agent framework, and not a model provider: the
 operator keeps the harnesses, logins, and model setup they already use; the
 relay only starts them and posts their answers back.

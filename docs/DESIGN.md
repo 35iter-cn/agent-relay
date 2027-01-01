@@ -41,7 +41,7 @@ collaborators across that gap.
 | `src/storage.ts`                                                      | Shared SQLite driver types used by persistence and composition                                                                                                                                                                                                                                                                                |
 | `src/application/shared/limits.ts`                                    | Fixed runtime limits (not config knobs)                                                                                                                                                                                                                                                                                                       |
 | `src/adapters/slack/`                                                 | Sole platform: Socket Mode, routing, hops, API, uploads, threads                                                                                                                                                                                                                                                                              |
-| `src/adapters/workers/`                                               | Harness adapters (`pi` / `grok` / `omp` / `opencode` / `claude`), shared ACP pool + omp pool, event normalization, factory, relay shim                                                                                                                                                                                                        |
+| `src/adapters/workers/`                                               | Harness adapters (`pi` / `grok` / `omp` / `codex` / `opencode` / `claude`), shared ACP pool + omp pool, event normalization, factory, relay shim                                                                                                                                                                                                        |
 | `src/adapters/persistence/`                                           | SQLite repositories, souls, prompt files, loop history                                                                                                                                                                                                                                                                                        |
 | `src/adapters/cli/`                                                   | Command tree, dispatch via command queue, help                                                                                                                                                                                                                                                                                                |
 | `src/adapters/service/`                                               | systemd / launchd / Windows task wrappers (exit 75)                                                                                                                                                                                                                                                                                           |
@@ -124,7 +124,7 @@ Adapters:
   remembers the final text/stopReason; `toolUse` frames and
   `message_start`/`message_update`/`turn_end` become `session_activity`;
   `agent_settled` emits one `turn_settled`.
-- **ACP pools** (`acp-pool.ts`, `claude.ts`, `grok.ts`, `omp-pool.ts`):
+- **ACP pools** (`acp-pool.ts`, `claude.ts`, `grok.ts`, `omp-pool.ts`, `codex.ts`):
   accumulate assistant chunks per slot, clear intermediate text on tool
   boundaries, map `tool_call`/`tool_call_update` to tool events, and emit one
   `turn_settled` when the prompt is truly idle. Every profile sends the same
@@ -139,7 +139,10 @@ Adapters:
   `AGENT_RELAY_*` identity variables. omp spawns
   `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 24h`,
   native `_session/steering`, and `session/new` / `session/load` with
-  `{ cwd, mcpServers: [] }`; its local bash-executor provides `PI_SESSION_ID`.
+  `{ cwd, mcpServers: [] }`; its local bash-executor provides `PI_SESSION_ID`. codex spawns
+  `codex-acp` with no extra arguments, passes initial `configOptions` mode
+  `agent-full-access` in `session/new`, and maps `max_tokens` to `length` and `cancelled` to
+  `aborted`.
 - **opencode** (`opencode.ts`): keeps only the final assistant text of the
   current step, discards tool-call step text, emits activity/tool frames during
   the step, and one `turn_settled` on `finishTurn`.
@@ -280,7 +283,7 @@ two persistence methods it needs; and the adapter implementation
 - **Platform.** Implement `PlatformAdapter` and wire it from `serve.ts` /
   `wire.ts`. Do not teach use cases Slack types.
 - **Harness.** Register in `src/adapters/workers/factory.ts` (`pi`, `grok`,
-  `omp`, `opencode`, `claude`). Unknown kinds throw; protocol follows the
+  `omp`, `codex`, `opencode`, `claude`). Unknown kinds throw; protocol follows the
   executable's basename.
 - **Prompt.** Add a single template file; raise `FIRST_TURN_PROMPT_BUDGET` in
   `test/prompts.test.ts` on purpose when the first-turn prompt must grow, and say

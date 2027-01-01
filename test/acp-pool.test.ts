@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { GrokPoolManager, GrokPool, resetGrokPoolManagers } from "../src/adapters/workers/grok.ts";
 import { ClaudePool } from "../src/adapters/workers/claude.ts";
 import { OmpPool } from "../src/adapters/workers/omp-pool.ts";
+import { CodexPool } from "../src/adapters/workers/codex.ts";
 import { ACP_CLIENT_CAPABILITIES } from "../src/adapters/workers/acp-pool.ts";
 import { createWorkerFactory } from "../src/adapters/workers/factory.ts";
 
@@ -1060,6 +1061,7 @@ test("TC-AC1 every ACP pool declares the same client capabilities with no termin
     ["claude", ClaudePool],
     ["grok", GrokPool],
     ["omp", OmpPool],
+    ["codex", CodexPool],
   ]) {
     const child = makeChild();
     const pool = new Pool({
@@ -1080,5 +1082,5 @@ test("TC-AC1 every ACP pool declares the same client capabilities with no termin
     );
     await pool.close();
   }
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 4);
 });

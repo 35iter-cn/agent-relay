@@ -49,7 +49,7 @@ its own bots and workspace, never the local daemon serving the current session.
   `uat-limits active`. Never set it on a production daemon.
 
 Below, "bot" means any configured bot with the matching harness; harness names
-are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
+are product harnesses (`pi`, `claude`, `omp`, `codex`, `grok`, `opencode`).
 
 ## A. Harness basics
 
@@ -60,6 +60,7 @@ are product harnesses (`pi`, `claude`, `omp`, `grok`, `opencode`).
 | U-A3 Real tool call | S | Ask each harness to run a shell command (for example `echo <token>`) and report the output; where reachable, ask an ACP harness to ask the user a question. | Tool output token appears in the answer for every harness; ACP harnesses run the shell locally with no `method not found: terminal/create` error in the transcript or Slack, and do not offer an interactive ask tool when client elicitation is unsupported. |
 | U-A4 Worker start directory         | F    | Set `workdir` to an existing directory, restart, and ask a bot for its working directory. Then point `workdir` at a missing path, restart, and ask again. Restore the original config afterwards. | The first turn reports the configured directory. The second turn answers normally from the OS temp directory, and the daemon log shows `workdir-fallback` with both paths.                                                                                                                         |
 | U-A5 omp ACP pool and session close | S    | With an omp bot, open two Slack threads and ask both to echo unique tokens; let one idle past `workerIdleMs` while the other continues, then ask the idle thread again.                           | Both threads get correct replies from separate `agent_session_id`s under the same `pool-omp` pid/`pool_id` (max 3 sessions); idle close sends only that session's `session/close`, the pool pid and sibling session stay alive; the next turn resumes by `session/load` without a duplicate reply. |
+| U-A6 Codex ACP pool | S | With a codex bot configured, ask it in Slack to run a shell command (for example `pwd`) and report the output; then send a follow-up in the same thread. | The reply contains the command output with no `terminal/create` or `fs/*` method errors, the ACP transcript shows `session/new` with `configOptions` mode `agent-full-access`, and the follow-up reuses/resumes the session without a duplicate reply. |
 
 ## B. Routing and multi-bot handoff
 
