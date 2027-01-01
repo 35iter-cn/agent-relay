@@ -15,6 +15,7 @@ import {
   validateLoopPrompt,
   validatePromptFile,
 } from "../../persistence/prompt-files.ts";
+import { resolveTurnIdentity } from "../identity.ts";
 import { ioOf, refuse } from "../io.ts";
 import { CliCommand } from "../engine.ts";
 import { payloadOf, reportSent, sendCommand } from "../plumbing.ts";
@@ -268,14 +269,20 @@ async function loopCommand(
       reject("too-many-loops");
       return;
     }
+    const identity = resolveTurnIdentity(deps);
+    const createdBy =
+      identity.conversationId != null
+        ? String(identity.conversationId)
+        : identity.loopRoundId != null
+          ? String(identity.loopRoundId)
+          : null;
     await send({
       op: "loop-create",
       id,
       cron,
       title,
       botId,
-      createdBy:
-        process.env.AGENT_RELAY_CONVERSATION_ID || process.env.AGENT_RELAY_LOOP_ROUND_ID || null,
+      createdBy,
     });
     return;
   }

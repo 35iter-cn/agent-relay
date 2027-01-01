@@ -21,6 +21,7 @@ export interface CommandSchedule {
   graceMs?: number;
   conversationId?: number | null;
   targetRoundId?: number | null;
+  identitySource?: string | null;
 }
 
 export interface CommandLoopList {

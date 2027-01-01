@@ -89,15 +89,17 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   run; only `serve.ts` reads it, unknown keys or bad values refuse to start,
   active overrides are logged, it is stripped from worker environments, and an
   unset variable changes nothing.
-- **Process environment plus pooled session identity.** Worker processes get
-  only `HOME` / `USERPROFILE`, `AGENT_RELAY_CONFIG_DIR`, `AGENT_RELAY_PLATFORM`,
-  the test-only `AGENT_RELAY_UAT_LIMITS`, and — for non-pooled workers — the
-  per-turn `AGENT_RELAY_SELF_CHAIN`, `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`,
-  and `AGENT_RELAY_CONVERSATION_ID` / `AGENT_RELAY_LOOP_ROUND_ID`. The pooled
-  omp worker strips those per-turn variables at spawn; its harness session's own
-  `PI_SESSION_ID` (injected by omp for tool shells) is resolved through the
-  daemon's read-only DB lookup to recover the turn's conversation or loop
-  round, channel, thread, and bot. Explicit `AGENT_RELAY_CONVERSATION_ID` /
-  `AGENT_RELAY_LOOP_ROUND_ID` always win. Claude and Grok retain their existing
-  per-turn environment. A new product knob is a `config.json` key, never an
-  environment variable.
+- **One stable relay env plus harness session identity.** Worker processes
+  inherit the user/daemon environment, while the relay strips its own per-turn
+  variables (`AGENT_RELAY_CONVERSATION_ID`, `AGENT_RELAY_LOOP_ROUND_ID`,
+  `AGENT_RELAY_BOT` / `CHANNEL` / `THREAD`, `AGENT_RELAY_SELF_CHAIN`,
+  `AGENT_RELAY_KEY`), `AGENT_RELAY_PLATFORM`, and the test-only
+  `AGENT_RELAY_UAT_LIMITS`. The only relay-specific worker variable is
+  `AGENT_RELAY_CONFIG_DIR` (plus the relay shim prepended to `PATH`). CLI
+  commands resolve the current turn from the harness session id exposed to its
+  tool shells — `PI_SESSION_ID` (pi/omp), `CODEX_SESSION_ID`,
+  `CLAUDE_CODE_SESSION_ID`, `GROK_SESSION_ID`, `OPENCODE_SESSION_ID` — through
+  the daemon's read-only DB lookup, recovering the conversation or loop round
+  plus channel, thread, and bot. An unresolved or ambiguous session is refused
+  instead of guessing another thread. A new product knob is a `config.json`
+  key, never an environment variable.

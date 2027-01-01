@@ -64,6 +64,7 @@ export interface CommandFile {
   op?: string;
   conversationId?: number | null;
   targetRoundId?: number | null;
+  identitySource?: string | null;
   terminal?: boolean;
   id?: string;
   job?: string;

@@ -51,6 +51,7 @@ export interface CommandDeps extends ServiceDeps {
       channel: string | null;
       thread: string | null;
       botId: string | null;
+      ambiguous?: boolean;
     } | null;
   };
   stdin?: AsyncIterable<unknown> & { isTTY?: boolean; read?: unknown };

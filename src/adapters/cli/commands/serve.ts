@@ -9,7 +9,6 @@ const SERVE_PAGE = [
   "  agent-relay serve",
   "",
   "  a supervisor starts it and restarts it; the CLI never does",
-  "  AGENT_RELAY_PLATFORM is the same platform, spelled where a daemon reads it",
   "",
 ].join("\n");
 

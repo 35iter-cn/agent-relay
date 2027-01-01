@@ -144,6 +144,18 @@ test("TC-CX2 codex ACP pool handshakes, sends full-access mode, prompts, steers 
   const pool = new CodexPool({
     bin: "codex-acp",
     cwd: "/tmp",
+    env: {
+      HOME: "/home/test",
+      AGENT_RELAY_CONFIG_DIR: "/tmp/cfg",
+      AGENT_RELAY_CONVERSATION_ID: "1106",
+      AGENT_RELAY_LOOP_ROUND_ID: "24",
+      AGENT_RELAY_BOT: "codex",
+      AGENT_RELAY_CHANNEL: "D1",
+      AGENT_RELAY_THREAD: "1798780133.723229",
+      AGENT_RELAY_SELF_CHAIN: "1",
+      AGENT_RELAY_PLATFORM: "slack",
+      AGENT_RELAY_KEY: "legacy",
+    },
     deps: {
       spawn: (bin, args, opts) => {
         captured = { bin, args, env: opts.env };
@@ -156,6 +168,19 @@ test("TC-CX2 codex ACP pool handshakes, sends full-access mode, prompts, steers 
   const opened = await pool.open({ key: "k-codex" });
   assert.equal(captured.bin, "codex-acp");
   assert.deepEqual(captured.args, []);
+  assert.equal(captured.env.HOME, "/home/test");
+  assert.equal(captured.env.AGENT_RELAY_CONFIG_DIR, "/tmp/cfg");
+  for (const name of [
+    "AGENT_RELAY_CONVERSATION_ID",
+    "AGENT_RELAY_LOOP_ROUND_ID",
+    "AGENT_RELAY_BOT",
+    "AGENT_RELAY_CHANNEL",
+    "AGENT_RELAY_THREAD",
+    "AGENT_RELAY_SELF_CHAIN",
+    "AGENT_RELAY_PLATFORM",
+    "AGENT_RELAY_KEY",
+  ])
+    assert.equal(captured.env[name], undefined, `${name} stripped from the codex pool`);
   const initialize = child.written.find((m) => m.method === "initialize");
   assert.deepEqual(initialize?.params?.clientCapabilities, ACP_CLIENT_CAPABILITIES);
   assert.equal(initialize?.params?.clientCapabilities?.terminal, false);

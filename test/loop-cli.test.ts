@@ -132,19 +132,18 @@ test("TC-LC1 create validates before dispatch and sends only the id, never a pro
   assert.equal(sent.length, 1);
 });
 
-test("TC-LC2 the platform comes from AGENT_RELAY_PLATFORM and a valid loop id is owned by the one daemon", async () => {
+test("TC-LC2 a valid loop id is owned by the one daemon", async () => {
   const config = makeConfig();
   seed(config, {
     "loop-slack-3": loopOf({ id: "loop-slack-3", lastRunAt: new Date().toISOString() }),
   });
   const sent = [];
-  const env = { AGENT_RELAY_PLATFORM: "slack" };
   promptFileFor(config, "probe-slack");
   const created = await run(
     ["create", "--bot", "pi", "--cron", "*/30 * * * *", "--slug", "probe"],
     config,
     sent,
-    env,
+    {},
   );
   assert.equal(created.code, 0);
   const paused = await run(["pause", "loop-slack-3"], config, sent, {});

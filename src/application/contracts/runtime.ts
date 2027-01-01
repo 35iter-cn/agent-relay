@@ -39,6 +39,7 @@ export type {
 export type SpawnFn = (...args: never[]) => unknown;
 export interface WorkerFactoryOptions {
   bin?: string;
+  botId?: string;
   session?: unknown;
   cwd?: string;
   env?: Record<string, string>;

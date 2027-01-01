@@ -58,9 +58,6 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
   const platformLogDir = join(config.logDir, PLATFORM);
   setLog(deps.log ?? createLog({ dir: platformLogDir }));
   const env = deps.env ?? process.env;
-  // The supervisor passes no environment: the daemon spells its platform where a
-  // worker reads it, so `agent-relay schedule` inside a worker is a relay round.
-  if (!env.AGENT_RELAY_PLATFORM) env.AGENT_RELAY_PLATFORM = PLATFORM;
   const on =
     deps.on ??
     ((event: string, handler: (...args: unknown[]) => void) => process.on(event, handler));

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
+import { stripRelayTurnEnv } from "../../application/shared/worker-env.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import { log } from "../../application/shared/log.ts";
 import type {
@@ -93,7 +94,6 @@ export interface AcpPoolProfile {
   handshake: AcpPoolHandshake;
   sessionNewParams: (cwd: string) => Record<string, unknown>;
   stopReasonMap?: Record<string, string>;
-  stripTurnEnv?: boolean;
 }
 
 const CLAIM_TTL_MS = 60_000;
@@ -199,20 +199,7 @@ export class AcpPool {
     this.args = options.args ?? null;
     this.defaultArgs = options.defaultArgs ?? profile.defaultArgs;
     this.cwd = options.cwd;
-    const env: Record<string, string> = { ...(options.env ?? {}) };
-    if (profile.stripTurnEnv) {
-      for (const name of [
-        "AGENT_RELAY_KEY",
-        "AGENT_RELAY_CONVERSATION_ID",
-        "AGENT_RELAY_LOOP_ROUND_ID",
-        "AGENT_RELAY_SELF_CHAIN",
-        "AGENT_RELAY_BOT",
-        "AGENT_RELAY_CHANNEL",
-        "AGENT_RELAY_THREAD",
-      ])
-        delete env[name];
-    }
-    this.env = env;
+    this.env = stripRelayTurnEnv(options.env ?? {});
     this.stopReasonMap = profile.stopReasonMap ?? {};
     this.now = options.now ?? (() => Date.now());
     this.handshakeMs = options.handshakeMs ?? HANDSHAKE_MS;

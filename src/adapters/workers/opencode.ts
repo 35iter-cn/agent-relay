@@ -12,6 +12,7 @@ import type {
 } from "../../application/contracts/runtime.ts";
 import { errorMessage } from "../../domain/shared/errors.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
+import { stripRelayTurnEnv } from "../../application/shared/worker-env.ts";
 
 const SERVER_STARTUP_MS = 30_000;
 const STDERR_CAP = 8 * 1024;
@@ -235,16 +236,7 @@ export class OpencodeServerManager {
     this.spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
     this.fetchImpl = (deps.fetch as OpencodeFetch | undefined) ?? fetch;
     this.id = `opencode-server-${randomUUID().slice(0, 8)}`;
-    this.serverEnv = { ...process.env, ...env };
-    for (const name of [
-      "AGENT_RELAY_KEY",
-      "AGENT_RELAY_CONVERSATION_ID",
-      "AGENT_RELAY_LOOP_ROUND_ID",
-      "AGENT_RELAY_SELF_CHAIN",
-      "AGENT_RELAY_CHANNEL",
-      "AGENT_RELAY_THREAD",
-    ])
-      delete this.serverEnv[name];
+    this.serverEnv = { ...stripRelayTurnEnv(process.env), ...stripRelayTurnEnv(env) };
     this.sessionContext = {
       id: this.id,
       proc: () => this.proc,
@@ -1086,20 +1078,12 @@ export class OpenCodeSessionWorker implements WorkerHandle {
 
 const managers = new Map<string, OpencodeServerManager>();
 
-function managerKey({
-  bin,
-  cwd,
-  env = {},
-}: {
-  bin: string;
-  cwd?: string;
-  env?: Record<string, string>;
-}): string {
-  return [bin, cwd ?? "", env.AGENT_RELAY_BOT ?? ""].join("\u0000");
+function managerKey({ bin, cwd, botId }: { bin: string; cwd?: string; botId?: string }): string {
+  return [bin, cwd ?? "", botId ?? ""].join("\u0000");
 }
 
 function getOpencodeServerManager(opts: WorkerFactoryOptions = {}): OpencodeServerManager {
-  const key = managerKey({ bin: opts.bin ?? "opencode", cwd: opts.cwd, env: opts.env });
+  const key = managerKey({ bin: opts.bin ?? "opencode", cwd: opts.cwd, botId: opts.botId });
   let manager = managers.get(key);
   if (!manager) {
     manager = new OpencodeServerManager(opts);
@@ -1122,8 +1106,9 @@ export function createOpencodeServerWorker({
   deps = {},
   resumeSessionId = null,
   idleMs,
+  botId,
 }: WorkerFactoryOptions = {}) {
-  const manager = getOpencodeServerManager({ bin, cwd, env, deps, idleMs });
+  const manager = getOpencodeServerManager({ bin, cwd, env, deps, idleMs, botId });
   const sessionId = session == null ? null : String(session);
   return manager.sessionWorker(resumeSessionId, sessionId, { resumeSessionId, title: sessionId });
 }

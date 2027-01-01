@@ -116,7 +116,7 @@ writeFileSync(promptFile, "check CI\n");
 const drainer = setInterval(() => core.drainCommands().catch(() => {}), 50);
 try {
   await loop.handle(["create", "--bot", "pi", "--slug", "probe", "--cron", "* * * * *"], config, {
-    env: { AGENT_RELAY_PLATFORM: "slack" },
+    env: {},
   });
 } finally {
   clearInterval(drainer);

@@ -50,6 +50,7 @@ import { selfCommand } from "../src/adapters/shared/self.ts";
 import { configureTimeZone } from "../src/domain/shared/time.ts";
 import { ConfigError } from "../src/application/contracts/config.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
+import { turnIdentity } from "./fixtures/turn-identity.ts";
 
 test("the job verbs are list, cancel, restart and redeliver", () => {
   assert.deepEqual([...JOB_ACTIONS].sort(), ["cancel", "list", "redeliver", "restart"]);
@@ -427,7 +428,6 @@ test("TC-SJ22 schedule list prints the daemon's scheduled rows and asks for sche
   const config = makeConfig();
   const seen = [];
   const { code, out } = await invoke(schedule, ["list"], config, {
-    env: { AGENT_RELAY_PLATFORM: "slack" },
     sendCommand: async (cfg, command) => (
       seen.push(command),
       {
@@ -446,18 +446,15 @@ test("TC-SJ22 schedule list prints the daemon's scheduled rows and asks for sche
   assert.match(out, /^scheduled\tjob-1\tth-1\tn1\t/);
 });
 
-test("TC-SJ23 schedule is refused outside the daemon's own platform and on a daemon that cannot answer", async () => {
+test("TC-SJ23 schedule list needs no platform env, and a daemon that cannot answer is pending", async () => {
   const config = makeConfig();
-  const wrong = await invoke(schedule, ["list"], config, {
+  const listed = await invoke(schedule, ["list"], config, {
     env: {},
-    sendCommand: async () => {
-      throw new Error("dispatched");
-    },
+    sendCommand: async () => ({ delivered: true, result: { ok: true, rows: [] } }),
   });
-  assert.equal(wrong.code, 3);
-  assert.match(wrong.err, /^refused: bad-platform$/m);
+  assert.equal(listed.code, 0);
   const offline = await invoke(schedule, ["list"], config, {
-    env: { AGENT_RELAY_PLATFORM: "slack" },
+    env: {},
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(offline.code, 1);
@@ -472,7 +469,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
     ["create", "--name", "nightly", "--in", "30m"],
     config,
     {
-      env: { AGENT_RELAY_PLATFORM: "slack", AGENT_RELAY_CONVERSATION_ID: "12" },
+      ...turnIdentity({ conversationId: 12 }),
       isTTY: false,
       stdin: Readable.from(["check CI\n"]),
       sendCommand: async (cfg, command) => (
@@ -495,7 +492,7 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
   assert.equal(out, `scheduled\t${join(config.userPromptsDir, "jobs", "nightly", "prompt.md")}\n`);
 
   const inRound = await invoke(schedule, ["create", "--name", "n2"], config, {
-    env: { AGENT_RELAY_PLATFORM: "slack", AGENT_RELAY_LOOP_ROUND_ID: "34" },
+    ...turnIdentity({ loopRoundId: 34 }),
     isTTY: false,
     stdin: Readable.from(["body"]),
     sendCommand: async (cfg, command) => (
@@ -510,44 +507,41 @@ test("TC-SJ24 schedule create sends this turn's row id, the name, the body and t
 
 test("TC-SJ25 every schedule gate is refused before a command is written", async () => {
   const config = makeConfig();
-  const env = { AGENT_RELAY_PLATFORM: "slack", AGENT_RELAY_CONVERSATION_ID: "12" };
+  const env = turnIdentity({ conversationId: 12 });
   const dispatch = async () => {
     throw new Error("a refused gate must not dispatch");
   };
   const cases = [
+    [["create", "--name", "n"], { env: {}, stdin: Readable.from(["x"]) }, "missing-target"],
     [
       ["create", "--name", "n"],
-      { env: { AGENT_RELAY_PLATFORM: "slack" }, stdin: Readable.from(["x"]) },
-      "missing-target",
-    ],
-    [
-      ["create", "--name", "n"],
-      {
-        env: {
-          AGENT_RELAY_PLATFORM: "slack",
-          AGENT_RELAY_CONVERSATION_ID: "1",
-          AGENT_RELAY_LOOP_ROUND_ID: "2",
-        },
-        stdin: Readable.from(["x"]),
-      },
+      { ...turnIdentity({ conversationId: 1, loopRoundId: 2 }), stdin: Readable.from(["x"]) },
       "two-targets",
     ],
-    [["create"], { env, stdin: Readable.from(["x"]) }, "name-required"],
-    [["create", "--name", "n"], { env, isTTY: true, stdin: Readable.from(["x"]) }, "stdin-is-tty"],
-    [["create", "--name", "n", "--in", "soon"], { env, stdin: Readable.from(["x"]) }, "bad-time"],
+    [["create"], { ...env, stdin: Readable.from(["x"]) }, "name-required"],
+    [
+      ["create", "--name", "n"],
+      { ...env, isTTY: true, stdin: Readable.from(["x"]) },
+      "stdin-is-tty",
+    ],
+    [
+      ["create", "--name", "n", "--in", "soon"],
+      { ...env, stdin: Readable.from(["x"]) },
+      "bad-time",
+    ],
     [
       ["create", "--name", "n", "--at", "not-a-date"],
-      { env, stdin: Readable.from(["x"]) },
+      { ...env, stdin: Readable.from(["x"]) },
       "bad-time",
     ],
     [
       ["create", "--name", "n", "--grace", "whenever"],
-      { env, stdin: Readable.from(["x"]) },
+      { ...env, stdin: Readable.from(["x"]) },
       "bad-grace",
     ],
     [
       ["create", "--name", "n"],
-      { env, stdin: Readable.from(["x".repeat(8 * 1024 + 1)]) },
+      { ...env, stdin: Readable.from(["x".repeat(8 * 1024 + 1)]) },
       "too-long",
     ],
   ];
@@ -566,12 +560,24 @@ test("TC-SJ25 every schedule gate is refused before a command is written", async
   }
 });
 
+test("TC-SJ27 an ambiguous harness session is refused before a schedule command is written", async () => {
+  const config = makeConfig();
+  const { code, err } = await invoke(schedule, ["create", "--name", "n1"], config, {
+    ...turnIdentity({ ambiguous: true }),
+    isTTY: false,
+    stdin: Readable.from(["body"]),
+    sendCommand: async () => {
+      throw new Error("a refused gate must not dispatch");
+    },
+  });
+  assert.equal(code, 3);
+  assert.match(err, /^refused: ambiguous-session$/m);
+});
+
 test("TC-SJ26 schedule cancel sends the name and a refused cancel is refused, not cancelled", async () => {
   const config = makeConfig();
-  const env = { AGENT_RELAY_PLATFORM: "slack" };
   const seen = [];
   const refused = await invoke(schedule, ["cancel", "nightly"], config, {
-    env,
     sendCommand: async (cfg, command) => (
       seen.push(command),
       { delivered: true, result: { ok: false, refused: "already-started" } }
@@ -582,7 +588,6 @@ test("TC-SJ26 schedule cancel sends the name and a refused cancel is refused, no
   assert.match(refused.err, /^refused: already-started$/m);
 
   const noName = await invoke(schedule, ["cancel"], config, {
-    env,
     sendCommand: async () => {
       throw new Error("dispatched");
     },
@@ -751,7 +756,7 @@ test("TC-SL11 soul list and show print the daemon's rows, and pending when it is
   const config = makeConfig();
   const seen = [];
   const listed = await invoke(soul, ["list"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "5" },
+    ...turnIdentity({ conversationId: 5 }),
     sendCommand: async (cfg, command) => (
       seen.push(command),
       {
@@ -785,7 +790,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
   const config = makeConfig();
   const seen = [];
   const status = await invoke(conversation, ["status"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "9" },
+    ...turnIdentity({ conversationId: 9 }),
     sendCommand: async (cfg, command) => (
       seen.push(command),
       {
@@ -810,7 +815,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
     soul: "reviewer",
   });
   const reload = await invoke(conversation, ["reload"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "9" },
+    ...turnIdentity({ conversationId: 9 }),
     sendCommand: async () => ({
       delivered: true,
       result: { ok: true, conversation: 9, session: "s-2" },
@@ -831,7 +836,7 @@ test("TC-CV13 conversation status prints the daemon's snapshot, and needs a turn
   assert.equal(outside.code, 3);
   assert.match(outside.err, /^refused: not-in-turn$/m);
   const offline = await invoke(conversation, ["status"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "9" },
+    ...turnIdentity({ conversationId: 9 }),
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(offline.code, 1);
@@ -1231,7 +1236,7 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
   );
   const cases = [
     [["job", "cancel"], 3, /refused: missing-id/],
-    [["schedule", "cancel"], 3, /refused: bad-platform/],
+    [["schedule", "cancel"], 3, /refused: name-required/],
     [["loop", "log", "loop-slack-1"], 0, null],
     [["restart", "--wait", "soon"], 3, /refused: wait-invalid/],
     [["thread", "read"], 0, /"error": "no-thread-in-env"/],
@@ -1242,22 +1247,12 @@ test("TC-MAIN1 every command in the index has a handler, and the handler is the 
     [["frobnicate"], 3, /refused: unknown-verb/],
   ];
   const cli = makeCliIo();
-  const savedEnv = { platform: process.env.AGENT_RELAY_PLATFORM, bot: process.env.AGENT_RELAY_BOT };
-  delete process.env.AGENT_RELAY_PLATFORM;
-  delete process.env.AGENT_RELAY_BOT;
-  try {
-    for (const [argv, code, pattern] of cases) {
-      cli.reset();
-      const history = { findRound: () => null, listRounds: () => [] };
-      await new Cli({ config, io: cli.io, history }).run(argv);
-      assert.equal(cli.code(), code, argv.join(" "));
-      if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
-    }
-  } finally {
-    if (savedEnv.platform === undefined) delete process.env.AGENT_RELAY_PLATFORM;
-    else process.env.AGENT_RELAY_PLATFORM = savedEnv.platform;
-    if (savedEnv.bot === undefined) delete process.env.AGENT_RELAY_BOT;
-    else process.env.AGENT_RELAY_BOT = savedEnv.bot;
+  for (const [argv, code, pattern] of cases) {
+    cli.reset();
+    const history = { findRound: () => null, listRounds: () => [] };
+    await new Cli({ config, io: cli.io, history }).run(argv);
+    assert.equal(cli.code(), code, argv.join(" "));
+    if (pattern) assert.match([...cli.out, ...cli.err].join(""), pattern, argv.join(" "));
   }
 });
 
@@ -1290,7 +1285,7 @@ test("TC-SL12 soul show and load say pending when the daemon did not answer", as
   assert.equal(show.out, "pending\n");
 
   const load = await invoke(soul, ["load", "reviewer"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "5" },
+    ...turnIdentity({ conversationId: 5 }),
     sendCommand: async () => ({ delivered: false }),
   });
   assert.equal(load.code, 1);
@@ -1381,7 +1376,6 @@ test("TC-GATE1 no read command touches a state document — the daemon is the on
   assert.match(redeliver.out, /redelivered/);
 
   const schedRes = await invoke(schedule, ["list"], config, {
-    env: { AGENT_RELAY_PLATFORM: "slack" },
     sendCommand: daemon({ rows: ["scheduled\tjob-2\tth-1\tn1\t-\t/p.md"] }),
   });
   assert.equal(schedRes.code, 0);
@@ -1407,7 +1401,7 @@ test("TC-GATE1 no read command touches a state document — the daemon is the on
   assert.equal(soulRes.code, 0);
 
   const convRes = await invoke(conversation, ["status"], config, {
-    env: { AGENT_RELAY_CONVERSATION_ID: "1" },
+    ...turnIdentity({ conversationId: 1 }),
     sendCommand: daemon({ conversation: 1 }),
   });
   assert.equal(convRes.code, 0);

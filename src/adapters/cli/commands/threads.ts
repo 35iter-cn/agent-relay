@@ -29,7 +29,7 @@ const THREAD_VERBS = [
     detail: [
       "the paged read of one Slack thread: JSON out, at most three messages per read, oldest first, including the bot itself",
       "each message carries ts (its Slack timestamp), username, user_id and user_type; members is the channel roster and members_more says another page exists",
-      "channel and thread default to AGENT_RELAY_CHANNEL / AGENT_RELAY_THREAD, or the turn resolved from PI_SESSION_ID; the reading bot is this round's AGENT_RELAY_BOT or the resolved turn's bot — a manual read outside a round sets it in the environment",
+      "channel and thread default to the turn resolved from the harness session id in the environment; the reading bot is that turn's bot",
       "--through <ts> returns the newest three messages strictly below it, oldest first — the message that woke you is already in this round's prompt",
       "to read further back, call again with --through set to the oldest ts just returned; pages never repeat a message",
       "bounds are seconds.microseconds; anything else is refused",
@@ -216,8 +216,8 @@ export class ThreadCommand extends CliCommand {
       page: threadHelp,
       actions: ["read"],
       options: [
-        ["--channel <id>", "the channel, defaults to AGENT_RELAY_CHANNEL"],
-        ["--thread <ts>", "the thread, defaults to AGENT_RELAY_THREAD"],
+        ["--channel <id>", "the channel, defaults to the resolved turn's channel"],
+        ["--thread <ts>", "the thread, defaults to the resolved turn's thread"],
         [
           "--through <ts>",
           "newest three messages strictly below this one; pages back by repeating it (seconds.microseconds)",

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveTurnIdentity } from "../src/adapters/cli/identity.ts";
+import { HARNESS_SESSION_ENV_KEYS, resolveTurnIdentity } from "../src/adapters/cli/identity.ts";
 import { identityForHarnessSession } from "../src/adapters/persistence/queries.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { ensureConversation, ensureThread } from "../src/adapters/persistence/write.ts";
 
-test("TC-ID1 explicit AGENT_RELAY identity wins and does not touch PI_SESSION_ID lookup", () => {
+test("TC-ID1 legacy AGENT_RELAY identity env is ignored; a harness session id resolves the turn", () => {
   let asked = 0;
   const identity = resolveTurnIdentity({
     env: {
@@ -14,29 +14,51 @@ test("TC-ID1 explicit AGENT_RELAY identity wins and does not touch PI_SESSION_ID
       AGENT_RELAY_CHANNEL: "C-EXPLICIT",
       AGENT_RELAY_THREAD: "T-EXPLICIT",
       AGENT_RELAY_BOT: "omp",
-      PI_SESSION_ID: "omp-sess-ignored",
+      PI_SESSION_ID: "omp-sess-1",
     },
     identity: {
-      forHarnessSession() {
+      forHarnessSession(sessionId) {
         asked += 1;
-        return null;
+        assert.equal(sessionId, "omp-sess-1");
+        return {
+          conversationId: 9,
+          loopRoundId: null,
+          channel: "C-RESOLVED",
+          thread: "T-RESOLVED",
+          botId: "omp",
+        };
       },
     },
   });
   assert.deepEqual(identity, {
-    conversationId: 42,
-    loopRoundId: 7,
-    channel: "C-EXPLICIT",
-    thread: "T-EXPLICIT",
+    conversationId: 9,
+    loopRoundId: null,
+    channel: "C-RESOLVED",
+    thread: "T-RESOLVED",
     botId: "omp",
+    source: "PI_SESSION_ID",
+    ambiguous: false,
   });
-  assert.equal(asked, 0);
+  assert.equal(asked, 1);
+  const legacyOnly = resolveTurnIdentity({
+    env: {
+      AGENT_RELAY_CONVERSATION_ID: "42",
+      AGENT_RELAY_LOOP_ROUND_ID: "7",
+      AGENT_RELAY_CHANNEL: "C-EXPLICIT",
+      AGENT_RELAY_THREAD: "T-EXPLICIT",
+      AGENT_RELAY_BOT: "omp",
+    },
+    identity: { forHarnessSession: () => null },
+  });
+  assert.equal(legacyOnly.conversationId, null);
+  assert.equal(legacyOnly.loopRoundId, null);
+  assert.equal(legacyOnly.source, null);
 });
 
 test("TC-ID2 PI_SESSION_ID resolves a pooled turn identity and fills missing channel/thread/bot", () => {
   const seen = [];
   const identity = resolveTurnIdentity({
-    env: { PI_SESSION_ID: "omp-sess-1", AGENT_RELAY_CHANNEL: "" },
+    env: { PI_SESSION_ID: "omp-sess-1" },
     identity: {
       forHarnessSession(sessionId) {
         seen.push(sessionId);
@@ -57,6 +79,8 @@ test("TC-ID2 PI_SESSION_ID resolves a pooled turn identity and fills missing cha
     channel: "C-RESOLVED",
     thread: "T-RESOLVED",
     botId: "omp",
+    source: "PI_SESSION_ID",
+    ambiguous: false,
   });
 });
 
@@ -71,6 +95,8 @@ test("TC-ID3 unresolved PI_SESSION_ID yields no identity instead of throwing", (
     channel: "",
     thread: "",
     botId: "",
+    source: null,
+    ambiguous: false,
   });
 });
 
@@ -124,7 +150,7 @@ test("TC-ID5 persisted omp session inside a loop round resolves the round and lo
   assert.equal(resolved?.botId, "omp");
 });
 
-test("TC-ID6 the latest job for a session id wins over an older row", () => {
+test("TC-ID6 a session id claimed by two conversations is refused as ambiguous", () => {
   const db = openStateDb(":memory:");
   const t1 = ensureThread(db, { threadTs: "1.1", channel: "C1", at: 1 });
   const c1 = ensureConversation(db, { threadId: t1, botId: "pi", at: 1 });
@@ -139,8 +165,73 @@ test("TC-ID6 the latest job for a session id wins over an older row", () => {
        VALUES (?, 'conversation', 'done', ?, ?, ?, '', '', ?, 'omp-sess-shared')`,
     ).run(cid, at, at, dedupe, `k-${dedupe}`);
   }
-  const resolved = identityForHarnessSession(db, "omp-sess-shared");
-  assert.equal(resolved?.conversationId, c2);
-  assert.equal(resolved?.channel, "C2");
-  assert.equal(resolved?.botId, "omp");
+  assert.deepEqual(identityForHarnessSession(db, "omp-sess-shared"), {
+    conversationId: null,
+    loopRoundId: null,
+    channel: null,
+    thread: null,
+    botId: null,
+    ambiguous: true,
+  });
+  const identity = resolveTurnIdentity({
+    env: { CODEX_SESSION_ID: "omp-sess-shared" },
+    identity: { forHarnessSession: (sessionId) => identityForHarnessSession(db, sessionId) },
+  });
+  assert.equal(identity.ambiguous, true);
+  assert.equal(identity.source, "CODEX_SESSION_ID");
+  assert.equal(identity.conversationId, null);
+});
+
+test("TC-ID7 every harness session env key resolves its own turn", () => {
+  const keys = [...HARNESS_SESSION_ENV_KEYS];
+  assert.deepEqual(keys, [
+    "PI_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "GROK_SESSION_ID",
+    "OPENCODE_SESSION_ID",
+  ]);
+  for (const [index, key] of keys.entries()) {
+    const identity = resolveTurnIdentity({
+      env: { [key]: `sess-${index}` },
+      identity: {
+        forHarnessSession(sessionId) {
+          assert.equal(sessionId, `sess-${index}`);
+          return {
+            conversationId: 100 + index,
+            loopRoundId: null,
+            channel: `C${index}`,
+            thread: `T${index}`,
+            botId: "codex",
+          };
+        },
+      },
+    });
+    assert.equal(identity.conversationId, 100 + index, key);
+    assert.equal(identity.source, key);
+    assert.equal(identity.ambiguous, false);
+  }
+});
+
+test("TC-ID8 conflicting harness session env targets are refused as ambiguous", () => {
+  const callers = [];
+  const identity = resolveTurnIdentity({
+    env: { CODEX_SESSION_ID: "sess-a", PI_SESSION_ID: "sess-b" },
+    identity: {
+      forHarnessSession(sessionId) {
+        callers.push(sessionId);
+        return {
+          conversationId: sessionId === "sess-a" ? 1 : 2,
+          loopRoundId: null,
+          channel: "C1",
+          thread: "T1",
+          botId: "codex",
+        };
+      },
+    },
+  });
+  assert.deepEqual(callers, ["sess-b", "sess-a"]);
+  assert.equal(identity.ambiguous, true);
+  assert.equal(identity.conversationId, null);
+  assert.equal(identity.source, "PI_SESSION_ID,CODEX_SESSION_ID");
 });

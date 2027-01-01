@@ -8,6 +8,7 @@ import { threadStoreFile } from "../src/adapters/persistence/thread-store.ts";
 import { fetchThreadReplies } from "../src/adapters/slack/thread-reader.ts";
 import { thread, readThread } from "../src/adapters/cli/commands/threads.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
+import { turnIdentity } from "./fixtures/turn-identity.ts";
 
 const BOT = "UBOTPI";
 
@@ -214,7 +215,7 @@ test("TC-MB52 --all is no longer an argument: the command refuses it", async () 
   ]);
   const cli = makeCliIo();
   await thread.handle(["read", "--all"], config, {
-    env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+    ...turnIdentity({ channel: "C9", thread: "1.0", botId: "pi" }),
     fetchFn,
     io: cli.io,
   });
@@ -275,7 +276,7 @@ test("TC-MB27 the command defaults to env, prints JSON, and answers unreadable o
   ]);
   const cli = makeCliIo();
   await thread.handle(["read"], config, {
-    env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+    ...turnIdentity({ channel: "C9", thread: "1.0", botId: "pi" }),
     fetchFn,
     io: cli.io,
   });
@@ -451,7 +452,7 @@ test("TC-MB45 the CLI accepts --through and reports the bounded window", async (
   ]);
   const cli = makeCliIo();
   await thread.handle(["read", "--through", "2.0"], config, {
-    env: { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" },
+    ...turnIdentity({ channel: "C9", thread: "1.0", botId: "pi" }),
     fetchFn,
     io: cli.io,
   });
@@ -531,7 +532,7 @@ test("TC-MB67 --through is the only bound flag and it must be seconds.microsecon
   const config = fakeConfig();
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "A")], has_more: false }]);
   const cli = makeCliIo();
-  const env = { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0", AGENT_RELAY_BOT: "pi" };
+  const env = turnIdentity({ channel: "C9", thread: "1.0", botId: "pi" });
 
   await thread.handle(["read", "--before", "2.0"], config, { env, fetchFn, io: cli.io });
   assert.equal(cli.code(), 3);
@@ -547,15 +548,15 @@ test("TC-MB67 --through is the only bound flag and it must be seconds.microsecon
   }
 });
 
-test("TC-MB68 the reading bot comes from AGENT_RELAY_BOT: --bot refuses, env selects, missing bot answers need-bot", async () => {
+test("TC-MB68 the reading bot comes from the resolved turn: --bot refuses, resolved bot selects, missing bot answers need-bot", async () => {
   const config = fakeConfig();
   const single = { ...config, bots: { pi: config.bots.pi } };
-  const baseEnv = { AGENT_RELAY_CHANNEL: "C9", AGENT_RELAY_THREAD: "1.0" };
+  const base = turnIdentity({ channel: "C9", thread: "1.0", botId: null });
   const { fetchFn } = replyFetch([{ ok: true, messages: [msg("1.0", "A")], has_more: false }]);
   const cli = makeCliIo();
 
   await thread.handle(["read", "--bot", "grok"], config, {
-    env: { ...baseEnv, AGENT_RELAY_BOT: "pi" },
+    ...turnIdentity({ channel: "C9", thread: "1.0", botId: "pi" }),
     fetchFn,
     io: cli.io,
   });
@@ -565,7 +566,7 @@ test("TC-MB68 the reading bot comes from AGENT_RELAY_BOT: --bot refuses, env sel
 
   cli.reset();
   await thread.handle(["read"], config, {
-    env: { ...baseEnv, AGENT_RELAY_BOT: "grok" },
+    ...turnIdentity({ channel: "C9", thread: "1.0", botId: "grok" }),
     fetchFn,
     io: cli.io,
   });
@@ -577,14 +578,14 @@ test("TC-MB68 the reading bot comes from AGENT_RELAY_BOT: --bot refuses, env sel
   );
 
   cli.reset();
-  await thread.handle(["read"], config, { env: baseEnv, fetchFn, io: cli.io });
+  await thread.handle(["read"], config, { ...base, fetchFn, io: cli.io });
   const needBot = JSON.parse(cli.out.pop());
   assert.equal(needBot.ok, false);
   assert.equal(needBot.error, "need-bot");
   assert.equal(cli.code(), 0, "an unreadable read still answers in the same JSON shape");
 
   cli.reset();
-  await thread.handle(["read"], single, { env: baseEnv, fetchFn, io: cli.io });
+  await thread.handle(["read"], single, { ...base, fetchFn, io: cli.io });
   const oneBot = JSON.parse(cli.out.pop());
   assert.equal(oneBot.ok, true);
   assert.deepEqual(

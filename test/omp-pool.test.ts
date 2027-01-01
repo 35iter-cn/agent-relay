@@ -147,7 +147,7 @@ test("TC-OM1 omp pool spawns ACP with auto-approve and strips per-turn identity 
   assert.equal(initialize?.params?.clientCapabilities?.fs?.writeTextFile, false);
   assert.equal(initialize?.params?.clientCapabilities?.elicitation, undefined);
   assert.equal(captured.env.HOME, "/home/test");
-  assert.equal(captured.env.AGENT_RELAY_PLATFORM, "slack");
+  assert.equal(captured.env.AGENT_RELAY_PLATFORM, undefined);
   assert.equal(captured.env.AGENT_RELAY_CONFIG_DIR, "/tmp/cfg");
   for (const name of [
     "AGENT_RELAY_CONVERSATION_ID",

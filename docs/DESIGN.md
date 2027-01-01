@@ -134,9 +134,9 @@ Adapters:
   client methods, so agents do not route shell/file tools through the relay and
   standard ACP agents do not register an interactive ask tool; a custom ask
   request (Grok's `_x.ai/ask_user_question`) is still declined if it arrives.
-  Profiles map native stop reasons (`stopReasonMap`) and may declare
-  `stripTurnEnv` for pooled sessions that no longer receive per-turn
-  `AGENT_RELAY_*` identity variables. omp spawns
+  Profiles map native stop reasons (`stopReasonMap`) and all pooled profiles
+  strip relay turn/platform identity variables at spawn; each pooled session
+  resolves identity from its harness's own tool-shell session env. omp spawns
   `omp --mode acp --auto-approve` with `maxSessions = 3`, `maxAgeMs = 24h`,
   native `_session/steering`, and `session/new` / `session/load` with
   `{ cwd, mcpServers: [] }`; its local bash-executor provides `PI_SESSION_ID`. codex spawns
@@ -145,17 +145,22 @@ Adapters:
   `aborted`.
 - **opencode** (`opencode.ts`): keeps only the final assistant text of the
   current step, discards tool-call step text, emits activity/tool frames during
-  the step, and one `turn_settled` on `finishTurn`.
+  the step, and one `turn_settled` on `finishTurn`. Its shared server is
+  partitioned by `botId` (passed explicitly by the worker factory, not read
+  from env) and strips relay turn/platform env at spawn.
 - **Pooling lifecycle:** an empty session close sends only `session/close`;
   idle recycle closes the slot, and an empty or 24h-idle pool (no running,
   prompt-busy, wake, or unexpired claim) is terminated and swept. A pool process
   exit settles every slot as an exit failure (job `E2002`); other pools and
   subsequent `session/load` recovery are unaffected.
-- **Pooled CLI identity:** explicit `AGENT_RELAY_CONVERSATION_ID` /
-  `AGENT_RELAY_LOOP_ROUND_ID` win; otherwise `PI_SESSION_ID` is resolved by the
-  daemon-injected read-only lookup over the latest job with that
+- **CLI identity:** every harness shell exposes its own session id
+  (`PI_SESSION_ID` for pi/omp, `CODEX_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`,
+  `GROK_SESSION_ID`, `OPENCODE_SESSION_ID`). The CLI resolves any of those
+  through the daemon-injected read-only lookup over jobs with that
   `agent_session_id` to derive the conversation or loop round plus
-  channel/thread/bot.
+  channel/thread/bot. A session id spanning multiple conversations/rounds is
+  refused as ambiguous; schedule logs record the resolved target and session
+  env source. Relay passes no per-turn identity env to workers.
 
 ## Delivery semantics
 

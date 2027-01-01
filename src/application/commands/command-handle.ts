@@ -187,7 +187,12 @@ export class CommandService {
       },
       schedule: async (command) => {
         const outcome = await this.scheduleJob(command);
-        this.appendLog({ event: "command-schedule", ...outcome, key: String(command.key ?? "") });
+        this.appendLog({
+          event: "command-schedule",
+          ...outcome,
+          key: String(command.key ?? ""),
+          source: command.identitySource ?? null,
+        });
         return outcome.rejected
           ? { ok: false, refused: outcome.rejected }
           : { ok: true, ...outcome };

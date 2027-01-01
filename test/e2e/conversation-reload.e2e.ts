@@ -61,7 +61,7 @@ const config = {
   cli: "agent-relay",
   readEnv: () => ({}),
   envFile: (name) => join(configDir, name),
-  stateDb: () => join(configDir, "relay-e2e.db"),
+  stateDb: () => join(configDir, "relay-slack.db"),
   // The real CLI's createConfig computes this path: change it and it won't reach the same daemon.
   commandDir: () => join(configDir, "relay-slack.cmd"),
 };
@@ -147,7 +147,7 @@ const otherRow = () =>
   db.query(`SELECT reset_pending,\n${derivedSid}\n  FROM conversations WHERE id = ?`).get(otherId);
 
 /** Real CLI, via the real command file. Async is required: spawnSync holds the event loop, so nobody shakes the command queue. */
-const cli = (args, conversationId) =>
+const cli = (args, harnessSessionId) =>
   new Promise((resolve) => {
     const child = spawn(
       process.execPath,
@@ -156,7 +156,7 @@ const cli = (args, conversationId) =>
         env: {
           ...process.env,
           AGENT_RELAY_CONFIG_DIR: configDir,
-          AGENT_RELAY_CONVERSATION_ID: String(conversationId),
+          PI_SESSION_ID: String(harnessSessionId),
         },
       },
     );
@@ -205,7 +205,7 @@ check(
   }),
 );
 
-const status = await cli(["conversation", "status"], first.id);
+const status = await cli(["conversation", "status"], first.agent_session_id);
 check(
   "E-10 conversation status prints this row's session id, the pending flag and the soul",
   status.code === 0 &&
@@ -214,7 +214,7 @@ check(
   JSON.stringify({ code: status.code, out: status.out, err: status.err }),
 );
 
-const reload = await cli(["conversation", "reload"], first.id);
+const reload = await cli(["conversation", "reload"], first.agent_session_id);
 const afterReload = conversationRow();
 check(
   "E-11 reload hands back the session it drops and says when it lands",

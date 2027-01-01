@@ -220,12 +220,17 @@ test("TC-UL7 serve refuses a bad override before taking the lock or starting", a
   assert.match(logs.join(""), /uat-limits bad AGENT_RELAY_UAT_LIMITS: unknown key bogus/);
 });
 
-test("TC-UL8 worker environments strip the UAT override variable", () => {
+test("TC-UL8 worker environments strip the UAT override and turn identity variables", () => {
   const env = workerEnvWithShim("/tmp/relay-config", {
     PATH: "/usr/bin",
     [UAT_LIMITS_ENV]: "workerIdleMs=1000",
     AGENT_RELAY_BOT: "pi",
+    AGENT_RELAY_CONVERSATION_ID: "42",
+    AGENT_RELAY_PLATFORM: "slack",
   });
   assert.equal(env[UAT_LIMITS_ENV], undefined);
-  assert.equal(env.AGENT_RELAY_BOT, "pi");
+  assert.equal(env.AGENT_RELAY_BOT, undefined);
+  assert.equal(env.AGENT_RELAY_CONVERSATION_ID, undefined);
+  assert.equal(env.AGENT_RELAY_PLATFORM, undefined);
+  assert.equal(env.AGENT_RELAY_CONFIG_DIR, "/tmp/relay-config");
 });

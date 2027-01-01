@@ -260,6 +260,7 @@ export interface HarnessSessionIdentity {
   channel: string | null;
   thread: string | null;
   botId: string | null;
+  ambiguous?: boolean;
 }
 
 /** Resolve the turn identity for a harness session id recorded on jobs.agent_session_id. */
@@ -269,7 +270,7 @@ export function identityForHarnessSession(
 ): HarnessSessionIdentity | null {
   const sid = String(sessionId ?? "").trim();
   if (!sid) return null;
-  const row = db
+  const rows = db
     .query(
       `SELECT j.conversation_id, j.target_loop_round_id, j.kind, j.channel, j.thread,
               j.reply_to, j.bot_id, lr.id AS loop_round_id, lr.thread_id AS loop_thread_id,
@@ -281,37 +282,57 @@ export function identityForHarnessSession(
        LEFT JOIN loop_rounds lr ON lr.job_id = j.id OR lr.id = j.target_loop_round_id
        LEFT JOIN loops lp ON lp.id = lr.loop_id
        WHERE j.agent_session_id = ?
-       ORDER BY j.id DESC LIMIT 1`,
+       ORDER BY j.id DESC`,
     )
-    .get(sid);
-  if (!row) return null;
-  const conversationId = row.conversation_id == null ? null : Number(row.conversation_id);
-  const loopRoundId =
-    row.target_loop_round_id != null
-      ? Number(row.target_loop_round_id)
-      : row.loop_round_id != null
-        ? Number(row.loop_round_id)
-        : row.kind === "loop"
-          ? 0
-          : null;
-  const loopId = loopRoundId === 0 ? null : loopRoundId;
-  const channel = textOrNull(row.channel) ?? textOrNull(row.thread_channel) ?? null;
-  const thread =
-    textOrNull(row.thread) ?? textOrNull(row.reply_to) ?? textOrNull(row.thread_ts) ?? null;
-  const botId =
-    textOrNull(row.bot_id) ??
-    textOrNull(row.conversation_bot_id) ??
-    textOrNull(row.loop_bot_id) ??
-    null;
-  if (conversationId == null && loopId == null) return null;
-  return {
-    conversationId:
+    .all(sid);
+  if (!rows.length) return null;
+  const targets = new Map<string, HarnessSessionIdentity>();
+  for (const row of rows) {
+    const conversationId = row.conversation_id == null ? null : Number(row.conversation_id);
+    const loopRoundId =
+      row.target_loop_round_id != null
+        ? Number(row.target_loop_round_id)
+        : row.loop_round_id != null
+          ? Number(row.loop_round_id)
+          : row.kind === "loop"
+            ? 0
+            : null;
+    const loopId = loopRoundId === 0 ? null : loopRoundId;
+    const validConversation =
       conversationId != null && Number.isFinite(conversationId) && conversationId > 0
         ? conversationId
-        : null,
-    loopRoundId: loopId != null && Number.isFinite(loopId) && loopId > 0 ? loopId : null,
-    channel,
-    thread,
-    botId,
-  };
+        : null;
+    const validLoop =
+      loopId != null && Number.isFinite(loopId) && loopId > 0 ? Number(loopId) : null;
+    if (validConversation == null && validLoop == null) continue;
+    const target = `${validConversation ?? "-"}|${validLoop ?? "-"}`;
+    if (targets.has(target)) continue;
+    const channel = textOrNull(row.channel) ?? textOrNull(row.thread_channel) ?? null;
+    const thread =
+      textOrNull(row.thread) ?? textOrNull(row.reply_to) ?? textOrNull(row.thread_ts) ?? null;
+    const botId =
+      textOrNull(row.bot_id) ??
+      textOrNull(row.conversation_bot_id) ??
+      textOrNull(row.loop_bot_id) ??
+      null;
+    targets.set(target, {
+      conversationId: validConversation,
+      loopRoundId: validLoop,
+      channel,
+      thread,
+      botId,
+    });
+  }
+  if (!targets.size) return null;
+  if (targets.size > 1) {
+    return {
+      conversationId: null,
+      loopRoundId: null,
+      channel: null,
+      thread: null,
+      botId: null,
+      ambiguous: true,
+    };
+  }
+  return targets.values().next().value ?? null;
 }

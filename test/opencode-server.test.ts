@@ -111,7 +111,7 @@ function fakeOpencodeServer({ password = "pw-test-123", infoStatus = 200 } = {})
 /** A spawn-like child that prints the URL and password of the fake server. */
 function fakeSpawner(server, { announcePassword = true } = {}) {
   const spawned = [];
-  const spawn = (bin, args) => {
+  const spawn = (bin, args, opts) => {
     const child = new EventEmitter();
     child.pid = 900000 + spawned.length;
     child.stdout = new EventEmitter();
@@ -121,7 +121,7 @@ function fakeSpawner(server, { announcePassword = true } = {}) {
       child.killed.push(signal);
       queueMicrotask(() => child.emit("exit", 0, signal));
     };
-    spawned.push({ bin, args, child });
+    spawned.push({ bin, args, child, env: opts?.env });
     queueMicrotask(() => {
       child.stdout.emit("data", `server listening on ${server.url}\n`);
       if (announcePassword) child.stdout.emit("data", `server password ${server.state.password}\n`);
@@ -171,7 +171,7 @@ test("TC-OS5 the worker factory resumes by session id when one is recorded, and 
     const facade = createOpencodeServerWorker({
       bin: "opencode",
       cwd: "/tmp/opencode-server-os5",
-      env: { AGENT_RELAY_BOT: "opencode" },
+      botId: "opencode",
       deps: { spawn: spawner.spawn },
       resumeSessionId: "ses_resume_5",
     });
@@ -203,7 +203,7 @@ test("TC-OS5b without a recorded id the factory lets OpenCode mint one", async (
       bin: "opencode",
       session: "th-abc",
       cwd: "/tmp/opencode-server-os5b",
-      env: { AGENT_RELAY_BOT: "opencode" },
+      botId: "opencode",
       deps: { spawn: spawner.spawn },
     });
     const state = await facade.state();
@@ -1136,3 +1136,41 @@ test(
     }
   },
 );
+
+test("TC-OS25 opencode server strips relay turn env from its spawn env", async () => {
+  const server = fakeOpencodeServer();
+  const { manager, spawned } = managerFor(server, {
+    env: {
+      AGENT_RELAY_CONFIG_DIR: "/tmp/opencode-cfg",
+      AGENT_RELAY_CONVERSATION_ID: "42",
+      AGENT_RELAY_LOOP_ROUND_ID: "7",
+      AGENT_RELAY_BOT: "opencode",
+      AGENT_RELAY_CHANNEL: "C1",
+      AGENT_RELAY_THREAD: "T1",
+      AGENT_RELAY_SELF_CHAIN: "2",
+      AGENT_RELAY_PLATFORM: "slack",
+      AGENT_RELAY_KEY: "legacy",
+    },
+  });
+  const facade = manager.sessionWorker("ses_test_25", "th-abc");
+  try {
+    await facade.state();
+    assert.equal(spawned.length, 1);
+    const env = spawned[0].env ?? {};
+    assert.equal(env.AGENT_RELAY_CONFIG_DIR, "/tmp/opencode-cfg");
+    for (const name of [
+      "AGENT_RELAY_CONVERSATION_ID",
+      "AGENT_RELAY_LOOP_ROUND_ID",
+      "AGENT_RELAY_BOT",
+      "AGENT_RELAY_CHANNEL",
+      "AGENT_RELAY_THREAD",
+      "AGENT_RELAY_SELF_CHAIN",
+      "AGENT_RELAY_PLATFORM",
+      "AGENT_RELAY_KEY",
+    ])
+      assert.equal(env[name], undefined, `${name} stripped from the opencode server`);
+  } finally {
+    await manager.close();
+    server.stop();
+  }
+});

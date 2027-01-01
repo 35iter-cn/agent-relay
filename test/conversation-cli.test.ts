@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { conversation } from "../src/adapters/cli/commands/conversations.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
+import { turnIdentity } from "./fixtures/turn-identity.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-convcli-"));
@@ -12,7 +13,7 @@ function makeConfig() {
   return { home: dir, cwd: dir, configDir, commandDir: () => join(configDir, "relay-fake.cmd") };
 }
 
-async function run(rest, { config = makeConfig(), env = {}, result = { ok: true } } = {}) {
+async function run(rest, { config = makeConfig(), result = { ok: true }, ...deps } = {}) {
   const cli = makeCliIo();
   const sent = [];
   const dispatch = async (_config, command) => (
@@ -21,13 +22,13 @@ async function run(rest, { config = makeConfig(), env = {}, result = { ok: true 
   );
   await conversation.handle(rest, config, {
     sendCommand: dispatch,
-    env,
+    ...deps,
     io: cli.io,
   });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join(""), sent };
 }
 
-const IN_TURN = { AGENT_RELAY_CONVERSATION_ID: "810" };
+const IN_TURN = turnIdentity({ conversationId: 810 });
 
 test("TC-CV6 the declared surface is two actions and no flags at all", () => {
   assert.deepEqual(conversation.parse(["reload"]), {
@@ -66,7 +67,7 @@ test("TC-CV8 with no conversation there is nothing to reload: refused before any
 
 test("TC-CV9 reload reports the session it drops and when it lands; status reports the row", async () => {
   const reload = await run(["reload"], {
-    env: IN_TURN,
+    ...IN_TURN,
     result: {
       ok: true,
       op: "conversation-reload",
@@ -86,13 +87,13 @@ test("TC-CV9 reload reports the session it drops and when it lands; status repor
   });
 
   const cold = await run(["reload"], {
-    env: IN_TURN,
+    ...IN_TURN,
     result: { ok: true, conversation: 810, session: null, takesEffect: "next-message" },
   });
   assert.equal(JSON.parse(cold.out).session, null, "a conversation that was already cold says so");
 
   const status = await run(["status"], {
-    env: IN_TURN,
+    ...IN_TURN,
     result: {
       ok: true,
       op: "conversation-status",
@@ -114,7 +115,7 @@ test("TC-CV9 reload reports the session it drops and when it lands; status repor
 
 test("TC-CV10 a refusal from the daemon surfaces as the reason, not as a receipt", async () => {
   const { code, out, sent } = await run(["reload"], {
-    env: IN_TURN,
+    ...IN_TURN,
     result: { ok: false, refused: "human-only" },
   });
   assert.equal(code, 3);

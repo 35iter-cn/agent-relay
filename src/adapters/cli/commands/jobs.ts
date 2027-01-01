@@ -1,4 +1,4 @@
-import { PLATFORM, type RelayConfig } from "../../../application/contracts/config.ts";
+import type { RelayConfig } from "../../../application/contracts/config.ts";
 import type { CommandDeps, CommandPayload, ParsedCommand } from "../types.ts";
 import { resolveTurnIdentity } from "../identity.ts";
 import { ioOf, refuse } from "../io.ts";
@@ -88,8 +88,8 @@ const SCHEDULE_VERBS = [
     usage: "schedule --name <n> [--in <dur> | --at <iso>]\n[--grace <dur>] [--join]",
     detail: [
       "the body comes from stdin to EOF, at least 1 byte and at most 8 KiB",
-      "the target is this turn's conversation or loop round (AGENT_RELAY_CONVERSATION_ID / AGENT_RELAY_LOOP_ROUND_ID, or the turn resolved from PI_SESSION_ID); there is no flag for another target",
-      "outside a relay turn (no id in the environment and no resolvable PI_SESSION_ID) the create is refused",
+      "the target is this turn's conversation or loop round, resolved from the harness session id in the environment; there is no flag for another target",
+      "outside a relay turn (no resolvable harness session id) the create is refused",
       "<dur> is a number and a unit: 90s, 30m, 1.5h, 1d. 0m means now",
       "<at> is an ISO timestamp with an offset",
       "name: [a-z0-9][a-z0-9._-]{0,63}, unique for good",
@@ -217,30 +217,26 @@ async function scheduleCommand(
 ) {
   const io = ioOf(deps);
   const dispatch = deps.sendCommand ?? sendCommand;
-  const env = deps.env ?? process.env;
   const action = verb || "create";
-  const active = env.AGENT_RELAY_PLATFORM === PLATFORM;
   const identity = resolveTurnIdentity(deps);
   if (action === "list") {
-    if (!active) return refuse("bad-platform", { io });
     const sent = await dispatch(config, { op: "list-jobs", scheduledOnly: true });
     reportRows(sent, io);
     return;
   }
   if (action === "cancel") {
     const name = jobCancelName(flags, positional);
-    if (!active) return refuse("bad-platform", { io });
     if (!name) return refuse("name-required", { io });
     const sent = await dispatch(config, { op: "cancel-schedule", name });
     reportSent(sent, "cancelled", io);
     return;
   }
   if (action !== "create") return refuse("unknown-verb", { io });
-  // the target comes only from this round's identity (env or the turn resolved from PI_SESSION_ID); schedule never accepts another id from the CLI
+  // the target comes only from the current turn's harness session; schedule never accepts another id from the CLI
   const conversationId = identity.conversationId;
   const targetRoundId = identity.loopRoundId;
   const name = jobCancelName(flags, []);
-  if (!active) return refuse("bad-platform", { io });
+  if (identity.ambiguous) return refuse("ambiguous-session", { io });
   if (!conversationId && !targetRoundId) return refuse("missing-target", { io });
   if (conversationId && targetRoundId) return refuse("two-targets", { io });
   if (!name) return refuse("name-required", { io });
@@ -272,6 +268,7 @@ async function scheduleCommand(
     dueAt,
     join: flags.join === true || flags.join === "true",
     graceMs,
+    identitySource: identity.source,
   });
   reportSent(sent, `scheduled\t${promptPath(config, name)}`, io);
 }

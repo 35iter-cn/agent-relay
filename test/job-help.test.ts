@@ -68,10 +68,7 @@ test("TC-JH2b schedule help keeps the body on stdin and spells out the values it
   assert.match(overview, /unique for good/);
   assert.match(overview, /steer this body into a round already running/);
   assert.match(overview, /default 6h/);
-  assert.match(
-    overview,
-    /AGENT_RELAY_CONVERSATION_ID \/ AGENT_RELAY_LOOP_ROUND_ID, or the turn resolved from PI_SESSION_ID/,
-  );
+  assert.match(overview, /resolved from the harness session id in the environment/);
   assert.match(overview, /example:/);
   assert.doesNotMatch(overview, /--key /, "schedule has no conversation key flag");
   assert.doesNotMatch(overview, /--conversation/, "target comes from the environment, not a flag");
@@ -207,14 +204,14 @@ test("TC-RD4 nothing to resend is the daemon's refusal, not a local guess", asyn
   );
 });
 
-test("TC-SJ19 schedule needs the daemon's env and has no platform flag", async () => {
+test("TC-SJ19 schedule needs a resolved turn and has no platform flag", async () => {
   const config = makeConfig();
   const cli = makeCliIo();
   await schedule.handle(["--name", "n1"], config, { env: {}, io: cli.io });
   const code = cli.code();
   const out = [...cli.out, ...cli.err];
   assert.equal(code, 3, "a schedule outside a daemon turn is refused");
-  assert.match(out.join(""), /refused: bad-platform/);
+  assert.match(out.join(""), /refused: missing-target/);
   assert.doesNotMatch(scheduleHelp(), /--platform/, "no flag can carry a platform");
 });
 
@@ -228,7 +225,7 @@ test("TC-SJ21 schedule without a row id in the env is refused as missing-target"
   );
   await schedule.handle(["--name", "n1"], config, {
     sendCommand: dispatch,
-    env: { AGENT_RELAY_PLATFORM: "slack" },
+    env: {},
     io: cli.io,
   });
   assert.match([...cli.out, ...cli.err].join(""), /refused: missing-target/);

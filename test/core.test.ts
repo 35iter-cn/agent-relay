@@ -4363,10 +4363,16 @@ test("TC-ST33 six hours in, a stuck loop round is parked as E5002 in the system 
   assert.match(next.inbound.text, /look at Slack only first/);
 });
 
-test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY", async () => {
+test("TC-WK2 a worker env carries no per-turn identity variables", async () => {
   const seen = [];
-  const previous = process.env.AGENT_RELAY_PLATFORM;
+  const previous = {
+    platform: process.env.AGENT_RELAY_PLATFORM,
+    conversation: process.env.AGENT_RELAY_CONVERSATION_ID,
+    bot: process.env.AGENT_RELAY_BOT,
+  };
   process.env.AGENT_RELAY_PLATFORM = "fake";
+  process.env.AGENT_RELAY_CONVERSATION_ID = "999";
+  process.env.AGENT_RELAY_BOT = "stale";
   const db = openStateDb(":memory:");
   const key = "slack-1796633842660939-pi";
   try {
@@ -4383,14 +4389,28 @@ test("TC-WK2 an rpc worker learns its conversation row id, not AGENT_RELAY_KEY",
     );
     await tick();
   } finally {
-    if (previous === undefined) delete process.env.AGENT_RELAY_PLATFORM;
-    else process.env.AGENT_RELAY_PLATFORM = previous;
+    for (const [name, value] of [
+      ["AGENT_RELAY_PLATFORM", previous.platform],
+      ["AGENT_RELAY_CONVERSATION_ID", previous.conversation],
+      ["AGENT_RELAY_BOT", previous.bot],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].AGENT_RELAY_KEY, undefined);
-  assert.ok(seen[0].AGENT_RELAY_CONVERSATION_ID, "conversation row id is injected");
-  assert.equal(seen[0].AGENT_RELAY_LOOP_ROUND_ID, undefined);
-  assert.equal(seen[0].AGENT_RELAY_PLATFORM, "fake");
+  for (const name of [
+    "AGENT_RELAY_KEY",
+    "AGENT_RELAY_CONVERSATION_ID",
+    "AGENT_RELAY_LOOP_ROUND_ID",
+    "AGENT_RELAY_SELF_CHAIN",
+    "AGENT_RELAY_BOT",
+    "AGENT_RELAY_CHANNEL",
+    "AGENT_RELAY_THREAD",
+    "AGENT_RELAY_PLATFORM",
+  ])
+    assert.equal(seen[0][name], undefined, `${name} is not passed to the worker`);
+  assert.ok(seen[0].AGENT_RELAY_CONFIG_DIR, "config dir stays as the one relay env");
 });
 
 test("TC-WK3 a wake aimed at a posted loop round threads its answer under the round's message", async () => {

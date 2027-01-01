@@ -28,7 +28,6 @@ const OMP_POOL_PROFILE: AcpPoolProfile = {
   handshake: OMP_POOL_HANDSHAKE,
   sessionNewParams: (cwd) => ({ cwd, mcpServers: [] }),
   stopReasonMap: { end_turn: "stop", max_tokens: "length", cancelled: "aborted" },
-  stripTurnEnv: true,
 };
 
 export type OmpWorkerOptions = AcpPoolWorkerOptions;

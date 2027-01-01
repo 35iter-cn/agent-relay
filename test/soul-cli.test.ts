@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { soul } from "../src/adapters/cli/commands/souls.ts";
 import { makeCliIo } from "./fixtures/cli-io.ts";
+import { turnIdentity } from "./fixtures/turn-identity.ts";
 
 function makeConfig() {
   const dir = mkdtempSync(join(tmpdir(), "relay-soulcli-"));
@@ -27,7 +28,7 @@ function pipe(text) {
 
 async function run(
   rest,
-  { config = makeConfig(), env = {}, stdin = pipe(""), result = { ok: true } } = {},
+  { config = makeConfig(), stdin = pipe(""), result = { ok: true }, ...deps } = {},
 ) {
   const cli = makeCliIo();
   const sent = [];
@@ -37,8 +38,8 @@ async function run(
   );
   await soul.handle(rest, config, {
     sendCommand: dispatch,
-    env,
     stdin,
+    ...deps,
     io: cli.io,
   });
   return { code: cli.code(), out: [...cli.out, ...cli.err].join(""), sent };
@@ -117,7 +118,7 @@ test("TC-SC5 --content - takes the body from stdin, and only up to the 4 KiB cap
 
 test("TC-SC6 a turn-driven write carries its conversation id and trusts the daemon's author check", async () => {
   const { code, sent } = await run(["set", "--name", "reviewer", "--content", "strict"], {
-    env: { AGENT_RELAY_CONVERSATION_ID: "42", AGENT_RELAY_LOOP_ROUND_ID: undefined },
+    ...turnIdentity({ conversationId: 42 }),
     stdin: pipe(""),
   });
   assert.equal(code, 0);
@@ -139,7 +140,7 @@ test("TC-SC7 a bad name or body is refused before dispatch", async () => {
 
 test("TC-SC8 load reads the content back for this turn and says whether a reset follows", async () => {
   const { code, out, sent } = await run(["load", "reviewer"], {
-    env: { AGENT_RELAY_CONVERSATION_ID: "42" },
+    ...turnIdentity({ conversationId: 42 }),
     result: { ok: true, name: "reviewer", content: "strict", reset: true },
   });
   assert.equal(code, 0);
@@ -154,7 +155,7 @@ test("TC-SC9 load and unload need a conversation; a loop round has none", async 
   const outside = await run(["load", "reviewer"], { env: {} });
   assert.equal(outside.code, 3);
   assert.match(outside.out, /refused: not-in-turn/);
-  const round = await run(["unload"], { env: { AGENT_RELAY_LOOP_ROUND_ID: "7" } });
+  const round = await run(["unload"], { ...turnIdentity({ loopRoundId: 7 }) });
   assert.equal(round.code, 3);
   assert.match(round.out, /refused: not-in-turn/);
   assert.deepEqual(outside.sent.length + round.sent.length, 0);
@@ -162,7 +163,7 @@ test("TC-SC9 load and unload need a conversation; a loop round has none", async 
 
 test("TC-SC10 unload with no active soul is the daemon's no-soul, and nothing else happens", async () => {
   const { code, out } = await run(["unload"], {
-    env: { AGENT_RELAY_CONVERSATION_ID: "42" },
+    ...turnIdentity({ conversationId: 42 }),
     result: { ok: false, refused: "no-soul" },
   });
   assert.equal(code, 3);
@@ -171,7 +172,7 @@ test("TC-SC10 unload with no active soul is the daemon's no-soul, and nothing el
 
 test("TC-SC11 list marks the soul the current conversation is using", async () => {
   const { code, out } = await run(["list"], {
-    env: { AGENT_RELAY_CONVERSATION_ID: "42" },
+    ...turnIdentity({ conversationId: 42 }),
     result: {
       ok: true,
       rows: [
@@ -208,7 +209,7 @@ test("TC-SC13 delete from a terminal passes the human latch; the daemon still an
 
 test("TC-SC14 a loop round has no conversation, so a write is refused there too", async () => {
   const { code, out, sent } = await run(["set", "--name", "reviewer", "--content", "strict"], {
-    env: { AGENT_RELAY_LOOP_ROUND_ID: "7" },
+    ...turnIdentity({ loopRoundId: 7 }),
     stdin: tty(),
   });
   assert.equal(code, 3);
