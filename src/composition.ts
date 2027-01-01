@@ -26,12 +26,6 @@ import { openStateDb } from "./infra/sqlite/db.ts";
 import { workerEnvWithShim } from "./workers/relay-bin.ts";
 import { createWorkerFactory } from "./workers/factory.ts";
 import * as promptFiles from "./infra/prompts/files.ts";
-import {
-  createPromptStore,
-  canonicalPromptPath,
-  loopDir,
-  resolveLoopPrompt,
-} from "./infra/prompts/files.ts";
 import { pruneRuntimeFiles } from "./operations/prune.ts";
 import { systemTimers } from "./infra/time/timers.ts";
 import { errorCode } from "./shared/errors.ts";
@@ -53,7 +47,7 @@ import { Prompts } from "./turns/prompts.ts";
 import { TurnStore } from "./turns/store.ts";
 import { TurnService } from "./turns/service.ts";
 import { LoopStore } from "./loops/store.ts";
-import { LoopService, type LoopPrompts } from "./loops/service.ts";
+import { LoopService } from "./loops/service.ts";
 import { ScheduleStore } from "./schedules/store.ts";
 import { ScheduleService } from "./schedules/service.ts";
 import { RestartStore, RestartService } from "./operations/restart.ts";
@@ -167,7 +161,10 @@ export function createRelay({
     backoff: deliveryBackoff,
   });
   const prompts = new Prompts({
-    store: createPromptStore({ dir: config.promptsDir, userDir: config.userPromptsDir }),
+    store: promptFiles.createPromptStore({
+      dir: config.promptsDir,
+      userDir: config.userPromptsDir,
+    }),
     dir: config.promptsDir,
     userDir: config.userPromptsDir,
     cli: config.cli,
@@ -189,80 +186,6 @@ export function createRelay({
     ? Number(deps.loopThrottleMs)
     : LOOP_THROTTLE_MS;
 
-  const loopPrompts: LoopPrompts = {
-    canonicalPromptPath,
-    loopDir,
-    resolveLoopPrompt,
-    validateLoopPrompt(input) {
-      const id = String(input?.id ?? "");
-      const configDir = String(input?.configDir ?? config.configDir);
-      const file = canonicalPromptPath(configDir, id);
-      return resolveLoopPrompt(file).error ?? null;
-    },
-  };
-
-  const turnsAdapter = {
-    create: (request: Parameters<TurnService["create"]>[0]) => turns.create(request),
-    save: (turn: Parameters<TurnService["save"]>[0]) => turns.save(turn),
-    steerWake: (request: Parameters<TurnService["steerWake"]>[0]) => turns.steerWake(request),
-    activeForConversation: (id: number) => turns.activeForConversation(id),
-    activeForLoop: (loopId: string) => turns.activeForLoop(loopId),
-    activeForRound: (roundId: number) => turns.activeForRound(roundId),
-    latestForRound: (roundId: number) => turns.latestForRound(roundId),
-    requestDrain: () => turns.requestDrain(),
-  };
-  const loops: LoopService = new LoopService({
-    store: loopStore,
-    turns: turnsAdapter,
-    prompts: loopPrompts,
-    notices,
-    meta,
-    configDir: config.configDir,
-    now,
-    requestDrain: () => turns.requestDrain(),
-    appendLog,
-    botExists: (botId) => {
-      const bots = adapter.bots;
-      return !bots || !Object.keys(bots).length ? true : Boolean(bots[botId]);
-    },
-    maxWorkers: () => adapter.maxWorkers,
-    runningCount: () => turnsStore.runningCount(),
-    throttleMs: loopThrottleMs,
-  });
-  const schedules = new ScheduleService({
-    store: scheduleStore,
-    contexts: {
-      conversation: (id) => {
-        const conversation = conversations.byId(id);
-        if (!conversation) return null;
-        return {
-          channel: conversation.state.channel,
-          threadTs: conversation.state.threadTs,
-          rootText: conversation.state.rootText,
-          rootMessageId: conversation.state.rootMessageId,
-          botId: conversation.botId,
-        };
-      },
-      round: (id) => loops.roundTarget(id),
-    },
-    turns: {
-      create: (request) => turns.create(request),
-      steerWake: (request) => turns.steerWake(request),
-      activeForConversation: (id) => turns.activeForConversation(id),
-      activeForRound: (id) => turns.activeForRound(id),
-    },
-    prompts: {
-      writeJobPromptFile: (userPromptsDir, name, prompt) =>
-        promptFiles.writeJobPromptFile(userPromptsDir, name, prompt),
-      jobPromptPath: (userPromptsDir, name) => promptFiles.jobPromptPath(userPromptsDir, name),
-      promptFileExists: (file) => promptFiles.promptFileExists(file),
-    },
-    userPromptsDir: config.userPromptsDir,
-    notices,
-    now,
-    requestDrain: () => turns.requestDrain(),
-    appendLog,
-  });
   const workerFactoryForKind =
     deps.workerFactoryForKind ?? ((kind: string) => createWorkerFactory({ kind }));
   const turns: TurnService = new TurnService({
@@ -306,6 +229,38 @@ export function createRelay({
     },
   });
 
+  const loops: LoopService = new LoopService({
+    store: loopStore,
+    turns,
+    prompts: promptFiles,
+    notices,
+    meta,
+    configDir: config.configDir,
+    now,
+    requestDrain: () => turns.requestDrain(),
+    appendLog,
+    botExists: (botId) => {
+      const bots = adapter.bots;
+      return !bots || !Object.keys(bots).length ? true : Boolean(bots[botId]);
+    },
+    maxWorkers: () => adapter.maxWorkers,
+    runningCount: () => turnsStore.runningCount(),
+    throttleMs: loopThrottleMs,
+  });
+  const schedules = new ScheduleService({
+    store: scheduleStore,
+    contexts: {
+      conversation: (id) => conversations.scheduleTarget(id),
+      round: (id) => loops.roundTarget(id),
+    },
+    turns,
+    prompts: promptFiles,
+    userPromptsDir: config.userPromptsDir,
+    notices,
+    now,
+    requestDrain: () => turns.requestDrain(),
+    appendLog,
+  });
   const restartStore = new RestartStore(db);
   const restart = new RestartService({
     store: restartStore,

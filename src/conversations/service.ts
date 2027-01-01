@@ -64,6 +64,24 @@ export class ConversationService {
     return this.store.byId(id);
   }
 
+  scheduleTarget(id: number): {
+    channel: string;
+    threadTs: string;
+    rootText: string | null;
+    rootMessageId: string | null;
+    botId: string;
+  } | null {
+    const conversation = this.store.byId(id);
+    if (!conversation) return null;
+    return {
+      channel: conversation.state.channel,
+      threadTs: conversation.state.threadTs,
+      rootText: conversation.state.rootText,
+      rootMessageId: conversation.state.rootMessageId,
+      botId: conversation.botId,
+    };
+  }
+
   list(): Conversation[] {
     return this.store.list();
   }
