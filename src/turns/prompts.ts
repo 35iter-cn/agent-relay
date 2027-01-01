@@ -111,28 +111,13 @@ export function noticeIdForPrompt(id: unknown): string {
   return Number.isInteger(n) && n > 0 ? String(n) : stripped;
 }
 
-export interface PromptsDeps {
-  store: PromptStore;
-  dir: string;
-  userDir?: string | null;
-  cli?: string;
-  configDir?: string;
-}
-
 export class Prompts {
-  private dir;
-  private userDir;
-  private cli;
-  private configDir;
-  private promptStore: PromptStore;
-  constructor(private readonly deps: PromptsDeps) {
-    this.promptStore = this.deps.store;
-    this.dir = this.deps.dir;
-    this.userDir = this.deps.userDir ?? null;
-    this.cli = this.deps.cli ?? "agent-relay";
-    this.configDir = this.deps.configDir ?? "~/.config/agent-relay";
-    void this.userDir;
-  }
+  constructor(
+    private readonly promptStore: PromptStore,
+    private readonly promptDir: string,
+    private readonly cli: string,
+    private readonly configDir: string,
+  ) {}
   read = (name: string): string => {
     return this.promptStore.read(name);
   };
@@ -201,7 +186,7 @@ export class Prompts {
       soul_name: String(soul?.name ?? "").trim(),
       soul_content: String(soul?.content ?? ""),
       reload_reason: String(reload?.reason ?? "").trim(),
-      prompts_dir: this.dir,
+      prompts_dir: this.promptDir,
       key: inbound?.key ?? "",
       thread_read: this.threadRead(inbound),
       message_ts: String(inbound?.messageId ?? "").trim(),

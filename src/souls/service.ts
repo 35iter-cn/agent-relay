@@ -1,66 +1,38 @@
-import { SoulStore, type SoulRecord } from "./store.ts";
-import { validateSoulContent, validateSoulName } from "./model.ts";
+import type { SoulCatalog } from "./catalog.ts";
+import type { BindSoul } from "./bind-soul.ts";
+import type { DeleteSoul } from "./delete-soul.ts";
+import type { SaveSoul } from "./save-soul.ts";
+import type { SoulRecord } from "./store.ts";
 
 export class SoulService {
   constructor(
-    private readonly store: SoulStore,
-    private readonly now: () => number,
+    private readonly soulCatalog: SoulCatalog,
+    private readonly saveSoul: SaveSoul,
+    private readonly deleteSoul: DeleteSoul,
+    private readonly bindSoul: BindSoul,
   ) {}
 
   list(): SoulRecord[] {
-    return this.store.list();
+    return this.soulCatalog.list();
   }
 
   byName(name: string): SoulRecord | null {
-    return this.store.byName(name);
+    return this.soulCatalog.byName(name);
   }
 
-  save(input: { name: string; content: string; createdBy?: string | null }): {
-    ok: boolean;
-    refused?: string;
-    id?: number;
-    created?: boolean;
-    changed?: boolean;
-  } {
-    const name = String(input.name ?? "").trim();
-    const content = String(input.content ?? "");
-    const invalid = validateSoulName(name) ?? validateSoulContent(content);
-    if (invalid) return { ok: false, refused: invalid };
-    const result = this.store.upsert({
-      name,
-      content,
-      createdBy: input.createdBy ?? null,
-      at: this.now(),
-    });
-    if (result.changed) this.store.markSoulChanged(result.id);
-    return { ok: true, ...result };
+  save(input: { name: string; content: string; createdBy?: string | null }) {
+    return this.saveSoul.execute(input);
   }
 
-  delete(name: string): {
-    ok: boolean;
-    refused?: string;
-    deleted?: boolean;
-    conversations?: number[];
-  } {
-    const soul = this.store.byName(name);
-    if (!soul) return { ok: false, refused: "unknown-soul" };
-    const conversations = this.store.conversationsUsing(soul.id).map((row) => row.id);
-    this.store.markSoulChanged(soul.id);
-    return { ok: true, deleted: this.store.delete(soul.id), conversations };
+  delete(name: string) {
+    return this.deleteSoul.execute(name);
   }
 
   forConversation(conversationId: number): SoulRecord | null {
-    return this.store.forConversation(conversationId);
+    return this.soulCatalog.forConversation(conversationId);
   }
 
-  bind(conversationId: number, name: string | null): { ok: boolean; refused?: string } {
-    if (name == null || name === "") {
-      this.store.bindConversation(conversationId, null);
-      return { ok: true };
-    }
-    const soul = this.store.byName(name);
-    if (!soul) return { ok: false, refused: "unknown-soul" };
-    this.store.bindConversation(conversationId, soul.id);
-    return { ok: true };
+  bind(conversationId: number, name: string | null) {
+    return this.bindSoul.execute(conversationId, name);
   }
 }

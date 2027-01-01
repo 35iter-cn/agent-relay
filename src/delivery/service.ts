@@ -13,16 +13,6 @@ import { DeliveryStore } from "./store.ts";
 
 const MAX_ATTEMPTS = 3;
 
-export interface DeliveryDeps {
-  store: DeliveryStore;
-  platform: ChatPlatform;
-  notices: NoticeService;
-  extractMedia: (text: string) => MediaPayload;
-  now: () => number;
-  timers: Timers;
-  backoff?: number[];
-}
-
 export interface DeliveryOutcome {
   failed: boolean;
   retryable: boolean;
@@ -30,11 +20,15 @@ export interface DeliveryOutcome {
 }
 
 export class DeliveryService {
-  private readonly backoff: number[];
-
-  constructor(private readonly deps: DeliveryDeps) {
-    this.backoff = deps.backoff ?? [1_500, 5_000, 15_000];
-  }
+  constructor(
+    private readonly deliveryStore: DeliveryStore,
+    private readonly platform: ChatPlatform,
+    private readonly notices: NoticeService,
+    private readonly extractMedia: (text: string) => MediaPayload,
+    private readonly now: () => number,
+    private readonly timers: Timers,
+    private readonly deliveryBackoff: number[],
+  ) {}
 
   create(input: {
     turnId: string;
@@ -42,10 +36,10 @@ export class DeliveryService {
     content: string;
     state?: Delivery["state"]["state"];
   }): Delivery {
-    const existing = this.deps.store.byTurn(input.turnId);
+    const existing = this.deliveryStore.byTurn(input.turnId);
     if (existing) return existing;
-    const now = this.deps.now();
-    return this.deps.store.create({
+    const now = this.now();
+    return this.deliveryStore.create({
       id: `delivery-${input.turnId}`,
       turnId: input.turnId,
       target: input.target,
@@ -56,11 +50,11 @@ export class DeliveryService {
   }
 
   byTurn(turnId: string): Delivery | null {
-    return this.deps.store.byTurn(turnId);
+    return this.deliveryStore.byTurn(turnId);
   }
 
   byId(id: string): Delivery | null {
-    return this.deps.store.byId(id);
+    return this.deliveryStore.byId(id);
   }
 
   private context(delivery: Delivery, extra: Partial<ReplyTarget> = {}): ReplyTarget {
@@ -76,31 +70,26 @@ export class DeliveryService {
   }
 
   mediaFor(content: string): MediaPayload | null {
-    const media = this.deps.extractMedia(content);
+    const media = this.extractMedia(content);
     return media.files.length || media.invalid.length ? media : null;
   }
 
   retryPolicy(delivery: Delivery) {
     const media = this.mediaFor(delivery.state.content);
-    return policyOf(
-      delivery.state.parts,
-      delivery.state.content,
-      media,
-      this.deps.platform.chunkLimit,
-    );
+    return policyOf(delivery.state.parts, delivery.state.content, media, this.platform.chunkLimit);
   }
 
   retryWindowLeft(delivery: Delivery): number {
     if (delivery.state.failedAt == null) return 0;
     const policy = this.retryPolicy(delivery);
-    return policy.windowMs - (this.deps.now() - delivery.state.failedAt);
+    return policy.windowMs - (this.now() - delivery.state.failedAt);
   }
 
   private async wait(attempt: number): Promise<void> {
-    const ms = this.backoff[Math.min(attempt - 1, this.backoff.length - 1)] ?? 0;
+    const ms = this.deliveryBackoff[Math.min(attempt - 1, this.deliveryBackoff.length - 1)] ?? 0;
     if (!ms) return;
     await new Promise<void>((resolve) => {
-      this.deps.timers.setTimeout(resolve, ms);
+      this.timers.setTimeout(resolve, ms);
     });
   }
 
@@ -111,7 +100,7 @@ export class DeliveryService {
   }
 
   async deliver(id: string): Promise<DeliveryOutcome> {
-    const delivery = this.deps.store.byId(id);
+    const delivery = this.deliveryStore.byId(id);
     if (!delivery) return { failed: true, retryable: false };
     if (delivery.state.state === "delivered" || delivery.state.state === "quiet") {
       return { failed: false, retryable: false, quiet: delivery.state.state === "quiet" };
@@ -136,18 +125,18 @@ export class DeliveryService {
         if (attempt < MAX_ATTEMPTS) await this.wait(attempt);
       }
     }
-    const at = this.deps.now();
+    const at = this.now();
     if (failure) {
       const message = this.describeFailure(failure);
       delivery.state.failedAt ??= at;
       delivery.state.error = message;
       delivery.state.attempts += 1;
       delivery.state.updatedAt = at;
-      this.deps.store.save(delivery);
+      this.deliveryStore.save(delivery);
       return { failed: true, retryable: isRetryable(failure) };
     }
     delivery.markDelivered(at);
-    this.deps.store.save(delivery);
+    this.deliveryStore.save(delivery);
     return { failed: false, retryable: false };
   }
 
@@ -157,7 +146,7 @@ export class DeliveryService {
     const plan = planParts({
       answer: media ? media.text : content,
       parts: delivery.state.parts,
-      chunkLimit: this.deps.platform.chunkLimit,
+      chunkLimit: this.platform.chunkLimit,
       canEdit: true,
       media,
     });
@@ -166,12 +155,12 @@ export class DeliveryService {
       if (step.action === "skip") continue;
       try {
         if (step.action === "locate-or-send") {
-          const located = await this.deps.platform.locateReply(ctx, {
+          const located = await this.platform.locateReply(ctx, {
             text: step.text,
             since: step.since,
           });
           if (located) {
-            const at = this.deps.now();
+            const at = this.now();
             delivery.setPart({
               seq: step.seq,
               messageId: String(located),
@@ -179,18 +168,18 @@ export class DeliveryService {
               sentAt: at,
               located: true,
             });
-            this.deps.store.savePart(
+            this.deliveryStore.savePart(
               delivery.id,
               delivery.state.parts.find((p) => p.seq === step.seq)!,
             );
             delivery.state.updatedAt = at;
-            this.deps.store.save(delivery);
+            this.deliveryStore.save(delivery);
             continue;
           }
         }
         if (step.kind === "media") {
-          const posted = await this.deps.platform.postMedia(ctx, step.files);
-          const at = this.deps.now();
+          const posted = await this.platform.postMedia(ctx, step.files);
+          const at = this.now();
           const part = {
             seq: step.seq,
             kind: "media",
@@ -199,19 +188,19 @@ export class DeliveryService {
             sentAt: at,
           };
           delivery.setPart(part);
-          this.deps.store.savePart(delivery.id, part);
+          this.deliveryStore.savePart(delivery.id, part);
           if (posted?.degraded) delivery.state.error = "E4001";
           delivery.state.updatedAt = at;
-          this.deps.store.save(delivery);
+          this.deliveryStore.save(delivery);
           continue;
         }
         if (step.action === "edit") {
-          const ok = await this.deps.platform.edit(ctx, step.messageId ?? null, step.text ?? "");
+          const ok = await this.platform.edit(ctx, step.messageId ?? null, step.text ?? "");
           if (!ok) {
             log("warn", "edit-skip", delivery.state.turnId, step.seq);
             continue;
           }
-          const at = this.deps.now();
+          const at = this.now();
           const part = {
             seq: step.seq,
             messageId: step.messageId ?? null,
@@ -219,15 +208,15 @@ export class DeliveryService {
             sentAt: at,
           };
           delivery.setPart(part);
-          this.deps.store.savePart(delivery.id, part);
+          this.deliveryStore.savePart(delivery.id, part);
           delivery.state.updatedAt = at;
-          this.deps.store.save(delivery);
+          this.deliveryStore.save(delivery);
           continue;
         }
-        const sent = await this.deps.platform.reply(ctx, step.text ?? "");
+        const sent = await this.platform.reply(ctx, step.text ?? "");
         if (!sent?.messageId)
           throw deliveryError("reply returned no messageId", { code: "no-message-id" });
-        const at = this.deps.now();
+        const at = this.now();
         const part = {
           seq: step.seq,
           messageId: String(sent.messageId),
@@ -235,11 +224,11 @@ export class DeliveryService {
           sentAt: at,
         };
         delivery.setPart(part);
-        this.deps.store.savePart(delivery.id, part);
+        this.deliveryStore.savePart(delivery.id, part);
         delivery.state.updatedAt = at;
-        this.deps.store.save(delivery);
+        this.deliveryStore.save(delivery);
       } catch (error) {
-        const at = this.deps.now();
+        const at = this.now();
         const prev = delivery.state.parts.find((part) => part.seq === step.seq);
         const part = {
           seq: step.seq,
@@ -249,9 +238,9 @@ export class DeliveryService {
           uncertainSince: prev?.uncertainSince ?? at,
         };
         delivery.setPart(part);
-        this.deps.store.savePart(delivery.id, part);
+        this.deliveryStore.savePart(delivery.id, part);
         delivery.state.updatedAt = at;
-        this.deps.store.save(delivery);
+        this.deliveryStore.save(delivery);
         throw error;
       }
     }
@@ -261,17 +250,17 @@ export class DeliveryService {
     const media = this.mediaFor(delivery.state.content);
     const text = (media ? media.text : delivery.state.content).trim();
     const files = media?.files ?? [];
-    const at = this.deps.now();
+    const at = this.now();
     if (isQuietBody(text) && !files.length) {
       delivery.markQuiet(at);
-      this.deps.store.save(delivery);
+      this.deliveryStore.save(delivery);
       return { failed: false, retryable: false, quiet: true };
     }
     let notice: Awaited<ReturnType<NoticeService["emit"]>> | null = null;
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       try {
-        notice = await this.deps.notices.emit({
+        notice = await this.notices.emit({
           head: delivery.state.target.title ?? "",
           text,
           group: delivery.state.target.group ?? "loop",
@@ -284,16 +273,16 @@ export class DeliveryService {
         failure = error;
         log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         delivery.state.attempts += 1;
-        delivery.state.failedAt ??= this.deps.now();
-        delivery.state.updatedAt = this.deps.now();
-        this.deps.store.save(delivery);
+        delivery.state.failedAt ??= this.now();
+        delivery.state.updatedAt = this.now();
+        this.deliveryStore.save(delivery);
         if (attempt < MAX_ATTEMPTS) await this.wait(attempt);
       }
     }
     if (!notice) {
       const message = this.describeFailure(failure);
-      delivery.markFailed(message, this.deps.now());
-      this.deps.store.save(delivery);
+      delivery.markFailed(message, this.now());
+      this.deliveryStore.save(delivery);
       return { failed: true, retryable: isRetryable(failure) };
     }
     delivery.state.target.channel = delivery.state.target.channel ?? notice.channel;
@@ -301,13 +290,13 @@ export class DeliveryService {
       seq: 0,
       messageId: notice.messageId,
       hash: hashOf(text),
-      sentAt: this.deps.now(),
+      sentAt: this.now(),
     };
     delivery.setPart(part);
-    this.deps.store.savePart(delivery.id, part);
+    this.deliveryStore.savePart(delivery.id, part);
     if (files.length) {
       try {
-        const posted = await this.deps.platform.postMedia(
+        const posted = await this.platform.postMedia(
           {
             turnId: delivery.state.turnId,
             channel: notice.channel,
@@ -322,33 +311,33 @@ export class DeliveryService {
           kind: "media",
           messageId: null,
           hash: mediaHash(files),
-          sentAt: this.deps.now(),
+          sentAt: this.now(),
         };
         delivery.setPart(mediaPart);
-        this.deps.store.savePart(delivery.id, mediaPart);
+        this.deliveryStore.savePart(delivery.id, mediaPart);
         if (posted?.degraded) delivery.state.error = "E4001";
       } catch (error) {
         log("warn", "round-media", delivery.state.turnId, errorMessage(error));
         delivery.state.error = "E4001";
       }
     }
-    delivery.markDelivered(this.deps.now());
-    this.deps.store.save(delivery);
+    delivery.markDelivered(this.now());
+    this.deliveryStore.save(delivery);
     return { failed: false, retryable: false };
   }
 
   async announceUndelivered(delivery: Delivery): Promise<"thread" | "system" | "none"> {
-    const at = this.deps.now();
+    const at = this.now();
     const text = replyText("E4001", at);
     try {
-      const sent = await this.deps.platform.reply(this.context(delivery), text);
+      const sent = await this.platform.reply(this.context(delivery), text);
       if (!sent?.messageId)
         throw deliveryError("reply returned no messageId", { code: "no-message-id" });
       return "thread";
     } catch (error) {
       log("warn", "e4001-thread", errorMessage(error));
       try {
-        await this.deps.notices.emit({
+        await this.notices.emit({
           head: messageText("E4001", at),
           group: SYSTEM_GROUP,
           botId: delivery.state.target.botId,
@@ -366,7 +355,7 @@ export class DeliveryService {
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       try {
-        const sent = await this.deps.platform.reply(this.context(delivery), text);
+        const sent = await this.platform.reply(this.context(delivery), text);
         return sent?.messageId ? String(sent.messageId) : null;
       } catch (error) {
         failure = error;
@@ -378,10 +367,10 @@ export class DeliveryService {
   }
 
   due(nowMs: number): Delivery[] {
-    return this.deps.store.due(nowMs);
+    return this.deliveryStore.due(nowMs);
   }
 
   save(delivery: Delivery): void {
-    this.deps.store.save(delivery);
+    this.deliveryStore.save(delivery);
   }
 }

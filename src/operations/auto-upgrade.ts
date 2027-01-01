@@ -1,18 +1,8 @@
-import { AUTO_UPGRADE_CHECK_MS } from "../shared/limits.ts";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { AUTO_UPGRADE_BY, upgradeReason, upgradeTarget } from "./version.ts";
 import type { UpgradeHost } from "./upgrade-types.ts";
 import type { RestartService, RestartStore } from "./restart.ts";
-
-export interface AutoUpgradeDeps {
-  host: UpgradeHost;
-  restart: Pick<RestartService, "busyCounts" | "requestRestart">;
-  restartRepo: Pick<RestartStore, "get">;
-  now: () => number;
-  appendLog: (record: Record<string, unknown>) => void;
-  checkMs?: number;
-}
 
 export class AutoUpgrade {
   private nextCheckAt = 0;
@@ -20,21 +10,28 @@ export class AutoUpgrade {
   private inFlight = false;
   private handedOff = false;
 
-  constructor(private readonly deps: AutoUpgradeDeps) {}
+  constructor(
+    private readonly upgradeHost: UpgradeHost,
+    private readonly restart: Pick<RestartService, "busyCounts" | "requestRestart">,
+    private readonly restartStore: Pick<RestartStore, "get">,
+    private readonly now: () => number,
+    private readonly appendLog: (record: Record<string, unknown>) => void,
+    private readonly checkMs: number,
+  ) {}
 
   tick = async (): Promise<string> => {
     if (this.inFlight || this.handedOff) return "skipped";
     this.inFlight = true;
     try {
-      const at = this.deps.now();
+      const at = this.now();
       if (at >= this.nextCheckAt) {
-        this.nextCheckAt = at + (this.deps.checkMs ?? AUTO_UPGRADE_CHECK_MS);
+        this.nextCheckAt = at + this.checkMs;
         this.target = await this.lookUp();
       }
       if (!this.target) return "current";
-      const slot = this.deps.restartRepo.get();
+      const slot = this.restartStore.get();
       if (slot?.status === "pending" || slot?.status === "stopping") return "waiting";
-      const busy = this.deps.restart.busyCounts();
+      const busy = this.restart.busyCounts();
       if (busy.active > 0 || busy.fresh > 0) return "waiting";
       const target = this.target;
       this.target = null;
@@ -48,11 +45,11 @@ export class AutoUpgrade {
   };
 
   private async lookUp(): Promise<string | null> {
-    const { host } = this.deps;
+    const host = this.upgradeHost;
     try {
       const target = upgradeTarget(host.runningVersion, await host.latestRelease());
       if (target)
-        this.deps.appendLog({ event: "upgrade-available", from: host.runningVersion, to: target });
+        this.appendLog({ event: "upgrade-available", from: host.runningVersion, to: target });
       return target;
     } catch (error) {
       this.fail("check", errorMessage(error));
@@ -61,7 +58,7 @@ export class AutoUpgrade {
   }
 
   private async apply(target: string): Promise<string> {
-    const { host } = this.deps;
+    const host = this.upgradeHost;
     const from = host.runningVersion;
     if (!(await host.supervised())) {
       this.fail("supervisor", "no active supervisor");
@@ -73,7 +70,7 @@ export class AutoUpgrade {
       return "failed";
     }
     const backup = host.backupState(from);
-    this.deps.appendLog({ event: "upgrade-start", from, to: target, backup });
+    this.appendLog({ event: "upgrade-start", from, to: target, backup });
     if (installed !== target) {
       const step = await host.installRelease(target);
       if (!step.ok) {
@@ -92,17 +89,17 @@ export class AutoUpgrade {
       return "failed";
     }
     this.handedOff = true;
-    this.deps.restart.requestRestart({
+    this.restart.requestRestart({
       waitMs: 0,
       by: AUTO_UPGRADE_BY,
       reason: upgradeReason(from, target),
     });
-    this.deps.appendLog({ event: "upgrade-restart", from, to: target });
+    this.appendLog({ event: "upgrade-restart", from, to: target });
     return "restarting";
   }
 
   private fail(stage: string, error: string): void {
     log("warn", "auto-upgrade", stage, error);
-    this.deps.appendLog({ event: "upgrade-failed", stage, error });
+    this.appendLog({ event: "upgrade-failed", stage, error });
   }
 }

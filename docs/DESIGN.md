@@ -35,11 +35,15 @@ Dependency direction:
 - A context never imports another context's `store.ts`; cross-context work goes
   through the other context's service methods or explicit values/events. Slack and
   harness details stay in `src/slack/` and `src/workers/`.
-- `src/composition.ts` is the only composition root; it constructs concrete collaborators
-  explicitly and exports `createRelay`. `src/serve.ts` boots the daemon and ticks services.
+- `src/composition.ts` is the only composition root; it creates the Awilix container,
+  registers infrastructure values, calls each context's `register.ts`, resolves the
+  top-level services once and exports `createRelay`. `src/serve.ts` boots the daemon
+  and ticks services.
 - Naming describes meaning, not a type role: no `*Port`, `*Impl`, or `*Dto`
   suffixes. Interfaces are named for what they are (`ConversationService`,
-  `DeliveryService`, `ChatPlatform`, `WorkerFactory`, `TurnStore`).
+  `DeliveryService`, `ChatPlatform`, `WorkerFactory`, `TurnStore`). Application
+  use cases are named for their action (`AcceptInbound`, `CancelTurn`,
+  `SettleRound`, `CreateSchedule`, `SaveSoul`).
 
 ## State and addressing
 
@@ -85,9 +89,23 @@ mutating and saves explicitly; modules never hold a stale snapshot across awaits
 Conversations serialize turns: at most one turn per conversation is in
 `running/answered/retrying`, enforced by a partial unique index. A message that
 arrives while a turn is running is steered (native harnesses) or replaces a
-non-native turn; otherwise it queues behind it. `TurnService` owns worker and
-handler maps, idle timers, progress status, and the tick loop that starts queued
-turns, retries deliveries, and runs stall/loop health checks.
+non-native turn; otherwise it queues behind it.
+
+`turns` is split into small application collaborators instead of one large service:
+`TurnCatalog` (aggregate persistence and queries), `TurnEvents` (drain and
+`round-outcome` events), `WorkerPool` (worker handles, idle timers, event routing),
+`TurnPreparer` (prompt assembly and session reset), `TurnRunner` (one turn run),
+`TurnDeliveryFlow` (answer delivery, retry and finish), `TurnWatchdog` (stall and
+loop health), `TurnScheduler` (queue drain), `TurnControl` (interrupt/abort) and
+`TurnOrphanFlow` (synthetic auto-wake turns). Single actions are use cases:
+`AcceptInbound`, `SteerWake`, `CancelTurn`, `RestartTurn`, `RedeliverTurn`,
+`StopSession`, `RecoverTurns`, `TickTurns` and `ReplyTurn`. `TurnService` is a
+thin facade kept for callers and the returned `services` map.
+
+The loop dependency is one-way: `turns` reads loop round data through
+`LoopRoundCatalog`, while loops create turns through `TurnCatalog` and subscribe
+to `TurnEvents`'s `round-outcome` event in `SettleRound`; `turns` never calls
+`LoopService`.
 
 ## Delivery semantics
 
@@ -125,8 +143,19 @@ resolved targets are refused as ambiguous.
 
 ## Dependency injection and conventions
 
-- Dependencies are explicit constructor/options objects; no runtime DI container.
-  `src/composition.ts` constructs stores, services, integrations and the command handler.
+- The daemon uses an Awilix container in `CLASSIC` injection mode. `src/composition.ts`
+  registers process values, integrations and shared infrastructure, then calls each
+  context's `register.ts` (`conversations`, `souls`, `notices`, `delivery`, `turns`,
+  `loops`, `schedules`, `operations`). Every store, service, runtime collaborator
+  and use case is registered and constructed by the container once at startup.
+- Application classes declare dependencies as constructor parameters whose names
+  match container tokens; they receive instances directly and never get the
+  container, never call `resolve`. Aggregates/entities/value objects and pure rules
+  are created at runtime or imported, not registered as beans.
+- Container access stays in `composition.ts`/`register.ts` and tests. `TurnService`
+  and `LoopService` facades are built with explicit Awilix `asFunction` providers so
+  their public methods can keep names that differ from token names; everything else
+  uses `asClass(...).singleton()`.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
 - Logging uses the shared sink in `src/shared/log.ts` (`setLog` installs the
@@ -164,6 +193,8 @@ commands travel through the command queue (`src/operations/commands.ts`).
   `src/serve.ts` / `src/composition.ts`.
 - **Harness.** Register in `src/workers/factory.ts` (`pi`, `grok`, `omp`, `codex`,
   `opencode`, `claude`). Unknown kinds throw.
-- **Context.** Add its model/store/service folder, table-owned migration, and wire
-  it in `src/composition.ts`; do not share tables across contexts.
+- **Context.** Add its model/store/service folder, a `register.ts` for its stores,
+  services and use cases, table-owned migration, and wire the `register.ts` call
+  (plus any new cross-context value) in `src/composition.ts`; do not share tables
+  across contexts.
 - **Limit.** A behaviour number goes in `src/shared/limits.ts` with a test.

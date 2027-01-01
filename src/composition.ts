@@ -2,9 +2,11 @@ import { extractMedia } from "./infra/fs/media.ts";
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { asClass, asFunction, asValue, createContainer, InjectionMode } from "awilix";
 import { appendDailyJsonl } from "./infra/logging/log.ts";
 import { setLog, type Log } from "./shared/log.ts";
 import {
+  AUTO_UPGRADE_CHECK_MS,
   CONVERSATION_RELOAD_IDLE_MS,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
@@ -26,7 +28,6 @@ import { openStateDb } from "./infra/sqlite/db.ts";
 import { workerEnvWithShim } from "./workers/relay-bin.ts";
 import { createWorkerFactory } from "./workers/factory.ts";
 import * as promptFiles from "./infra/prompts/files.ts";
-import { pruneRuntimeFiles } from "./operations/prune.ts";
 import { systemTimers } from "./infra/time/timers.ts";
 import { errorCode } from "./shared/errors.ts";
 import { DELIVERY_BACKOFF_MS } from "./shared/consts.ts";
@@ -36,25 +37,29 @@ import type { SqliteDb } from "./storage.ts";
 import type { SpawnFn, WorkerFactory } from "./workers/types.ts";
 import type { UpgradeHost } from "./operations/upgrade-types.ts";
 import { MetaStore } from "./infra/meta.ts";
-import { ConversationService } from "./conversations/service.ts";
-import { SoulStore } from "./souls/store.ts";
-import { SoulService } from "./souls/service.ts";
-import { NoticeStore } from "./notices/store.ts";
-import { NoticeService } from "./notices/service.ts";
-import { DeliveryStore } from "./delivery/store.ts";
-import { DeliveryService } from "./delivery/service.ts";
-import { Prompts } from "./turns/prompts.ts";
-import { TurnStore } from "./turns/store.ts";
-import { TurnService } from "./turns/service.ts";
-import { LoopStore } from "./loops/store.ts";
-import { LoopService } from "./loops/service.ts";
-import { ScheduleStore } from "./schedules/store.ts";
-import { ScheduleService } from "./schedules/service.ts";
-import { RestartStore, RestartService } from "./operations/restart.ts";
-import { AutoUpgrade } from "./operations/auto-upgrade.ts";
-import { Recovery } from "./operations/recovery.ts";
-import { CommandService } from "./operations/commands.ts";
 import { createCommandFiles } from "./operations/command-files.ts";
+import { Prompts } from "./turns/prompts.ts";
+import type { TurnSettings } from "./turns/settings.ts";
+import type { TurnService } from "./turns/service.ts";
+import type { LoopService } from "./loops/service.ts";
+import type { ScheduleService } from "./schedules/service.ts";
+import type { DeliveryService } from "./delivery/service.ts";
+import type { NoticeService } from "./notices/service.ts";
+import type { ConversationService } from "./conversations/service.ts";
+import type { SoulService } from "./souls/service.ts";
+import type { RestartService } from "./operations/restart.ts";
+import type { Recovery } from "./operations/recovery.ts";
+import type { CommandService } from "./operations/commands.ts";
+import type { AutoUpgrade } from "./operations/auto-upgrade.ts";
+import type { PruneFiles } from "./operations/prune.ts";
+import { registerConversations } from "./conversations/register.ts";
+import { registerSouls } from "./souls/register.ts";
+import { registerNotices } from "./notices/register.ts";
+import { registerDelivery } from "./delivery/register.ts";
+import { registerTurns } from "./turns/register.ts";
+import { registerLoops } from "./loops/register.ts";
+import { registerSchedules } from "./schedules/register.ts";
+import { registerOperations } from "./operations/register.ts";
 
 export interface CoreDeps {
   now?: () => number;
@@ -143,36 +148,6 @@ export function createRelay({
   ensurePrivateDir(logDir);
   ensurePrivateDir(commandDir);
   const appendLog = (record: Record<string, unknown>) => appendDailyJsonl(logDir, record, { now });
-
-  const meta = new MetaStore(db);
-  const conversations = new ConversationService(db, now);
-  const souls = new SoulStore(db);
-  const soulService = new SoulService(souls, now);
-  const noticeStore = new NoticeStore(db);
-  const notices = new NoticeService(noticeStore, adapter, now);
-  const deliveryStore = new DeliveryStore(db);
-  const delivery = new DeliveryService({
-    store: deliveryStore,
-    platform: adapter,
-    notices,
-    extractMedia,
-    now,
-    timers,
-    backoff: deliveryBackoff,
-  });
-  const prompts = new Prompts({
-    store: promptFiles.createPromptStore({
-      dir: config.promptsDir,
-      userDir: config.userPromptsDir,
-    }),
-    dir: config.promptsDir,
-    userDir: config.userPromptsDir,
-    cli: config.cli,
-    configDir: config.configDir,
-  });
-  const turnsStore = new TurnStore(db);
-  const loopStore = new LoopStore(db);
-  const scheduleStore = new ScheduleStore(db);
   const reloadIdleMs = Number.isFinite(deps.reloadIdleMs)
     ? Number(deps.reloadIdleMs)
     : CONVERSATION_RELOAD_IDLE_MS;
@@ -185,134 +160,107 @@ export function createRelay({
   const loopThrottleMs = Number.isFinite(deps.loopThrottleMs)
     ? Number(deps.loopThrottleMs)
     : LOOP_THROTTLE_MS;
-
   const workerFactoryForKind =
     deps.workerFactoryForKind ?? ((kind: string) => createWorkerFactory({ kind }));
-  const turns: TurnService = new TurnService({
-    store: turnsStore,
-    conversations,
-    souls,
-    delivery,
-    notices,
-    prompts,
-    platform: adapter,
-    workerFactoryForKind,
-    instanceId,
-    now,
-    timers,
-    spawn,
-    workerEnv: () => workerEnvWithShim(config.configDir),
+  const turnSettings: TurnSettings = {
     cwd: config.cwd,
     maxWorkers: adapter.maxWorkers,
-    appendLog,
-    requestDrain: () => turns.requestDrain(),
-    backlogLimit: deps.backlogLimit,
-    loopInfo: (turn) => loops.turnInfo(turn),
-    roundTarget: (id) => loops.roundTarget(id),
-    onRoundSettled: (turn, result) => loops.settleRound(turn, result),
-    readStartTicks,
-    probeAlive,
-    kill: (pid, signal) => kill(pid, signal as NodeJS.Signals | undefined),
-    limits: {
-      workerIdleMs,
-      reloadIdleMs,
-      syntheticSettleMs,
-      syntheticToolMaxMs: timings.syntheticToolMaxMs ?? SYNTHETIC_TOOL_MAX_MS,
-      stallMs: timings.stallMs,
-      toolStallMs: timings.toolStallMs,
-      firstFrameMs: timings.firstFrameMs,
-      loopNoticeMs: timings.loopNoticeMs,
-      loopRenoticeMs: timings.loopRenoticeMs,
-      loopParkMs: timings.loopParkMs,
-      loopNoticeMax: timings.loopNoticeMax,
-      deliveryRetryMs,
-    },
+    backlogLimit: deps.backlogLimit ?? 200,
+    workerIdleMs,
+    reloadIdleMs,
+    syntheticSettleMs,
+    syntheticToolMaxMs: timings.syntheticToolMaxMs ?? SYNTHETIC_TOOL_MAX_MS,
+    stallMs: timings.stallMs,
+    toolStallMs: timings.toolStallMs,
+    firstFrameMs: timings.firstFrameMs,
+    loopNoticeMs: timings.loopNoticeMs,
+    loopRenoticeMs: timings.loopRenoticeMs,
+    loopParkMs: timings.loopParkMs,
+    loopNoticeMax: timings.loopNoticeMax,
+    deliveryRetryMs,
+    deliveryBackoffMs: deliveryBackoff,
+  };
+
+  const container = createContainer({
+    injectionMode: InjectionMode.CLASSIC,
+    strict: true,
   });
 
-  const loops: LoopService = new LoopService({
-    store: loopStore,
-    turns,
-    prompts: promptFiles,
-    notices,
-    meta,
-    configDir: config.configDir,
-    now,
-    requestDrain: () => turns.requestDrain(),
-    appendLog,
-    botExists: (botId) => {
-      const bots = adapter.bots;
-      return !bots || !Object.keys(bots).length ? true : Boolean(bots[botId]);
-    },
-    maxWorkers: () => adapter.maxWorkers,
-    runningCount: () => turnsStore.runningCount(),
-    throttleMs: loopThrottleMs,
-  });
-  const schedules = new ScheduleService({
-    store: scheduleStore,
-    contexts: {
-      conversation: (id) => conversations.scheduleTarget(id),
-      round: (id) => loops.roundTarget(id),
-    },
-    turns,
-    prompts: promptFiles,
-    userPromptsDir: config.userPromptsDir,
-    notices,
-    now,
-    requestDrain: () => turns.requestDrain(),
-    appendLog,
-  });
-  const restartStore = new RestartStore(db);
-  const restart = new RestartService({
-    store: restartStore,
-    notices,
-    timers,
-    now,
-    exitProcess,
-    appendLog,
-    busyCounts: () => turns.busyCountsWithin(restartOpts.settleMs),
-    finishedSince: (requestedAt) => turns.finishedSince(requestedAt),
-    waitMs: restartOpts.waitMs,
-    settleMs: restartOpts.settleMs,
-  });
-
-  const recovery = new Recovery({
-    turns,
-    loops,
-    restart,
-    notices,
-    meta,
-    now,
-    appendLog,
-    bootId: readBootIdImpl,
-    bootNotice: adapter.bootNotice !== false,
+  container.register({
+    config: asValue(config),
+    db: asValue(db),
+    now: asValue(now),
+    timers: asValue(timers),
+    instanceId: asValue(instanceId),
+    platform: asValue(adapter),
+    spawn: asValue(spawn),
+    readStartTicks: asValue(readStartTicks),
+    readBootId: asValue(readBootIdImpl),
+    kill: asValue((pid: number, signal?: string) =>
+      kill(pid, signal as NodeJS.Signals | undefined),
+    ),
+    probeAlive: asValue(probeAlive),
+    exitProcess: asValue(exitProcess),
+    appendLog: asValue(appendLog),
+    logDir: asValue(logDir),
+    commandDir: asValue(commandDir),
+    workerEnv: asValue(() => workerEnvWithShim(config.configDir)),
+    workerFactoryForKind: asValue(workerFactoryForKind),
+    upgradeHost: asValue(deps.upgradeHost ?? null),
+    extractMedia: asValue(extractMedia),
+    promptFiles: asValue(promptFiles),
+    commandFiles: asValue(createCommandFiles()),
+    promptStore: asFunction(
+      ({
+        promptFiles: files,
+        config: relayConfig,
+      }: {
+        promptFiles: typeof promptFiles;
+        config: RelayConfig;
+      }) =>
+        files.createPromptStore({
+          dir: relayConfig.promptsDir,
+          userDir: relayConfig.userPromptsDir,
+        }),
+      { injectionMode: InjectionMode.PROXY },
+    ).singleton(),
+    promptDir: asValue(config.promptsDir),
+    cli: asValue(config.cli),
+    prompts: asClass(Prompts).singleton(),
+    metaStore: asClass(MetaStore).singleton(),
+    configDir: asValue(config.configDir),
+    userPromptsDir: asValue(config.userPromptsDir),
+    turnSettings: asValue(turnSettings),
+    deliveryBackoff: asValue(deliveryBackoff),
+    loopThrottleMs: asValue(loopThrottleMs),
+    waitMs: asValue(restartOpts.waitMs),
+    settleMs: asValue(restartOpts.settleMs),
+    checkMs: asValue(AUTO_UPGRADE_CHECK_MS),
+    bootId: asValue(readBootIdImpl),
+    bootNotice: asValue(adapter.bootNotice !== false),
   });
 
-  const commandFiles = createCommandFiles();
-  const commands = new CommandService({
-    files: commandFiles,
-    dir: commandDir,
-    platform: adapter,
-    notices,
-    conversations,
-    souls: soulService,
-    schedules,
-    loops,
-    turns,
-    restart,
-    now,
-    exitProcess,
-    appendLog,
-  });
+  registerConversations(container);
+  registerSouls(container);
+  registerNotices(container);
+  registerDelivery(container);
+  registerTurns(container);
+  registerLoops(container);
+  registerSchedules(container);
+  registerOperations(container);
 
-  const autoUpgrade = deps.upgradeHost
-    ? new AutoUpgrade({
-        host: deps.upgradeHost,
-        restart,
-        restartRepo: restartStore,
-        now,
-        appendLog,
-      })
-    : null;
+  const turns = container.resolve<TurnService>("turns");
+  const loops = container.resolve<LoopService>("loops");
+  const schedules = container.resolve<ScheduleService>("schedules");
+  const delivery = container.resolve<DeliveryService>("delivery");
+  const notices = container.resolve<NoticeService>("notices");
+  const conversations = container.resolve<ConversationService>("conversations");
+  const souls = container.resolve<SoulService>("souls");
+  const restart = container.resolve<RestartService>("restart");
+  const recovery = container.resolve<Recovery>("recovery");
+  const commands = container.resolve<CommandService>("commands");
+  const pruneFiles = container.resolve<PruneFiles>("pruneFiles");
+  const autoUpgrade = deps.upgradeHost ? container.resolve<AutoUpgrade>("autoUpgrade") : null;
 
   return {
     handle: (inbound: Parameters<TurnService["acceptInbound"]>[0]) => turns.acceptInbound(inbound),
@@ -325,13 +273,7 @@ export function createRelay({
     startDueDeliveries: () => turns.tick(now()),
     startDueLoops: () => loops.startDue(now()),
     checkUpgrade: async () => autoUpgrade?.tick() ?? "skipped",
-    pruneLogs: () =>
-      pruneRuntimeFiles({
-        logDir,
-        commandDir,
-        now,
-        pruneUploads: () => adapter.prune(),
-      }),
+    pruneLogs: () => pruneFiles.execute(),
     tick: async () => {
       await commands.drain();
       await restart.checkRestart();

@@ -1,5 +1,6 @@
 import type { SqliteDb } from "../storage.ts";
-import { ConversationService } from "../conversations/service.ts";
+import { ConversationCatalog } from "../conversations/catalog.ts";
+import { ConversationStore } from "../conversations/store.ts";
 
 export const HARNESS_SESSION_ENV_KEYS = [
   "PI_SESSION_ID",
@@ -37,13 +38,13 @@ export function resolveCliIdentity(
     ambiguous: false,
   };
   if (!db) return empty;
-  const service = new ConversationService(db, Date.now);
+  const catalog = new ConversationCatalog(new ConversationStore(db), db);
   const resolved: CliIdentity[] = [];
   const sources: string[] = [];
   for (const key of HARNESS_SESSION_ENV_KEYS) {
     const sessionId = String(env[key] ?? "").trim();
     if (!sessionId) continue;
-    const hit = service.locateHarnessSession(sessionId);
+    const hit = catalog.locateHarnessSession(sessionId);
     if (!hit) continue;
     sources.push(key);
     if (hit.ambiguous) return { ...empty, source: sources.join(","), ambiguous: true };

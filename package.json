@@ -19,6 +19,7 @@
     "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
   },
   "dependencies": {
+    "awilix": "^14.0.2",
     "commander": "15.1.0"
   },
   "devDependencies": {

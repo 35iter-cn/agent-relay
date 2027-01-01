@@ -1,0 +1,75 @@
+import { log } from "../shared/log.ts";
+import { errorMessage } from "../shared/errors.ts";
+import { messageText } from "../notices/replies.ts";
+import { SYSTEM_GROUP } from "../shared/consts.ts";
+import type { NoticeService } from "../notices/service.ts";
+import type { MetaStore } from "../infra/meta.ts";
+import type { TurnCatalog } from "../turns/catalog.ts";
+import type { ChatPlatform } from "../shared/messaging.ts";
+import { LOOP_ROUNDS_PER_HOUR, Loop, roundSkipReason } from "./model.ts";
+import type { RunLoopRound } from "./run-loop-round.ts";
+import type { LoopStore } from "./store.ts";
+
+export class StartDueLoops {
+  constructor(
+    private readonly loopStore: LoopStore,
+    private readonly turnCatalog: TurnCatalog,
+    private readonly notices: NoticeService,
+    private readonly metaStore: MetaStore,
+    private readonly runLoopRound: RunLoopRound,
+    private readonly platform: ChatPlatform,
+    private readonly now: () => number,
+    private readonly appendLog: (record: Record<string, unknown>) => void,
+    private readonly loopThrottleMs: number,
+  ) {}
+
+  private async throttleNotice(loopId: string): Promise<void> {
+    const now = this.now();
+    const last = this.metaStore.get("loop_throttle_at");
+    const lastAt = last == null ? null : Date.parse(last);
+    if (lastAt != null && Number.isFinite(lastAt) && now - lastAt < this.loopThrottleMs) return;
+    this.metaStore.set("loop_throttle_at", new Date(now).toISOString());
+    try {
+      await this.notices.emit({
+        head: messageText("N2002", now),
+        text: loopId,
+        group: SYSTEM_GROUP,
+        at: now,
+      });
+    } catch (error) {
+      log("warn", "loop-throttle-notice", errorMessage(error));
+    }
+  }
+
+  async execute(nowMs: number = this.now()): Promise<number> {
+    let started = 0;
+    const maxWorkers = this.platform.maxWorkers;
+    const running = this.turnCatalog.runningCount();
+    for (const loop of this.loopStore.list()) {
+      const openTurn = this.turnCatalog.activeForLoop(loop.id);
+      const reason = roundSkipReason({
+        loop,
+        nowMs,
+        openTurn: Boolean(openTurn),
+        running,
+        maxWorkers,
+        roundsLastHour: this.loopStore.countRoundsSince(nowMs - 3_600_000) + started,
+        hourLimit: LOOP_ROUNDS_PER_HOUR,
+      });
+      if (reason === "throttled") {
+        await this.throttleNotice(loop.id);
+        continue;
+      }
+      if (reason === "busy") {
+        new Loop(loop).markSkipped(nowMs);
+        this.loopStore.save(loop);
+        this.appendLog({ event: "loop-skip", loop: loop.id });
+        continue;
+      }
+      if (reason) continue;
+      this.runLoopRound.execute(loop, { trigger: "tick" });
+      started += 1;
+    }
+    return started;
+  }
+}

@@ -13,7 +13,7 @@ import { NoticeStore } from "./store.ts";
 
 export class NoticeService {
   constructor(
-    private readonly store: NoticeStore,
+    private readonly noticeStore: NoticeStore,
     private readonly platform: ChatPlatform,
     private readonly now: () => number,
   ) {}
@@ -34,7 +34,7 @@ export class NoticeService {
       ...(owner ? { botId: owner } : {}),
     });
     const notice: Notice = {
-      id: `ntc-${this.store.nextSeq()}`,
+      id: `ntc-${this.noticeStore.nextSeq()}`,
       platform: this.platform.name,
       messageId: sent?.messageId ? String(sent.messageId) : null,
       channel: sent?.channel ? String(sent.channel) : null,
@@ -44,7 +44,7 @@ export class NoticeService {
       text: shown,
       prompt: kept.prompt,
     };
-    this.store.insert(notice, sentAtMs);
+    this.noticeStore.insert(notice, sentAtMs);
     log(
       "info",
       "notice",
@@ -57,18 +57,18 @@ export class NoticeService {
   }
 
   get(id: string): Notice | null {
-    return this.store.get(id);
+    return this.noticeStore.get(id);
   }
 
   match(replyIds?: string[] | null): Notice | null {
-    return this.store.match(replyIds);
+    return this.noticeStore.match(replyIds);
   }
 
   byMessageId(messageId: string): Notice | null {
-    return this.store.byMessageId(messageId);
+    return this.noticeStore.byMessageId(messageId);
   }
 
   all(): Notice[] {
-    return this.store.all();
+    return this.noticeStore.all();
   }
 }

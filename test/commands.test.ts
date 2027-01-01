@@ -5,8 +5,13 @@ import { NoticeStore } from "../src/notices/store.ts";
 import { NoticeService } from "../src/notices/service.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
 import { SoulStore } from "../src/souls/store.ts";
+import { SoulCatalog } from "../src/souls/catalog.ts";
+import { SaveSoul } from "../src/souls/save-soul.ts";
+import { DeleteSoul } from "../src/souls/delete-soul.ts";
+import { BindSoul } from "../src/souls/bind-soul.ts";
 import { SoulService } from "../src/souls/service.ts";
 import { ConversationService } from "../src/conversations/service.ts";
+import { ConversationStore } from "../src/conversations/store.ts";
 import { TurnStore } from "../src/turns/store.ts";
 import { Turn } from "../src/turns/model.ts";
 import { resolveCliIdentity } from "../src/cli/identity.ts";
@@ -53,7 +58,7 @@ describe("notices and souls", () => {
   test("soul CRUD binds conversation and clears sessions", () => {
     const db = openStateDb(":memory:");
     const now = () => 1_000;
-    const conversations = new ConversationService(db, now);
+    const conversations = new ConversationService(new ConversationStore(db), now);
     const conversation = conversations.ensure({
       channel: "C1",
       threadTs: "1700000000.000100",
@@ -61,7 +66,12 @@ describe("notices and souls", () => {
     });
     conversations.adoptSession(conversation.id, "sess-1");
     const store = new SoulStore(db);
-    const service = new SoulService(store, now);
+    const service = new SoulService(
+      new SoulCatalog(store),
+      new SaveSoul(store, now),
+      new DeleteSoul(store),
+      new BindSoul(store),
+    );
     expect(service.save({ name: "helper", content: "be helpful" }).ok).toBe(true);
     expect(service.save({ name: "bad name", content: "x" }).refused).toBe("bad-name");
     expect(service.save({ name: "helper", content: "be helpful" }).changed).toBe(false);
@@ -79,7 +89,7 @@ describe("notices and souls", () => {
 describe("CLI identity resolution", () => {
   test("finds conversation and loop round from the single harness session env and reports ambiguity", () => {
     const db = openStateDb(":memory:");
-    const conversations = new ConversationService(db, () => 1_000);
+    const conversations = new ConversationService(new ConversationStore(db), () => 1_000);
     const convA = conversations.ensure({
       channel: "C1",
       threadTs: "1700000000.000100",
