@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { localDay } from "../../domain/shared/time.ts";
-import type { Log } from "../../application/shared/log.ts";
+import { localDay } from "../../shared/time.ts";
+import type { Log } from "../../shared/log.ts";
 
 export function createLog({
   write = (line: string) => process.stderr.write(line),

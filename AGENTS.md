@@ -16,8 +16,9 @@ The code is the source of truth: those docs and this file point at it.
 - **Follow the principle docs.** Secrets and deployment identifiers stay out of
   the tree ([`SECURITY.md`](docs/SECURITY.md)); a new product knob is a
   `config.json` key, never an environment variable
-  ([`PRODUCT.md`](docs/PRODUCT.md)); layer imports obey
-  `test/boundaries.test.ts` ([`DESIGN.md`](docs/DESIGN.md)).
+  ([`PRODUCT.md`](docs/PRODUCT.md)); code follows the context boundaries and
+  naming rules in [`DESIGN.md`](docs/DESIGN.md): no `*Port` / type-suffix names,
+  and contexts do not reach into another context's store.
 - **Run `bun run e2e` green when the change touches stall handling or termination.**
 - **Source text is English.** Prompts, user-facing strings, and code comments are
   written in English; anything new or changed follows the same standard.

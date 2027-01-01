@@ -1,0 +1,74 @@
+import type { ChatPlatform } from "../shared/messaging.ts";
+import { isoAt } from "../shared/time.ts";
+import { log } from "../shared/log.ts";
+import {
+  headCode,
+  MAX_PROMPT_BYTES,
+  truncatePrompt,
+  withHead,
+  type Notice,
+  type NoticeInput,
+} from "./model.ts";
+import { NoticeStore } from "./store.ts";
+
+export class NoticeService {
+  constructor(
+    private readonly store: NoticeStore,
+    private readonly platform: ChatPlatform,
+    private readonly now: () => number,
+  ) {}
+
+  async emit(input: NoticeInput = {}): Promise<Notice> {
+    const head = String(input.head ?? "");
+    const body = String(input.text ?? "").trim();
+    if (!head.trim() && !body) throw new Error("notice needs head or text");
+    const sentAtMs = input.at ?? this.now();
+    const shown = withHead(head, body);
+    const kept = truncatePrompt(input.prompt);
+    if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
+    const owner = input.botId ? String(input.botId).trim() : null;
+    const sent = await this.platform.postNotice(shown, {
+      ...(input.channel ? { channel: input.channel } : {}),
+      group: input.group ?? "",
+      thread: input.thread ?? null,
+      ...(owner ? { botId: owner } : {}),
+    });
+    const notice: Notice = {
+      id: `ntc-${this.store.nextSeq()}`,
+      platform: this.platform.name,
+      messageId: sent?.messageId ? String(sent.messageId) : null,
+      channel: sent?.channel ? String(sent.channel) : null,
+      sentAt: isoAt(sentAtMs),
+      ...(headCode(head) ? { code: headCode(head)! } : {}),
+      ...(owner ? { botId: owner } : {}),
+      text: shown,
+      prompt: kept.prompt,
+    };
+    this.store.insert(notice, sentAtMs);
+    log(
+      "info",
+      "notice",
+      notice.id,
+      notice.messageId ?? "-",
+      `${shown.length} chars`,
+      input.group || "-",
+    );
+    return notice;
+  }
+
+  get(id: string): Notice | null {
+    return this.store.get(id);
+  }
+
+  match(replyIds?: string[] | null): Notice | null {
+    return this.store.match(replyIds);
+  }
+
+  byMessageId(messageId: string): Notice | null {
+    return this.store.byMessageId(messageId);
+  }
+
+  all(): Notice[] {
+    return this.store.all();
+  }
+}

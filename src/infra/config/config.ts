@@ -2,12 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
-import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
-import type { BotConfig, GroupConfig } from "../../application/contracts/config.ts";
+import { DEFAULT_WORKER_BIN } from "../../shared/limits.ts";
+import { GROUP_PATTERN, PLATFORM, groupChannel } from "./types.ts";
+import type { BotConfig, GroupConfig } from "./types.ts";
 export { groupChannel };
-import { BOT_ID_PATTERN } from "../../domain/loops/model.ts";
-import { errorMessage } from "../../domain/shared/errors.ts";
+import { BOT_ID_PATTERN } from "../../shared/patterns.ts";
+import { errorMessage } from "../../shared/errors.ts";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 

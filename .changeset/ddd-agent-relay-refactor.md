@@ -1,0 +1,7 @@
+---
+"agent-relay": minor
+---
+
+Rebuild agent-relay around bounded contexts and aggregates: conversations own thread/bot sessions, turns own execution state, deliveries own the outbox, schedules and loop rounds are first-class records, and notices/souls/operations live in their own contexts. The legacy `Job` monolith and its string-key addressing are gone, and all `*Port` type suffixes are removed in favour of meaningful names. CLI commands move to the new model (`turn`, `delivery`, `round`, `schedule`, `loop`, `notice send|list|show`, `thread`, `soul`, `conversation`, `restart`, `service`, `serve|up|down|status`). SQLite migration 011 creates the new tables, migrates legacy job/loop/part rows best effort, and drops the legacy job tables. Fixes implicit defects found during the audit: backlog-rejected messages can be retried, loop rounds record outcomes for handled/quiet turns, loop park no longer throws on missing activity, cancelled loop rounds do not count toward the failure streak, redelivery goes through the delivery state machine, and Slack progress status is cleared with the turn id.
+
+BREAKING: schema migration 011 is a hard cutover; downgrading to a pre-refactor version requires restoring the pre-upgrade database backup and accepting data loss for writes made under the new schema. CLI command names changed from `job ...`, `notice emit|get`, and loop log/show-run commands to the new model commands listed above; update prompts and scripts that invoke the old names.

@@ -46,7 +46,7 @@ The loop prompt is read every round and holds only what this round does. Generic
 
 ## Lifecycle and iteration
 
-Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `loop log <id>` shows what it said, then trust the clock. Every later round re-reads the files at open, so edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the commands.
+Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `round list --loop <id>` shows what it said, then trust the clock. Every later round re-reads the files at open, so edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the commands.
 
 The rules are not final after writing — missing cases and awkward steps surface after a few rounds, and the round they surface in is the round to fix them:
 

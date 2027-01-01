@@ -1,5 +1,5 @@
-import { UAT_LIMITS_ENV } from "../../application/shared/limits.ts";
-import { ConfigError } from "../../application/contracts/config.ts";
+import { UAT_LIMITS_ENV } from "../../shared/limits.ts";
+import { ConfigError } from "./types.ts";
 
 export { UAT_LIMITS_ENV };
 

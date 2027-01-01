@@ -46,7 +46,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   where the bot is present can message it — by design. See
   [`SECURITY.md`](SECURITY.md).
 - **Slack only for now.** The platform surface is `PlatformAdapter`; the only
-  implementation is `src/adapters/slack/`.
+  implementation is `src/slack/`.
 - **No `update` / `rollback` commands.** Versions are tagged releases
   ([`release.md`](release.md)). A manual upgrade or rollback reads the target
   release notes, installs that tag, runs the steps the notes name, then runs
@@ -59,12 +59,16 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of idle, the next conversation turn
   drops the harness session and starts cold.
 - **Thread replies and chunked delivery.** Answers post in-thread; long text is
-  chunked at the adapter's `chunkLimit` (Slack: 8 000). Every job turn delivers
+  chunked at the adapter's `chunkLimit` (Slack: 8 000). Every turn delivers
   once, from its terminal `turn_settled` text; streamed deltas and tool-boundary
   narration are activity only, never messages. Loop rounds post their one
   terminal under the round title and stay quiet on NOOP.
 - **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
-  source of truth. Unfinished work is recovered on boot. `restart` asks the
+  source of truth, split into context-owned tables (`conversations`, `turns`,
+  `deliveries`, `schedules`, `loops`/`loop_rounds`, `notices`, `souls`). Unfinished
+  work is recovered on boot. Schema migration 011 is a hard cutover that migrates
+  legacy job rows best effort and drops the legacy job tables; downgrading across
+  it requires restoring the pre-upgrade backup. `restart` asks the
   daemon to exit `RESTART_EXIT_CODE` (75) once quiet; the startup trigger brings
   the new code up.
 - **Automatic upgrades.** A supervised global install checks the latest official
@@ -77,13 +81,13 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   worker start.
 - **Agent Sessions status.** Each bot reports thread progress with Slack's
   `agents.sessions.setStatus` (`processing` while work is in flight, `active`
-  when the thread has no unfinished job) and wires the native stop button to
+  when the thread has no unfinished turn) and wires the native stop button to
   cancel that thread's work. Progress does not use emoji reactions.
 - **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
   and the `autoUpgrade` and `workdir` settings live there. Runtime behaviour numbers live in code —
-  `src/application/shared/limits.ts` — and change with a test, not a knob. The
+  `src/shared/limits.ts` — and change with a test, not a knob. The
   one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
   (comma-separated `key=ms`) to shorten named limits so time-based cases can
   run; only `serve.ts` reads it, unknown keys or bad values refuse to start,

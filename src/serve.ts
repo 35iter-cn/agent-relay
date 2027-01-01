@@ -1,7 +1,7 @@
 import { watch } from "node:fs";
 import { join } from "node:path";
-import { PLATFORM, type RelayConfig } from "./application/contracts/config.ts";
-import { log, setLog, type Log } from "./application/shared/log.ts";
+import { PLATFORM, ConfigError, type RelayConfig } from "./infra/config/types.ts";
+import { log, setLog, type Log } from "./shared/log.ts";
 import { ensurePrivateDir } from "./infra/fs/fs.ts";
 import { createCore } from "./wire.ts";
 import {
@@ -10,29 +10,21 @@ import {
   uatCoreDeps,
   UAT_LIMITS_ENV,
 } from "./infra/config/uat-limits.ts";
-import { acquireInstanceLock } from "./adapters/shared/instance-lock.ts";
-import { createPlatform } from "./adapters/slack/platform.ts";
-import { createWorkerFactory } from "./adapters/workers/factory.ts";
+import { acquireInstanceLock } from "./operations/instance-lock.ts";
+import { createSlackPlatform } from "./slack/platform.ts";
+import { createSlackState } from "./slack/state.ts";
+import { createWorkerFactory } from "./workers/factory.ts";
 import { openStateDb } from "./infra/sqlite/db.ts";
 import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
-import { createRepositories } from "./adapters/persistence/repositories.ts";
 import type { SqliteDb } from "./storage.ts";
-import type { InboundDelivery } from "./application/contracts/messaging.ts";
-import { ConfigError } from "./application/contracts/config.ts";
-import { ioOf, type CliIo } from "./adapters/cli/io.ts";
-import { errorMessage, errorStack } from "./domain/shared/errors.ts";
-import { createUpgradeHost, isGlobalInstall } from "./adapters/upgrade/github-release.ts";
+import type { InboundDelivery } from "./shared/messaging.ts";
+import { ioOf, type CliIo } from "./cli/io.ts";
+import { errorMessage, errorStack } from "./shared/errors.ts";
+import { createUpgradeHost, isGlobalInstall } from "./operations/upgrade-host.ts";
 import { backupStateDb } from "./infra/sqlite/backup.ts";
 import { PACKAGE_DIR } from "./infra/config/config.ts";
-import type { UpgradeHost } from "./application/contracts/upgrade.ts";
+import type { UpgradeHost } from "./operations/upgrade-types.ts";
 
-/**
- * The daemon entrypoint. Every collaborator is injectable so the boot order — which is
- * what makes a restart safe — can be asserted without a real platform or a real timer.
- */
-
-// Delay of the ref'd anchor interval armed when an idle daemon's event loop empties;
-// Bun exits 0 on an empty loop, and an unref'd anchor would leave it empty again at once.
 const DRAIN_ANCHOR_MS = 60_000;
 
 export interface ServeDeps {
@@ -45,16 +37,13 @@ export interface ServeDeps {
   watch?: (path: string, listener: () => void) => { close?: () => void; unref?: () => void };
   acquireLock?: (opts: { dir: string }) => { release: () => void } | null;
   db?: SqliteDb | null;
-  repos?: ReturnType<typeof createRepositories> | null;
-  createPlatform?: typeof createPlatform;
+  createPlatform?: typeof createSlackPlatform;
   createCore?: typeof createCore;
   log?: Log;
   upgradeHost?: UpgradeHost | null;
 }
 
 export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
-  // The detailed stream mirrors to disk in code so every supervisor leaves a trail —
-  // launchd plists discard stderr, `up` spawns with stdio ignored, schtasks captures nothing.
   const platformLogDir = join(config.logDir, PLATFORM);
   setLog(deps.log ?? createLog({ dir: platformLogDir }));
   const env = deps.env ?? process.env;
@@ -86,10 +75,6 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
     return;
   }
   const release = () => lock.release();
-  /**
-   * The signal handlers and `exit` both flush this process's coalescing window: a
-   * restart must never come back to a snapshot older than what was already delivered.
-   */
   let watcher: { close?: () => void; unref?: () => void } | null = null;
   const shutdown = () => {
     watcher?.close?.();
@@ -102,8 +87,6 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       exit(0);
     });
   }
-  // An idle daemon can empty its event loop — e.g. between a socket close and the next
-  // connect — and Bun would then exit 0 without a word. Log it once and anchor the loop.
   let drainAnchored = false;
   on("beforeExit", () => {
     if (drainAnchored) return;
@@ -114,8 +97,11 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
   });
   const dbFile = typeof config.stateDb === "function" ? config.stateDb() : (config.stateDb ?? null);
   const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
-  const repos = deps.repos ?? (db ? createRepositories(db) : null);
-  const adapter = (deps.createPlatform ?? createPlatform)({ config, deps: { repos } });
+  const slackState = db ? createSlackState(db) : null;
+  const adapter = (deps.createPlatform ?? createSlackPlatform)({
+    config,
+    deps: { repos: slackState },
+  });
   const upgradeHost =
     deps.upgradeHost !== undefined
       ? deps.upgradeHost
@@ -130,8 +116,7 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
     config,
     deps: {
       db,
-      repos,
-      workerFactoryForKind: createWorkerFactory,
+      workerFactoryForKind: (kind: string) => createWorkerFactory({ kind }),
       upgradeHost,
       ...uatCoreDeps(uatLimits),
     },

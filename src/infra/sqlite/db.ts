@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { errorMessage } from "../../domain/shared/errors.ts";
+import { errorMessage } from "../../shared/errors.ts";
 
 /** The one state file; sits next to relay-slack.json in the config dir. */
 export const DB_FILE = "relay-slack.db";

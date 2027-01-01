@@ -1,4 +1,4 @@
-import type { Timers } from "../../application/contracts/clock.ts";
+import type { Timers } from "../../shared/clock.ts";
 
 export function systemTimers(): Timers {
   return {
