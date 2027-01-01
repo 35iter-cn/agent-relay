@@ -307,7 +307,7 @@ describe("TurnStore id allocation", () => {
     const store = new TurnStore(db);
     expect(store.nextId()).toBe("turn-1");
     for (const id of ["turn-1", "turn-9", "turn-100", "turn-42"]) {
-      store.insert(new Turn(turnState({ id, conversationId: null })));
+      store.insert(new Turn(turnState({ id, conversationId: null, dedupeId: `d-${id}` })));
     }
     expect(store.nextId()).toBe("turn-101");
   });
