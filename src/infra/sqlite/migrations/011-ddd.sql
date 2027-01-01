@@ -435,7 +435,8 @@ SELECT
   r.started_at,
   j.updated_at
 FROM legacy_loop_rounds r
-LEFT JOIN legacy_jobs j ON j.id = r.job_id;
+LEFT JOIN legacy_jobs j ON j.id = r.job_id
+WHERE EXISTS (SELECT 1 FROM loops l WHERE l.id = r.loop_id);
 
 INSERT INTO loop_rounds (
   loop_id, round, turn_id, status, outcome, trigger, late_ms, started_at, finished_at
@@ -451,9 +452,10 @@ SELECT
   h.at_ms,
   h.at_ms
 FROM legacy_round_history h
-WHERE NOT EXISTS (
-  SELECT 1 FROM loop_rounds r WHERE r.loop_id = h.loop_id AND r.round = h.round
-);
+WHERE EXISTS (SELECT 1 FROM loops l WHERE l.id = h.loop_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM loop_rounds r WHERE r.loop_id = h.loop_id AND r.round = h.round
+  );
 
 UPDATE turns
 SET loop_round_id = (
