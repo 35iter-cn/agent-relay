@@ -305,6 +305,7 @@ export function createCore({
         botId: loop.botId ?? "pi",
       };
     },
+    roundTarget: (id) => loops.roundTarget(id),
     onRoundSettled: (turn, result) => loops.settleRound(turn, result),
     readStartTicks,
     probeAlive,

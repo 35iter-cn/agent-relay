@@ -80,6 +80,17 @@ export interface TurnServiceDeps {
   appendLog: (record: Record<string, unknown>) => void;
   requestDrain?: () => void;
   loopInfo?: (turn: Turn) => TurnLoopInfo | null;
+  roundTarget?: (roundId: number) => {
+    id: number;
+    loopId: string;
+    round: number;
+    title: string;
+    botId: string;
+    channel: string | null;
+    threadTs: string | null;
+    messageId: string | null;
+    rootMessageId: string | null;
+  } | null;
   onRoundSettled?: (turn: Turn, result: RoundDeliveryResult) => Promise<void> | void;
   readStartTicks?: (pid: unknown) => string | null;
   probeAlive?: (pid: unknown) => boolean;
@@ -491,6 +502,14 @@ export class TurnService {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return false;
+    this.deps.store.addSteer(active.id, {
+      ts: inbound.dedupeId,
+      messageId: inbound.messageId,
+      at: this.deps.now(),
+      text: inbound.text,
+      disposition,
+      kind: "conversation",
+    });
     this.appendLog({
       event: "steer",
       turn: active.id,
@@ -543,6 +562,14 @@ export class TurnService {
       log("warn", "steer", errorMessage(error));
     }
     if (!disposition) return null;
+    this.deps.store.addSteer(active.id, {
+      ts: request.name ?? null,
+      messageId: null,
+      at: this.deps.now(),
+      text: request.promptText,
+      disposition,
+      kind: "wake",
+    });
     this.appendLog({
       event: "steer",
       turn: active.id,
@@ -825,32 +852,63 @@ export class TurnService {
   }
 
   private openOrphanTurn(entry: WorkerEntry): Turn | null {
-    if (entry.conversationId == null) return null;
-    if (this.activeForConversation(entry.conversationId)) return null;
-    const conversation = this.deps.conversations.byId(entry.conversationId);
-    if (!conversation) return null;
     const now = this.deps.now();
-    const turn = this.create({
-      origin: "auto_wake",
-      conversationId: entry.conversationId,
-      promptText: "",
-      botId: conversation.botId,
-      channel: conversation.state.channel,
-      thread: conversation.state.threadTs,
-      replyTo: conversation.state.rootMessageId ?? conversation.state.threadTs,
-      rootText: conversation.state.rootText ?? "",
-      status: "running",
-      auto: "auto-wake",
-    });
-    turn.start({ instanceId: this.deps.instanceId, startedAt: now, at: now });
-    turn.markRunningStart(now, now);
-    this.deps.store.save(turn);
-    entry.orphanTurnId = turn.id;
-    entry.orphanText = "";
-    this.deps.conversations.setActiveTurn(entry.conversationId, turn.id);
-    void this.startProgress(turn);
-    this.appendLog({ event: "synthetic-open", turn: turn.id, conversation: entry.conversationId });
-    return turn;
+    if (entry.conversationId != null) {
+      if (this.activeForConversation(entry.conversationId)) return null;
+      const conversation = this.deps.conversations.byId(entry.conversationId);
+      if (!conversation) return null;
+      const turn = this.create({
+        origin: "auto_wake",
+        conversationId: entry.conversationId,
+        promptText: "",
+        botId: conversation.botId,
+        channel: conversation.state.channel,
+        thread: conversation.state.threadTs,
+        replyTo: conversation.state.rootMessageId ?? conversation.state.threadTs,
+        rootText: conversation.state.rootText ?? "",
+        status: "running",
+        auto: "auto-wake",
+      });
+      turn.markRunningStart(now, now);
+      this.deps.store.save(turn);
+      entry.orphanTurnId = turn.id;
+      entry.orphanText = "";
+      this.deps.conversations.setActiveTurn(entry.conversationId, turn.id);
+      void this.startProgress(turn);
+      this.appendLog({
+        event: "synthetic-open",
+        turn: turn.id,
+        conversation: entry.conversationId,
+      });
+      return turn;
+    }
+    if (entry.loopRoundId != null) {
+      if (this.activeForRound(entry.loopRoundId)) return null;
+      const round = this.deps.roundTarget?.(entry.loopRoundId) ?? null;
+      if (!round) return null;
+      const thread = round.threadTs ?? round.messageId ?? round.rootMessageId;
+      const turn = this.create({
+        origin: "auto_wake",
+        loopId: round.loopId,
+        loopRoundId: round.id,
+        promptText: "",
+        botId: round.botId,
+        channel: round.channel,
+        thread,
+        replyTo: thread,
+        rootText: "",
+        status: "running",
+        auto: "auto-wake",
+      });
+      turn.markRunningStart(now, now);
+      this.deps.store.save(turn);
+      entry.orphanTurnId = turn.id;
+      entry.orphanText = "";
+      void this.startProgress(turn);
+      this.appendLog({ event: "synthetic-open", turn: turn.id, round: round.id });
+      return turn;
+    }
+    return null;
   }
 
   private async finishOrphanTurn(entry: WorkerEntry): Promise<void> {
@@ -1392,7 +1450,7 @@ export class TurnService {
       if (turn.state.conversationId != null)
         this.deps.conversations.setActiveTurn(turn.state.conversationId, null);
       await this.clearProgress(turn.state);
-      if (turn.state.loopRoundId != null || turn.state.loopId) {
+      if (turn.state.origin === "loop") {
         await this.deps.onRoundSettled?.(turn, {
           delivered: !quiet && Boolean(messageId),
           noop: quiet,
@@ -1435,7 +1493,7 @@ export class TurnService {
       this.deps.conversations.setActiveTurn(turn.state.conversationId, null);
     await this.clearProgress(turn.state);
     await this.deps.delivery.announceUndelivered(deliveryAfter);
-    if (turn.state.loopRoundId != null || turn.state.loopId) {
+    if (turn.state.origin === "loop") {
       await this.deps.onRoundSettled?.(turn, {
         delivered: false,
         noop: false,

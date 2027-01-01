@@ -471,6 +471,44 @@ export class TurnStore {
     return result.changes;
   }
 
+  addSteer(
+    turnId: string,
+    steer: {
+      ts: string | null;
+      messageId: string | null;
+      at: number;
+      text: string;
+      disposition: string | null;
+      kind?: string | null;
+    },
+  ): void {
+    const row = this.db
+      .query("SELECT COALESCE(MAX(seq), 0) AS max FROM turn_steers WHERE turn_id = ?")
+      .get(turnId) as { max: number };
+    this.db
+      .query(
+        `INSERT INTO turn_steers (turn_id, seq, ts, message_id, at, text, chars, disposition, consumed, kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      )
+      .run(
+        turnId,
+        Number(row?.max ?? 0) + 1,
+        steer.ts,
+        steer.messageId,
+        steer.at,
+        steer.text,
+        steer.text.length,
+        steer.disposition,
+        steer.kind ?? null,
+      );
+  }
+
+  listSteers(turnId: string): Array<Record<string, unknown>> {
+    return this.db
+      .query("SELECT * FROM turn_steers WHERE turn_id = ? ORDER BY seq")
+      .all(turnId) as Array<Record<string, unknown>>;
+  }
+
   countNonFinished(): number {
     const row = this.db
       .query(
