@@ -298,3 +298,17 @@ describe("shared helpers", () => {
     expect(formatSlackTs(1_700_000_000_000)).toBe("1700000000.000000");
   });
 });
+
+describe("TurnStore id allocation", () => {
+  test("uses numeric max so turn-100 follows turn-99, not lexicographic order", async () => {
+    const { openStateDb } = await import("../src/infra/sqlite/db.ts");
+    const { TurnStore } = await import("../src/turns/store.ts");
+    const db = openStateDb(":memory:");
+    const store = new TurnStore(db);
+    expect(store.nextId()).toBe("turn-1");
+    for (const id of ["turn-1", "turn-9", "turn-100", "turn-42"]) {
+      store.insert(new Turn(turnState({ id, conversationId: null })));
+    }
+    expect(store.nextId()).toBe("turn-101");
+  });
+});

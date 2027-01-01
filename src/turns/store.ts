@@ -224,20 +224,12 @@ export class TurnStore {
 
   /** Next id allocation, exposed as `turn-N`. */
   nextId(): string {
-    const row = this.db.query("SELECT COALESCE(MAX(id), 'turn-0') AS id FROM turns").get() as {
-      id: string;
-    };
-    const match = /^turn-(\d+)$/.exec(String(row?.id ?? ""));
-    let max = 0;
-    if (match) max = Number(match[1]);
-    else {
-      const rows = this.db.query("SELECT id FROM turns WHERE id LIKE 'turn-%'").all();
-      for (const item of rows) {
-        const m = /^turn-(\d+)$/.exec(String(item.id));
-        if (m) max = Math.max(max, Number(m[1]));
-      }
-    }
-    return `turn-${max + 1}`;
+    const row = this.db
+      .query(
+        "SELECT COALESCE(MAX(CAST(SUBSTR(id, 6) AS INTEGER)), 0) AS n FROM turns WHERE id LIKE 'turn-%'",
+      )
+      .get() as { n: number };
+    return `turn-${Number(row?.n ?? 0) + 1}`;
   }
 
   insert(turn: Turn): Turn {
