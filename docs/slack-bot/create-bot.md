@@ -243,13 +243,16 @@ the `features.app_home` DM settings:
 
    Switching an existing app to `agent_view` is one-way; Slack cannot revert it to the old
    Assistant view. Users may need to hard-refresh Slack to see the updated Agent experience.
-2. Reinstall to the workspace so scope changes are granted. `apps.manifest.update` alone does
-   not re-grant scopes: open the app's `oauth_authorize_url` again (or build the same install URL
-   from `client_id` + the updated scope list) in a signed-in Slack browser session, approve, and
-   exchange the new `code` as in step 3 if you need a fresh bot token.
-3. Confirm with `auth.test`, `conversations.join` on a public test channel, and a slow turn in a
-   thread: the bot's status should show Slack's `Working...` and a stop button while running,
-   then return to active when it answers.
+2. Reinstall every existing bot app to the workspace so scope changes are granted. `apps.manifest.update`
+   alone does not re-grant scopes: open `https://api.slack.com/apps/<app-id>/install-on-team`,
+   click Reinstall to the workspace, and approve the OAuth prompt in a signed-in Slack browser
+   session (or open the app's `oauth_authorize_url` again; exchange the new `code` as in step 3
+   only if you enabled token rotation and need a fresh bot token). With `token_rotation_enabled:
+   false` the bot token does not rotate.
+3. Confirm with `auth.test` (its `x-oauth-scopes` header includes `assistant:write`),
+   `conversations.join` on a public test channel, and a slow turn in a thread: the bot's status
+   should show Slack's `Working...` and a stop button while running, then return to active when
+   it answers.
 
 ## Out of scope here
 
