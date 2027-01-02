@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isLoopId } from "../../relay/domain/loops/model.ts";
-import type { PromptStore } from "../../relay/application/ports/prompts.ts";
+import { isLoopId } from "../../domain/loops/model.ts";
+import type { PromptStore } from "../../application/ports/prompts.ts";
 export type { PromptStore };
 import { log } from "../../shared/log.ts";
 

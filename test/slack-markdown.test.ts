@@ -7,7 +7,7 @@ import {
   slackPartIssues,
   type SlackBlock,
   type RichTextElement,
-} from "../src/relay/adapters/slack/model/markdown.ts";
+} from "../src/adapters/slack/model/markdown.ts";
 
 function richElements(blocks: SlackBlock[]): RichTextElement[] {
   return blocks.flatMap((block) => (block.type === "rich_text" ? block.elements : []));

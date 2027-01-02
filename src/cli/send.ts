@@ -1,6 +1,6 @@
 import type { RelayConfig } from "../infra/config/types.ts";
-import { FileCommandQueue } from "../relay/adapters/commands/file-command-queue.ts";
-import type { CommandInput, CommandResult } from "../relay/adapters/commands/model.ts";
+import { FileCommandQueue } from "../adapters/commands/file-command-queue.ts";
+import type { CommandInput, CommandResult } from "../adapters/commands/model.ts";
 
 const COMMAND_WAIT_MS = 20_000;
 

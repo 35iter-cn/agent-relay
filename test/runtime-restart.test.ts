@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { NoticeService } from "../src/relay/application/usecases/notices/service.ts";
-import type { TurnCatalog } from "../src/relay/application/usecases/turns/catalog.ts";
-import type { RestartRecord, RestartRepository } from "../src/relay/application/ports/runtime.ts";
-import { CancelRestart } from "../src/relay/application/usecases/runtime/cancel-restart.ts";
-import { CheckRestart } from "../src/relay/application/usecases/runtime/check-restart.ts";
-import { CloseRestartSlot } from "../src/relay/application/usecases/runtime/close-restart-slot.ts";
-import { GetRestart } from "../src/relay/application/usecases/runtime/get-restart.ts";
-import { GetRestartActivity } from "../src/relay/application/usecases/runtime/get-restart-activity.ts";
-import { RequestRestart } from "../src/relay/application/usecases/runtime/request-restart.ts";
+import type { NoticeService } from "../src/application/usecases/notices/service.ts";
+import type { TurnCatalog } from "../src/application/usecases/turns/catalog.ts";
+import type { RestartRecord, RestartRepository } from "../src/application/ports/runtime.ts";
+import { CancelRestart } from "../src/application/usecases/runtime/cancel-restart.ts";
+import { CheckRestart } from "../src/application/usecases/runtime/check-restart.ts";
+import { CloseRestartSlot } from "../src/application/usecases/runtime/close-restart-slot.ts";
+import { GetRestart } from "../src/application/usecases/runtime/get-restart.ts";
+import { GetRestartActivity } from "../src/application/usecases/runtime/get-restart-activity.ts";
+import { RequestRestart } from "../src/application/usecases/runtime/request-restart.ts";
 import type { TimerHandle, Timers } from "../src/shared/clock.ts";
 
 function record(overrides: Partial<RestartRecord> = {}): RestartRecord {

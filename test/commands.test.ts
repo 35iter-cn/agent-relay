@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NoticeStore } from "../src/relay/adapters/persistence/sqlite/notice-store.ts";
-import { NoticeService } from "../src/relay/application/usecases/notices/service.ts";
+import { NoticeStore } from "../src/adapters/persistence/sqlite/notice-store.ts";
+import { NoticeService } from "../src/application/usecases/notices/service.ts";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
-import { SoulStore } from "../src/relay/adapters/persistence/sqlite/soul-store.ts";
-import { SoulCatalog } from "../src/relay/application/usecases/souls/catalog.ts";
-import { SaveSoul } from "../src/relay/application/usecases/souls/save-soul.ts";
-import { DeleteSoul } from "../src/relay/application/usecases/souls/delete-soul.ts";
-import { BindSoul } from "../src/relay/application/usecases/souls/bind-soul.ts";
-import { SoulService } from "../src/relay/application/usecases/souls/service.ts";
-import { ConversationService } from "../src/relay/application/usecases/conversations/service.ts";
-import { ConversationStore } from "../src/relay/adapters/persistence/sqlite/conversation-store.ts";
-import { TurnStore } from "../src/relay/adapters/persistence/sqlite/turn-store.ts";
-import { Turn } from "../src/relay/domain/turns/model.ts";
+import { SoulStore } from "../src/adapters/persistence/sqlite/soul-store.ts";
+import { SoulCatalog } from "../src/application/usecases/souls/catalog.ts";
+import { SaveSoul } from "../src/application/usecases/souls/save-soul.ts";
+import { DeleteSoul } from "../src/application/usecases/souls/delete-soul.ts";
+import { BindSoul } from "../src/application/usecases/souls/bind-soul.ts";
+import { SoulService } from "../src/application/usecases/souls/service.ts";
+import { ConversationService } from "../src/application/usecases/conversations/service.ts";
+import { ConversationStore } from "../src/adapters/persistence/sqlite/conversation-store.ts";
+import { TurnStore } from "../src/adapters/persistence/sqlite/turn-store.ts";
+import { Turn } from "../src/domain/turns/model.ts";
 import { resolveCliIdentity } from "../src/cli/identity.ts";
 import {
   fakePlatform,

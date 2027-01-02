@@ -251,7 +251,7 @@ A failed upgrade is only logged and retried at the next check. If `service insta
 
 **Does agent-relay install or configure my coding agent?** No. The relay only starts the agent and talks to it; install, model provider, and login are up to you.
 
-**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The Slack integration boundary is isolated in `src/relay/adapters/slack/`.
+**Which chat platforms are supported?** Slack today (via Socket Mode, so no public URL is needed). The Slack integration boundary is isolated in `src/adapters/slack/`.
 
 **Is it on npm?** Not currently — install from GitHub as shown above.
 

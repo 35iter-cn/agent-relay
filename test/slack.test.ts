@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { openStateDb } from "../src/infra/sqlite/db.ts";
-import { MetaStore } from "../src/relay/adapters/persistence/sqlite/meta-store.ts";
-import { SlackStateStore } from "../src/relay/adapters/persistence/sqlite/slack-state-store.ts";
-import { SlackStatusBoard } from "../src/relay/adapters/slack/status-board.ts";
-import { ComposeSlackReply } from "../src/relay/adapters/slack/usecases/compose-slack-reply.ts";
-import { DeliverSlackReply } from "../src/relay/adapters/slack/usecases/deliver-slack-reply.ts";
-import { EditSlackMessage } from "../src/relay/adapters/slack/usecases/edit-slack-message.ts";
-import { SendSlackNotice } from "../src/relay/adapters/slack/usecases/send-slack-notice.ts";
-import { acceptsEvent } from "../src/relay/adapters/slack/model/events.ts";
-import { slackPartIssues } from "../src/relay/adapters/slack/model/markdown.ts";
-import { routeInbound } from "../src/relay/adapters/slack/model/route.ts";
+import { MetaStore } from "../src/adapters/persistence/sqlite/meta-store.ts";
+import { SlackStateStore } from "../src/adapters/persistence/sqlite/slack-state-store.ts";
+import { SlackStatusBoard } from "../src/adapters/slack/status-board.ts";
+import { ComposeSlackReply } from "../src/adapters/slack/usecases/compose-slack-reply.ts";
+import { DeliverSlackReply } from "../src/adapters/slack/usecases/deliver-slack-reply.ts";
+import { EditSlackMessage } from "../src/adapters/slack/usecases/edit-slack-message.ts";
+import { SendSlackNotice } from "../src/adapters/slack/usecases/send-slack-notice.ts";
+import { acceptsEvent } from "../src/adapters/slack/model/events.ts";
+import { slackPartIssues } from "../src/adapters/slack/model/markdown.ts";
+import { routeInbound } from "../src/adapters/slack/model/route.ts";
 import {
   parseSessionKey,
   resolveThread,
   sessionFor,
-} from "../src/relay/adapters/slack/model/thread-key.ts";
+} from "../src/adapters/slack/model/thread-key.ts";
 import { createRelay } from "../src/cli/composition.ts";
 import { normalizeConfig } from "../src/infra/config/config.ts";
 import { makeConfig } from "./fixtures/harness.ts";

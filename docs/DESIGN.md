@@ -6,24 +6,24 @@ Product intent is in [`PRODUCT.md`](PRODUCT.md); threat model in
 
 ## Architecture
 
-`agent-relay` models one business context, `relay`, using DDD-lite layering with
-ports and adapters. There is no set of small bounded contexts per table and no
-aggregate-root ceremony; domain state and pure rules live in `domain/`, action
+`agent-relay` models one business context using DDD-lite layering with ports and
+adapters. There is no nested context directory, no set of small bounded contexts per
+table and no aggregate-root ceremony; domain state and pure rules live in `domain/`, action
 orchestration lives in `application/`, and I/O or protocol translation lives in
 `adapters/`.
 
 | Path | Role |
 | --- | --- |
 | `src/shared/` | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, neutral messaging values (`ReplyTarget`, `InboundDelivery`, `MediaFile`, `ProgressMark`), limits, logging sink |
-| `src/relay/domain/` | Pure domain types, state transitions and rules per capability: `conversations/`, `turns/`, `delivery/`, `schedules/`, `loops/`, `notices/`, `souls/`, `runtime/` (restart state) and `upgrades/` (version rules) |
-| `src/relay/application/ports/` | Contracts the core depends on: repository interfaces, Slack ports, worker contract, prompt files, meta store and `UpgradeHost` |
-| `src/relay/application/usecases/` | Action and orchestration classes per capability: command-independent use cases, query/catalog helpers, `TurnService`/`LoopService` facades and the restart/runtime use cases (`GetRestart`, `RequestRestart`, `CancelRestart`, `CheckRestart`, `CloseRestartSlot`) |
-| `src/relay/adapters/persistence/sqlite/` | SQLite repository implementations and row mapping: `ConversationStore`, `TurnStore`, `DeliveryStore`, `ScheduleStore`, `LoopStore`, `NoticeStore`, `SoulStore`, `RestartStore`, `MetaStore`, `SlackStateStore` |
-| `src/relay/adapters/slack/` | Slack anti-corruption layer: `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> rich_text/table renderer and raw `markdown` block renderer), client/adapters (Socket Mode, Web API, uploads, thread reader, membership/identity, status board) and `usecases/` |
-| `src/relay/adapters/workers/` | Harness adapters (ACP pools, pi/omp/codex/grok/claude/opencode runtime, process lifecycle, event normalization, relay shim) |
-| `src/relay/adapters/commands/` | Inbound operator protocol: `model.ts`, `file-command-queue.ts`, `dispatch-command.ts`, `drain-commands.ts` and action handlers under `handlers/` |
-| `src/relay/adapters/runtime/` | OS service wrappers, instance lock and the release/upgrade host adapter |
-| `src/relay/register.ts` | Single Awilix registration module for the whole relay context |
+| `src/domain/` | Pure domain types, state transitions and rules per capability: `conversations/`, `turns/`, `delivery/`, `schedules/`, `loops/`, `notices/`, `souls/`, `runtime/` (restart state) and `upgrades/` (version rules) |
+| `src/application/ports/` | Contracts the core depends on: repository interfaces, Slack ports, worker contract, prompt files, meta store and `UpgradeHost` |
+| `src/application/usecases/` | Action and orchestration classes per capability: command-independent use cases, query/catalog helpers, `TurnService`/`LoopService` facades and the restart/runtime use cases (`GetRestart`, `RequestRestart`, `CancelRestart`, `CheckRestart`, `CloseRestartSlot`) |
+| `src/adapters/persistence/sqlite/` | SQLite repository implementations and row mapping: `ConversationStore`, `TurnStore`, `DeliveryStore`, `ScheduleStore`, `LoopStore`, `NoticeStore`, `SoulStore`, `RestartStore`, `MetaStore`, `SlackStateStore` |
+| `src/adapters/slack/` | Slack anti-corruption layer: `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> rich_text/table renderer and raw `markdown` block renderer), client/adapters (Socket Mode, Web API, uploads, thread reader, membership/identity, status board) and `usecases/` |
+| `src/adapters/workers/` | Harness adapters (ACP pools, pi/omp/codex/grok/claude/opencode runtime, process lifecycle, event normalization, relay shim) |
+| `src/adapters/commands/` | Inbound operator protocol: `model.ts`, `file-command-queue.ts`, `dispatch-command.ts`, `drain-commands.ts` and action handlers under `handlers/` |
+| `src/adapters/runtime/` | OS service wrappers, instance lock and the release/upgrade host adapter |
+| `src/register.ts` | Single Awilix registration module for the whole relay context |
 | `src/infra/` | Generic infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompt files, timers, UAT limits |
 | `src/cli/` | Entry/assembly layer: command tree, IO/identity, `serve` daemon shell (`daemon.ts`), composition root (`composition.ts`) |
 | `src/main.ts` | Sole executable entry (bootstrap) |
@@ -54,7 +54,7 @@ Dependency direction:
 
 SQLite file `relay-slack.db` under the config dir (`PRAGMA journal_mode = WAL`) is
 the single source of truth. Tables have one owning domain module, while their SQL
-implementations live under `src/relay/adapters/persistence/sqlite/`:
+implementations live under `src/adapters/persistence/sqlite/`:
 
 | Table | Owner module | Repository implementation |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ implementations live under `src/relay/adapters/persistence/sqlite/`:
 
 Address records by their ids: conversations and loop rounds by numeric row id,
 turns by `turn-N`, and loops by id string. `slack-<ts>-<bot>` is the Slack
-inbound/routing label built in `src/relay/adapters/slack/model/thread-key.ts` and
+inbound/routing label built in `src/adapters/slack/model/thread-key.ts` and
 parsed only inside Slack integration; harness worker sessions use `conversation-<id>`
 from the `Conversation` domain state.
 
@@ -86,12 +86,12 @@ written by the existing upgrade path.
 ## Inbound routing and turn execution
 
 Slack inbound events are classified in
-`src/relay/adapters/slack/model/route.ts`; hop budget is `MAX_RELAY_HOPS` (60,
+`src/adapters/slack/model/route.ts`; hop budget is `MAX_RELAY_HOPS` (60,
 `src/shared/limits.ts`). A person's message clears the budget; past the cap the
 relay refuses further handoff and posts a notice. Bot authors cannot inherit the
 human speaker or the single-bot fallback.
 
-A turn has a single authoritative state: `src/relay/domain/turns/model.ts` methods on
+A turn has a single authoritative state: `src/domain/turns/model.ts` methods on
 the `Turn` state object persist through `TurnRepository`. The lifecycle is
 `queued -> running -> answered -> done`, with `retrying`, `failed`, `cancelled`,
 `interrupted` as the other outcomes. Every state write loads the live turn before
@@ -127,7 +127,7 @@ Delivery is an outbox. When a turn reaches a terminal answer, the delivery modul
 stores the target, content and part ledger; delivery is idempotent per part
 (`message_id`, content hash, `uncertain_since` for locate-or-send) and retries with
 the text or media policy (`DELIVERY_RETRY_WINDOW_MS` / `MEDIA_RETRY_WINDOW_MS` in
-`src/relay/domain/delivery/plan.ts`). One turn posts at most one terminal message
+`src/domain/delivery/plan.ts`). One turn posts at most one terminal message
 (split into parts when long).
 
 - **Conversation turns** deliver their terminal text as a thread reply. Empty turns
@@ -139,7 +139,7 @@ the text or media policy (`DELIVERY_RETRY_WINDOW_MS` / `MEDIA_RETRY_WINDOW_MS` i
   targeting that round reply in the round's first message thread. Quiet rounds (empty
   or a trailing `NOOP` line) become state `quiet` and do not post.
 - **Notices** are relay-authored, replyable status messages with their own binding
-  and `N*`/`E*` code table (`src/relay/domain/notices/replies.ts`).
+  and `N*`/`E*` code table (`src/domain/notices/replies.ts`).
 
 ### Slack rendering
 
@@ -147,7 +147,7 @@ The `slackFormat` config key chooses how `ComposeSlackReply` turns outbound text
 Block Kit `blocks`:
 
 - **`"rich_text"` (default).** The AST renderer in
-  `src/relay/adapters/slack/model/markdown.ts` emits `rich_text` sections, nested
+  `src/adapters/slack/model/markdown.ts` emits `rich_text` sections, nested
   `rich_text_list` elements (`indent` 0-8, ordered `offset` when a list continues
   after a sub-list or across messages), `rich_text_preformatted` code blocks,
   `rich_text_quote`, dividers, and `table` blocks capped at 100 rows, 20 columns and
@@ -170,7 +170,7 @@ validation or Slack errors are recorded on the delivery instead of silently degr
 
 ## Workers and harnesses
 
-`src/relay/adapters/workers/` translates each harness protocol into one neutral event
+`src/adapters/workers/` translates each harness protocol into one neutral event
 contract (`turn_start`, `turn_waiting`, `session_activity`,
 `tool_execution_start/end`, `interaction_request`, `turn_settled`) consumed by the
 turn application layer. The kernel does not branch on harness kind; the worker factory
@@ -186,7 +186,7 @@ database; multiple distinct resolved targets are refused as ambiguous.
 
 - The daemon uses an Awilix container in `CLASSIC` injection mode.
   `src/cli/composition.ts` registers process values and generic infrastructure, then
-  calls `registerRelay(container, upgradeHostOverride)` from `src/relay/register.ts`.
+  calls `registerRelay(container, upgradeHostOverride)` from `src/register.ts`.
   That single module registers every store, Slack/worker adapter, application service,
   use case and adapter provider for the context. Storage (`db`, `backupState`) and the
   upgrade host are container providers; production `createRelay` only takes `config`
@@ -205,13 +205,13 @@ database; multiple distinct resolved targets are refused as ambiguous.
   `promptStore`, settings and logging/timer adapters) use `asFunction`/`asValue`.
   `TurnService` and `LoopService` are hand-assembled `asFunction` facades over their
   use cases so their public method names stay decoupled from token names.
-- Operator commands travel through `src/relay/adapters/commands/`: `DrainCommands`
+- Operator commands travel through `src/adapters/commands/`: `DrainCommands`
   scans the file queue, `DispatchCommand` routes protocol ops, and
-  `handlers/*` contain the inbound handlers. Only `src/relay/register.ts` maps op
+  `handlers/*` contain the inbound handlers. Only `src/register.ts` maps op
   strings to handlers, so use cases never know wire names. `FileCommandQueue` owns
   the file protocol shared by the CLI sender and the daemon.
-- Repository interfaces live in `src/relay/application/ports/`; SQLite
-  implementations live in `src/relay/adapters/persistence/sqlite/`. No application or
+- Repository interfaces live in `src/application/ports/`; SQLite
+  implementations live in `src/adapters/persistence/sqlite/`. No application or
   domain file imports `SqliteDb` or SQL; repositories map rows to domain state and
   speak ids, not SQL statements to callers.
 - Ambient capabilities are imported rather than injected: time reads through
@@ -223,7 +223,7 @@ database; multiple distinct resolved targets are refused as ambiguous.
 - A rule the kernel can enforce belongs in code; a rule that needs a guess belongs in
   the prompt.
 - **One prompt, one file.**
-  `src/relay/application/usecases/turns/prompts.ts` assembles; templates live in
+  `src/application/usecases/turns/prompts.ts` assembles; templates live in
   `src/infra/prompts/` and operators may override them under `<configDir>/prompts/`.
 
 ## Architecture direction
@@ -231,13 +231,13 @@ database; multiple distinct resolved targets are refused as ambiguous.
 All new features and changes extend the single `relay` context and its DI container;
 do not add new top-level bounded-context folders or ad-hoc singletons.
 
-- **Pick the layer first.** Pure state and rules go in `src/relay/domain/<module>/`;
-  orchestration goes in `src/relay/application/usecases/<module>/` and depends only on
+- **Pick the layer first.** Pure state and rules go in `src/domain/<module>/`;
+  orchestration goes in `src/application/usecases/<module>/` and depends only on
   `ports/`; SQLite/Slack/worker/OS/file protocol code goes in
-  `src/relay/adapters/`.
+  `src/adapters/`.
 - **Add a feature as a vertical slice inside `relay`.** Create/move the domain state,
   port interface, action use case, adapter implementation and registration entry in
-  `src/relay/register.ts`. Do not add free functions that open SQLite or construct
+  `src/register.ts`. Do not add free functions that open SQLite or construct
   collaborators directly.
 - **Depend through the container.** Declare dependencies as constructor parameters
   matching Awilix tokens. Container `resolve` and `register` stay in
@@ -249,9 +249,9 @@ do not add new top-level bounded-context folders or ad-hoc singletons.
   `ports/`; only `adapters/persistence/sqlite/` imports `SqliteDb`. Cross-module work
   goes through application use cases/services, ports, or explicit values/events.
 - **Keep integrations at the boundary.** New Slack behaviour belongs under
-  `src/relay/adapters/slack/` (pure rules in `model/`, protocol/I/O in the adapter
+  `src/adapters/slack/` (pure rules in `model/`, protocol/I/O in the adapter
   files, actions in `usecases/`). New harness behaviour belongs under
-  `src/relay/adapters/workers/` behind the worker port and factory. Kernel code must
+  `src/adapters/workers/` behind the worker port and factory. Kernel code must
   not branch on a platform or harness name or touch Slack client, socket or state
   internals.
 - **State changes are migrations.** A new table or column belongs to one domain module
@@ -276,22 +276,22 @@ do not add new top-level bounded-context folders or ad-hoc singletons.
 
 Commands that need the current turn resolve it from the harness session id in the
 agent's shell environment and refuse when unresolved or ambiguous. Operator commands
-travel through the command queue (`src/relay/adapters/commands/drain-commands.ts`,
-`src/relay/adapters/commands/dispatch-command.ts`,
-`src/relay/adapters/commands/file-command-queue.ts`).
+travel through the command queue (`src/adapters/commands/drain-commands.ts`,
+`src/adapters/commands/dispatch-command.ts`,
+`src/adapters/commands/file-command-queue.ts`).
 
 ## Extension
 
-- **Platform.** Add the integration adapter under `src/relay/adapters/`, expose only
-  the narrow port interfaces the core needs in `src/relay/application/ports/`, and
-  register it in `src/relay/register.ts`. Keep Slack-only code in
-  `src/relay/adapters/slack/`.
-- **Harness.** Register in `src/relay/adapters/workers/factory.ts` (`pi`, `grok`,
+- **Platform.** Add the integration adapter under `src/adapters/`, expose only
+  the narrow port interfaces the core needs in `src/application/ports/`, and
+  register it in `src/register.ts`. Keep Slack-only code in
+  `src/adapters/slack/`.
+- **Harness.** Register in `src/adapters/workers/factory.ts` (`pi`, `grok`,
   `omp`, `codex`, `opencode`, `claude`). `workerKindFromBin` maps an unrecognized
   binary basename to `pi`; a directly requested unknown kind throws.
-- **Capability.** Add its domain rules to `src/relay/domain/<module>/`, its ports to
-  `src/relay/application/ports/`, its use cases to
-  `src/relay/application/usecases/<module>/`, its adapter/repository to
-  `src/relay/adapters/`, and register it in `src/relay/register.ts`; add a migration
+- **Capability.** Add its domain rules to `src/domain/<module>/`, its ports to
+  `src/application/ports/`, its use cases to
+  `src/application/usecases/<module>/`, its adapter/repository to
+  `src/adapters/`, and register it in `src/register.ts`; add a migration
   if it owns a table.
 - **Limit.** A behaviour number goes in `src/shared/limits.ts` with a test.

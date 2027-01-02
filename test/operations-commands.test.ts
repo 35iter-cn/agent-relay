@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileCommandQueue } from "../src/relay/adapters/commands/file-command-queue.ts";
-import { DispatchCommand } from "../src/relay/adapters/commands/dispatch-command.ts";
-import { DrainCommands } from "../src/relay/adapters/commands/drain-commands.ts";
+import { FileCommandQueue } from "../src/adapters/commands/file-command-queue.ts";
+import { DispatchCommand } from "../src/adapters/commands/dispatch-command.ts";
+import { DrainCommands } from "../src/adapters/commands/drain-commands.ts";
 import type {
   CommandInput,
   CommandResult,
   CommandUseCase,
-} from "../src/relay/adapters/commands/model.ts";
+} from "../src/adapters/commands/model.ts";
 
 describe("operations command gateway", () => {
   test("dispatch routes each op to its action use case and refuses unknown ops", async () => {

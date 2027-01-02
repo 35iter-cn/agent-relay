@@ -16,14 +16,14 @@ The code is the source of truth: those docs and this file point at it.
 - **Follow the principle docs.** Secrets and deployment identifiers stay out of
   the tree ([`SECURITY.md`](docs/SECURITY.md)); a new product knob is a
   `config.json` key, never an environment variable
-  ([`PRODUCT.md`](docs/PRODUCT.md)); new code extends the single relay context and
+  ([`PRODUCT.md`](docs/PRODUCT.md)); new code extends the single context and
   Awilix DI container described in [`DESIGN.md`](docs/DESIGN.md): pure state/rules go
-  in `src/relay/domain/`, orchestration and port interfaces in
-  `src/relay/application/`, repositories and external protocol adapters in
-  `src/relay/adapters/`, and registration in `src/relay/register.ts`. Keep Slack and
-  harness details under `src/relay/adapters/slack/` and
-  `src/relay/adapters/workers/`, use no `*Port` / type-suffix names, and never import
-  `SqliteDb` or SQL outside `src/relay/adapters/persistence/sqlite/` (or the generic
+  in `src/domain/`, orchestration and port interfaces in
+  `src/application/`, repositories and external protocol adapters in
+  `src/adapters/`, and registration in `src/register.ts`. Keep Slack and
+  harness details under `src/adapters/slack/` and
+  `src/adapters/workers/`, use no `*Port` / type-suffix names, and never import
+  `SqliteDb` or SQL outside `src/adapters/persistence/sqlite/` (or the generic
   `src/infra/sqlite/` infrastructure).
 - **Run `bun run e2e` green when the change touches stall handling or termination.**
 - **Source text is English.** Prompts, user-facing strings, and code comments are

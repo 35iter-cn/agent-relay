@@ -9,18 +9,18 @@ import { parseDurationMs } from "../shared/duration.ts";
 import { ioOf, refuse, type CliIo } from "./io.ts";
 import { resolveCliIdentity } from "./identity.ts";
 import { sendCommand as sendFile } from "./send.ts";
-import type { CommandInput, CommandResult } from "../relay/adapters/commands/model.ts";
-import { serviceFor } from "../relay/adapters/runtime/service/index.ts";
+import type { CommandInput, CommandResult } from "../adapters/commands/model.ts";
+import { serviceFor } from "../adapters/runtime/service/index.ts";
 import {
   isLockHolderAlive,
   readLock,
   waitForLock,
   waitLockGone,
-} from "../relay/adapters/runtime/instance-lock.ts";
+} from "../adapters/runtime/instance-lock.ts";
 import { selfCommand } from "../shared/self.ts";
 import { canonicalPromptPath, validatePromptFile } from "../infra/prompts/files.ts";
-import { fetchThreadReplies } from "../relay/adapters/slack/thread-reader.ts";
-import { mergeMessages, selectWindow } from "../relay/adapters/slack/model/thread.ts";
+import { fetchThreadReplies } from "../adapters/slack/thread-reader.ts";
+import { mergeMessages, selectWindow } from "../adapters/slack/model/thread.ts";
 import { parseSlackTs } from "../shared/time.ts";
 import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { errorCode } from "../shared/errors.ts";

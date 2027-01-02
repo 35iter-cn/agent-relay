@@ -1,6 +1,6 @@
 import type { SqliteDb } from "../infra/sqlite/types.ts";
-import { ConversationCatalog } from "../relay/application/usecases/conversations/catalog.ts";
-import { ConversationStore } from "../relay/adapters/persistence/sqlite/conversation-store.ts";
+import { ConversationCatalog } from "../application/usecases/conversations/catalog.ts";
+import { ConversationStore } from "../adapters/persistence/sqlite/conversation-store.ts";
 
 export const HARNESS_SESSION_ENV_KEYS = [
   "PI_SESSION_ID",
