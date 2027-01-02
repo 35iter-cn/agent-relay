@@ -121,6 +121,8 @@ export function relayHopVerdict(
  * Ownership, highest first:
  * - explicit @ of a configured bot → only the mentioned bots present here; a
  *   mention of a bot that is not in the channel wakes nobody (it is not our message)
+ *   except the bot that posted a notice under this thread: notices may be posted
+ *   through Slack's public-channel write scope without channel membership
  * - the thread's current speakers from `threadOwner` (bare reply / notice handoff)
  * - exactly one configured bot present → that bot
  * - otherwise → nobody
@@ -138,6 +140,7 @@ export function routeInbound(
     otherBotsPresent = false,
     rosterKnown = true,
     foreignMention = false,
+    noticeOwner = null,
   }: {
     bots?: SlackBotCatalog;
     members?: Set<string>;
@@ -146,12 +149,15 @@ export function routeInbound(
     otherBotsPresent?: boolean;
     rosterKnown?: boolean;
     foreignMention?: boolean;
+    noticeOwner?: string | null;
   } = {},
 ): RouteTarget[] {
   if (!event) return [];
 
   const catalog = bots instanceof Map ? bots : new Map(Object.entries(bots ?? {}));
   const present: string[] = [...catalog.keys()].filter((id) => members?.has?.(id));
+  if (noticeOwner && catalog.has(noticeOwner) && !present.includes(noticeOwner))
+    present.push(noticeOwner);
   if (!present.length) return [];
 
   const thread = event.thread_ts ?? event.ts;

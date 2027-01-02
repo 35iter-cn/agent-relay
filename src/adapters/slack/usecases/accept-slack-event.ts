@@ -186,6 +186,7 @@ export class AcceptSlackEvent {
       otherBotsPresent: roster.other.size > 0,
       rosterKnown: roster.status === "ok" && directoryKnown,
       foreignMention: mentions.foreign.length > 0,
+      noticeOwner: rootNotice?.botId ?? null,
       threadOwner: (ownerThread, id) =>
         this.threadSpeakers(ownerThread).has(ws.speakerIdForBot(id)),
     });

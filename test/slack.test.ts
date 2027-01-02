@@ -211,7 +211,7 @@ describe("Slack context", () => {
   });
 
   test("routing prioritizes explicit mentions, owners, and single-bot fallback", () => {
-    const bots = { a: { botUser: "U0AAA" }, b: { botUser: "U0BBB" } };
+    const bots = { a: { botUser: "U0AAA" }, b: { botUser: "U0BBB" }, c: { botUser: "U0CCC" } };
     const event = {
       type: "message",
       user: "U1",
@@ -241,6 +241,29 @@ describe("Slack context", () => {
         { bots, members: new Set(["a", "b"]), rosterKnown: true },
       ),
     ).toEqual([]);
+    expect(
+      routeInbound(
+        { ...event, text: "bare reply" },
+        {
+          bots,
+          members: new Set(["a", "c"]),
+          rosterKnown: true,
+          threadOwner: (_thread, id) => id === "b",
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      routeInbound(
+        { ...event, text: "bare reply" },
+        {
+          bots,
+          members: new Set(["a", "c"]),
+          rosterKnown: true,
+          noticeOwner: "b",
+          threadOwner: (_thread, id) => id === "b",
+        },
+      ).map((target) => target.botId),
+    ).toEqual(["b"]);
   });
 
   test("state store owns speaker, hop and alert state", () => {
