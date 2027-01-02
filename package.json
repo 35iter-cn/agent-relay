@@ -2,7 +2,7 @@
   "name": "agent-relay",
   "version": "0.3.1",
   "private": true,
-  "description": "Control local coding agents from Slack: pi, Claude Code, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
+  "description": "Control local coding agents from Slack: pi, Claude Code, Codex, OpenCode, Grok & omp. Self-hosted daemon with per-thread sessions, multi-bot collaboration, cron loops and stall recovery.",
   "license": "MIT",
   "bin": {
     "agent-relay": "./src/main.ts"
@@ -19,6 +19,7 @@
     "e2e": "printf '%s\n' test/e2e/*.e2e.ts | xargs -P 8 -I{} bun {}"
   },
   "dependencies": {
+    "awilix": "^14.0.2",
     "commander": "15.1.0"
   },
   "devDependencies": {

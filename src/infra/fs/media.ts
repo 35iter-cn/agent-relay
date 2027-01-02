@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
-import { mimeForExt } from "../../domain/shared/mime.ts";
-import type { MediaFile } from "../../domain/jobs/types.ts";
+import { mimeForExt } from "../../shared/mime.ts";
+import type { MediaFile } from "../../shared/messaging.ts";
 
 export const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 const LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;

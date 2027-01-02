@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { UAT_LIMITS_ENV } from "../../application/shared/limits.ts";
-import { selfCommand } from "../shared/self.ts";
+import { RELAY_CONFIG_DIR_ENV, stripRelayTurnEnv } from "./env.ts";
+import { selfCommand } from "../../shared/self.ts";
 
 /**
  * The daemon must hand its workers its own CLI, not whatever `agent-relay` PATH happens
@@ -70,14 +70,13 @@ export function workerEnvWithShim(
   configDir: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
-  const inherited: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || name.toLowerCase() === "path") continue;
-    if (name === UAT_LIMITS_ENV) continue;
-    inherited[name] = value;
+  const env0 = stripRelayTurnEnv(env);
+  for (const name of Object.keys(env0)) {
+    if (name.toLowerCase() === "path") delete env0[name];
   }
   return {
-    ...inherited,
+    ...env0,
+    [RELAY_CONFIG_DIR_ENV]: configDir,
     PATH: pathWith(ensureRelayShim({ configDir }), env.PATH),
   };
 }

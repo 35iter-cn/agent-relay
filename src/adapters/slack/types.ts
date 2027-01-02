@@ -1,4 +1,4 @@
-import type { BotConfig } from "../../application/contracts/config.ts";
+import type { BotConfig } from "../../infra/config/types.ts";
 
 export interface SlackFile {
   id?: string;
@@ -84,21 +84,12 @@ export interface SlackContext {
   thread?: string | null;
   botId?: string | null;
   key?: string;
-  receipt?: unknown;
+  turnId?: string | null;
   progress?: unknown;
-}
-
-export interface SlackReplyReceipt {
-  messageId?: string | null;
-  name?: string | null;
-  channel?: string | null;
-  botId?: string | null;
 }
 
 export interface SlackProgress {
   mode?: string;
-  messageId?: string | null;
-  name?: string | null;
 }
 
 export interface SlackBotIdentity {

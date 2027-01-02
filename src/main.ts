@@ -2,19 +2,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Cli } from "./adapters/cli/index.ts";
-import {
-  createRoundHistoryRepository,
-  importLegacyLedger,
-} from "./adapters/persistence/round-history.ts";
-import { openStateDb } from "./infra/sqlite/db.ts";
-import type { SqliteDb } from "./storage.ts";
 import { createConfig } from "./infra/config/config.ts";
 import { createLog } from "./infra/logging/log.ts";
-import { setLog } from "./application/shared/log.ts";
-import { ioOf, type CliIo } from "./adapters/cli/io.ts";
-import { errorStack } from "./domain/shared/errors.ts";
-import { serve } from "./serve.ts";
+import { ioOf, type CliIo } from "./cli/io.ts";
+import { runMain } from "./cli/main.ts";
+import { errorStack } from "./shared/errors.ts";
 
 function readPackageVersion() {
   try {
@@ -27,31 +19,11 @@ function readPackageVersion() {
 
 export async function main(argv: string[] = process.argv.slice(2), io: Partial<CliIo> = {}) {
   const config = createConfig();
-  setLog(createLog());
-  // The composition root owns the state-db handle; commands get read-only queries and the ledger
-  // backfill through it. Opened lazily so commands that never touch history pay nothing.
-  let db: SqliteDb | null = null;
-  const dbFor = () => {
-    if (db) return db;
-    const stateDbFile =
-      typeof config.stateDb === "function"
-        ? config.stateDb()
-        : (config.stateDb ?? join(config.configDir, "relay-slack.db"));
-    db = openStateDb(stateDbFile);
-    return db;
-  };
-  await new Cli({
+  await runMain(argv, {
     config,
-    startDaemon: serve,
     version: readPackageVersion(),
     io,
-    history: {
-      findRound: (runId: unknown) => createRoundHistoryRepository(dbFor()).findRound(runId),
-      listRounds: (loopId: string, options?: { limit?: number }) =>
-        createRoundHistoryRepository(dbFor()).listRounds(loopId, options),
-    },
-    legacyImport: (dir: string) => importLegacyLedger(dbFor(), dir),
-  }).run(argv);
+  });
 }
 
 export function runCli() {

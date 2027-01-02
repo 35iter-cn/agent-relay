@@ -1,12 +1,7 @@
 #!/usr/bin/env bun
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { errorMessage } from "../../domain/shared/errors.ts";
-import {
-  assertHead,
-  declaredTimeoutMs,
-  headOfArgs,
-  TOOL_GRACE_MS,
-} from "../../application/shared/worker-signals.ts";
+import { errorMessage } from "../../shared/errors.ts";
+import { assertHead, declaredTimeoutMs, headOfArgs, TOOL_GRACE_MS } from "./tool-signals.ts";
 
 export { assertHead, declaredTimeoutMs, headOfArgs, TOOL_GRACE_MS };
 

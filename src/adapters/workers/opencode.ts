@@ -2,16 +2,18 @@ import { spawn as spawnProcess, type ChildProcessByStdio } from "node:child_proc
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
-import { log } from "../../application/shared/log.ts";
+import { log } from "../../shared/log.ts";
 import type {
   WorkerExit,
   WorkerFactoryOptions,
   WorkerHandle,
   WorkerPromptInput,
   WorkerStateSnapshot,
-} from "../../application/contracts/runtime.ts";
-import { errorMessage } from "../../domain/shared/errors.ts";
-import type { WorkerListener, WorkerRecord } from "./types.ts";
+} from "../../application/ports/workers.ts";
+import { errorMessage } from "../../shared/errors.ts";
+import type { WorkerListener, WorkerRecord } from "../../application/ports/workers.ts";
+import { stripRelayTurnEnv } from "./env.ts";
+import { now } from "../../shared/clock.ts";
 
 const SERVER_STARTUP_MS = 30_000;
 const STDERR_CAP = 8 * 1024;
@@ -77,10 +79,11 @@ function stepStopReason(finish: unknown): string {
 type TurnState = {
   started: boolean;
   settled: boolean;
-  replayed: boolean;
   texts: Map<string, string>;
   messageId: string | null;
   seq: number;
+  finalText: string;
+  finalReason: string | null;
 };
 
 type SessionState = {
@@ -199,7 +202,6 @@ export class OpencodeServerManager {
   private readonly spawn: typeof spawnProcess;
   private readonly fetchImpl: OpencodeFetch;
   private readonly serverEnv: NodeJS.ProcessEnv;
-  private readonly now: () => number;
   private readonly ownedSessions = new Set<string>();
   private readonly sessions = new Map<string, SessionState>();
   private readonly seenMessages = new Set<string>();
@@ -222,28 +224,17 @@ export class OpencodeServerManager {
     cwd,
     env = {},
     deps = {},
-    idleMs = 3 * 60 * 60 * 1000,
+    idleMs = 24 * 60 * 60 * 1000,
     startupMs = SERVER_STARTUP_MS,
-    now = () => Date.now(),
   }: WorkerFactoryOptions = {}) {
     this.bin = bin;
     this.cwd = cwd;
     this.idleMs = idleMs;
     this.startupMs = startupMs;
-    this.now = now;
     this.spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
     this.fetchImpl = (deps.fetch as OpencodeFetch | undefined) ?? fetch;
     this.id = `opencode-server-${randomUUID().slice(0, 8)}`;
-    this.serverEnv = { ...process.env, ...env };
-    for (const name of [
-      "AGENT_RELAY_KEY",
-      "AGENT_RELAY_CONVERSATION_ID",
-      "AGENT_RELAY_LOOP_ROUND_ID",
-      "AGENT_RELAY_SELF_CHAIN",
-      "AGENT_RELAY_CHANNEL",
-      "AGENT_RELAY_THREAD",
-    ])
-      delete this.serverEnv[name];
+    this.serverEnv = { ...stripRelayTurnEnv(process.env), ...stripRelayTurnEnv(env) };
     this.sessionContext = {
       id: this.id,
       proc: () => this.proc,
@@ -330,7 +321,7 @@ export class OpencodeServerManager {
   ): void {
     this.armIdle();
     if (!activity) return;
-    const at = this.now();
+    const at = now();
     if (at - sessionState.lastActivityEmittedAt < ACTIVITY_THROTTLE_MS) return;
     sessionState.lastActivityEmittedAt = at;
     this.emitFor(sessionState, { type: "session_activity" });
@@ -369,10 +360,11 @@ export class OpencodeServerManager {
       sessionState.turn = {
         started: false,
         settled: false,
-        replayed: false,
         texts: new Map<string, string>(),
         messageId: null,
         seq: 0,
+        finalText: "",
+        finalReason: null,
       };
     sessionState.executing = true;
     this.touch(sessionState);
@@ -382,16 +374,16 @@ export class OpencodeServerManager {
     }
   }
 
-  private flushMessages(sessionState: SessionState, turn: TurnState, reason: string): boolean {
+  private consumeStep(turn: TurnState, reason: string): void {
     const text = [...turn.texts.values()].join("\n\n");
     turn.texts.clear();
-    if (!text) return true;
-    if (!this.remember(sessionState, turn.messageId)) return false;
-    this.emitFor(sessionState, {
-      type: "message_end",
-      message: { role: "assistant", content: [{ type: "text", text }], stopReason: reason },
-    });
-    return true;
+    if (reason === "toolUse") {
+      turn.finalText = "";
+      turn.finalReason = null;
+      return;
+    }
+    if (text) turn.finalText = turn.finalText ? `${turn.finalText}\n\n${text}` : text;
+    turn.finalReason = reason;
   }
 
   private finishTurn(sessionState: SessionState, reason: string): void {
@@ -406,15 +398,21 @@ export class OpencodeServerManager {
       return;
     }
     turn.settled = true;
-    if (turn.replayed || !this.flushMessages(sessionState, turn, reason)) {
+    const remaining = [...turn.texts.values()].join("\n\n");
+    turn.texts.clear();
+    const text = turn.finalText || remaining;
+    const stopReason =
+      reason === "error" || reason === "aborted" ? reason : (turn.finalReason ?? reason);
+    if (turn.messageId && !this.remember(sessionState, turn.messageId)) {
       this.settleWaiters(sessionState);
       this.armIdle();
       return;
     }
     this.emitFor(sessionState, {
-      type: "agent_settled",
-      stopReason: reason,
-      ...(reason === "aborted" ? { aborted: true } : {}),
+      type: "turn_settled",
+      text,
+      stopReason,
+      ...(stopReason === "aborted" ? { aborted: true } : {}),
     });
     this.settleWaiters(sessionState);
     this.armIdle();
@@ -453,12 +451,7 @@ export class OpencodeServerManager {
     }
     if (type === "session.step.ended") {
       const turn = sessionState.turn;
-      if (
-        turn &&
-        !turn.settled &&
-        !this.flushMessages(sessionState, turn, stepStopReason(data.finish))
-      )
-        turn.replayed = true;
+      if (turn && !turn.settled) this.consumeStep(turn, stepStopReason(data.finish));
       this.touch(sessionState, { activity: true });
       return;
     }
@@ -1083,20 +1076,12 @@ export class OpenCodeSessionWorker implements WorkerHandle {
 
 const managers = new Map<string, OpencodeServerManager>();
 
-function managerKey({
-  bin,
-  cwd,
-  env = {},
-}: {
-  bin: string;
-  cwd?: string;
-  env?: Record<string, string>;
-}): string {
-  return [bin, cwd ?? "", env.AGENT_RELAY_BOT ?? ""].join("\u0000");
+function managerKey({ bin, cwd, botId }: { bin: string; cwd?: string; botId?: string }): string {
+  return [bin, cwd ?? "", botId ?? ""].join("\u0000");
 }
 
 function getOpencodeServerManager(opts: WorkerFactoryOptions = {}): OpencodeServerManager {
-  const key = managerKey({ bin: opts.bin ?? "opencode", cwd: opts.cwd, env: opts.env });
+  const key = managerKey({ bin: opts.bin ?? "opencode", cwd: opts.cwd, botId: opts.botId });
   let manager = managers.get(key);
   if (!manager) {
     manager = new OpencodeServerManager(opts);
@@ -1119,8 +1104,9 @@ export function createOpencodeServerWorker({
   deps = {},
   resumeSessionId = null,
   idleMs,
+  botId,
 }: WorkerFactoryOptions = {}) {
-  const manager = getOpencodeServerManager({ bin, cwd, env, deps, idleMs });
+  const manager = getOpencodeServerManager({ bin, cwd, env, deps, idleMs, botId });
   const sessionId = session == null ? null : String(session);
   return manager.sessionWorker(resumeSessionId, sessionId, { resumeSessionId, title: sessionId });
 }

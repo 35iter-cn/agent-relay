@@ -1,4 +1,5 @@
 import {
+  ACP_CLIENT_CAPABILITIES,
   AcpPool,
   AcpPoolManager,
   type AcpPoolHandshake,
@@ -14,12 +15,12 @@ import {
  */
 const CLAUDE_PROMPT_COMPLETE_METHODS = ["session/prompt_complete"];
 const CLAUDE_POOL_MAX_SESSIONS = 3;
-const CLAUDE_POOL_MAX_AGE_MS = 4 * 3_600_000;
+const CLAUDE_POOL_MAX_AGE_MS = 24 * 3_600_000;
 
 const CLAUDE_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) =>
   request("initialize", {
     protocolVersion: 1,
-    clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+    clientCapabilities: ACP_CLIENT_CAPABILITIES,
   });
 
 const CLAUDE_POOL_PROFILE: AcpPoolProfile = {

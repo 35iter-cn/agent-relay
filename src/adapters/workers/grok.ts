@@ -1,6 +1,7 @@
-import { errorMessage } from "../../domain/shared/errors.ts";
-import { log } from "../../application/shared/log.ts";
+import { errorMessage } from "../../shared/errors.ts";
+import { log } from "../../shared/log.ts";
 import {
+  ACP_CLIENT_CAPABILITIES,
   AcpPool,
   AcpPoolManager,
   type AcpPoolHandshake,
@@ -17,12 +18,12 @@ const GROK_PROMPT_COMPLETE_METHODS = ["session/prompt_complete", "_x.ai/session/
  * Cancel = notification `session/cancel`. Steer mid-turn is degraded (queued).
  */
 const GROK_POOL_MAX_SESSIONS = 3;
-const GROK_POOL_MAX_AGE_MS = 4 * 3_600_000;
+const GROK_POOL_MAX_AGE_MS = 24 * 3_600_000;
 
 const GROK_POOL_HANDSHAKE: AcpPoolHandshake = async ({ request }) => {
   const init = await request("initialize", {
     protocolVersion: 1,
-    clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+    clientCapabilities: ACP_CLIENT_CAPABILITIES,
   });
   await request("authenticate", {
     methodId: "cached_token",

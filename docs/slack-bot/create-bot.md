@@ -40,9 +40,9 @@ agent-relay does not create Slack workspaces or channels for you; prepare them f
 | `channels:history` / `groups:history` / `im:history` / `mpim:history` | thread reads and history                                                                                                          |
 | `channels:read` / `groups:read` / `im:read` / `mpim:read`             | channel metadata / membership                                                                                                     |
 | `channels:join`                                                       | bot can call `conversations.join` on **public** channels without a human “Add them” click. Private channels still need an invite. |
-| `chat:write` / `chat:write.public`                                    | replies and notices                                                                                                               |
+| `chat:write` / `chat:write.public`                                    | replies, notices and agent-session status (`agents.sessions.setStatus`)                                                          |
+| `assistant:write`                                                     | Agent View / Agent Sessions; added by enabling the agent feature in the app manifest                                             |
 | `files:read` / `files:write`                                          | download / upload attachments                                                                                                     |
-| `reactions:read` / `reactions:write`                                  | progress reactions                                                                                                                |
 | `team:read` / `users:read`                                            | workspace / user labels for thread identity                                                                                       |
 | Socket Mode (`connections:write` is granted with the app token)       | inbound events without a public HTTP URL                                                                                          |
 
@@ -134,7 +134,6 @@ disables the DM composer ("sending messages to this app is turned off").
      "bots": [
        {
          "name": "<id>",
-         "icon": "<id>",
          "appToken": "xapp-…",
          "botToken": "xoxb-…",
          "botUser": "U…",
@@ -145,12 +144,11 @@ disables the DM composer ("sending messages to this app is turned off").
    }
    ```
 
-   `bots` is an array; `name` is the bot id (same pattern as above), `icon` is optional in config
-   (the workspace custom emoji name from step 7; if omitted or rejected, relay falls back to
-   `thinking_face`), and `agent` is optional (default `pi`). For a finished new-bot setup, still
-   complete step 7 and set `icon` to that emoji name — see _Avatar and custom emoji_. `groups` is
-   an array; the first group is the default channel for notices, and a group named `system` is the
-   conventional destination for relay status notices (add a `loop` group for loop-round output).
+   `bots` is an array; `name` is the bot id (same pattern as above), `agent` is optional (default
+   `pi`), and `icon` is accepted only for existing configs — relay no longer uses it for progress
+   because Agent Sessions status replaced the progress reaction. `groups` is an array; the first
+   group is the default channel for notices, and a group named `system` is the conventional
+   destination for relay status notices (add a `loop` group for loop-round output).
    There is no `allowedUser` key: any human user in a channel where the bot is present can talk to
    it. If you are adding this bot to an existing config, append to both arrays. Store the same
    secrets in your password manager. Never commit them.
@@ -166,9 +164,8 @@ disables the DM composer ("sending messages to this app is turned off").
    For a private channel, a member must invite the bot to the channel (`channels:join` does not
    apply to private channels).
 
-7. **Avatar and custom emoji (required).** Do not consider a new bot complete until both the app
-   avatar and the workspace custom emoji are configured. Follow
-   [Avatar and custom emoji](#avatar-and-custom-emoji-required) below.
+7. **App avatar (required).** Set the app avatar before considering a new bot complete; follow
+   [App avatar](#app-avatar-required) below.
 8. **Start or restart.** On a fresh host run `agent-relay service install`, then
    `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running,
    `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show
@@ -178,26 +175,19 @@ disables the DM composer ("sending messages to this app is turned off").
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two
    or more bots present, `@` is required.
 
-## Avatar and custom emoji (required)
-
-Every new bot needs **two separate things**, both of which are required:
-
-- an **app avatar** set on the Slack app itself via `apps.icon.set`;
-- a **workspace custom emoji** named for the bot, referenced by `bots[].icon` in `config.json`.
+## App avatar (required)
 
 The app manifest cannot set the avatar: `display_information` has no icon field, and an app
-created from a manifest gets a random default Slack icon. The bot token cannot create a workspace
-custom emoji either; that needs a workspace admin session or admin API.
+created from a manifest gets a random default Slack icon. Every bot needs an **app avatar** set
+on the Slack app itself via `apps.icon.set`.
 
-Use the checked-in assets for the existing bots (each ships both files below), or add a matching
-pair for a new bot:
+Use the checked-in asset for the existing bots (each ships a square avatar), or add a matching
+one for a new bot:
 
-- `docs/slack-bot/assets/<id>.png` — 128×128 RGBA PNG with a transparent rounded background, for
-  the workspace custom emoji.
 - `docs/slack-bot/assets/<id>-avatar.png` — square 1024×1024 PNG (Slack accepts 512×512 to
   2000×2000), for the app icon.
-
-Do not upload the 128×128 emoji image as the app icon; Slack rejects it as too small.
+- `docs/slack-bot/assets/<id>.png` — 128×128 RGBA PNG with a transparent rounded background,
+  kept for the optional workspace custom emoji.
 
 1. **Set the app avatar.** After creating the app, call `apps.icon.set` with the app
    configuration token:
@@ -211,24 +201,26 @@ Do not upload the 128×128 emoji image as the app icon; Slack rejects it as too 
 
    Confirm with `bots.info` (bot token) that `bot.icons` contains non-default image URLs.
 
-2. **Create the workspace custom emoji.** Slack has no app API for adding custom emoji on
-   non-Enterprise workspaces (`admin.emoji.add` requires Enterprise Grid with
-   `admin.teams:write`, and `emoji.add` accepts only a web session token). Use a signed-in
-   workspace admin browser session to add an emoji named exactly `<id>` with
-   `docs/slack-bot/assets/<id>.png` (`/customize/emoji`), or call `admin.emoji.add` on Enterprise
-   Grid. Confirm the emoji appears in the workspace custom emoji list.
-3. **Record it in config.** Set `bots[].icon` to `<id>` (with or without surrounding colons;
-   colons are stripped), for example `"icon": "my-bot"`. When a turn starts the relay calls
-   `reactions.add` with that name. If `icon` is omitted or Slack rejects the emoji, relay logs a
-   warning (`emoji-fallback`) and uses `thinking_face` instead — that fallback is not a substitute
-   for completing this step.
+2. **Workspace custom emoji (optional legacy).** A custom emoji named for the bot is no longer
+   required or used for progress; `bots[].icon` is accepted for existing configs but ignored.
+   If you still want one, Slack has no app API for adding custom emoji on non-Enterprise
+   workspaces (`admin.emoji.add` requires Enterprise Grid with `admin.teams:write`, and
+   `emoji.add` accepts only a web session token); use a signed-in workspace admin browser session
+   to add it from `docs/slack-bot/assets/<id>.png` (`/customize/emoji`).
 
 ## Updating an existing app
 
-If an older install is missing a scope (for example `channels:join`) or the `features.app_home`
-DM settings:
+The current relay uses Slack's Agent Sessions status API
+(`agents.sessions.setStatus`) and the native stop button (`agent_session_stopped`). Every bot
+app must be on the Agent View manifest; there is no reaction fallback.
 
-1. Update the app’s manifest via `apps.manifest.update` to match `manifest.template.json`:
+If an older install is missing a scope (for example `channels:join`), the Agent View feature or
+the `features.app_home` DM settings:
+
+1. Update the app’s manifest via `apps.manifest.update` to match `manifest.template.json`. In
+   particular, add `features.agent_view` with an `agent_description`, keep
+   `features.app_home` with the Messages tab enabled, add the `assistant:write` bot scope, and
+   add `agent_session_stopped` (and `app_home_opened`) to `event_subscriptions.bot_events`:
 
    ```bash
    curl -s -H "Authorization: Bearer $SLACK_CONFIG_TOKEN" \
@@ -237,17 +229,24 @@ DM settings:
      https://slack.com/api/apps.manifest.update
    ```
 
-2. Reinstall to the workspace so scope changes are granted. `apps.manifest.update` alone does
-   not re-grant scopes: open the app's `oauth_authorize_url` again (or build the same install URL
-   from `client_id` + the updated scope list) in a signed-in Slack browser session, approve, and
-   exchange the new `code` as in step 3 if you need a fresh bot token.
-3. Confirm with `auth.test` and a `conversations.join` on a public test channel.
+   Switching an existing app to `agent_view` is one-way; Slack cannot revert it to the old
+   Assistant view. Users may need to hard-refresh Slack to see the updated Agent experience.
+2. Reinstall every existing bot app to the workspace so scope changes are granted. `apps.manifest.update`
+   alone does not re-grant scopes: open `https://api.slack.com/apps/<app-id>/install-on-team`,
+   click Reinstall to the workspace, and approve the OAuth prompt in a signed-in Slack browser
+   session (or open the app's `oauth_authorize_url` again; exchange the new `code` as in step 3
+   only if you enabled token rotation and need a fresh bot token). With `token_rotation_enabled:
+   false` the bot token does not rotate.
+3. Confirm with `auth.test` (its `x-oauth-scopes` header includes `assistant:write`),
+   `conversations.join` on a public test channel, and a slow turn in a thread: the bot's status
+   should show Slack's `Working...` and a stop button while running, then return to active when
+   it answers.
 
 ## Out of scope here
 
-- Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `opencode` /
+- Harness installation, login, model configuration, and PATH (`pi` / `grok` / `omp` / `codex-acp` / `opencode` /
   `claude-agent-acp`) — this is a prerequisite, not something the relay sets up; see the
   [README prerequisite](../../README.md#what-you-need). On Windows, `pi`'s shell tool also needs Git
   Bash (`shellPath` in pi's settings), or `pi` can answer but cannot run commands such as
   `agent-relay thread read`.
-- The avatar and custom emoji themselves are required and covered in _Avatar and custom emoji_ above; their source PNGs live in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.
+- The app avatar is required and covered in _App avatar_ above; its source PNG lives in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.

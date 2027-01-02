@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
-import { mimeForExt } from "../../domain/shared/mime.ts";
+import { mimeForExt } from "../../shared/mime.ts";
 
 export interface AttachmentFile {
   path: string;

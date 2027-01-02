@@ -1,5 +1,6 @@
-import { UAT_LIMITS_ENV } from "../../application/shared/limits.ts";
-import { ConfigError } from "../../application/contracts/config.ts";
+import { UAT_LIMITS_ENV } from "../../shared/limits.ts";
+import { ConfigError } from "./types.ts";
+import type { CoreOverrides, CoreTimings } from "./overrides.ts";
 
 export { UAT_LIMITS_ENV };
 
@@ -10,13 +11,11 @@ export interface UatLimits {
   syntheticToolMaxMs?: number;
   stallMs?: number;
   toolStallMs?: number;
-  stallCheckMs?: number;
   firstFrameMs?: number;
   loopNoticeMs?: number;
   loopRenoticeMs?: number;
   loopParkMs?: number;
   loopThrottleMs?: number;
-  threadRetentionMs?: number;
   tickMs?: number;
   restartWaitMs?: number;
   restartSettleMs?: number;
@@ -30,13 +29,11 @@ export const UAT_LIMIT_KEYS: ReadonlyArray<keyof UatLimits> = [
   "syntheticToolMaxMs",
   "stallMs",
   "toolStallMs",
-  "stallCheckMs",
   "firstFrameMs",
   "loopNoticeMs",
   "loopRenoticeMs",
   "loopParkMs",
   "loopThrottleMs",
-  "threadRetentionMs",
   "tickMs",
   "restartWaitMs",
   "restartSettleMs",
@@ -76,11 +73,10 @@ export function formatUatLimits(limits: UatLimits): string {
     .join(",");
 }
 
-export function uatCoreDeps(limits: UatLimits) {
-  const timings: Record<string, number> = {};
+export function uatOverrides(limits: UatLimits): CoreOverrides {
+  const timings: CoreTimings = {};
   if (limits.stallMs !== undefined) timings.stallMs = limits.stallMs;
   if (limits.toolStallMs !== undefined) timings.toolStallMs = limits.toolStallMs;
-  if (limits.stallCheckMs !== undefined) timings.checkMs = limits.stallCheckMs;
   if (limits.firstFrameMs !== undefined) timings.firstFrameMs = limits.firstFrameMs;
   if (limits.syntheticToolMaxMs !== undefined)
     timings.syntheticToolMaxMs = limits.syntheticToolMaxMs;
@@ -95,9 +91,6 @@ export function uatCoreDeps(limits: UatLimits) {
     ...(limits.reloadIdleMs !== undefined ? { reloadIdleMs: limits.reloadIdleMs } : {}),
     ...(limits.syntheticSettleMs !== undefined
       ? { syntheticSettleMs: limits.syntheticSettleMs }
-      : {}),
-    ...(limits.threadRetentionMs !== undefined
-      ? { threadRetentionMs: limits.threadRetentionMs }
       : {}),
     ...(limits.loopThrottleMs !== undefined ? { loopThrottleMs: limits.loopThrottleMs } : {}),
     ...(limits.deliveryRetryMs !== undefined ? { deliveryRetryMs: limits.deliveryRetryMs } : {}),

@@ -15,14 +15,16 @@ This round belongs to:
 
 You can use agent-relay commands to interact with the relay:
 
-- `job`: manage in-flight jobs
-- `schedule`: queue a future job
+- `turn`: list, cancel, restart, or redeliver turns
+- `delivery`: retry a pending delivery
+- `schedule`: queue a future scheduled or wake turn
 - `loop`: schedule recurring rounds
+- `round`: inspect loop rounds
 - `thread`: read the current thread's messages
 - `restart`: restart the relay
 - `notice`: read or post notices
 - `soul`: the identity library; `soul load <name>` switches this conversation to another identity
 - `conversation`: this conversation's context; `conversation reload` drops it and the next message starts cold
 
-Every command takes `agent-relay <command> --help` for its full actions and an example; `agent-relay --help` is the command index.
+Every command takes `agent-relay <command> --help` for its full actions and flags; `agent-relay --help` is the command index.
 </developer>

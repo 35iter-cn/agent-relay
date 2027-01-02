@@ -1,7 +1,7 @@
 import { spawn as spawnProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { log } from "../../application/shared/log.ts";
-import { INTERACTION_REQUEST } from "../../application/contracts/workers.ts";
-import { errorMessage } from "../../domain/shared/errors.ts";
+import { log } from "../../shared/log.ts";
+import { INTERACTION_REQUEST } from "../../domain/turns/worker-kind.ts";
+import { errorMessage } from "../../shared/errors.ts";
 import type {
   TimerHandle,
   WorkerExit,
@@ -9,8 +9,8 @@ import type {
   WorkerHandle,
   WorkerPromptInput,
   WorkerStateSnapshot,
-} from "../../application/contracts/runtime.ts";
-import type { WorkerListener, WorkerRecord } from "./types.ts";
+} from "../../application/ports/workers.ts";
+import type { WorkerListener, WorkerRecord } from "../../application/ports/workers.ts";
 
 export const HANDSHAKE_MS = 10_000;
 export const STDERR_CAP = 8 * 1024;

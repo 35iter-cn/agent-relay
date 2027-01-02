@@ -30,10 +30,10 @@ this product.
   `test/privacy.test.ts` scans `src/`, `test/`, `scripts/`, and `examples/` for
   leaked platform ids and private host patterns.
 - **Private file modes.** `ensurePrivateDir` forces directories to `0700`;
-  atomic JSON, daily JSONL logs, the command queue, instance lock, loop history,
-  prompt overrides, thread store, identity cache, and Slack downloads write files
-  `0600` inside those dirs.
-- **Single instance.** `src/adapters/shared/instance-lock.ts` holds
+  atomic JSON, daily JSONL logs, the command queue, instance lock, prompt files,
+  identity cache, backups, and Slack downloads write files `0600` inside those
+  dirs (the relay CLI shim is executable `0700`).
+- **Single instance.** `src/adapters/runtime/instance-lock.ts` holds
   `serve-slack.pid` with the holder's pid and `/proc` start ticks; a second live
   process fails to acquire and `serve` exits 1. A dead or replaced holder is
   treated as stale.
@@ -59,9 +59,11 @@ without an explicit human request that changes the product:
   trusted the way the user's own shell is trusted. Do **not** add command approval
   gates, challenge/response, or a second auth layer on the queue.
 - **Workers inherit the daemon environment.** `workerEnvWithShim` copies
-  `process.env` (rewrites `PATH` to prepend the relay shim) and sets per-turn
-  identity vars. Do **not** add generic env filtering or secret scrubbing that
-  would break harness logins and toolchains.
+  `process.env`, strips the relay's own turn/platform/UAT variables, sets
+  `AGENT_RELAY_CONFIG_DIR`, and rewrites `PATH` to prepend the relay shim. It
+  passes no per-turn identity env; CLI identity comes from the harness session
+  id. Do **not** add generic env filtering or secret scrubbing that would break
+  harness logins and toolchains.
 - **Local agent execution is unsandboxed.** ACP permission requests are
   auto-answered toward allow (`allow_always`, then `allow_once`, then any
   `allow*`) in `choosePermissionOption`. Claude's `bypassPermissions` is an

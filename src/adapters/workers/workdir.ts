@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { log } from "../../application/shared/log.ts";
+import { log } from "../../shared/log.ts";
 
 function isDirectory(path: string): boolean {
   try {

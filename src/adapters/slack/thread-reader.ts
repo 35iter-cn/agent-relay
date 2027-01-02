@@ -1,5 +1,5 @@
-import type { RawMessage, ThreadMessage } from "../../domain/threads/model.ts";
-import { normalizeMessage } from "../../domain/threads/model.ts";
+import type { RawMessage, ThreadMessage } from "./model/thread.ts";
+import { normalizeMessage } from "./model/thread.ts";
 
 const MAX_PAGES = 20;
 

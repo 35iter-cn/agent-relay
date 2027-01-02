@@ -1,7 +1,7 @@
 import { chmodSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { AUTO_UPGRADE_BACKUPS } from "../../application/shared/limits.ts";
-import type { SqliteDb } from "../../storage.ts";
+import { AUTO_UPGRADE_BACKUPS } from "../../shared/limits.ts";
+import type { SqliteDb } from "./types.ts";
 import { ensurePrivateDir } from "../fs/fs.ts";
 
 export function backupStateDb(db: SqliteDb, dir: string, from: string): string {

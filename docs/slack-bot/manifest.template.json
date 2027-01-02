@@ -8,7 +8,11 @@
     "app_home": {
       "home_tab_enabled": false,
       "messages_tab_enabled": true,
-      "messages_tab_read_only_enabled": false
+      "messages_tab_read_only_enabled": false,
+      "agent_tasks_enabled": false
+    },
+    "agent_view": {
+      "agent_description": "agent-relay Slack agent"
     },
     "bot_user": {
       "display_name": "relay-bot",
@@ -19,6 +23,7 @@
     "scopes": {
       "bot": [
         "app_mentions:read",
+        "assistant:write",
         "channels:history",
         "channels:join",
         "channels:read",
@@ -32,8 +37,6 @@
         "im:read",
         "mpim:history",
         "mpim:read",
-        "reactions:read",
-        "reactions:write",
         "team:read",
         "users:read"
       ]
@@ -43,6 +46,8 @@
   "settings": {
     "event_subscriptions": {
       "bot_events": [
+        "agent_session_stopped",
+        "app_home_opened",
         "app_mention",
         "message.channels",
         "message.groups",

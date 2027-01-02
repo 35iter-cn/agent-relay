@@ -1,4 +1,4 @@
-import { log } from "../../application/shared/log.ts";
+import { log } from "../../shared/log.ts";
 import type { SlackApiResult, SlackEnvelope, SlackEvent, SlackFetch } from "./types.ts";
 
 interface WebSocketLike {

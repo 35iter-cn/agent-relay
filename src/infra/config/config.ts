@@ -2,12 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_WORKER_BIN } from "../../application/shared/limits.ts";
-import { GROUP_PATTERN, PLATFORM, groupChannel } from "../../application/contracts/config.ts";
-import type { BotConfig, GroupConfig } from "../../application/contracts/config.ts";
+import { DEFAULT_WORKER_BIN } from "../../shared/limits.ts";
+import { GROUP_PATTERN, PLATFORM, groupChannel } from "./types.ts";
+import type { BotConfig, GroupConfig, SlackFormat } from "./types.ts";
 export { groupChannel };
-import { BOT_ID_PATTERN } from "../../domain/loops/model.ts";
-import { errorMessage } from "../../domain/shared/errors.ts";
+import { BOT_ID_PATTERN } from "../../shared/patterns.ts";
+import { errorMessage } from "../../shared/errors.ts";
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -17,7 +17,8 @@ export const LOOP_DOC = join(PACKAGE_DIR, "docs", "loop-prompts.md");
 
 export const CHANNEL_ID = /^[CGD][A-Z0-9]{6,}$/;
 
-const TOP_KEYS = new Set(["bots", "groups", "autoUpgrade", "workdir"]);
+const TOP_KEYS = new Set(["bots", "groups", "autoUpgrade", "workdir", "slackFormat"]);
+const SLACK_FORMATS = new Set(["markdown", "rich_text"]);
 const BOT_KEYS = new Set(["name", "icon", "appToken", "botToken", "botUser", "agent"]);
 const GROUP_KEYS = new Set(["name", "channel"]);
 
@@ -51,6 +52,7 @@ export function normalizeConfig(
   bots: Record<string, BotConfig>;
   groups: GroupConfig[];
   autoUpgrade: boolean;
+  slackFormat: SlackFormat;
   workdir: string | null;
   problems: string[];
 } {
@@ -60,6 +62,7 @@ export function normalizeConfig(
       bots: {},
       groups: [],
       autoUpgrade: true,
+      slackFormat: "rich_text",
       workdir: null,
       problems: ["config: expected an object"],
     };
@@ -71,6 +74,12 @@ export function normalizeConfig(
   if (raw.autoUpgrade !== undefined && typeof raw.autoUpgrade !== "boolean")
     problems.push("config.autoUpgrade: expected a boolean");
   const autoUpgrade = raw.autoUpgrade !== false;
+  if (
+    raw.slackFormat !== undefined &&
+    (typeof raw.slackFormat !== "string" || !SLACK_FORMATS.has(raw.slackFormat))
+  )
+    problems.push('config.slackFormat: expected "markdown" or "rich_text"');
+  const slackFormat: SlackFormat = raw.slackFormat === "markdown" ? "markdown" : "rich_text";
 
   const workdir = workdirOf(raw.workdir);
   if (raw.workdir !== undefined && !workdir)
@@ -157,7 +166,7 @@ export function normalizeConfig(
     });
   }
 
-  return { bots, groups, autoUpgrade, workdir, problems };
+  return { bots, groups, autoUpgrade, slackFormat, workdir, problems };
 }
 
 export function readConfigFile(file: string) {
@@ -184,7 +193,14 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
   const loaded = readConfigFile(file);
   const normalized = loaded.config
     ? normalizeConfig(loaded.config)
-    : { bots: {}, groups: [], autoUpgrade: true, workdir: null, problems: [] };
+    : {
+        bots: {},
+        groups: [],
+        autoUpgrade: true,
+        slackFormat: "rich_text" as SlackFormat,
+        workdir: null,
+        problems: [],
+      };
   const cwd = resolveWorkdir(home, normalized.workdir);
   const problem = loaded.missing
     ? `missing-config: ${file}`
@@ -200,6 +216,7 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
     bots: normalized.bots,
     groups: normalized.groups,
     autoUpgrade: normalized.autoUpgrade,
+    slackFormat: normalized.slackFormat,
     logDir: join(configDir, "logs"),
     promptsDir: join(SRC_DIR, "..", "prompts"),
     userPromptsDir: join(configDir, "prompts"),

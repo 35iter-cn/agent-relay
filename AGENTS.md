@@ -5,7 +5,7 @@ to run it, read [`README.md`](README.md). Principles live next to the code they
 constrain — do not restate them here:
 
 - [`docs/PRODUCT.md`](docs/PRODUCT.md) — positioning, flows, non-goals, product invariants
-- [`docs/DESIGN.md`](docs/DESIGN.md) — layers, module map, routing, delivery, extension
+- [`docs/DESIGN.md`](docs/DESIGN.md) — bounded contexts, state/table ownership, DI conventions, architecture direction, extension
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model, real protections, intentional trust
 
 The code is the source of truth: those docs and this file point at it.
@@ -16,8 +16,15 @@ The code is the source of truth: those docs and this file point at it.
 - **Follow the principle docs.** Secrets and deployment identifiers stay out of
   the tree ([`SECURITY.md`](docs/SECURITY.md)); a new product knob is a
   `config.json` key, never an environment variable
-  ([`PRODUCT.md`](docs/PRODUCT.md)); layer imports obey
-  `test/boundaries.test.ts` ([`DESIGN.md`](docs/DESIGN.md)).
+  ([`PRODUCT.md`](docs/PRODUCT.md)); new code extends the single context and
+  Awilix DI container described in [`DESIGN.md`](docs/DESIGN.md): pure state/rules go
+  in `src/domain/`, orchestration and port interfaces in
+  `src/application/`, repositories and external protocol adapters in
+  `src/adapters/`, and registration in `src/register.ts`. Keep Slack and
+  harness details under `src/adapters/slack/` and
+  `src/adapters/workers/`, use no `*Port` / type-suffix names, and never import
+  `SqliteDb` or SQL outside `src/adapters/persistence/sqlite/` (or the generic
+  `src/infra/sqlite/` infrastructure).
 - **Run `bun run e2e` green when the change touches stall handling or termination.**
 - **Source text is English.** Prompts, user-facing strings, and code comments are
   written in English; anything new or changed follows the same standard.
@@ -33,20 +40,18 @@ Before every commit, run these steps in order:
 
 ## Tests
 
-Name cases
-`TC-<group><n>` and never renumber or reuse an id. Assert the behaviour, not the
-existence — when a fix involves a number the user sees, assert that number.
-Every bug fix that is observable in a real Slack/daemon flow also lands in
-[`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps
-and assertions, next to its `TC-` regression test; never renumber or reuse a
-`U-` id. Purely internal defects that cannot be observed outside unit-level
-behaviour stay `TC-`-only.
-`test/fixtures/rpc-stub.ts` is the in-process worker double;
-`test/fixtures/rpc-hold.ts` is the real child the e2e suites spawn.
-The e2e suites use real processes and state; only IM delivery is faked.
+Local tests live in `test/*.test.ts` (Bun's `bun:test`) and e2e in
+`test/e2e/*.e2e.ts`. Assert behaviour, not existence — when a fix involves a number
+the user sees, assert that number.
+Every bug fix observable in a real Slack/daemon flow also lands in
+[`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps and
+assertions; never renumber or reuse a `U-` id. Purely internal defects that cannot
+be observed outside unit-level behaviour stay local-test-only.
+`test/fixtures/harness.ts` provides the config/fake Slack overrides/scripted-worker test
+harness; `test/fixtures/rpc-hold.ts` is the real child the e2e suite spawns.
+The e2e suite uses real child processes and state; only IM delivery is faked.
 
-When adding a capability that requires raising `FIRST_TURN_PROMPT_BUDGET`, explain
-why in the PR.
+When adding prompt blocks or substantially growing a prompt, explain why in the PR.
 
 ## Shipping
 

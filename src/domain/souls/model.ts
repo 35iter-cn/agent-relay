@@ -1,6 +1,6 @@
 /** The shape of a soul: name is the address used in commands, content is the identity text injected into the prompt. */
 
-import { utf8Bytes } from "../shared/bytes.ts";
+import { utf8Bytes } from "../../shared/bytes.ts";
 
 export const SOUL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 

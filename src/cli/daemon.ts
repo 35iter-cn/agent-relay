@@ -1,0 +1,153 @@
+import { watch } from "node:fs";
+import { join } from "node:path";
+import { PLATFORM, ConfigError, type RelayConfig } from "../infra/config/types.ts";
+import { log, setLog, type Log } from "../shared/log.ts";
+import { ensurePrivateDir } from "../infra/fs/fs.ts";
+import { createRelay } from "./composition.ts";
+import {
+  parseUatLimits,
+  formatUatLimits,
+  uatOverrides,
+  UAT_LIMITS_ENV,
+} from "../infra/config/uat-limits.ts";
+import { acquireInstanceLock } from "../adapters/runtime/instance-lock.ts";
+import { appendDailyJsonl, createLog } from "../infra/logging/log.ts";
+import type { InboundDelivery } from "../shared/messaging.ts";
+import { ioOf, type CliIo } from "./io.ts";
+import { errorMessage, errorStack } from "../shared/errors.ts";
+
+const DRAIN_ANCHOR_MS = 60_000;
+
+export interface DaemonDeps {
+  env?: NodeJS.ProcessEnv;
+  on?: (event: string, handler: (...args: unknown[]) => void) => unknown;
+  io?: Partial<CliIo>;
+  exit?: (code: number) => void;
+  setInterval?: (fn: () => void, ms: number) => { unref?: () => void };
+  ensurePrivateDir?: (dir: string) => unknown;
+  watch?: (path: string, listener: () => void) => { close?: () => void; unref?: () => void };
+  acquireLock?: (opts: { dir: string }) => { release: () => void } | null;
+  log?: Log;
+}
+
+export async function runDaemon(config: RelayConfig, deps: DaemonDeps = {}) {
+  const platformLogDir = join(config.logDir, PLATFORM);
+  setLog(deps.log ?? createLog({ dir: platformLogDir }));
+  const env = deps.env ?? process.env;
+  const on =
+    deps.on ??
+    ((event: string, handler: (...args: unknown[]) => void) => process.on(event, handler));
+  const io = ioOf(deps);
+  const exit = deps.exit ?? ((code: number) => io.exit(code));
+  const every = deps.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
+  let uatLimits;
+  try {
+    uatLimits = parseUatLimits(env[UAT_LIMITS_ENV]);
+  } catch (error) {
+    log("error", "uat-limits", errorMessage(error));
+    exit(1);
+    return;
+  }
+  if (Object.keys(uatLimits).length)
+    log("warn", "uat-limits", "active", formatUatLimits(uatLimits));
+  const tickMs = uatLimits.tickMs ?? 15_000;
+  const ensureDir = deps.ensurePrivateDir ?? ensurePrivateDir;
+  const watchDir = deps.watch ?? ((path: string, listener: () => void) => watch(path, listener));
+  ensureDir(config.configDir);
+  ensureDir(config.logDir);
+  const lock = (deps.acquireLock ?? acquireInstanceLock)({ dir: config.configDir });
+  if (!lock) {
+    log("error", "serve-lock", `another instance already serves ${PLATFORM} (${config.configDir})`);
+    exit(1);
+    return;
+  }
+  const release = () => lock.release();
+  let watcher: { close?: () => void; unref?: () => void } | null = null;
+  const shutdown = () => {
+    watcher?.close?.();
+    release();
+  };
+  on("exit", shutdown);
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+    on(signal, () => {
+      shutdown();
+      exit(0);
+    });
+  }
+  let drainAnchored = false;
+  on("beforeExit", () => {
+    if (drainAnchored) return;
+    drainAnchored = true;
+    log("warn", "loop-drained", "the event loop emptied while idle; anchoring to stay up");
+    appendDailyJsonl(platformLogDir, { event: "loop-drained" });
+    every(() => {}, DRAIN_ANCHOR_MS);
+  });
+  const core = createRelay({
+    config,
+    deps: { overrides: uatOverrides(uatLimits) },
+  });
+  const tick = () =>
+    core
+      .drainCommands()
+      .then(() => core.checkRestart())
+      .then(() => core.startDueJobs())
+      .then(() => core.startDueDeliveries())
+      .then(() => core.startDueLoops())
+      .then(() => core.checkUpgrade())
+      .catch((error) => log("error", "command", errorStack(error)));
+  let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+  let drainChain: Promise<unknown> = Promise.resolve();
+  const wakeDrain = () => {
+    if (wakeTimer) return;
+    wakeTimer = setTimeout(() => {
+      wakeTimer = null;
+      drainChain = drainChain
+        .then(() => core.drainCommands())
+        .then(() => core.checkRestart())
+        .catch((error) => log("error", "command", errorStack(error)));
+    }, 25);
+    wakeTimer.unref?.();
+  };
+  let booted = false;
+  const boot = async () => {
+    if (booted) return;
+    booted = true;
+    every(tick, tickMs).unref?.();
+    ensureDir(config.commandDir());
+    try {
+      watcher = watchDir(config.commandDir(), () => wakeDrain());
+      watcher.unref?.();
+    } catch {
+      log("warn", "command-watch", "command directory is not watchable; the tick still drains");
+    }
+    try {
+      await core.recover();
+    } catch (error) {
+      log("error", "recover", errorStack(error));
+    }
+    tick();
+  };
+  try {
+    await core.startSlack({
+      onMessage: async (inbound: InboundDelivery) => {
+        await core.handle(inbound);
+      },
+      onSessionStopped: async (stop) => {
+        await core.stopSession(stop);
+      },
+      onReady: () => {
+        core.onReady().catch((error) => log("error", "boot-notice", errorStack(error)));
+        boot().catch((error) => log("error", "boot", errorStack(error)));
+      },
+    });
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      log("error", "config", String(errorMessage(error)));
+      shutdown();
+      exit(1);
+      return { core, shutdown, boot };
+    }
+    throw error;
+  }
+  return { core, shutdown, boot };
+}
