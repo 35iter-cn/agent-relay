@@ -1,8 +1,8 @@
 # Writing a loop
 
-A loop is a prompt that runs on a clock: every round opens a fresh conversation, reads the rules in the loop directory, does the work, reports, and ends. This document covers the directory layout, the main entry, and how a running loop evolves. For the commands themselves, see `agent-relay loop --help`.
+A loop is a prompt that runs on a clock: every round opens a fresh session, reads the rules in the loop directory, does the work, reports, and ends. This document covers the directory layout, the main entry, and how a running loop evolves. For the commands themselves, see `agent-relay loop --help`.
 
-Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists (the `prompt:` section of `agent-relay loop --help` prints its path and whether it is there). If it does, follow it — it is this machine's local conventions and may override this document's writing rules, but never the kernel's hard rules: where the prompt lives, the shape of delivery, the meaning of `NOOP`.
+Before writing or changing any loop, check whether `<configDir>/prompts/loops/README.md` exists. If it does, follow it — it is this machine's local conventions and may override this document's writing rules, but never the kernel's hard rules: where the prompt lives, the shape of delivery, the meaning of `NOOP`.
 
 ## Directory layout
 
@@ -16,7 +16,7 @@ One directory per loop, shaped like a skill:
 ```
 
 - `<id>` is `<slug>-slack`. `prompt.md` must exist and be non-empty; `loop create` and every round open check it.
-- Every round's prompt carries `dir:` — the absolute path of this directory. The main entry references helper files with relative paths (`references/rows.md`), resolved against `dir:`.
+- Every round's prompt carries `prompt:` — the absolute path of this loop's `prompt.md`. The main entry references helper files with relative paths (`references/rows.md`), resolved relative to the prompt file's directory.
 - Logic that serves only this loop lives in the loop directory; write it as a skill only when it serves both the loop and people. A loop may point at a skill; a skill never points at a loop.
 - When several loops run the same thing, point their directories at one copy of the content (e.g. symlinks); do not copy it twice.
 
@@ -46,7 +46,7 @@ The loop prompt is read every round and holds only what this round does. Generic
 
 ## Lifecycle and iteration
 
-Write the directory (at least `prompt.md`), then `agent-relay loop create --slug <slug> --bot <bot> --cron "<expr>"`; `loop run <id>` runs one round first and `round list --loop <id>` shows what it said, then trust the clock. Every later round re-reads the files at open, so edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the commands.
+Write the directory (at least `prompt.md`), then `agent-relay loop create <id> --bot <bot> --cron "<expr>"` (`<id>` is `<slug>-slack`); `loop run <id>` runs one round first and `round list --loop <id>` shows what it said, then trust the clock. Every later round re-reads the files at open, so edits take effect the next round; three consecutive unreadable files pause the loop. `agent-relay loop --help` lists the commands.
 
 The rules are not final after writing — missing cases and awkward steps surface after a few rounds, and the round they surface in is the round to fix them:
 

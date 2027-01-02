@@ -145,7 +145,6 @@ Create `~/.config/agent-relay/config.json`:
   "bots": [
     {
       "name": "pi",
-      "icon": "pi",
       "appToken": "xapp-…",
       "botToken": "xoxb-…",
       "botUser": "U…",
@@ -156,7 +155,7 @@ Create `~/.config/agent-relay/config.json`:
 }
 ```
 
-- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `codex-acp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is accepted for existing configs but progress now uses Slack's Agent Sessions status instead of a reaction emoji; the app's avatar is configured on the Slack app itself — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required).
+- `bots` — one entry per Slack bot; the first entry is the default bot for notices and fallback work. `agent` defaults to `pi` (`pi`, `grok`, `omp`, `codex-acp`, `opencode`, `claude-agent-acp`, or an absolute path/wrapper script). `icon` is accepted only for existing configs and is ignored; progress uses Slack's Agent Sessions status instead of reactions. The app's avatar is configured on the Slack app itself — see [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#app-avatar-required).
 - `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
 - `autoUpgrade` — optional boolean, `true` when omitted. Set it to `false` to stop the daemon from [upgrading itself](#upgrading).
 - `workdir` — optional directory every worker starts in, `~/code` when omitted. Use an absolute path or one starting with `~/`. Each worker start checks it; when it is missing or not a directory, the worker starts in the OS temp directory and a `workdir-fallback` warning is logged.
@@ -186,12 +185,13 @@ Message the bot in a Slack channel. With a single bot in the channel a plain mes
 | Multi-bot routing       | One bot in a channel: plain messages reach it. Several bots: `@`-mention the one you want; bots can hand a thread to each other by `@`-mention.                                                                                                                                                                        |
 | Queueing                | Turns are queued per conversation; up to 10 workers run in parallel.                                                                                                                                                                                                                                                   |
 | Stall watchdog          | A round silent for 10 minutes, or stuck in one tool for 10 minutes, raises a stall notice; use `turn cancel` / `turn restart`, or reply in that notice's thread to start a turn. A conversation turn that keeps making progress runs as long as it needs; a loop round is noticed from 45 minutes and parked at 6 hours. |
-| Cancellation & steering | `turn cancel`, `turn restart` (new round in the same agent session), and steering a message into a running round when the harness supports it.                                                                                                                                                                           |
+| Agent status & stop     | Each bot reports Slack Agent Sessions `processing` / `active` status per thread and wires the native stop button to cancel that thread's work; progress reactions are not used.                                                                                                                                       |
+| Cancellation & steering | `turn cancel`, `turn restart` (new turn in the same agent session), and steering a message into a running turn when the harness supports it.                                                                                                                                                                           |
 | Reliable replies        | Long replies are chunked and retried; `turn redeliver` re-sends a reply whose delivery failed. Agents can attach local files by writing a Markdown image line with an absolute path.                                                                                                                                    |
 | Files in                | Slack attachments (up to 4 files, 20 MB each) are saved for the agent.                                                                                                                                                                                                                                                 |
 | Replyable notices       | `notice send` posts a status notice to a group or channel; a reply in a channel-top notice's thread starts a conversation with the bot that posted it.                                                                                                                                                                 |
 | Schedules               | `schedule` queues one round for later (`--in 30m`, `--at <iso>`), targeted at the conversation or loop round it was created from.                                                                                                                                                                                      |
-| Cron loops              | `loop create --cron "0 9 * * 1-5"` runs a prompt on a clock in a fresh session each round, keeps history (`round list`), and pauses after three consecutive failures.                                                                                                                                   |
+| Cron loops              | `loop create <id> --cron "0 9 * * 1-5" --bot <bot>` runs a prompt on a clock in a fresh session each round, keeps history (`round list`), and pauses after three consecutive failures.                                                                                                                                   |
 | Souls                   | `soul` manages a library of named identities (voice, stance, how to address people) that can be bound per `(thread, bot)` conversation.                                                                                                                                                                                |
 | Restart recovery        | State lives in SQLite; `agent-relay restart` waits for rounds in flight to finish before restarting.                                                                                                                                                                                                                   |
 
@@ -212,7 +212,7 @@ agent-relay soul list | show | set | delete | load | unload
 agent-relay conversation reload | status
 ```
 
-Run `agent-relay <command> --help` for each command's actions, flags, and an example.
+Run `agent-relay <command> --help` for each command's actions and flags.
 
 ## Running as a service
 
@@ -242,7 +242,7 @@ agent-relay --version
 
 ### Automatic upgrades
 
-A daemon installed globally from GitHub and run by its startup trigger checks the latest official release at startup and every 6 hours. Prereleases are ignored. When that release is newer than the running version, the daemon waits until no turn is running or queued; scheduled turns and loops that are not yet due do not hold it back. It then backs up the state database to `~/.config/agent-relay/backups/`, installs the tag, runs the new version's `service install --refresh`, and restarts gracefully. The new version posts an `N1003` notice with both versions to the `system` group.
+A daemon installed globally from GitHub and run by its startup trigger checks the latest official release at startup and every 6 hours. Prereleases are ignored. When that release is newer than the running version, the daemon waits until no turn is running or queued and the last finished turn has settled; scheduled turns and loops that are not yet due do not hold it back. It then backs up the state database to `~/.config/agent-relay/backups/`, installs the tag, runs the new version's `service install --refresh`, and restarts gracefully. The new version posts an `N1003` notice with both versions to the `system` group.
 
 A failed upgrade is only logged and retried at the next check. If `service install` refuses, for example because of a drop-in, the daemon does not restart. Set `"autoUpgrade": false` in `config.json` to turn automatic upgrades off, including before a rollback.
 

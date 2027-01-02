@@ -30,9 +30,9 @@ this product.
   `test/privacy.test.ts` scans `src/`, `test/`, `scripts/`, and `examples/` for
   leaked platform ids and private host patterns.
 - **Private file modes.** `ensurePrivateDir` forces directories to `0700`;
-  atomic JSON, daily JSONL logs, the command queue, instance lock, loop history,
-  prompt overrides, thread store, identity cache, and Slack downloads write files
-  `0600` inside those dirs.
+  atomic JSON, daily JSONL logs, the command queue, instance lock, prompt files,
+  identity cache, backups, and Slack downloads write files `0600` inside those
+  dirs (the relay CLI shim is executable `0700`).
 - **Single instance.** `src/operations/instance-lock.ts` holds
   `serve-slack.pid` with the holder's pid and `/proc` start ticks; a second live
   process fails to acquire and `serve` exits 1. A dead or replaced holder is

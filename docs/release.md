@@ -77,7 +77,7 @@ Rolling back means reinstalling an older tag the same way, with `"autoUpgrade": 
 Unless `config.json` sets `"autoUpgrade": false`, a supervised daemon installed globally from
 GitHub reads the latest official release at startup and every `AUTO_UPGRADE_CHECK_MS` (6 hours).
 Prereleases, drafts, and releases that are not newer than the running version are ignored. The
-daemon waits until no job is running or queued and the last finished job has settled, then backs
+daemon waits until no turn is running or queued and the last finished turn has settled, then backs
 up the state database to `backups/` in the config directory (the newest
 `AUTO_UPGRADE_BACKUPS`, 3, are kept), runs `bun add -g github:35iter-cn/agent-relay#vX.Y.Z`,
 runs the new package's `service install --refresh`, and requests a graceful restart. The new
@@ -94,6 +94,6 @@ The release job is idempotent: rerunning it (Actions → release → Run workflo
 is missing — a pushed version commit without its tag gets tagged, a missing Release page gets
 created, and a complete state is left untouched. If the tag exists but points at the wrong commit,
 the job fails instead of moving the tag; publish a new patch version to correct it. If `release.yml`
-itself is broken, fix it on a branch and rerun; the first release publishes `0.1.0` from the
-fragment `.changeset/0-1-0.md`, so nothing half-formed is ever tagged before that works.
+itself is broken, fix it on a branch and rerun; the initial release publishes `0.1.0` from its
+bootstrap fragment, so nothing half-formed is ever tagged before that works.
 `agent-relay --version` reports the installed package version, so after installing a tag it prints that tag (`0.1.0` for the first release).

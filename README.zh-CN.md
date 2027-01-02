@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/96ad2fe8-2fe4-4061-a834-cecb709d0c98
 - **跑在代码所在的机器上，可跨机部署。** 每台机器跑一个守护进程——Linux、macOS 或 Windows——并把 bot 接到同一 Slack 工作区。启动触发器（systemd 用户单元、launchd 或 Windows 计划任务）会在登录与重启后把守护进程拉起来。
 - **内置定时检查与循环。** 一次性的 `schedule` 任务和 cron 驱动的 `loop` 轮次按时间表跑 Agent，保留轮次历史，连续失败后暂停，并把结果发到对应 Slack 频道。Agent 也可以在对话里给自己排下一次检查。
 - **以 thread 为中心的多 bot 协作。** 多个 bot 可共享频道与 thread：普通消息路由到正确的 bot，`@` 提及可把工作交给另一个 bot；每个 `(thread, bot)` 有独立可恢复会话，Agent 用 `agent-relay thread read` 按时间分页读 thread，每次最多 3 条。
-- **面向长时间任务。** SQLite 状态与重启恢复、排队轮次、卡住与预算看门狗、取消与转向、分块重试回复与附件、可回复的状态通知——重启或工具卡住时，任务不会凭空消失。
+- **面向长时间任务。** SQLite 状态与重启恢复、排队轮次、卡住看门狗、取消与转向、分块重试回复与附件、可回复的状态通知——重启或工具卡住时，任务不会凭空消失。
 
 ## 支持的 Agent
 
@@ -121,7 +121,6 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
   "bots": [
     {
       "name": "pi",
-      "icon": "pi",
       "appToken": "xapp-…",
       "botToken": "xoxb-…",
       "botUser": "U…",
@@ -132,7 +131,7 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
 }
 ```
 
-- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`codex-acp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 仅为旧配置保留，进度已改用 Slack 的 Agent Sessions 状态而不是 reaction emoji；应用头像在 Slack app 上配置——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#avatar-and-custom-emoji-required)。
+- `bots` — 每个 Slack bot 一条；第一条是通知与兜底工作的默认 bot。`agent` 默认为 `pi`（`pi`、`grok`、`omp`、`codex-acp`、`opencode`、`claude-agent-acp`，或绝对路径/包装脚本）。`icon` 仅为旧配置保留且已被忽略；进度已改用 Slack 的 Agent Sessions 状态而不是 reaction。应用头像在 Slack app 上配置——见 [`docs/slack-bot/create-bot.md`](docs/slack-bot/create-bot.md#app-avatar-required)。
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
 - `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
 - `workdir` — 可选，所有 worker 的启动目录，省略时为 `~/code`。填绝对路径或以 `~/` 开头的路径。每次启动 worker 都会检查；目录不存在或不是目录时，worker 改在系统临时目录启动，并记录 `workdir-fallback` 警告。
@@ -161,13 +160,14 @@ agent-relay status            # 检查是否在运行
 | 按 thread 会话   | 每个 `(thread, bot)` 保留独立可恢复的 harness 会话。对话空闲 30 分钟后，下一条消息会冷启动并从 thread 重建上下文。                                             |
 | 多 bot 路由      | 频道里一个 bot：普通消息即可。多个 bot：用 `@` 提及目标；bot 之间也可通过 `@` 交接 thread。                                                                    |
 | 排队             | 按对话排队轮次；最多 10 个 worker 并行。                                                                                                                       |
-| 卡住与预算看门狗 | 一轮静默 10 分钟，或卡在同一工具 10 分钟，会发出 stall 通知；可用 `turn cancel` / `turn restart`，或在该通知的 thread 里回复以开启一轮。对话轮次预算为 90 分钟。 |
-| 取消与转向       | `turn cancel`、`turn restart`（同一 agent 会话中新开一轮），以及在 harness 支持时向运行中的轮次注入转向消息。                                                    |
+| 卡住看门狗 | 一轮静默 10 分钟，或卡在同一工具 10 分钟，会发出 stall 通知；可用 `turn cancel` / `turn restart`，或在该通知的 thread 里回复以开启一轮。持续有进展的对话轮次会一直运行；loop 轮次运行 45 分钟后会收到提醒，6 小时后会 park。 |
+| Agent 状态与停止 | 每个 bot 按 thread 上报 Slack Agent Sessions 的 `processing` / `active` 状态，并把原生停止按钮接到取消该 thread 的工作；不再使用进度 reaction。                                                                     |
+| 取消与转向       | `turn cancel`、`turn restart`（同一 agent 会话中新开一个 turn），以及在 harness 支持时向运行中的 turn 注入转向消息。                                                    |
 | 可靠回复         | 长回复会分块并重试；`turn redeliver` 可重发投递失败的回复。Agent 可通过带绝对路径的 Markdown 图片行附上本地文件。                                               |
 | 入站文件         | Slack 附件（最多 4 个文件，每个 20 MB）会保存给 Agent。                                                                                                        |
 | 可回复通知       | `notice send` 向 group 或频道发状态通知；在频道顶层通知的 thread 里回复，会与发帖的 bot 开启对话。                                                             |
 | 定时任务         | `schedule` 为稍后排队一轮（`--in 30m`、`--at <iso>`），目标为创建时所在的对话或 loop 轮次。                                                                    |
-| Cron 循环        | `loop create --cron "0 9 * * 1-5"` 按时钟在每轮新会话中跑 prompt，保留历史（`round list`），连续失败三次后暂停。                                |
+| Cron 循环        | `loop create <id> --cron "0 9 * * 1-5" --bot <bot>` 按时钟在每轮新会话中跑 prompt，保留历史（`round list`），连续失败三次后暂停。                                |
 | Souls            | `soul` 管理命名身份库（语气、立场、如何称呼人），可按 `(thread, bot)` 绑定到对话。                                                                             |
 | 重启恢复         | 状态保存在 SQLite；`agent-relay restart` 会等飞行中的轮次结束后再重启。                                                                                        |
 
@@ -188,7 +188,7 @@ agent-relay soul list | show | set | delete | load | unload
 agent-relay conversation reload | status
 ```
 
-对每个命令运行 `agent-relay <command> --help` 可查看动作、参数与示例。
+对每个命令运行 `agent-relay <command> --help` 可查看动作与参数。
 
 ## 作为服务运行
 
@@ -218,7 +218,7 @@ agent-relay --version
 
 ### 自动升级
 
-从 GitHub 全局安装、并由启动触发器运行的守护进程，会在启动时和之后每 6 小时检查一次最新正式版，忽略预发布版本。正式版比当前运行版本新时，守护进程会等到没有 running 或 queued 的任务；尚未到期的定时任务和 loop 不会阻塞升级。随后它把状态库备份到 `~/.config/agent-relay/backups/`，安装该 tag，执行新版本的 `service install --refresh`，再优雅重启。新版本会向 `system` group 发送带新旧版本号的 `N1003` 通知。
+从 GitHub 全局安装、并由启动触发器运行的守护进程，会在启动时和之后每 6 小时检查一次最新正式版，忽略预发布版本。正式版比当前运行版本新时，守护进程会等到没有 running 或 queued 的轮次，且最近结束的一轮已经 settle；尚未到期的定时任务和 loop 不会阻塞升级。随后它把状态库备份到 `~/.config/agent-relay/backups/`，安装该 tag，执行新版本的 `service install --refresh`，再优雅重启。新版本会向 `system` group 发送带新旧版本号的 `N1003` 通知。
 
 升级失败只写日志，并在下一次检查时重试。如果 `service install` 拒绝（例如存在 drop-in），守护进程不会重启。在 `config.json` 中设置 `"autoUpgrade": false` 可关闭自动升级；回滚前也应先关闭。
 

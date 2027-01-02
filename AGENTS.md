@@ -37,20 +37,18 @@ Before every commit, run these steps in order:
 
 ## Tests
 
-Name cases
-`TC-<group><n>` and never renumber or reuse an id. Assert the behaviour, not the
-existence — when a fix involves a number the user sees, assert that number.
-Every bug fix that is observable in a real Slack/daemon flow also lands in
-[`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps
-and assertions, next to its `TC-` regression test; never renumber or reuse a
-`U-` id. Purely internal defects that cannot be observed outside unit-level
-behaviour stay `TC-`-only.
-`test/fixtures/rpc-stub.ts` is the in-process worker double;
-`test/fixtures/rpc-hold.ts` is the real child the e2e suites spawn.
-The e2e suites use real processes and state; only IM delivery is faked.
+Local tests live in `test/*.test.ts` (Bun's `bun:test`) and e2e in
+`test/e2e/*.e2e.ts`. Assert behaviour, not existence — when a fix involves a number
+the user sees, assert that number.
+Every bug fix observable in a real Slack/daemon flow also lands in
+[`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps and
+assertions; never renumber or reuse a `U-` id. Purely internal defects that cannot
+be observed outside unit-level behaviour stay local-test-only.
+`test/fixtures/harness.ts` provides the config/fake-platform/scripted-worker test
+harness; `test/fixtures/rpc-hold.ts` is the real child the e2e suite spawns.
+The e2e suite uses real child processes and state; only IM delivery is faked.
 
-When adding a capability that requires raising `FIRST_TURN_PROMPT_BUDGET`, explain
-why in the PR.
+When adding prompt blocks or substantially growing a prompt, explain why in the PR.
 
 ## Shipping
 

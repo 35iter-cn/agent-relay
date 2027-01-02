@@ -134,7 +134,6 @@ disables the DM composer ("sending messages to this app is turned off").
      "bots": [
        {
          "name": "<id>",
-         "icon": "<id>",
          "appToken": "xapp-…",
          "botToken": "xoxb-…",
          "botUser": "U…",
@@ -145,12 +144,11 @@ disables the DM composer ("sending messages to this app is turned off").
    }
    ```
 
-   `bots` is an array; `name` is the bot id (same pattern as above), `icon` is optional in config
-   (the workspace custom emoji name from step 7; if omitted or rejected, relay falls back to
-   `thinking_face`), and `agent` is optional (default `pi`). For a finished new-bot setup, still
-   complete step 7 and set `icon` to that emoji name — see _Avatar and custom emoji_. `groups` is
-   an array; the first group is the default channel for notices, and a group named `system` is the
-   conventional destination for relay status notices (add a `loop` group for loop-round output).
+   `bots` is an array; `name` is the bot id (same pattern as above), `agent` is optional (default
+   `pi`), and `icon` is accepted only for existing configs — relay no longer uses it for progress
+   because Agent Sessions status replaced the progress reaction. `groups` is an array; the first
+   group is the default channel for notices, and a group named `system` is the conventional
+   destination for relay status notices (add a `loop` group for loop-round output).
    There is no `allowedUser` key: any human user in a channel where the bot is present can talk to
    it. If you are adding this bot to an existing config, append to both arrays. Store the same
    secrets in your password manager. Never commit them.
@@ -166,9 +164,8 @@ disables the DM composer ("sending messages to this app is turned off").
    For a private channel, a member must invite the bot to the channel (`channels:join` does not
    apply to private channels).
 
-7. **Avatar and custom emoji (required).** Do not consider a new bot complete until both the app
-   avatar and the workspace custom emoji are configured. Follow
-   [Avatar and custom emoji](#avatar-and-custom-emoji-required) below.
+7. **App avatar (required).** Set the app avatar before considering a new bot complete; follow
+   [App avatar](#app-avatar-required) below.
 8. **Start or restart.** On a fresh host run `agent-relay service install`, then
    `agent-relay up` (or `agent-relay serve` in the foreground). If a daemon is already running,
    `agent-relay restart` — it exits 75 and the trigger pulls it back. The log should show
@@ -178,26 +175,19 @@ disables the DM composer ("sending messages to this app is turned off").
 9. **Smoke.** In a channel where only this bot is present, a bare message should wake it; with two
    or more bots present, `@` is required.
 
-## Avatar and custom emoji (required)
-
-Every new bot needs **two separate things**, both of which are required:
-
-- an **app avatar** set on the Slack app itself via `apps.icon.set`;
-- a **workspace custom emoji** named for the bot, referenced by `bots[].icon` in `config.json`.
+## App avatar (required)
 
 The app manifest cannot set the avatar: `display_information` has no icon field, and an app
-created from a manifest gets a random default Slack icon. The bot token cannot create a workspace
-custom emoji either; that needs a workspace admin session or admin API.
+created from a manifest gets a random default Slack icon. Every bot needs an **app avatar** set
+on the Slack app itself via `apps.icon.set`.
 
-Use the checked-in assets for the existing bots (each ships both files below), or add a matching
-pair for a new bot:
+Use the checked-in asset for the existing bots (each ships a square avatar), or add a matching
+one for a new bot:
 
-- `docs/slack-bot/assets/<id>.png` — 128×128 RGBA PNG with a transparent rounded background, for
-  the workspace custom emoji.
 - `docs/slack-bot/assets/<id>-avatar.png` — square 1024×1024 PNG (Slack accepts 512×512 to
   2000×2000), for the app icon.
-
-Do not upload the 128×128 emoji image as the app icon; Slack rejects it as too small.
+- `docs/slack-bot/assets/<id>.png` — 128×128 RGBA PNG with a transparent rounded background,
+  kept for the optional workspace custom emoji.
 
 1. **Set the app avatar.** After creating the app, call `apps.icon.set` with the app
    configuration token:
@@ -211,14 +201,12 @@ Do not upload the 128×128 emoji image as the app icon; Slack rejects it as too 
 
    Confirm with `bots.info` (bot token) that `bot.icons` contains non-default image URLs.
 
-2. **Create the workspace custom emoji.** Slack has no app API for adding custom emoji on
-   non-Enterprise workspaces (`admin.emoji.add` requires Enterprise Grid with
-   `admin.teams:write`, and `emoji.add` accepts only a web session token). Use a signed-in
-   workspace admin browser session to add an emoji named exactly `<id>` with
-   `docs/slack-bot/assets/<id>.png` (`/customize/emoji`), or call `admin.emoji.add` on Enterprise
-   Grid. Confirm the emoji appears in the workspace custom emoji list.
-3. **Record it in config (optional).** `bots[].icon` is accepted for existing configs but is no
-   longer used for progress; Agent Sessions status replaced the progress reaction.
+2. **Workspace custom emoji (optional legacy).** A custom emoji named for the bot is no longer
+   required or used for progress; `bots[].icon` is accepted for existing configs but ignored.
+   If you still want one, Slack has no app API for adding custom emoji on non-Enterprise
+   workspaces (`admin.emoji.add` requires Enterprise Grid with `admin.teams:write`, and
+   `emoji.add` accepts only a web session token); use a signed-in workspace admin browser session
+   to add it from `docs/slack-bot/assets/<id>.png` (`/customize/emoji`).
 
 ## Updating an existing app
 
@@ -261,4 +249,4 @@ the `features.app_home` DM settings:
   [README prerequisite](../../README.md#what-you-need). On Windows, `pi`'s shell tool also needs Git
   Bash (`shellPath` in pi's settings), or `pi` can answer but cannot run commands such as
   `agent-relay thread read`.
-- The avatar and custom emoji themselves are required and covered in _Avatar and custom emoji_ above; their source PNGs live in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.
+- The app avatar is required and covered in _App avatar_ above; its source PNG lives in `docs/slack-bot/assets/`. Do not commit workspace-specific asset pipelines that embed account ids.
