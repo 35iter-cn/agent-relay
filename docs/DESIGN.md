@@ -14,7 +14,7 @@ orchestration lives in `application/`, and I/O or protocol translation lives in
 
 | Path | Role |
 | --- | --- |
-| `src/shared/` | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, neutral messaging values (`ReplyTarget`, `InboundDelivery`, `MediaFile`, `ProgressMark`), limits, logging sink |
+| `src/shared/` | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, neutral messaging values (`ReplyTarget`, `InboundDelivery`, `MediaFile`, `ProgressMark`), config shapes (`RelayConfig`, `BotConfig`, `SlackFormat`), platform id, limits, logging sink |
 | `src/domain/` | Pure domain types, state transitions and rules per capability: `conversations/`, `turns/`, `delivery/`, `schedules/`, `loops/`, `notices/`, `souls/`, `runtime/` (restart state) and `upgrades/` (version rules) |
 | `src/application/ports/` | Contracts the core depends on: repository interfaces, Slack ports, worker contract, prompt files, meta store and `UpgradeHost` |
 | `src/application/usecases/` | Action and orchestration classes per capability: command-independent use cases, query/catalog helpers, `TurnService`/`LoopService` facades and the restart/runtime use cases (`GetRestart`, `RequestRestart`, `CancelRestart`, `CheckRestart`, `CloseRestartSlot`) |
