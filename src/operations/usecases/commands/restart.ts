@@ -2,8 +2,6 @@ import type { RestartService } from "../../restart.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../../model/command.ts";
 
 export class RequestRestartCommand implements CommandUseCase {
-  readonly ops = ["restart"];
-
   constructor(private readonly restart: RestartService) {}
 
   execute(command: CommandInput): CommandResult {
@@ -18,8 +16,6 @@ export class RequestRestartCommand implements CommandUseCase {
 }
 
 export class CancelRestartCommand implements CommandUseCase {
-  readonly ops = ["restart-cancel"];
-
   constructor(private readonly restart: RestartService) {}
 
   execute(command: CommandInput): CommandResult {
@@ -31,8 +27,6 @@ export class CancelRestartCommand implements CommandUseCase {
 }
 
 export class ShowRestartStatus implements CommandUseCase {
-  readonly ops = ["restart-status"];
-
   constructor(private readonly restart: RestartService) {}
 
   execute(): CommandResult {

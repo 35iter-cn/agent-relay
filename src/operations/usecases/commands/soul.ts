@@ -10,8 +10,6 @@ function conversationIdOf(command: CommandInput): number | null {
 }
 
 export class ListSouls implements CommandUseCase {
-  readonly ops = ["soul-list"];
-
   constructor(private readonly soulCatalog: SoulCatalog) {}
 
   execute(): CommandResult {
@@ -20,8 +18,6 @@ export class ListSouls implements CommandUseCase {
 }
 
 export class ShowSoul implements CommandUseCase {
-  readonly ops = ["soul-show"];
-
   constructor(private readonly soulCatalog: SoulCatalog) {}
 
   execute(command: CommandInput): CommandResult {
@@ -31,8 +27,6 @@ export class ShowSoul implements CommandUseCase {
 }
 
 export class SetSoulCommand implements CommandUseCase {
-  readonly ops = ["soul-set"];
-
   constructor(private readonly saveSoul: SaveSoul) {}
 
   execute(command: CommandInput): CommandResult {
@@ -46,8 +40,6 @@ export class SetSoulCommand implements CommandUseCase {
 }
 
 export class DeleteSoulCommand implements CommandUseCase {
-  readonly ops = ["soul-delete"];
-
   constructor(private readonly deleteSoul: DeleteSoul) {}
 
   execute(command: CommandInput): CommandResult {
@@ -57,8 +49,6 @@ export class DeleteSoulCommand implements CommandUseCase {
 }
 
 export class LoadSoulCommand implements CommandUseCase {
-  readonly ops = ["soul-load"];
-
   constructor(private readonly bindSoul: BindSoul) {}
 
   execute(command: CommandInput): CommandResult {
@@ -73,8 +63,6 @@ export class LoadSoulCommand implements CommandUseCase {
 }
 
 export class UnloadSoulCommand implements CommandUseCase {
-  readonly ops = ["soul-unload"];
-
   constructor(private readonly bindSoul: BindSoul) {}
 
   execute(command: CommandInput): CommandResult {

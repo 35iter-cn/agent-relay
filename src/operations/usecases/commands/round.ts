@@ -21,8 +21,6 @@ function roundRows(rounds: RoundRecord[]) {
 }
 
 export class ListLoopRounds implements CommandUseCase {
-  readonly ops = ["loop-rounds"];
-
   constructor(private readonly loopRoundCatalog: LoopRoundCatalog) {}
 
   execute(command: CommandInput): CommandResult {
@@ -33,8 +31,6 @@ export class ListLoopRounds implements CommandUseCase {
 }
 
 export class ListRounds implements CommandUseCase {
-  readonly ops = ["round-list"];
-
   constructor(private readonly loopRoundCatalog: LoopRoundCatalog) {}
 
   execute(command: CommandInput): CommandResult {

@@ -3,8 +3,6 @@ import { now as clockNow } from "../../../shared/clock.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../../model/command.ts";
 
 export class EmitNoticeCommand implements CommandUseCase {
-  readonly ops = ["notice-emit"];
-
   constructor(private readonly notices: NoticeService) {}
 
   async execute(command: CommandInput): Promise<CommandResult> {
@@ -23,8 +21,6 @@ export class EmitNoticeCommand implements CommandUseCase {
 }
 
 export class ListNotices implements CommandUseCase {
-  readonly ops = ["notice-list"];
-
   constructor(private readonly notices: NoticeService) {}
 
   execute(): CommandResult {
@@ -33,8 +29,6 @@ export class ListNotices implements CommandUseCase {
 }
 
 export class ShowNotice implements CommandUseCase {
-  readonly ops = ["notice-show"];
-
   constructor(private readonly notices: NoticeService) {}
 
   execute(command: CommandInput): CommandResult {

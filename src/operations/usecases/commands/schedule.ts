@@ -4,8 +4,6 @@ import type { ScheduleService } from "../../../schedules/service.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../../model/command.ts";
 
 export class CreateScheduleCommand implements CommandUseCase {
-  readonly ops = ["schedule-create"];
-
   constructor(
     private readonly createSchedule: CreateSchedule,
     private readonly appendLog: (record: Record<string, unknown>) => void,
@@ -35,8 +33,6 @@ export class CreateScheduleCommand implements CommandUseCase {
 }
 
 export class ListSchedules implements CommandUseCase {
-  readonly ops = ["schedule-list"];
-
   constructor(private readonly schedules: ScheduleService) {}
 
   execute(): CommandResult {
@@ -56,8 +52,6 @@ export class ListSchedules implements CommandUseCase {
 }
 
 export class CancelScheduleCommand implements CommandUseCase {
-  readonly ops = ["schedule-cancel"];
-
   constructor(private readonly cancelSchedule: CancelSchedule) {}
 
   execute(command: CommandInput): CommandResult {

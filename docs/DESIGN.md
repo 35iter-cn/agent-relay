@@ -206,10 +206,12 @@ resolved targets are refused as ambiguous.
   `TurnService` and `LoopService` are hand-assembled `asFunction` facades over their
   use cases so their public method names stay decoupled from token names.
 - Operations commands are action-named use cases under
-  `src/operations/usecases/commands/`, routed by `DispatchCommand` and drained by
-  `DrainCommands`; `FileCommandQueue` in `src/infra/command-queue.ts` owns the
-  file-queue protocol shared by the CLI sender and the daemon. Command use cases
-  call other contexts through exported use cases and catalogs, not their stores.
+  `src/operations/usecases/commands/`, drained by `DrainCommands` and routed by
+  `DispatchCommand`; only `registerOperations` maps the file protocol's `op`
+  strings to use cases, so the use cases themselves do not know wire names.
+  `FileCommandQueue` in `src/infra/command-queue.ts` owns the file-queue protocol
+  shared by the CLI sender and the daemon. Command use cases call other contexts
+  through exported use cases and catalogs, not their stores.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
 - Ambient capabilities are imported rather than injected: time reads through

@@ -2,12 +2,10 @@ import { log } from "../../shared/log.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../model/command.ts";
 
 export class DispatchCommand {
-  private readonly handlers = new Map<string, CommandUseCase>();
+  private readonly handlers: Map<string, CommandUseCase>;
 
-  constructor(commandHandlers: CommandUseCase[]) {
-    for (const handler of commandHandlers) {
-      for (const op of handler.ops) this.handlers.set(op, handler);
-    }
+  constructor(commandHandlers: Record<string, CommandUseCase>) {
+    this.handlers = new Map(Object.entries(commandHandlers));
   }
 
   async execute(command: CommandInput): Promise<CommandResult> {

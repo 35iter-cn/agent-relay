@@ -5,8 +5,6 @@ import type { RestartTurn } from "../../../turns/restart-turn.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../../model/command.ts";
 
 export class ListTurns implements CommandUseCase {
-  readonly ops = ["turn-list"];
-
   constructor(private readonly turnCatalog: TurnCatalog) {}
 
   execute(command: CommandInput): CommandResult {
@@ -39,8 +37,6 @@ export class ListTurns implements CommandUseCase {
 }
 
 export class CancelTurnCommand implements CommandUseCase {
-  readonly ops = ["turn-cancel"];
-
   constructor(private readonly cancelTurn: CancelTurn) {}
 
   async execute(command: CommandInput): Promise<CommandResult> {
@@ -52,8 +48,6 @@ export class CancelTurnCommand implements CommandUseCase {
 }
 
 export class RestartTurnCommand implements CommandUseCase {
-  readonly ops = ["turn-restart"];
-
   constructor(private readonly restartTurn: RestartTurn) {}
 
   async execute(command: CommandInput): Promise<CommandResult> {
@@ -68,8 +62,6 @@ export class RestartTurnCommand implements CommandUseCase {
 }
 
 export class RedeliverTurnCommand implements CommandUseCase {
-  readonly ops = ["turn-redeliver"];
-
   constructor(private readonly redeliverTurn: RedeliverTurn) {}
 
   async execute(command: CommandInput): Promise<CommandResult> {

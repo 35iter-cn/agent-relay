@@ -39,7 +39,6 @@ export interface CommandResult {
 }
 
 export interface CommandUseCase {
-  readonly ops: readonly string[];
   execute(command: CommandInput): Promise<CommandResult> | CommandResult;
 }
 

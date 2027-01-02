@@ -8,8 +8,6 @@ function conversationIdOf(command: CommandInput): number | null {
 }
 
 export class ShowConversationStatus implements CommandUseCase {
-  readonly ops = ["conversation-status"];
-
   constructor(private readonly conversationStatus: ConversationStatus) {}
 
   execute(command: CommandInput): CommandResult {
@@ -20,8 +18,6 @@ export class ShowConversationStatus implements CommandUseCase {
 }
 
 export class ReloadConversationCommand implements CommandUseCase {
-  readonly ops = ["conversation-reload"];
-
   constructor(private readonly reloadConversation: ReloadConversation) {}
 
   execute(command: CommandInput): CommandResult {

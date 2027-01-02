@@ -15,13 +15,12 @@ describe("operations command gateway", () => {
   test("dispatch routes each op to its action use case and refuses unknown ops", async () => {
     const seen: CommandInput[] = [];
     const handler: CommandUseCase = {
-      ops: ["turn-list", "stop"],
       execute(command): CommandResult {
         seen.push(command);
         return { ok: true, op: command.op };
       },
     };
-    const dispatch = new DispatchCommand([handler]);
+    const dispatch = new DispatchCommand({ "turn-list": handler, stop: handler });
     expect(await dispatch.execute({ op: "turn-list" })).toEqual({ ok: true, op: "turn-list" });
     expect(await dispatch.execute({ op: "stop" })).toEqual({ ok: true, op: "stop" });
     expect(seen).toHaveLength(2);
@@ -41,15 +40,14 @@ describe("operations command gateway", () => {
       JSON.stringify({ at: new Date(0).toISOString(), op: "turn-list" }),
     );
     writeFileSync(join(dir, "003.json"), JSON.stringify({ at: now, op: "boom" }));
-    const dispatch = new DispatchCommand([
-      { ops: ["stop"], execute: () => ({ ok: true }) },
-      {
-        ops: ["boom"],
+    const dispatch = new DispatchCommand({
+      stop: { execute: () => ({ ok: true }) },
+      boom: {
         execute: () => {
           throw new Error("boom");
         },
       },
-    ]);
+    });
     const exits: number[] = [];
     const drain = new DrainCommands(queue, dispatch, (code) => exits.push(code));
     expect(await drain.execute()).toBe(2);

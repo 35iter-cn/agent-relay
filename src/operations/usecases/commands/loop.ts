@@ -9,8 +9,6 @@ import type { TurnCatalog } from "../../../turns/catalog.ts";
 import type { CommandInput, CommandResult, CommandUseCase } from "../../model/command.ts";
 
 export class ListLoops implements CommandUseCase {
-  readonly ops = ["loop-list"];
-
   constructor(private readonly loopRoundCatalog: LoopRoundCatalog) {}
 
   execute(): CommandResult {
@@ -32,8 +30,6 @@ export class ListLoops implements CommandUseCase {
 }
 
 export class CreateLoopCommand implements CommandUseCase {
-  readonly ops = ["loop-create"];
-
   constructor(
     private readonly slackWorkspace: SlackWorkspace,
     private readonly createLoop: CreateLoop,
@@ -63,8 +59,6 @@ export class CreateLoopCommand implements CommandUseCase {
 }
 
 export class RunLoopCommand implements CommandUseCase {
-  readonly ops = ["loop-run"];
-
   constructor(
     private readonly loopRoundCatalog: LoopRoundCatalog,
     private readonly turnCatalog: TurnCatalog,
@@ -82,8 +76,6 @@ export class RunLoopCommand implements CommandUseCase {
 }
 
 export class SetLoopStateCommand implements CommandUseCase {
-  readonly ops = ["loop-state"];
-
   constructor(private readonly setLoopState: SetLoopState) {}
 
   execute(command: CommandInput): CommandResult {
@@ -98,8 +90,6 @@ export class SetLoopStateCommand implements CommandUseCase {
 }
 
 export class UpdateLoopCommand implements CommandUseCase {
-  readonly ops = ["loop-update"];
-
   constructor(private readonly updateLoop: UpdateLoop) {}
 
   execute(command: CommandInput): CommandResult {
@@ -116,8 +106,6 @@ export class UpdateLoopCommand implements CommandUseCase {
 }
 
 export class DeleteLoopCommand implements CommandUseCase {
-  readonly ops = ["loop-delete"];
-
   constructor(private readonly deleteLoop: DeleteLoop) {}
 
   execute(command: CommandInput): CommandResult {
