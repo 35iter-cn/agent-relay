@@ -1,7 +1,7 @@
 import { asFunction, asValue, InjectionMode, type AwilixContainer } from "awilix";
 import { join } from "node:path";
 import type { RelayConfig } from "../config/types.ts";
-import type { SqliteDb } from "../../storage.ts";
+import type { SqliteDb } from "./types.ts";
 import { backupStateDb } from "./backup.ts";
 import { openConfiguredDb } from "./db.ts";
 

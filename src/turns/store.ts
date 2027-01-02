@@ -1,4 +1,4 @@
-import type { DbRow, SqliteDb } from "../storage.ts";
+import type { DbRow, SqliteDb } from "../infra/sqlite/types.ts";
 import type { InboundAttachment } from "../shared/messaging.ts";
 import { Turn, type TurnOrigin, type TurnState, type TurnStatus } from "./model.ts";
 

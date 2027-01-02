@@ -1,6 +1,6 @@
 import { asFunction, asValue, InjectionMode, type AwilixContainer } from "awilix";
 import type { RelayConfig } from "../infra/config/types.ts";
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import type { ChatPlatform } from "../shared/messaging.ts";
 import type { SlackState } from "./state.ts";
 import { createSlackPlatform } from "./platform.ts";

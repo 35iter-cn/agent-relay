@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { parseNoticeId, type Notice } from "./model.ts";
 
 function fromRow(row: Record<string, unknown>): Notice {

@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { Schedule, type ScheduleKind, type ScheduleState, type ScheduleStatus } from "./model.ts";
 
 function num(value: unknown): number | null {

@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { ConversationCatalog } from "../conversations/catalog.ts";
 import { ConversationStore } from "../conversations/store.ts";
 

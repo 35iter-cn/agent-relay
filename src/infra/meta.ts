@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "./sqlite/types.ts";
 
 export class MetaStore {
   constructor(private readonly db: SqliteDb) {}

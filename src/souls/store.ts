@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 
 export interface SoulRecord {
   id: number;

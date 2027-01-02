@@ -1,4 +1,4 @@
-import type { DbRow, SqliteDb } from "../storage.ts";
+import type { DbRow, SqliteDb } from "../infra/sqlite/types.ts";
 import { Conversation, type ConversationState } from "./model.ts";
 
 interface ConversationRow extends DbRow {

@@ -23,7 +23,7 @@ import { canonicalPromptPath, validatePromptFile } from "../infra/prompts/files.
 import { fetchThreadReplies } from "../slack/thread-reader.ts";
 import { mergeMessages, selectWindow } from "../slack/thread-model.ts";
 import { parseSlackTs } from "../slack/time.ts";
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { errorCode } from "../shared/errors.ts";
 
 const UP_WAIT_MS = 10_000;

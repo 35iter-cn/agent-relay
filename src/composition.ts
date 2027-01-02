@@ -30,7 +30,7 @@ import { DELIVERY_BACKOFF_MS } from "./shared/consts.ts";
 import type { ChatPlatform, SessionStop } from "./shared/messaging.ts";
 import type { RelayConfig } from "./infra/config/types.ts";
 import type { CoreOverrides } from "./infra/config/overrides.ts";
-import type { SqliteDb } from "./storage.ts";
+import type { SqliteDb } from "./infra/sqlite/types.ts";
 import type { SpawnFn, WorkerFactory } from "./workers/types.ts";
 import type { UpgradeHost } from "./upgrades/upgrade-types.ts";
 import { extractMedia } from "./infra/fs/media.ts";

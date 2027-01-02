@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { Delivery, type DeliveryPart, type DeliveryState, type DeliveryTarget } from "./model.ts";
 
 export class DeliveryStore {

@@ -1,6 +1,6 @@
 import type { ConversationStore } from "./store.ts";
 import type { Conversation } from "./model.ts";
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 
 export interface HarnessSessionLocation {
   conversationId: number | null;

@@ -1,4 +1,4 @@
-import type { SqliteDb } from "../storage.ts";
+import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { now, type Timers } from "../shared/clock.ts";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
