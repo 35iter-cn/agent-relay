@@ -3,7 +3,7 @@ import { errorMessage } from "../../../shared/errors.ts";
 import { messageText } from "../../../domain/notices/replies.ts";
 import { SYSTEM_GROUP } from "../../../shared/consts.ts";
 import { formatSlackTs } from "../../../shared/time.ts";
-import { expandAttachments } from "../../../infra/fs/attachments.ts";
+import type { ExpandAttachments } from "../../ports/files.ts";
 import type { InboundDelivery } from "../../../shared/messaging.ts";
 import type { SlackWorkspace } from "../../ports/slack.ts";
 import type { ConversationService } from "../conversations/service.ts";
@@ -33,6 +33,7 @@ export class AcceptInbound {
     private readonly turnControl: TurnControl,
     private readonly turnProgress: TurnProgress,
     private readonly turnSettings: TurnSettings,
+    private readonly expandAttachments: ExpandAttachments,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -53,7 +54,7 @@ export class AcceptInbound {
       adapter: this.slackWorkspace,
       inbound: this.turnPreparer.promptInbound(active.state, inbound),
     });
-    const payload = expandAttachments({
+    const payload = this.expandAttachments({
       prompt,
       attachments: inbound.attachments,
       includeText: false,

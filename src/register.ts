@@ -4,6 +4,8 @@ import { PACKAGE_DIR } from "./infra/config/config.ts";
 import { appendDailyJsonl } from "./infra/logging/log.ts";
 import { MetaStore as InfraMetaStore } from "./adapters/persistence/sqlite/meta-store.ts";
 import * as promptFiles from "./infra/prompts/files.ts";
+import { expandAttachments } from "./infra/fs/attachments.ts";
+import { pruneOldFiles } from "./infra/fs/retention.ts";
 import { Prompts } from "./application/usecases/turns/prompts.ts";
 
 import { ConversationStore } from "./adapters/persistence/sqlite/conversation-store.ts";
@@ -297,6 +299,8 @@ export function registerRelay(
       { injectionMode: InjectionMode.PROXY },
     ).singleton(),
     commandQueue: asClass(FileCommandQueue).singleton(),
+    expandAttachments: asValue(expandAttachments),
+    pruneOldFiles: asValue(pruneOldFiles),
 
     slackWorkspace: asClass(SlackWorkspace).singleton(),
     slackStateStore: asClass(SlackStateStore).singleton(),

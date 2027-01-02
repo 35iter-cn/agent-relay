@@ -1,5 +1,5 @@
 import type { SendSlackNotice } from "../../ports/slack.ts";
-import { PLATFORM } from "../../../infra/config/types.ts";
+import { PLATFORM } from "../../../shared/config.ts";
 import { isoAt } from "../../../shared/time.ts";
 import { log } from "../../../shared/log.ts";
 import {

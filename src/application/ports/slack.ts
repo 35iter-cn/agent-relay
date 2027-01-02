@@ -1,4 +1,4 @@
-import type { BotConfig, RelayConfig } from "../../infra/config/types.ts";
+import type { BotConfig, RelayConfig } from "../../shared/config.ts";
 import type {
   MediaFile,
   MediaResult,

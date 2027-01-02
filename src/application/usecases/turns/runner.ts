@@ -2,7 +2,7 @@ import { log } from "../../../shared/log.ts";
 import { errorMessage } from "../../../shared/errors.ts";
 import { ASK_DECLINE_LIMIT } from "../../../shared/consts.ts";
 import { now as clockNow, type Timers } from "../../../shared/clock.ts";
-import { expandAttachments } from "../../../infra/fs/attachments.ts";
+import type { ExpandAttachments } from "../../ports/files.ts";
 import { INTERACTION_REQUEST } from "../../../domain/turns/worker-kind.ts";
 import type { InteractionRecord } from "../../ports/workers.ts";
 import type { Prompts } from "./prompts.ts";
@@ -30,6 +30,7 @@ export class TurnRunner {
     private readonly prompts: Prompts,
     private readonly timers: Timers,
     private readonly readStartTicks: (pid: unknown) => string | null,
+    private readonly expandAttachments: ExpandAttachments,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -197,7 +198,7 @@ export class TurnRunner {
 
       let disposition = "started";
       try {
-        const expanded = expandAttachments({
+        const expanded = this.expandAttachments({
           prompt,
           attachments: live.state.attachments,
           includeText: false,
