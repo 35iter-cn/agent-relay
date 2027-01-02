@@ -1,12 +1,12 @@
 import type { ChatPlatform } from "../shared/messaging.ts";
 import { loopBotId, validateBotId, validateLoopTitle, validateSchedule } from "./model.ts";
 import type { LoopStore } from "./store.ts";
+import { now } from "../shared/clock.ts";
 
 export class UpdateLoop {
   constructor(
     private readonly loopStore: LoopStore,
     private readonly platform: ChatPlatform,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -17,7 +17,7 @@ export class UpdateLoop {
     const loop = this.loopStore.get(input.id);
     if (!loop) return { refused: "not-found" };
     if (input.cron !== undefined) {
-      const refused = validateSchedule({ cron: input.cron, nowMs: this.now() });
+      const refused = validateSchedule({ cron: input.cron, nowMs: now() });
       if (refused) return { refused };
       loop.cron = String(input.cron ?? "");
       loop.lastSkipAt = null;

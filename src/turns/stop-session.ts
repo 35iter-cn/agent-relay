@@ -2,6 +2,7 @@ import type { ConversationService } from "../conversations/service.ts";
 import type { TurnCatalog } from "./catalog.ts";
 import type { TurnControl } from "./control.ts";
 import type { TurnProgress } from "./progress.ts";
+import { now } from "../shared/clock.ts";
 
 export class StopSession {
   constructor(
@@ -9,7 +10,6 @@ export class StopSession {
     private readonly conversations: ConversationService,
     private readonly turnControl: TurnControl,
     private readonly turnProgress: TurnProgress,
-    private readonly now: () => number,
   ) {}
 
   async execute(input: { channel: string; thread: string; botId: string }): Promise<void> {
@@ -20,7 +20,7 @@ export class StopSession {
       .filter((turn) => turn.state.conversationId === conversation.id);
     for (const turn of turns) {
       if (turn.state.status === "queued") {
-        turn.cancel({ error: "stopped", at: this.now() });
+        turn.cancel({ error: "stopped", at: now() });
         this.turnCatalog.save(turn);
         await this.turnProgress.clear(turn.state);
       } else {

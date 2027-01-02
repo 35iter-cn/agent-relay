@@ -5,8 +5,13 @@ import type { UpgradeHost, UpgradeStep } from "./upgrade-types.ts";
 import { AUTO_UPGRADE_FETCH_MS, AUTO_UPGRADE_INSTALL_MS } from "../shared/limits.ts";
 import type { ReleaseInfo } from "./version.ts";
 import { errorMessage } from "../shared/errors.ts";
-import { serviceFor } from "./service/index.ts";
-import type { CommandResult, RunCommand, ServiceAdapter, ServiceConfig } from "./service/types.ts";
+import { serviceFor } from "../operations/service/index.ts";
+import type {
+  CommandResult,
+  RunCommand,
+  ServiceAdapter,
+  ServiceConfig,
+} from "../operations/service/types.ts";
 
 const REPO = "35iter-cn/agent-relay";
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -99,6 +104,7 @@ export function createUpgradeHost(config: ServiceConfig, deps: UpgradeHostDeps):
   const runningVersion = String(readManifest(deps.packageDir).version ?? "");
 
   return {
+    enabled: true,
     runningVersion,
     installedVersion: () => String(readManifest(deps.packageDir).version ?? ""),
     async latestRelease(): Promise<ReleaseInfo | null> {

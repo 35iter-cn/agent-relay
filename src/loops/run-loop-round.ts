@@ -4,6 +4,7 @@ import type { TurnEvents } from "../turns/events.ts";
 import type { LoopPromptFiles } from "./catalog.ts";
 import { Loop, loopBotId, loopLateMs, roundKeyFor, roundTitle, type LoopRecord } from "./model.ts";
 import type { LoopStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class RunLoopRound {
   constructor(
@@ -12,7 +13,6 @@ export class RunLoopRound {
     private readonly promptFiles: LoopPromptFiles,
     private readonly configDir: string,
     private readonly turnEvents: TurnEvents,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -22,7 +22,7 @@ export class RunLoopRound {
   }
 
   execute(loop: LoopRecord, { trigger = "tick" }: { trigger?: string } = {}): Turn | null {
-    const now = this.now();
+    const now = clockNow();
     const round = Number(loop.lastRound ?? 0) + 1;
     const runId = roundKeyFor(loop.id, round);
     const header = roundTitle(loop, round);
@@ -78,7 +78,7 @@ export class RunLoopRound {
     });
     if (source.error) {
       turn.markFailed({
-        at: this.now(),
+        at: clockNow(),
         errorCode: source.error,
         errorText: source.error,
       });

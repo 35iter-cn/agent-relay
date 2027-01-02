@@ -10,6 +10,7 @@ import type { TurnCatalog } from "../turns/catalog.ts";
 import type { TurnEvents } from "../turns/events.ts";
 import { Schedule } from "./model.ts";
 import type { ScheduleStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class FireSchedule {
   constructor(
@@ -19,7 +20,6 @@ export class FireSchedule {
     private readonly turnCatalog: TurnCatalog,
     private readonly steerWake: SteerWake,
     private readonly notices: NoticeService,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly turnEvents: TurnEvents,
   ) {}
@@ -79,7 +79,7 @@ export class FireSchedule {
   }
 
   async execute(schedule: Schedule): Promise<string> {
-    const now = this.now();
+    const now = clockNow();
     const s = schedule.state;
     if (s.status !== "scheduled") return s.status;
     if (s.expiresAt != null && s.expiresAt < now) {
@@ -149,7 +149,7 @@ export class FireSchedule {
   }
 
   private async fail(schedule: Schedule, code: string): Promise<string> {
-    const now = this.now();
+    const now = clockNow();
     schedule.markFailed(code, now);
     this.scheduleStore.save(schedule);
     this.appendLog({

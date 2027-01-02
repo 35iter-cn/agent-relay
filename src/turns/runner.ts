@@ -1,7 +1,7 @@
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { ASK_DECLINE_LIMIT } from "../shared/consts.ts";
-import type { Timers } from "../shared/clock.ts";
+import { now as clockNow, type Timers } from "../shared/clock.ts";
 import { expandAttachments } from "../infra/fs/attachments.ts";
 import { INTERACTION_REQUEST } from "../workers/kind.ts";
 import type { InteractionRecord } from "../workers/types.ts";
@@ -28,7 +28,6 @@ export class TurnRunner {
     private readonly turnDeliveryFlow: TurnDeliveryFlow,
     private readonly turnEvents: TurnEvents,
     private readonly prompts: Prompts,
-    private readonly now: () => number,
     private readonly timers: Timers,
     private readonly readStartTicks: (pid: unknown) => string | null,
     private readonly appendLog: (record: Record<string, unknown>) => void,
@@ -52,7 +51,7 @@ export class TurnRunner {
       const prompt = this.turnPreparer.promptForTurn(live, prep.reload, prep.full);
       if (!String(prompt ?? "").trim()) {
         this.appendLog({ event: "empty-prompt", turn: turn.id });
-        const now = this.now();
+        const now = clockNow();
         const failed = live;
         failed.markFailed({
           at: now,
@@ -69,7 +68,7 @@ export class TurnRunner {
         entry = await this.workerPool.acquire(live);
       } catch (error) {
         log("error", "rpc-handshake", errorMessage(error));
-        const now = this.now();
+        const now = clockNow();
         const failed = this.fresh(turnId) ?? live;
         failed.markFailed({
           at: now,
@@ -118,7 +117,7 @@ export class TurnRunner {
         if (record.type === "turn_waiting") {
           const liveTurn = this.fresh(turnId);
           if (liveTurn && !isFinished(liveTurn.state)) {
-            liveTurn.waitForFrame(this.now());
+            liveTurn.waitForFrame(clockNow());
             this.turnCatalog.save(liveTurn);
           }
           return;
@@ -126,7 +125,7 @@ export class TurnRunner {
         if (record.type === "turn_start") {
           const liveTurn = this.fresh(turnId);
           if (liveTurn && liveTurn.state.waitingFirstFrame) {
-            liveTurn.beginFrames(this.now());
+            liveTurn.beginFrames(clockNow());
             this.turnCatalog.save(liveTurn);
           }
           return;
@@ -140,7 +139,7 @@ export class TurnRunner {
         if (record.type === "tool_execution_start") {
           const liveTurn = this.fresh(turnId);
           if (!liveTurn) return;
-          const now = this.now();
+          const now = clockNow();
           if (liveTurn.state.waitingFirstFrame) liveTurn.beginFrames(now);
           liveTurn.recordActivity(now, {
             name: record.toolName ?? null,
@@ -156,7 +155,7 @@ export class TurnRunner {
         if (record.type === "session_activity") {
           const liveTurn = this.fresh(turnId);
           if (!liveTurn) return;
-          const now = this.now();
+          const now = clockNow();
           if (liveTurn.state.waitingFirstFrame) liveTurn.beginFrames(now);
           liveTurn.markProgress(now);
           this.turnCatalog.save(liveTurn);
@@ -165,7 +164,7 @@ export class TurnRunner {
         if (record.type === "tool_execution_end") {
           const liveTurn = this.fresh(turnId);
           if (!liveTurn) return;
-          liveTurn.recordActivity(this.now(), null);
+          liveTurn.recordActivity(clockNow(), null);
           this.turnCatalog.save(liveTurn);
           return;
         }
@@ -176,7 +175,7 @@ export class TurnRunner {
         ) {
           const liveTurn = this.fresh(turnId);
           if (!liveTurn) return;
-          const now = this.now();
+          const now = clockNow();
           if (liveTurn.state.waitingFirstFrame) liveTurn.beginFrames(now);
           else liveTurn.markProgress(now);
           this.turnCatalog.save(liveTurn);
@@ -192,7 +191,7 @@ export class TurnRunner {
           entry.worker.pid && this.readStartTicks ? this.readStartTicks(entry.worker.pid) : null,
         poolId: entry.worker.poolId ?? null,
         sessionId: entry.worker.acpSessionId ?? null,
-        startedAt: this.now(),
+        startedAt: clockNow(),
       });
       this.turnCatalog.save(live);
 
@@ -213,7 +212,7 @@ export class TurnRunner {
           this.deferTurn(turnId, errorMessage(error));
           return;
         }
-        const now = this.now();
+        const now = clockNow();
         const current = this.fresh(turnId) ?? live;
         current.markFailed({
           at: now,
@@ -230,7 +229,7 @@ export class TurnRunner {
       while ((this.fresh(turnId)?.state.askRestart ?? false) && !outcome.handled) {
         const current = this.fresh(turnId);
         if (!current) break;
-        current.clearAskRestart(this.now());
+        current.clearAskRestart(clockNow());
         this.turnCatalog.save(current);
         entry.run.text = "";
         entry.run.stopReason = null;
@@ -262,7 +261,7 @@ export class TurnRunner {
         if (probed.kind === "idle" && probed.pending === 0) {
           const liveTurn = this.fresh(turnId);
           if (liveTurn) {
-            liveTurn.markEmptyRetry(this.now());
+            liveTurn.markEmptyRetry(clockNow());
             this.turnCatalog.save(liveTurn);
             entry.run.text = "";
             entry.run.stopReason = null;
@@ -291,7 +290,7 @@ export class TurnRunner {
         await this.turnDeliveryFlow.finishWithoutDelivery(liveTurn);
         return;
       }
-      const now = this.now();
+      const now = clockNow();
       if (outcome.handled) {
         liveTurn.markHandled(now);
         this.turnCatalog.save(liveTurn);
@@ -355,7 +354,7 @@ export class TurnRunner {
       const current = this.fresh(turnId);
       if (current && !isFinished(current.state)) {
         current.markFailed({
-          at: this.now(),
+          at: clockNow(),
           errorCode: "E2001",
           errorText: errorMessage(error),
         });
@@ -387,7 +386,7 @@ export class TurnRunner {
   private deferTurn(turnId: string, error: string): void {
     const turn = this.fresh(turnId);
     if (!turn) return;
-    const now = this.now();
+    const now = clockNow();
     turn.defer({ retryAt: now + DEFER_RETRY_MS, at: now });
     turn.state.errorText = error;
     this.turnCatalog.save(turn);
@@ -410,7 +409,7 @@ export class TurnRunner {
   ): Promise<void> {
     const turn = this.fresh(turnId);
     if (!turn) return;
-    const now = this.now();
+    const now = clockNow();
     const n = turn.recordAskDecline(now);
     this.turnCatalog.save(turn);
     let steered: string | null = null;

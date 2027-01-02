@@ -1,33 +1,24 @@
 import { watch } from "node:fs";
 import { join } from "node:path";
-import { PLATFORM, ConfigError, type RelayConfig } from "./infra/config/types.ts";
-import { log, setLog, type Log } from "./shared/log.ts";
-import { ensurePrivateDir } from "./infra/fs/fs.ts";
-import { createRelay } from "./composition.ts";
+import { PLATFORM, ConfigError, type RelayConfig } from "../infra/config/types.ts";
+import { log, setLog, type Log } from "../shared/log.ts";
+import { ensurePrivateDir } from "../infra/fs/fs.ts";
+import { createRelay } from "../composition.ts";
 import {
   parseUatLimits,
   formatUatLimits,
-  uatCoreDeps,
+  uatOverrides,
   UAT_LIMITS_ENV,
-} from "./infra/config/uat-limits.ts";
-import { acquireInstanceLock } from "./operations/instance-lock.ts";
-import { createSlackPlatform } from "./slack/platform.ts";
-import { createSlackState } from "./slack/state.ts";
-import { createWorkerFactory } from "./workers/factory.ts";
-import { openStateDb } from "./infra/sqlite/db.ts";
-import { appendDailyJsonl, createLog } from "./infra/logging/log.ts";
-import type { SqliteDb } from "./storage.ts";
-import type { InboundDelivery } from "./shared/messaging.ts";
-import { ioOf, type CliIo } from "./cli/io.ts";
-import { errorMessage, errorStack } from "./shared/errors.ts";
-import { createUpgradeHost, isGlobalInstall } from "./operations/upgrade-host.ts";
-import { backupStateDb } from "./infra/sqlite/backup.ts";
-import { PACKAGE_DIR } from "./infra/config/config.ts";
-import type { UpgradeHost } from "./operations/upgrade-types.ts";
+} from "../infra/config/uat-limits.ts";
+import { acquireInstanceLock } from "../operations/instance-lock.ts";
+import { appendDailyJsonl, createLog } from "../infra/logging/log.ts";
+import type { InboundDelivery } from "../shared/messaging.ts";
+import { ioOf, type CliIo } from "../cli/io.ts";
+import { errorMessage, errorStack } from "../shared/errors.ts";
 
 const DRAIN_ANCHOR_MS = 60_000;
 
-export interface ServeDeps {
+export interface DaemonDeps {
   env?: NodeJS.ProcessEnv;
   on?: (event: string, handler: (...args: unknown[]) => void) => unknown;
   io?: Partial<CliIo>;
@@ -36,14 +27,10 @@ export interface ServeDeps {
   ensurePrivateDir?: (dir: string) => unknown;
   watch?: (path: string, listener: () => void) => { close?: () => void; unref?: () => void };
   acquireLock?: (opts: { dir: string }) => { release: () => void } | null;
-  db?: SqliteDb | null;
-  createPlatform?: typeof createSlackPlatform;
-  createRelay?: typeof createRelay;
   log?: Log;
-  upgradeHost?: UpgradeHost | null;
 }
 
-export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
+export async function runDaemon(config: RelayConfig, deps: DaemonDeps = {}) {
   const platformLogDir = join(config.logDir, PLATFORM);
   setLog(deps.log ?? createLog({ dir: platformLogDir }));
   const env = deps.env ?? process.env;
@@ -95,34 +82,11 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
     appendDailyJsonl(platformLogDir, { event: "loop-drained" });
     every(() => {}, DRAIN_ANCHOR_MS);
   });
-  const dbFile = typeof config.stateDb === "function" ? config.stateDb() : (config.stateDb ?? null);
-  const db = deps.db ?? (dbFile ? openStateDb(dbFile) : null);
-  const slackState = db ? createSlackState(db) : null;
-  const adapter = (deps.createPlatform ?? createSlackPlatform)({
+  const core = createRelay({
     config,
-    deps: { repos: slackState },
+    deps: { overrides: uatOverrides(uatLimits) },
   });
-  const upgradeHost =
-    deps.upgradeHost !== undefined
-      ? deps.upgradeHost
-      : db && config.autoUpgrade !== false && isGlobalInstall(PACKAGE_DIR)
-        ? createUpgradeHost(config, {
-            packageDir: PACKAGE_DIR,
-            backupState: (from) => backupStateDb(db, join(config.configDir, "backups"), from),
-          })
-        : null;
-  const core = (deps.createRelay ?? createRelay)({
-    adapter,
-    config,
-    deps: {
-      db,
-      workerFactoryForKind: (kind: string) => createWorkerFactory({ kind }),
-      upgradeHost,
-      ...uatCoreDeps(uatLimits),
-    },
-  });
-  core.pruneLogs();
-  every(() => core.pruneLogs(), 86_400_000).unref?.();
+  const adapter = core.platform;
   const tick = () =>
     core
       .drainCommands()
@@ -130,10 +94,7 @@ export async function serve(config: RelayConfig, deps: ServeDeps = {}) {
       .then(() => core.startDueJobs())
       .then(() => core.startDueDeliveries())
       .then(() => core.startDueLoops())
-      .then(() => {
-        if (upgradeHost)
-          core.checkUpgrade().catch((error) => log("warn", "auto-upgrade", errorMessage(error)));
-      })
+      .then(() => core.checkUpgrade())
       .catch((error) => log("error", "command", errorStack(error)));
   let wakeTimer: ReturnType<typeof setTimeout> | null = null;
   let drainChain: Promise<unknown> = Promise.resolve();

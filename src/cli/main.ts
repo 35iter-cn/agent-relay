@@ -3,6 +3,8 @@ import { spawn as spawnProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createConfig } from "../infra/config/config.ts";
+import { openConfiguredDb } from "../infra/sqlite/db.ts";
+import { runDaemon } from "../daemon/run.ts";
 import type { RelayConfig } from "../infra/config/types.ts";
 import { parseDurationMs } from "../shared/duration.ts";
 import { ioOf, refuse, type CliIo } from "./io.ts";
@@ -76,10 +78,11 @@ export async function runMain(argv: string[], deps: CliDeps = {}): Promise<void>
   const config = deps.config ?? createConfig();
   const io = ioOf(deps.io ?? {});
   const env = deps.env ?? process.env;
-  const dbFor = deps.dbFor;
+  let cliDb: SqliteDb | null = null;
+  const dbFor = deps.dbFor ?? (() => (cliDb ??= openConfiguredDb(config)));
   const send = (command: CommandInput, waitMs?: number) => sendFile(config, command, { waitMs });
 
-  const identity = () => (dbFor ? resolveCliIdentity(dbFor(), env) : resolveCliIdentity(null, env));
+  const identity = () => resolveCliIdentity(dbFor(), env);
 
   const program = new Command("agent-relay")
     .helpCommand(true)
@@ -95,8 +98,7 @@ export async function runMain(argv: string[], deps: CliDeps = {}): Promise<void>
     .command("serve")
     .description("run the daemon in the foreground")
     .action(async () => {
-      if (!deps.startDaemon) throw new Error("daemon starter is not registered");
-      await deps.startDaemon(config, { io });
+      await (deps.startDaemon ?? runDaemon)(config, { io });
     });
 
   const service = serviceFor(config);

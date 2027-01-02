@@ -15,7 +15,6 @@ export interface WorkerFactoryOptions {
   resumeSessionId?: string | null;
   idleMs?: number;
   startupMs?: number;
-  now?: () => number;
   poolId?: string | null;
   promptCompleteMethods?: string[];
   handshake?: (api: unknown) => Promise<unknown>;

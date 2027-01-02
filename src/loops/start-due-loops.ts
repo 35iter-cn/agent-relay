@@ -9,6 +9,7 @@ import type { ChatPlatform } from "../shared/messaging.ts";
 import { LOOP_ROUNDS_PER_HOUR, Loop, roundSkipReason } from "./model.ts";
 import type { RunLoopRound } from "./run-loop-round.ts";
 import type { LoopStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class StartDueLoops {
   constructor(
@@ -18,13 +19,12 @@ export class StartDueLoops {
     private readonly metaStore: MetaStore,
     private readonly runLoopRound: RunLoopRound,
     private readonly platform: ChatPlatform,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly loopThrottleMs: number,
   ) {}
 
   private async throttleNotice(loopId: string): Promise<void> {
-    const now = this.now();
+    const now = clockNow();
     const last = this.metaStore.get("loop_throttle_at");
     const lastAt = last == null ? null : Date.parse(last);
     if (lastAt != null && Number.isFinite(lastAt) && now - lastAt < this.loopThrottleMs) return;
@@ -41,7 +41,7 @@ export class StartDueLoops {
     }
   }
 
-  async execute(nowMs: number = this.now()): Promise<number> {
+  async execute(nowMs: number = clockNow()): Promise<number> {
     let started = 0;
     const maxWorkers = this.platform.maxWorkers;
     const running = this.turnCatalog.runningCount();

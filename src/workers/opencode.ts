@@ -13,6 +13,7 @@ import type {
 import { errorMessage } from "../shared/errors.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
 import { stripRelayTurnEnv } from "./env.ts";
+import { now } from "../shared/clock.ts";
 
 const SERVER_STARTUP_MS = 30_000;
 const STDERR_CAP = 8 * 1024;
@@ -201,7 +202,6 @@ export class OpencodeServerManager {
   private readonly spawn: typeof spawnProcess;
   private readonly fetchImpl: OpencodeFetch;
   private readonly serverEnv: NodeJS.ProcessEnv;
-  private readonly now: () => number;
   private readonly ownedSessions = new Set<string>();
   private readonly sessions = new Map<string, SessionState>();
   private readonly seenMessages = new Set<string>();
@@ -226,13 +226,11 @@ export class OpencodeServerManager {
     deps = {},
     idleMs = 24 * 60 * 60 * 1000,
     startupMs = SERVER_STARTUP_MS,
-    now = () => Date.now(),
   }: WorkerFactoryOptions = {}) {
     this.bin = bin;
     this.cwd = cwd;
     this.idleMs = idleMs;
     this.startupMs = startupMs;
-    this.now = now;
     this.spawn = (deps.spawn as typeof spawnProcess | undefined) ?? spawnProcess;
     this.fetchImpl = (deps.fetch as OpencodeFetch | undefined) ?? fetch;
     this.id = `opencode-server-${randomUUID().slice(0, 8)}`;
@@ -323,7 +321,7 @@ export class OpencodeServerManager {
   ): void {
     this.armIdle();
     if (!activity) return;
-    const at = this.now();
+    const at = now();
     if (at - sessionState.lastActivityEmittedAt < ACTIVITY_THROTTLE_MS) return;
     sessionState.lastActivityEmittedAt = at;
     this.emitFor(sessionState, { type: "session_activity" });

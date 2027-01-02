@@ -15,6 +15,7 @@ import type { RedeliverTurn } from "../turns/redeliver-turn.ts";
 import type { RestartService } from "./restart.ts";
 import type { CommandInput, CommandResult } from "./command-types.ts";
 import type { CommandFiles } from "./command-files.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 const COMMAND_TTL_MS = 10 * 60_000;
 
@@ -34,7 +35,6 @@ export class CommandService {
     private readonly restartTurn: RestartTurn,
     private readonly redeliverTurn: RedeliverTurn,
     private readonly restart: RestartService,
-    private readonly now: () => number,
     private readonly exitProcess: (code: number) => void,
   ) {}
 
@@ -51,7 +51,7 @@ export class CommandService {
 
   async handle(command: CommandInput): Promise<CommandResult> {
     const op = String(command.op ?? "");
-    const now = this.now();
+    const now = clockNow();
     switch (op) {
       case "turn-list": {
         const rows = this.turnCatalog
@@ -334,7 +334,7 @@ export class CommandService {
       } catch {}
       if (!command) continue;
       const writtenAt = parseAt(command.at);
-      if (writtenAt == null || this.now() - writtenAt > COMMAND_TTL_MS) continue;
+      if (writtenAt == null || clockNow() - writtenAt > COMMAND_TTL_MS) continue;
       let result: CommandResult;
       try {
         result = await this.handle(command);

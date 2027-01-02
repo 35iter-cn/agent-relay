@@ -7,6 +7,7 @@ import type { TurnEvents } from "../turns/events.ts";
 import { Schedule, type ScheduleKind } from "./model.ts";
 import type { FireSchedule } from "./fire-schedule.ts";
 import type { ScheduleStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export interface SchedulePromptFiles {
   writeJobPromptFile(userPromptsDir: string, name: string, prompt: string): string;
@@ -45,7 +46,6 @@ export class CreateSchedule {
     private readonly loopRoundCatalog: LoopRoundCatalog,
     private readonly promptFiles: SchedulePromptFiles,
     private readonly userPromptsDir: string,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly fireSchedule: FireSchedule,
     private readonly turnEvents: TurnEvents,
@@ -58,7 +58,7 @@ export class CreateSchedule {
     turn?: string;
     outcome?: string;
   } {
-    const now = this.now();
+    const now = clockNow();
     const name = String(input.name ?? "");
     if (!NAME_PATTERN.test(name)) return { rejected: "name-invalid" };
     const body = String(input.prompt ?? "").trim();

@@ -1,8 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openStateDb } from "../../src/infra/sqlite/db.ts";
-import { createRelay } from "../../src/composition.ts";
+import { createRelay, type TestCoreDeps } from "../../src/composition.ts";
 import type { ChatPlatform, InboundDelivery } from "../../src/shared/messaging.ts";
 import type { WorkerFactory, WorkerHandle } from "../../src/workers/types.ts";
 
@@ -272,14 +271,12 @@ export function makeCore(
   config: TestConfig,
   platform: ChatPlatform,
   worker: { factory: WorkerFactory },
-  extra: Record<string, unknown> = {},
+  extra: Omit<TestCoreDeps, "platform" | "workerFactoryForKind" | "db"> = {},
 ) {
-  const db = openStateDb(config.stateDb());
   return createRelay({
-    adapter: platform,
     config: config as never,
     deps: {
-      db,
+      platform,
       workerFactoryForKind: () => worker.factory,
       ...extra,
     },

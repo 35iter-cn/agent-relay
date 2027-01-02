@@ -13,6 +13,7 @@ import type {
   WorkerStateSnapshot,
 } from "./types.ts";
 import type { WorkerListener, WorkerRecord } from "./types.ts";
+import { now } from "../shared/clock.ts";
 
 export const HANDSHAKE_MS = 30_000;
 export const STDERR_CAP = 8 * 1024;
@@ -127,7 +128,6 @@ export class AcpPool {
   private readonly cwd: string | undefined;
   private readonly env: Record<string, string>;
   private readonly stopReasonMap: Record<string, string>;
-  private readonly now: () => number;
   private readonly handshakeMs: number;
   private readonly handshake: AcpPoolHandshake;
   /** External byKey map shared across pools (key → { poolId, sessionId }). */
@@ -201,7 +201,6 @@ export class AcpPool {
     this.cwd = options.cwd;
     this.env = stripRelayTurnEnv(options.env ?? {});
     this.stopReasonMap = profile.stopReasonMap ?? {};
-    this.now = options.now ?? (() => Date.now());
     this.handshakeMs = options.handshakeMs ?? HANDSHAKE_MS;
     this.byKey = options.byKey ?? null;
     this.completeMethods = new Set(options.promptCompleteMethods ?? profile.promptCompleteMethods);
@@ -220,7 +219,7 @@ export class AcpPool {
     }) as ChildProcessWithoutNullStreams;
     this.child = child;
     this.pid = child.pid ?? null;
-    this.openedAt = this.now();
+    this.openedAt = now();
     this.exitRecord = null;
     this.attachProcess(child);
     this.ready = this.initializeProcess();
@@ -312,8 +311,8 @@ export class AcpPool {
       if (resumeSessionId && this.slotMap.has(resumeSessionId)) {
         const slot = this.slotMap.get(resumeSessionId)!;
         if (key) slot.key = key;
-        slot.idleSince = this.now();
-        slot.claimedAt = this.now();
+        slot.idleSince = now();
+        slot.claimedAt = now();
         if (this.byKey && key) this.byKey.set(key, { poolId: this.id, sessionId: resumeSessionId });
         return { sessionId: resumeSessionId, poolId: this.id };
       }
@@ -356,7 +355,7 @@ export class AcpPool {
         sessionId = rawId == null ? null : String(rawId);
       }
       if (!sessionId) throw new Error("acp pool open returned no sessionId");
-      this.ensureSlot(sessionId, key).claimedAt = this.now();
+      this.ensureSlot(sessionId, key).claimedAt = now();
       if (this.byKey && key) this.byKey.set(key, { poolId: this.id, sessionId });
       return { sessionId, poolId: this.id };
     } finally {
@@ -432,7 +431,7 @@ export class AcpPool {
     if (!slot) {
       slot = {
         key,
-        idleSince: this.now(),
+        idleSince: now(),
         promptBusy: false,
         promptGeneration: 0,
         turnOpen: false,
@@ -461,7 +460,7 @@ export class AcpPool {
   private touchActivity(sessionId: string): void {
     const slot = this.slotMap.get(sessionId);
     if (!slot) return;
-    slot.lastActivityAt = this.now();
+    slot.lastActivityAt = now();
     this.emitFor(sessionId, { type: "session_activity" });
   }
 
@@ -502,7 +501,7 @@ export class AcpPool {
     const openTurn = () => {
       if (slot.turnOpen) return;
       slot.turnOpen = true;
-      slot.firstContentAt = this.now();
+      slot.firstContentAt = now();
       this.emitFor(sessionId, { type: "turn_start" });
     };
     if (isTextOpenUpdate(updateKind)) {
@@ -575,7 +574,7 @@ export class AcpPool {
     slot.turnOpen = false;
     slot.promptBusy = false;
     slot.running = false;
-    slot.idleSince = this.now();
+    slot.idleSince = now();
     slot.firstContentAt = null;
     slot.assistantText = "";
     slot.turnHadText = false;
@@ -921,7 +920,7 @@ export class AcpPool {
         slot.running ||
         slot.promptBusy ||
         slot.wake ||
-        Boolean(slot.claimedAt && this.now() - slot.claimedAt < CLAIM_TTL_MS),
+        Boolean(slot.claimedAt && now() - slot.claimedAt < CLAIM_TTL_MS),
     );
   }
 
@@ -1081,7 +1080,6 @@ export class AcpPoolManager {
   private readonly createPool: (options: AcpPoolWorkerOptions) => AcpPool;
   private readonly pools = new Map<string, AcpPool>();
   private readonly defaults: AcpPoolWorkerOptions;
-  private readonly now: () => number;
 
   constructor(
     options: AcpPoolWorkerOptions,
@@ -1092,7 +1090,6 @@ export class AcpPoolManager {
     this.kind = profile.kind;
     this.createPool = createPool;
     this.defaults = options;
-    this.now = options.now ?? (() => Date.now());
   }
 
   sessionWorker(options: AcpPoolWorkerOptions = {}): AcpLazySessionWorker {
@@ -1119,7 +1116,6 @@ export class AcpPoolManager {
         ...this.defaults,
         ...options,
         bin: options.bin ?? this.defaults.bin ?? this.profile.defaultBin,
-        now: this.now,
         deps: { ...(this.defaults.deps ?? {}), ...(options.deps ?? {}) },
       });
       this.pools.set(pool.id, pool);
@@ -1141,7 +1137,7 @@ export class AcpPoolManager {
         pool.close().catch((error) => log("warn", "pool-close", errorMessage(error)));
         continue;
       }
-      if (this.now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
+      if (now() - pool.openedAt > pool.maxAgeMs && !pool.busy()) {
         this.pools.delete(poolId);
         log("info", "pool-recycle", `poolId=${poolId} slots=${pool.slots.size}`);
         pool.recycle().catch((error) => log("warn", "pool-recycle", errorMessage(error)));

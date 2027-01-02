@@ -6,6 +6,7 @@ import type { TurnProgress } from "./progress.ts";
 import type { WorkerEntry } from "./worker-pool.ts";
 import type { ConversationService } from "../conversations/service.ts";
 import type { LoopRoundCatalog } from "../loops/catalog.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnOrphanFlow {
   constructor(
@@ -14,7 +15,6 @@ export class TurnOrphanFlow {
     private readonly turnProgress: TurnProgress,
     private readonly turnDeliveryFlow: TurnDeliveryFlow,
     private readonly loopRoundCatalog: LoopRoundCatalog,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -41,7 +41,7 @@ export class TurnOrphanFlow {
   }
 
   private openOrphanTurn(entry: WorkerEntry) {
-    const now = this.now();
+    const now = clockNow();
     if (entry.conversationId != null) {
       if (this.turnCatalog.activeForConversation(entry.conversationId)) return null;
       const conversation = this.conversations.byId(entry.conversationId);
@@ -107,7 +107,7 @@ export class TurnOrphanFlow {
     const turn = this.turnCatalog.byId(turnId);
     if (!turn) return;
     const text = entry.orphanText.trim();
-    const now = this.now();
+    const now = clockNow();
     if (!text) {
       turn.markQuiet(now);
       this.turnCatalog.save(turn);

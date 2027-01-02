@@ -3,6 +3,7 @@ import type { Prompts } from "./prompts.ts";
 import type { TurnCatalog } from "./catalog.ts";
 import type { TurnControl } from "./control.ts";
 import type { TurnEvents } from "./events.ts";
+import { now } from "../shared/clock.ts";
 
 export class RestartTurn {
   constructor(
@@ -10,7 +11,6 @@ export class RestartTurn {
     private readonly turnControl: TurnControl,
     private readonly prompts: Prompts,
     private readonly turnEvents: TurnEvents,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -43,7 +43,7 @@ export class RestartTurn {
       thread: base.state.thread,
       replyTo: base.state.replyTo,
       rootText: base.state.rootText,
-      dedupeId: `stall-restart-${this.now()}`,
+      dedupeId: `stall-restart-${now()}`,
       auto: "stall-restart",
       authorId: base.state.authorId,
       authorType: base.state.authorType,

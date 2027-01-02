@@ -10,3 +10,7 @@ export interface Timers {
 export interface Clock {
   now(): number;
 }
+
+export function now(): number {
+  return Date.now();
+}

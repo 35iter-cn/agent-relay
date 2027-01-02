@@ -22,10 +22,12 @@ the boundary.
 | `src/souls/`    | **Souls**: identity text definitions and conversation bindings                                                                                           |
 | `src/workers/`  | Harness integration (ACP pools, pi/omp/codex/grok/claude/opencode runtime, worker process lifecycle, event normalization, relay shim) — the anti-corruption layer for harnesses |
 | `src/slack/`    | Slack integration (Socket Mode, routing, mentions, hops, API, uploads, thread reading, Slack state) — the anti-corruption layer for Slack                                                                                |
-| `src/operations/` | **Operations**: restart request/lifecycle, automatic upgrades, boot recovery, command queue handler, service wrappers, instance lock, transcript lookup                                                                 |
-| `src/infra/`    | Infrastructure: config, SQLite open/migrations, filesystem, logging, built-in prompts, timers, UAT limits, upgrade host                                                                                                  |
-| `src/cli/`      | CLI adapter: new-model command tree and command-file dispatch                                                                                                                                                            |
-| `src/main.ts`, `src/serve.ts`, `src/composition.ts` | Process entry, daemon boot, composition root                                                                                                                                                            |
+| `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, transcript lookup                                                                                  |
+| `src/upgrades/` | **Upgrades**: version rules, automatic upgrade use case, release host adapter (`UpgradeHost`), disabled/enabled provider                                                                    |
+| `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits                                                              |
+| `src/daemon/`   | Daemon process shell for the CLI `serve` command: lock, signals, watchers, boot/tick, platform lifecycle wiring                                                                          |
+| `src/cli/`      | CLI adapter: new-model command tree, `serve` command entry and command-file dispatch                                                                                                      |
+| `src/main.ts`, `src/composition.ts` | Sole executable entry (bootstrap) and composition root                                                                                                                                  |
 
 Dependency direction:
 
@@ -36,9 +38,11 @@ Dependency direction:
   through the other context's service methods or explicit values/events. Slack and
   harness details stay in `src/slack/` and `src/workers/`.
 - `src/composition.ts` is the only composition root; it creates the Awilix container,
-  registers infrastructure values, calls each context's `register.ts`, resolves the
-  top-level services once and exports `createRelay`. `src/serve.ts` boots the daemon
-  and ticks services.
+  registers infrastructure values and providers (`storage`, `slack`, `upgrades`),
+  calls each context's `register.ts`, resolves the top-level services once and
+  exports `createRelay`. `src/main.ts` is the sole process entry; `src/cli/main.ts`
+  dispatches commands, and the `serve` command runs the daemon shell in
+  `src/daemon/run.ts`.
 - Naming describes meaning, not a type role: no `*Port`, `*Impl`, or `*Dto`
   suffixes. Interfaces are named for what they are (`ConversationService`,
   `DeliveryService`, `ChatPlatform`, `WorkerFactory`, `TurnStore`). Application
@@ -146,7 +150,10 @@ resolved targets are refused as ambiguous.
 - The daemon uses an Awilix container in `CLASSIC` injection mode. `src/composition.ts`
   registers process values, integrations and shared infrastructure, then calls each
   context's `register.ts` (`conversations`, `souls`, `notices`, `delivery`, `turns`,
-  `loops`, `schedules`, `operations`). Every store, service, runtime collaborator
+  `loops`, `schedules`, `operations`, `upgrades`). Storage (`db`, `backupState`), the
+  Slack platform and the upgrade host are container providers, so production
+  `createRelay` only takes `config` and optional UAT `overrides`; test seams live in
+  `TestCoreDeps` and the test harness. Every store, service, runtime collaborator
   and use case is registered and constructed by the container once at startup.
 - Application classes declare dependencies as constructor parameters whose names
   match container tokens; they receive instances directly and never get the
@@ -158,10 +165,12 @@ resolved targets are refused as ambiguous.
   uses `asClass(...).singleton()`.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
+- Ambient capabilities are imported rather than injected: time reads through
+  `now()` in `src/shared/clock.ts` (tests use Bun fake timers / `setSystemTime`).
 - Logging uses the shared sink in `src/shared/log.ts` (`setLog` installs the
-  concrete logger in the composition root / tests).
+  concrete logger in the daemon command / tests).
 - A new product knob is a `config.json` key, never an environment variable. The
-  one test-only exception remains `AGENT_RELAY_UAT_LIMITS`, parsed in `serve.ts`.
+  one test-only exception remains `AGENT_RELAY_UAT_LIMITS`, parsed in `src/daemon/run.ts`.
 - A rule the kernel can enforce belongs in code; a rule that needs a guess belongs
   in the prompt.
 - **One prompt, one file.** `src/turns/prompts.ts` assembles; templates live in
@@ -190,7 +199,7 @@ commands travel through the command queue (`src/operations/commands.ts`).
 ## Extension
 
 - **Platform.** Implement `ChatPlatform` in `src/shared/messaging.ts` and wire it in
-  `src/serve.ts` / `src/composition.ts`.
+  `src/slack/register.ts` / `src/composition.ts`.
 - **Harness.** Register in `src/workers/factory.ts` (`pi`, `grok`, `omp`, `codex`,
   `opencode`, `claude`). Unknown kinds throw.
 - **Context.** Add its model/store/service folder, a `register.ts` for its stores,

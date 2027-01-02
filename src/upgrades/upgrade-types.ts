@@ -6,6 +6,7 @@ export interface UpgradeStep {
 }
 
 export interface UpgradeHost {
+  enabled: boolean;
   runningVersion: string;
   installedVersion(): string;
   latestRelease(): Promise<ReleaseInfo | null>;

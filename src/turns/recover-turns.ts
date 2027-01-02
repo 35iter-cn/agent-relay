@@ -2,13 +2,13 @@ import { log } from "../shared/log.ts";
 import type { DeliveryService } from "../delivery/service.ts";
 import type { TurnCatalog } from "./catalog.ts";
 import type { TurnDeliveryFlow } from "./delivery-flow.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class RecoverTurns {
   constructor(
     private readonly turnCatalog: TurnCatalog,
     private readonly delivery: DeliveryService,
     private readonly turnDeliveryFlow: TurnDeliveryFlow,
-    private readonly now: () => number,
     private readonly instanceId: string,
     private readonly probeAlive: (pid: unknown) => boolean,
     private readonly kill: (pid: number, signal?: string) => void,
@@ -33,7 +33,7 @@ export class RecoverTurns {
             } catch {}
           }
         }
-        const now = this.now();
+        const now = clockNow();
         turn.state.status = "queued";
         turn.state.lease = null;
         turn.state.retryAt = null;
@@ -48,7 +48,7 @@ export class RecoverTurns {
         if (delivery) {
           void this.turnDeliveryFlow.deliverExisting(turn, delivery.id);
         } else {
-          turn.markFailed({ at: this.now(), errorCode: "E4002", errorText: "no-delivery" });
+          turn.markFailed({ at: clockNow(), errorCode: "E4002", errorText: "no-delivery" });
           this.turnCatalog.save(turn);
         }
         touched += 1;

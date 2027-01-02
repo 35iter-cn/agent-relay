@@ -9,6 +9,7 @@ import {
   validateSchedule,
 } from "./model.ts";
 import type { LoopStore } from "./store.ts";
+import { now } from "../shared/clock.ts";
 
 export class CreateLoop {
   constructor(
@@ -16,7 +17,6 @@ export class CreateLoop {
     private readonly promptFiles: LoopPromptFiles,
     private readonly configDir: string,
     private readonly platform: ChatPlatform,
-    private readonly now: () => number,
   ) {}
 
   execute(input: {
@@ -29,7 +29,7 @@ export class CreateLoop {
     const id = String(input.id ?? "");
     if (!isLoopId(id)) return { refused: "bad-loop-id" };
     const refused =
-      validateSchedule({ cron: input.cron, nowMs: this.now() }) ??
+      validateSchedule({ cron: input.cron, nowMs: now() }) ??
       validateLoopTitle(input.title) ??
       this.promptFiles.validateLoopPrompt({ id, configDir: this.configDir }) ??
       validateBotId(input.botId ?? "");
@@ -48,7 +48,7 @@ export class CreateLoop {
       botId: String(input.botId),
       promptFile: this.promptFiles.canonicalPromptPath(this.configDir, id),
       createdBy: input.createdBy ?? null,
-      now: this.now(),
+      now: now(),
     });
     this.loopStore.insert(loop);
     return { id };

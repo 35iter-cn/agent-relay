@@ -2,7 +2,8 @@ import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { AUTO_UPGRADE_BY, upgradeReason, upgradeTarget } from "./version.ts";
 import type { UpgradeHost } from "./upgrade-types.ts";
-import type { RestartService, RestartStore } from "./restart.ts";
+import type { RestartService, RestartStore } from "../operations/restart.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class AutoUpgrade {
   private nextCheckAt = 0;
@@ -14,16 +15,15 @@ export class AutoUpgrade {
     private readonly upgradeHost: UpgradeHost,
     private readonly restart: Pick<RestartService, "busyCounts" | "requestRestart">,
     private readonly restartStore: Pick<RestartStore, "get">,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly checkMs: number,
   ) {}
 
   tick = async (): Promise<string> => {
-    if (this.inFlight || this.handedOff) return "skipped";
+    if (this.inFlight || this.handedOff || !this.upgradeHost.enabled) return "skipped";
     this.inFlight = true;
     try {
-      const at = this.now();
+      const at = clockNow();
       if (at >= this.nextCheckAt) {
         this.nextCheckAt = at + this.checkMs;
         this.target = await this.lookUp();

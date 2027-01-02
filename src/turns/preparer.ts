@@ -18,6 +18,7 @@ import {
 import type { TurnSettings } from "./settings.ts";
 import type { WorkerPool } from "./worker-pool.ts";
 import type { SoulCatalog } from "../souls/catalog.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnPreparer {
   constructor(
@@ -28,7 +29,6 @@ export class TurnPreparer {
     private readonly prompts: Prompts,
     private readonly platform: ChatPlatform,
     private readonly loopRoundCatalog: LoopRoundCatalog,
-    private readonly now: () => number,
     private readonly turnSettings: TurnSettings,
     private readonly workerPool: WorkerPool,
     private readonly appendLog: (record: Record<string, unknown>) => void,
@@ -119,7 +119,7 @@ export class TurnPreparer {
         schedule_at: String(turn.state.dueAt ?? "").trim(),
         schedule_late_seconds:
           Number(turn.state.lateMs) > 0 ? String(Math.round(Number(turn.state.lateMs) / 1000)) : "",
-        schedule_ts: formatSlackTs(this.now()),
+        schedule_ts: formatSlackTs(clockNow()),
         brief,
       });
     }
@@ -158,7 +158,7 @@ export class TurnPreparer {
     if (conversationId == null) return { reload: null, full: true };
     const conversation = this.conversations.byId(conversationId);
     if (!conversation) return { reload: null, full: true };
-    const now = this.now();
+    const now = clockNow();
     const resetPending = conversation.state.resetPending;
     const lastEnded = this.lastTurnEndedAt(conversationId, turn.id);
     const idle = lastEnded != null && now - lastEnded > this.turnSettings.reloadIdleMs;

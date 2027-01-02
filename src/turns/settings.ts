@@ -13,6 +13,4 @@ export interface TurnSettings {
   loopRenoticeMs: number;
   loopParkMs: number;
   loopNoticeMax: number;
-  deliveryRetryMs?: number;
-  deliveryBackoffMs: number[];
 }

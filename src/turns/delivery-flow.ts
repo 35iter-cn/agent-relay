@@ -6,6 +6,7 @@ import type { DeliveryService } from "../delivery/service.ts";
 import type { DeliveryTarget } from "../delivery/model.ts";
 import type { ConversationService } from "../conversations/service.ts";
 import type { LoopRoundCatalog } from "../loops/catalog.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnDeliveryFlow {
   constructor(
@@ -15,7 +16,6 @@ export class TurnDeliveryFlow {
     private readonly turnProgress: TurnProgress,
     private readonly turnEvents: TurnEvents,
     private readonly loopRoundCatalog: LoopRoundCatalog,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -103,7 +103,7 @@ export class TurnDeliveryFlow {
     const outcome = await this.delivery.deliver(deliveryId);
     const turn = this.turnCatalog.byId(turnPassed.id);
     if (!turn) return;
-    const now = this.now();
+    const now = clockNow();
     if (!outcome.failed) {
       const quiet = Boolean(outcome.quiet);
       const deliveryAfter = this.delivery.byId(deliveryId);
@@ -183,7 +183,7 @@ export class TurnDeliveryFlow {
   }
 
   async finishWithoutDelivery(turn: Turn): Promise<void> {
-    const now = this.now();
+    const now = clockNow();
     if (
       turn.state.status === "running" ||
       turn.state.status === "answered" ||

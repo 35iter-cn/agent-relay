@@ -2,6 +2,7 @@ import type { TurnCatalog } from "./catalog.ts";
 import type { TurnDeliveryFlow } from "./delivery-flow.ts";
 import type { TurnEvents } from "./events.ts";
 import type { TurnWatchdog } from "./watchdog.ts";
+import { now } from "../shared/clock.ts";
 
 export class TickTurns {
   constructor(
@@ -9,10 +10,9 @@ export class TickTurns {
     private readonly turnDeliveryFlow: TurnDeliveryFlow,
     private readonly turnWatchdog: TurnWatchdog,
     private readonly turnEvents: TurnEvents,
-    private readonly now: () => number,
   ) {}
 
-  async execute(nowMs: number = this.now()): Promise<void> {
+  async execute(nowMs: number = now()): Promise<void> {
     await this.turnDeliveryFlow.retryDueDeliveries(nowMs);
     this.retryQueued(nowMs);
     await this.turnWatchdog.checkStalls(nowMs);

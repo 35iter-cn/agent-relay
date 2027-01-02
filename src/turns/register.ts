@@ -59,7 +59,6 @@ export function registerTurns(container: AwilixContainer): void {
         workerPool,
         turnEvents,
         replyTurn,
-        now,
       }) =>
         new TurnService(
           turnCatalog,
@@ -75,7 +74,6 @@ export function registerTurns(container: AwilixContainer): void {
           workerPool,
           turnEvents,
           replyTurn,
-          now,
         ),
       { injectionMode: InjectionMode.PROXY },
     ).singleton(),

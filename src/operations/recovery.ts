@@ -9,6 +9,7 @@ import type { TurnEvents } from "../turns/events.ts";
 import type { RecoverTurns } from "../turns/recover-turns.ts";
 import type { LoopService } from "../loops/service.ts";
 import type { RestartService } from "./restart.ts";
+import { now } from "../shared/clock.ts";
 
 export class Recovery {
   constructor(
@@ -18,7 +19,6 @@ export class Recovery {
     private readonly restart: RestartService,
     private readonly notices: NoticeService,
     private readonly metaStore: MetaStore,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly bootId: () => string | null,
     private readonly bootNotice: boolean,
@@ -33,10 +33,10 @@ export class Recovery {
       this.loops.setState(loop.id, "paused");
       void this.notices
         .emit({
-          head: messageText("N2001", this.now()),
+          head: messageText("N2001", now()),
           text: loop.id,
           group: SYSTEM_GROUP,
-          at: this.now(),
+          at: now(),
         })
         .catch((error) => log("warn", "legacy-schedule-notice", errorMessage(error)));
     }
@@ -67,7 +67,7 @@ export class Recovery {
     }
     const previous = this.metaStore.bootNotice();
     if (!shouldAnnounceBoot(previous.bootId, bootId)) return false;
-    const at = this.now();
+    const at = now();
     try {
       const notice = await this.notices.emit({
         head: messageText("N1001", at),

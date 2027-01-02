@@ -1,13 +1,13 @@
 import type { DeliveryService } from "../delivery/service.ts";
 import type { TurnCatalog } from "./catalog.ts";
 import type { TurnDeliveryFlow } from "./delivery-flow.ts";
+import { now } from "../shared/clock.ts";
 
 export class RedeliverTurn {
   constructor(
     private readonly turnCatalog: TurnCatalog,
     private readonly delivery: DeliveryService,
     private readonly turnDeliveryFlow: TurnDeliveryFlow,
-    private readonly now: () => number,
   ) {}
 
   async execute(input: { turn?: string | null; conversation?: number | null }): Promise<{
@@ -28,9 +28,9 @@ export class RedeliverTurn {
     delivery.state.error = null;
     delivery.state.failedAt = null;
     delivery.state.attempts = 0;
-    delivery.state.updatedAt = this.now();
+    delivery.state.updatedAt = now();
     this.delivery.save(delivery);
-    turn.redeliver(this.now());
+    turn.redeliver(now());
     this.turnCatalog.save(turn);
     await this.turnDeliveryFlow.deliverExisting(turn, delivery.id);
     const after = this.turnCatalog.byId(turn.id) ?? turn;

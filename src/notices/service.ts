@@ -10,19 +10,19 @@ import {
   type NoticeInput,
 } from "./model.ts";
 import { NoticeStore } from "./store.ts";
+import { now } from "../shared/clock.ts";
 
 export class NoticeService {
   constructor(
     private readonly noticeStore: NoticeStore,
     private readonly platform: ChatPlatform,
-    private readonly now: () => number,
   ) {}
 
   async emit(input: NoticeInput = {}): Promise<Notice> {
     const head = String(input.head ?? "");
     const body = String(input.text ?? "").trim();
     if (!head.trim() && !body) throw new Error("notice needs head or text");
-    const sentAtMs = input.at ?? this.now();
+    const sentAtMs = input.at ?? now();
     const shown = withHead(head, body);
     const kept = truncatePrompt(input.prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);

@@ -4,7 +4,7 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { messageText, replyText } from "../notices/replies.ts";
 import type { NoticeService } from "../notices/service.ts";
 import type { ChatPlatform, ReplyTarget } from "../shared/messaging.ts";
-import type { Timers } from "../shared/clock.ts";
+import { now as clockNow, type Timers } from "../shared/clock.ts";
 import { deliveryError, isRetryable } from "./errors.ts";
 import { hashOf, mediaHash, planParts, retryPolicy as policyOf } from "./plan.ts";
 import { isQuietBody } from "./rules.ts";
@@ -25,7 +25,6 @@ export class DeliveryService {
     private readonly platform: ChatPlatform,
     private readonly notices: NoticeService,
     private readonly extractMedia: (text: string) => MediaPayload,
-    private readonly now: () => number,
     private readonly timers: Timers,
     private readonly deliveryBackoff: number[],
   ) {}
@@ -38,7 +37,7 @@ export class DeliveryService {
   }): Delivery {
     const existing = this.deliveryStore.byTurn(input.turnId);
     if (existing) return existing;
-    const now = this.now();
+    const now = clockNow();
     return this.deliveryStore.create({
       id: `delivery-${input.turnId}`,
       turnId: input.turnId,
@@ -82,7 +81,7 @@ export class DeliveryService {
   retryWindowLeft(delivery: Delivery): number {
     if (delivery.state.failedAt == null) return 0;
     const policy = this.retryPolicy(delivery);
-    return policy.windowMs - (this.now() - delivery.state.failedAt);
+    return policy.windowMs - (clockNow() - delivery.state.failedAt);
   }
 
   private async wait(attempt: number): Promise<void> {
@@ -125,7 +124,7 @@ export class DeliveryService {
         if (attempt < MAX_ATTEMPTS) await this.wait(attempt);
       }
     }
-    const at = this.now();
+    const at = clockNow();
     if (failure) {
       const message = this.describeFailure(failure);
       delivery.state.failedAt ??= at;
@@ -160,7 +159,7 @@ export class DeliveryService {
             since: step.since,
           });
           if (located) {
-            const at = this.now();
+            const at = clockNow();
             delivery.setPart({
               seq: step.seq,
               messageId: String(located),
@@ -179,7 +178,7 @@ export class DeliveryService {
         }
         if (step.kind === "media") {
           const posted = await this.platform.postMedia(ctx, step.files);
-          const at = this.now();
+          const at = clockNow();
           const part = {
             seq: step.seq,
             kind: "media",
@@ -200,7 +199,7 @@ export class DeliveryService {
             log("warn", "edit-skip", delivery.state.turnId, step.seq);
             continue;
           }
-          const at = this.now();
+          const at = clockNow();
           const part = {
             seq: step.seq,
             messageId: step.messageId ?? null,
@@ -216,7 +215,7 @@ export class DeliveryService {
         const sent = await this.platform.reply(ctx, step.text ?? "");
         if (!sent?.messageId)
           throw deliveryError("reply returned no messageId", { code: "no-message-id" });
-        const at = this.now();
+        const at = clockNow();
         const part = {
           seq: step.seq,
           messageId: String(sent.messageId),
@@ -228,7 +227,7 @@ export class DeliveryService {
         delivery.state.updatedAt = at;
         this.deliveryStore.save(delivery);
       } catch (error) {
-        const at = this.now();
+        const at = clockNow();
         const prev = delivery.state.parts.find((part) => part.seq === step.seq);
         const part = {
           seq: step.seq,
@@ -250,7 +249,7 @@ export class DeliveryService {
     const media = this.mediaFor(delivery.state.content);
     const text = (media ? media.text : delivery.state.content).trim();
     const files = media?.files ?? [];
-    const at = this.now();
+    const at = clockNow();
     if (isQuietBody(text) && !files.length) {
       delivery.markQuiet(at);
       this.deliveryStore.save(delivery);
@@ -273,15 +272,15 @@ export class DeliveryService {
         failure = error;
         log("warn", "round-deliver", `attempt=${attempt}`, errorMessage(error));
         delivery.state.attempts += 1;
-        delivery.state.failedAt ??= this.now();
-        delivery.state.updatedAt = this.now();
+        delivery.state.failedAt ??= clockNow();
+        delivery.state.updatedAt = clockNow();
         this.deliveryStore.save(delivery);
         if (attempt < MAX_ATTEMPTS) await this.wait(attempt);
       }
     }
     if (!notice) {
       const message = this.describeFailure(failure);
-      delivery.markFailed(message, this.now());
+      delivery.markFailed(message, clockNow());
       this.deliveryStore.save(delivery);
       return { failed: true, retryable: isRetryable(failure) };
     }
@@ -290,7 +289,7 @@ export class DeliveryService {
       seq: 0,
       messageId: notice.messageId,
       hash: hashOf(text),
-      sentAt: this.now(),
+      sentAt: clockNow(),
     };
     delivery.setPart(part);
     this.deliveryStore.savePart(delivery.id, part);
@@ -311,7 +310,7 @@ export class DeliveryService {
           kind: "media",
           messageId: null,
           hash: mediaHash(files),
-          sentAt: this.now(),
+          sentAt: clockNow(),
         };
         delivery.setPart(mediaPart);
         this.deliveryStore.savePart(delivery.id, mediaPart);
@@ -321,13 +320,13 @@ export class DeliveryService {
         delivery.state.error = "E4001";
       }
     }
-    delivery.markDelivered(this.now());
+    delivery.markDelivered(clockNow());
     this.deliveryStore.save(delivery);
     return { failed: false, retryable: false };
   }
 
   async announceUndelivered(delivery: Delivery): Promise<"thread" | "system" | "none"> {
-    const at = this.now();
+    const at = clockNow();
     const text = replyText("E4001", at);
     try {
       const sent = await this.platform.reply(this.context(delivery), text);

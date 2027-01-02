@@ -7,13 +7,13 @@ import type { Turn } from "../turns/model.ts";
 import type { RoundOutcome, TurnEvents } from "../turns/events.ts";
 import { Loop, truncateOutput } from "./model.ts";
 import type { LoopStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class SettleRound {
   constructor(
     private readonly loopStore: LoopStore,
     private readonly turnEvents: TurnEvents,
     private readonly notices: NoticeService,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {
     this.turnEvents.on("round-outcome", ({ turn, result }) => this.execute(turn, result));
@@ -26,7 +26,7 @@ export class SettleRound {
         : this.loopStore.roundByTurn(turn.id);
     if (!round) return;
     const loop = this.loopStore.get(round.loopId);
-    const now = this.now();
+    const now = clockNow();
     let outcome: string;
     let countStreak = true;
     if (turn.state.status === "cancelled" || turn.state.status === "interrupted") {

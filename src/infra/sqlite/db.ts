@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "../../shared/errors.ts";
+import type { RelayConfig } from "../config/types.ts";
 
 /** The one state file; sits next to relay-slack.json in the config dir. */
 export const DB_FILE = "relay-slack.db";
@@ -82,4 +83,13 @@ export function applyMigrations(db: Database, migrationsDir: string = MIGRATIONS
 
 export function schemaVersion(db: Database): number {
   return Number((db.query("PRAGMA user_version").get() as PragmaRow | null)?.user_version ?? 0);
+}
+
+export function configuredStateDbFile(config: RelayConfig): string {
+  const configured = typeof config.stateDb === "function" ? config.stateDb() : config.stateDb;
+  return configured ?? join(config.configDir, "relay-slack.db");
+}
+
+export function openConfiguredDb(config: RelayConfig) {
+  return openStateDb(configuredStateDbFile(config));
 }

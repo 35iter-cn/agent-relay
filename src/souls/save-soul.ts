@@ -1,11 +1,9 @@
 import { validateSoulContent, validateSoulName } from "./model.ts";
 import type { SoulStore } from "./store.ts";
+import { now } from "../shared/clock.ts";
 
 export class SaveSoul {
-  constructor(
-    private readonly soulStore: SoulStore,
-    private readonly now: () => number,
-  ) {}
+  constructor(private readonly soulStore: SoulStore) {}
 
   execute(input: { name: string; content: string; createdBy?: string | null }): {
     ok: boolean;
@@ -22,7 +20,7 @@ export class SaveSoul {
       name,
       content,
       createdBy: input.createdBy ?? null,
-      at: this.now(),
+      at: now(),
     });
     if (result.changed) this.soulStore.markSoulChanged(result.id);
     return { ok: true, ...result };

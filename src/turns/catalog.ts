@@ -1,15 +1,13 @@
 import type { InboundAttachment } from "../shared/messaging.ts";
 import { isFinished, Turn, type TurnRequest, type TurnState } from "./model.ts";
 import { TurnStore } from "./store.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnCatalog {
-  constructor(
-    private readonly turnStore: TurnStore,
-    private readonly now: () => number,
-  ) {}
+  constructor(private readonly turnStore: TurnStore) {}
 
   create(request: TurnRequest): Turn {
-    const now = this.now();
+    const now = clockNow();
     const id = this.turnStore.nextId();
     const state: TurnState = {
       id,
@@ -182,7 +180,7 @@ export class TurnCatalog {
 
   busyCountsWithin(settleMs: number) {
     const counts = this.busyCounts();
-    return { ...counts, fresh: this.finishedSince(this.now() - settleMs) };
+    return { ...counts, fresh: this.finishedSince(clockNow() - settleMs) };
   }
 
   isBusyForConversation(conversationId: number): boolean {
@@ -197,7 +195,7 @@ export class TurnCatalog {
     const dropped: string[] = [];
     for (const turn of this.turnStore.queued()) {
       if (turn.state.conversationId !== conversationId) continue;
-      turn.cancel({ error: "stopped", at: this.now() });
+      turn.cancel({ error: "stopped", at: clockNow() });
       this.turnStore.save(turn);
       dropped.push(turn.id);
     }

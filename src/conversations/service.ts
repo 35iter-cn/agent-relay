@@ -1,5 +1,6 @@
 import { Conversation } from "./model.ts";
 import type { ConversationStore } from "./store.ts";
+import { now } from "../shared/clock.ts";
 
 export interface ThreadInbound {
   channel: string;
@@ -11,13 +12,10 @@ export interface ThreadInbound {
 }
 
 export class ConversationService {
-  constructor(
-    private readonly conversationStore: ConversationStore,
-    private readonly now: () => number,
-  ) {}
+  constructor(private readonly conversationStore: ConversationStore) {}
 
   ensure(input: ThreadInbound): Conversation {
-    const at = this.now();
+    const at = now();
     const threadId = this.conversationStore.ensureThread({
       threadTs: input.threadTs,
       channel: input.channel,
@@ -63,7 +61,7 @@ export class ConversationService {
   }
 
   adoptSession(conversationId: number, sessionId: string | null): void {
-    const at = this.now();
+    const at = now();
     const conversation = this.conversationStore.byId(conversationId);
     if (!conversation) return;
     this.conversationStore.save(conversation.adoptSession(sessionId, at));
@@ -72,7 +70,7 @@ export class ConversationService {
   requestReset(conversationId: number, reason: string): boolean {
     const conversation = this.conversationStore.byId(conversationId);
     if (!conversation) return false;
-    const at = this.now();
+    const at = now();
     this.conversationStore.save(conversation.requestReset(reason, at));
     this.conversationStore.blankAgentSessions(conversationId);
     return true;
@@ -81,7 +79,7 @@ export class ConversationService {
   clearReset(conversationId: number): void {
     const conversation = this.conversationStore.byId(conversationId);
     if (!conversation) return;
-    this.conversationStore.save(conversation.clearReset(this.now()));
+    this.conversationStore.save(conversation.clearReset(now()));
   }
 
   blankAgentSessions(conversationId: number): void {
@@ -91,7 +89,7 @@ export class ConversationService {
   setActiveTurn(conversationId: number, turnId: string | null): void {
     const conversation = this.conversationStore.byId(conversationId);
     if (!conversation) return;
-    const at = this.now();
+    const at = now();
     if (conversation.activeTurnId === turnId) return;
     this.conversationStore.save(conversation.setActiveTurn(turnId, at));
   }
@@ -99,7 +97,7 @@ export class ConversationService {
   bindSoul(conversationId: number, soulId: number | null): boolean {
     const conversation = this.conversationStore.byId(conversationId);
     if (!conversation) return false;
-    const at = this.now();
+    const at = now();
     const state = conversation.bindSoul(soulId, at);
     state.resetPending = true;
     this.conversationStore.save(state);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -9,6 +9,10 @@ import {
   scriptedWorker,
   waitFor,
 } from "./fixtures/harness.ts";
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 describe("core conversation flow", () => {
   test("human inbound creates a turn, prompts the worker and delivers one reply", async () => {
@@ -63,16 +67,16 @@ describe("core conversation flow", () => {
     };
     platform.recorded = base.recorded;
     let clock = 10_000;
+    jest.setSystemTime(new Date(clock));
     const worker = scriptedWorker({ answer: "retry me" });
-    const core = makeCore(config, platform as never, worker, {
-      now: () => clock,
-      deliveryBackoffMs: [1, 1],
-    });
+    const core = makeCore(config, platform as never, worker, { deliveryRetryMs: 1 });
     await core.handle(inbound());
     await core.startDueDeliveries();
     await waitFor(() => core.services.turns.list().some((t) => t.state.status === "retrying"));
     clock += 60_000;
+    jest.setSystemTime(new Date(clock));
     await core.startDueDeliveries();
+    jest.useRealTimers();
     await waitFor(() => core.services.turns.list().some((t) => t.state.status === "done"));
     expect(replies).toEqual(["retry me"]);
     await core.shutdown();
@@ -129,7 +133,8 @@ describe("core schedules and loops", () => {
     const platform = fakePlatform(config);
     const worker = scriptedWorker({ answer: "scheduled answer" });
     let clock = 100_000;
-    const core = makeCore(config, platform, worker, { now: () => clock });
+    jest.setSystemTime(new Date(clock));
+    const core = makeCore(config, platform, worker);
     await core.handle(inbound());
     await core.startDueDeliveries();
     await waitFor(() => core.services.turns.list().some((t) => t.state.status === "done"));
@@ -142,8 +147,10 @@ describe("core schedules and loops", () => {
     });
     expect(created.rejected).toBeUndefined();
     clock += 61_000;
+    jest.setSystemTime(new Date(clock));
     expect(await core.services.schedules.startDue(clock)).toBe(1);
     await core.startDueDeliveries();
+    jest.useRealTimers();
     await waitFor(() => platform.recorded.replies.some((r) => r.text === "scheduled answer"));
     expect(worker.prompts.join("\n")).toContain("SCHEDULED schedule later check things");
     await core.shutdown();
@@ -233,7 +240,7 @@ describe("additional core regressions", () => {
       },
     };
     const worker = scriptedWorker({ answer: "retry body" });
-    const core = makeCore(config, platform as never, worker, { deliveryBackoffMs: [1, 1] });
+    const core = makeCore(config, platform as never, worker, { deliveryRetryMs: 1 });
     await core.handle(inbound());
     await core.startDueDeliveries();
     await waitFor(() => core.services.turns.list().some((t) => t.state.status === "failed"));
@@ -290,7 +297,7 @@ describe("additional core regressions", () => {
         return handle;
       },
     };
-    const core = makeCore(config, platform, worker, { backlogLimit: 1, now: () => Date.now() });
+    const core = makeCore(config, platform, worker, { backlogLimit: 1 });
     const first = inbound({ dedupeId: "pi:first", text: "first" });
     expect(await core.handle(first)).toBe("accepted");
     await core.startDueDeliveries();

@@ -13,6 +13,7 @@ import type { TurnScheduler } from "./scheduler.ts";
 import type { StopSession } from "./stop-session.ts";
 import type { TickTurns } from "./tick-turns.ts";
 import type { WorkerPool } from "./worker-pool.ts";
+import { now } from "../shared/clock.ts";
 export type { TurnLoopInfo };
 
 export class TurnService {
@@ -30,7 +31,6 @@ export class TurnService {
     private readonly workerPool: WorkerPool,
     private readonly turnEvents: TurnEvents,
     private readonly replyTurn: ReplyTurn,
-    private readonly now: () => number,
   ) {}
 
   save(turn: Turn): void {
@@ -101,7 +101,7 @@ export class TurnService {
     return this.recoverTurns.execute();
   }
 
-  async tick(nowMs: number = this.now()): Promise<void> {
+  async tick(nowMs: number = now()): Promise<void> {
     return this.tickTurns.execute(nowMs);
   }
 
@@ -142,10 +142,10 @@ export class TurnService {
   }
 
   replyText(code: string): string {
-    return replyText(code, this.now());
+    return replyText(code, now());
   }
 
   noticePrompt(code: string): string {
-    return messageText(code, this.now());
+    return messageText(code, now());
   }
 }

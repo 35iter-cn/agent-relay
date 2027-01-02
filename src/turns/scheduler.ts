@@ -7,6 +7,7 @@ import type { TurnEvents } from "./events.ts";
 import type { TurnRunner } from "./runner.ts";
 import type { TurnSettings } from "./settings.ts";
 import type { WorkerPool } from "./worker-pool.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnScheduler {
   private readonly running = new Map<string, Promise<unknown>>();
@@ -19,7 +20,6 @@ export class TurnScheduler {
     private readonly workerPool: WorkerPool,
     private readonly turnRunner: TurnRunner,
     private readonly turnEvents: TurnEvents,
-    private readonly now: () => number,
     private readonly turnSettings: TurnSettings,
     private readonly instanceId: string,
     private readonly appendLog: (record: Record<string, unknown>) => void,
@@ -44,7 +44,7 @@ export class TurnScheduler {
   }
 
   async drain(): Promise<void> {
-    const now = this.now();
+    const now = clockNow();
     const queued = this.turnCatalog.queued();
     for (const turn of queued) {
       if (isFinished(turn.state)) continue;

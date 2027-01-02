@@ -17,6 +17,7 @@ import type { TurnPreparer } from "./preparer.ts";
 import type { TurnProgress } from "./progress.ts";
 import type { TurnSettings } from "./settings.ts";
 import type { WorkerPool } from "./worker-pool.ts";
+import { now } from "../shared/clock.ts";
 
 export class AcceptInbound {
   constructor(
@@ -30,7 +31,6 @@ export class AcceptInbound {
     private readonly workerPool: WorkerPool,
     private readonly turnControl: TurnControl,
     private readonly turnProgress: TurnProgress,
-    private readonly now: () => number,
     private readonly turnSettings: TurnSettings,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
@@ -67,7 +67,7 @@ export class AcceptInbound {
     this.turnCatalog.addSteer(active.id, {
       ts: inbound.dedupeId,
       messageId: inbound.messageId,
-      at: this.now(),
+      at: now(),
       text: inbound.text,
       disposition,
       kind: "conversation",
@@ -181,9 +181,9 @@ export class AcceptInbound {
       });
       this.notices
         .emit({
-          head: messageText("N4001", this.now()),
+          head: messageText("N4001", now()),
           group: SYSTEM_GROUP,
-          at: this.now(),
+          at: now(),
         })
         .catch(() => {});
       return "backlog";
@@ -228,7 +228,6 @@ export class SteerWake {
     private readonly prompts: Prompts,
     private readonly platform: ChatPlatform,
     private readonly workerPool: WorkerPool,
-    private readonly now: () => number,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -249,7 +248,7 @@ export class SteerWake {
       schedule_at: String(request.dueAt ?? ""),
       schedule_late_seconds:
         Number(request.lateMs) > 0 ? String(Math.round(Number(request.lateMs) / 1000)) : "",
-      schedule_ts: formatSlackTs(this.now()),
+      schedule_ts: formatSlackTs(now()),
       brief: String(request.promptText ?? ""),
     });
     let disposition: string | null = null;
@@ -262,7 +261,7 @@ export class SteerWake {
     this.turnCatalog.addSteer(active.id, {
       ts: request.name ?? null,
       messageId: null,
-      at: this.now(),
+      at: now(),
       text: request.promptText,
       disposition,
       kind: "wake",

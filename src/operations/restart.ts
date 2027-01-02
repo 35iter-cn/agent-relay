@@ -1,10 +1,10 @@
 import type { SqliteDb } from "../storage.ts";
-import type { Timers } from "../shared/clock.ts";
+import { now, type Timers } from "../shared/clock.ts";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { messageText } from "../notices/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
-import { AUTO_UPGRADE_BY, parseUpgradeReason } from "./version.ts";
+import { AUTO_UPGRADE_BY, parseUpgradeReason } from "../upgrades/version.ts";
 import { RESTART_EXIT_CODE, RESTART_EXIT_DELAY_MS } from "../shared/limits.ts";
 import type { TurnCatalog } from "../turns/catalog.ts";
 
@@ -106,7 +106,6 @@ export class RestartService {
       }): Promise<{ id: string }>;
     },
     private readonly timers: Timers,
-    private readonly now: () => number,
     private readonly exitProcess: (code: number) => void,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly turnCatalog: TurnCatalog,
@@ -115,7 +114,7 @@ export class RestartService {
   ) {}
 
   private time(): number {
-    return this.now();
+    return now();
   }
 
   get = () => this.restartStore.get();

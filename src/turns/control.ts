@@ -6,6 +6,7 @@ import type { TurnEvents } from "./events.ts";
 import type { TurnProgress } from "./progress.ts";
 import type { WorkerPool } from "./worker-pool.ts";
 import type { ConversationService } from "../conversations/service.ts";
+import { now as clockNow } from "../shared/clock.ts";
 
 export class TurnControl {
   constructor(
@@ -14,7 +15,6 @@ export class TurnControl {
     private readonly workerPool: WorkerPool,
     private readonly turnProgress: TurnProgress,
     private readonly turnEvents: TurnEvents,
-    private readonly now: () => number,
   ) {}
 
   async interruptRunning(
@@ -24,7 +24,7 @@ export class TurnControl {
   ): Promise<void> {
     const live = this.turnCatalog.byId(turn.id);
     if (!live || isFinished(live.state)) return;
-    const now = this.now();
+    const now = clockNow();
     if (status === "cancelled") live.cancel({ error: code ?? "cancelled", at: now });
     else live.interrupt({ at: now, scheduled: false, error: code });
     if (code) live.state.errorCode = code;
