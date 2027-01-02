@@ -1,4 +1,4 @@
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import type { LoopPromptFiles } from "./catalog.ts";
 import {
   activeLoopCount,
@@ -16,7 +16,7 @@ export class CreateLoop {
     private readonly loopStore: LoopStore,
     private readonly promptFiles: LoopPromptFiles,
     private readonly configDir: string,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
   ) {}
 
   execute(input: {
@@ -34,7 +34,7 @@ export class CreateLoop {
       this.promptFiles.validateLoopPrompt({ id, configDir: this.configDir }) ??
       validateBotId(input.botId ?? "");
     if (refused) return { refused };
-    const bots = this.platform.bots;
+    const bots = this.slackWorkspace.bots;
     const botExists =
       !bots || !Object.keys(bots).length ? true : Boolean(bots[String(input.botId)]);
     if (!botExists) return { refused: "unknown-bot" };

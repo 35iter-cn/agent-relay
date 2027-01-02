@@ -1,7 +1,7 @@
 import { pruneOldFiles } from "../infra/fs/retention.ts";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { PruneSlackUploads } from "../slack/usecases/prune-slack-uploads.ts";
 import { now } from "../shared/clock.ts";
 
 const LOG_RETENTION_MS = 72 * 3_600_000;
@@ -11,14 +11,14 @@ export class PruneFiles {
   constructor(
     private readonly logDir: string,
     private readonly commandDir: string,
-    private readonly platform: ChatPlatform,
+    private readonly pruneSlackUploads: PruneSlackUploads,
   ) {}
 
   execute(): string[] {
     return pruneRuntimeFiles({
       logDir: this.logDir,
       commandDir: this.commandDir,
-      pruneUploads: () => this.platform.prune(),
+      pruneUploads: () => this.pruneSlackUploads.execute(),
     });
   }
 }

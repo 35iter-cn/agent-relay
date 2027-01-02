@@ -1,4 +1,5 @@
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SendSlackNotice } from "../slack/usecases/send-slack-notice.ts";
+import { PLATFORM } from "../infra/config/types.ts";
 import { isoAt } from "../shared/time.ts";
 import { log } from "../shared/log.ts";
 import {
@@ -15,7 +16,7 @@ import { now } from "../shared/clock.ts";
 export class NoticeService {
   constructor(
     private readonly noticeStore: NoticeStore,
-    private readonly platform: ChatPlatform,
+    private readonly sendSlackNotice: SendSlackNotice,
   ) {}
 
   async emit(input: NoticeInput = {}): Promise<Notice> {
@@ -27,7 +28,7 @@ export class NoticeService {
     const kept = truncatePrompt(input.prompt);
     if (kept.truncated) log("warn", "notice-prompt", `truncated to ${MAX_PROMPT_BYTES} bytes`);
     const owner = input.botId ? String(input.botId).trim() : null;
-    const sent = await this.platform.postNotice(shown, {
+    const sent = await this.sendSlackNotice.execute(shown, {
       ...(input.channel ? { channel: input.channel } : {}),
       group: input.group ?? "",
       thread: input.thread ?? null,
@@ -35,7 +36,7 @@ export class NoticeService {
     });
     const notice: Notice = {
       id: `ntc-${this.noticeStore.nextSeq()}`,
-      platform: this.platform.name,
+      platform: PLATFORM,
       messageId: sent?.messageId ? String(sent.messageId) : null,
       channel: sent?.channel ? String(sent.channel) : null,
       sentAt: isoAt(sentAtMs),

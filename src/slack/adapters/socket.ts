@@ -1,5 +1,5 @@
-import { log } from "../shared/log.ts";
-import type { SlackApiResult, SlackEnvelope, SlackEvent, SlackFetch } from "./types.ts";
+import { log } from "../../shared/log.ts";
+import type { SlackApiResult, SlackEnvelope, SlackEvent, SlackFetch } from "../types.ts";
 
 interface WebSocketLike {
   addEventListener(type: string, listener: (event: unknown) => void): void;

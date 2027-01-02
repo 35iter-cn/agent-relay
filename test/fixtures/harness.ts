@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRelay, type TestCoreDeps } from "../../src/cli/composition.ts";
-import type { ChatPlatform, InboundDelivery } from "../../src/shared/messaging.ts";
+import type { InboundDelivery, MediaFile, ReplyTarget } from "../../src/shared/messaging.ts";
 import type { WorkerFactory, WorkerHandle } from "../../src/workers/types.ts";
 
 export interface TestConfig {
@@ -86,35 +86,57 @@ export interface Recorded {
   progressDone: unknown[];
 }
 
+export interface FakePlatform {
+  recorded: Recorded;
+  name: string;
+  surface?: string;
+  bots: TestConfig["bots"];
+  maxWorkers: number;
+  piBin: string;
+  workspaceFor: (botId: string) => string;
+  identityFor: (botId: string) => string | null;
+  reply(
+    ctx: ReplyTarget,
+    text: string,
+  ): Promise<{ messageId: string | null; channel?: string | null }>;
+  postMedia(ctx: ReplyTarget, files?: MediaFile[]): Promise<{ messageId: null; degraded: boolean }>;
+  locateReply(ctx: ReplyTarget, opts?: { text?: string; since?: number }): Promise<string | null>;
+  edit(ctx: ReplyTarget, messageId: string | null, text: string): Promise<boolean>;
+  onProgress(
+    ctx: ReplyTarget,
+  ): Promise<{ mode: string; messageId: string | null; name: string | null } | null>;
+  onProgressDone(ctx: ReplyTarget): Promise<void>;
+  prune(): void;
+  postNotice(
+    text: string,
+    opts?: {
+      channel?: string | null;
+      group?: string;
+      botId?: string | null;
+      thread?: string | null;
+    },
+  ): Promise<{ messageId: string | null; channel: string }>;
+}
+
 export function fakePlatform(
   config: TestConfig,
   recorded: Recorded = { replies: [], notices: [], progress: [], progressDone: [] },
-  overrides: Partial<ChatPlatform> = {},
-): ChatPlatform & { recorded: Recorded } {
+  overrides: Partial<FakePlatform> = {},
+): FakePlatform {
   let counter = 0;
-  const platform: ChatPlatform & { recorded: Recorded } = {
+  const platform: FakePlatform = {
     recorded,
     name: "test",
+    surface: "this thread",
     bots: config.bots as never,
-    chunkLimit: 4000,
     maxWorkers: 2,
     piBin: "pi",
-    sessionFor: (thread: string, botId?: string | null) =>
-      `slack-${thread.replaceAll(".", "")}-${botId ?? "pi"}`,
-    selfContext: (key: string) => ({
-      channel: "C1",
-      thread: "1700000000.000100",
-      replyTo: "1700000000.000100",
-      boundKey: key,
-      botId: "pi",
-    }),
-    resolveThread: () => null,
     workspaceFor: () => "",
     identityFor: () => "bot:U0BOT",
     async reply(ctx, text) {
       recorded.replies.push({ ctx, text });
       counter += 1;
-      return { messageId: `m${counter}`, channel: (ctx.channel as string) ?? "C1" };
+      return { messageId: `m${counter}`, channel: ctx.channel ?? "C1" };
     },
     async postMedia() {
       return { messageId: null, degraded: false };
@@ -141,7 +163,6 @@ export function fakePlatform(
         channel: opts?.channel ?? "C0SYSTEM",
       };
     },
-    async start() {},
     ...overrides,
   };
   return platform;
@@ -269,14 +290,59 @@ export async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promi
 
 export function makeCore(
   config: TestConfig,
-  platform: ChatPlatform,
+  platform: FakePlatform,
   worker: { factory: WorkerFactory },
-  extra: Omit<TestCoreDeps, "platform" | "workerFactoryForKind" | "db"> = {},
+  extra: Omit<TestCoreDeps, "slack" | "workerFactoryForKind" | "db"> = {},
 ) {
+  const slack = {
+    workspace: {
+      name: platform.name,
+      surface: platform.surface ?? "this thread",
+      bots: platform.bots,
+      maxWorkers: platform.maxWorkers,
+      piBin: platform.piBin,
+      workspaceFor: platform.workspaceFor,
+      identityFor: platform.identityFor,
+    },
+    composeReply: {
+      parts: (text: unknown) =>
+        String(text ?? "").trim() ? [{ text: String(text), blocks: [], hash: String(text) }] : [],
+    },
+    deliverReply: {
+      execute: (ctx: ReplyTarget, part: { text: string }) => platform.reply(ctx, part.text),
+      sendText: (ctx: ReplyTarget, text: string) => platform.reply(ctx, text),
+    },
+    editMessage: {
+      execute: (ctx: ReplyTarget, messageId: string | null, part: { text: string }) =>
+        platform.edit(ctx, messageId, part.text),
+    },
+    locateReply: {
+      execute: (ctx: ReplyTarget, opts?: { text?: string; since?: number }) =>
+        platform.locateReply(ctx, opts),
+    },
+    uploadMedia: {
+      execute: (ctx: ReplyTarget, files: MediaFile[]) => platform.postMedia(ctx, files),
+    },
+    sendNotice: {
+      execute: (
+        text: string,
+        opts?: {
+          channel?: string | null;
+          group?: string;
+          botId?: string | null;
+          thread?: string | null;
+        },
+      ) => platform.postNotice(text, opts),
+    },
+    pruneUploads: { execute: () => platform.prune() },
+    startStatus: { execute: (ctx: ReplyTarget) => platform.onProgress(ctx) },
+    finishStatus: { execute: (ctx: ReplyTarget) => platform.onProgressDone(ctx) },
+    runSocket: { execute: async () => {} },
+  };
   return createRelay({
     config: config as never,
     deps: {
-      platform,
+      slack,
       workerFactoryForKind: () => worker.factory,
       ...extra,
     },

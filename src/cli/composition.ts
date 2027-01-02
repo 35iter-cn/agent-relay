@@ -6,6 +6,7 @@ import { appendDailyJsonl } from "../infra/logging/log.ts";
 import {
   AUTO_UPGRADE_CHECK_MS,
   CONVERSATION_RELOAD_IDLE_MS,
+  MAX_WORKERS,
   LOOP_NOTICE_MAX,
   LOOP_NOTICE_MS,
   LOOP_PARK_MS,
@@ -27,8 +28,8 @@ import * as promptFiles from "../infra/prompts/files.ts";
 import { systemTimers } from "../infra/time/timers.ts";
 import { errorCode } from "../shared/errors.ts";
 import { DELIVERY_BACKOFF_MS } from "../shared/consts.ts";
-import type { ChatPlatform, SessionStop } from "../shared/messaging.ts";
-import type { RelayConfig } from "../infra/config/types.ts";
+import type { SessionStop } from "../shared/messaging.ts";
+import { PLATFORM, type RelayConfig } from "../infra/config/types.ts";
 import type { CoreOverrides } from "../infra/config/overrides.ts";
 import type { SqliteDb } from "../infra/sqlite/types.ts";
 import type { SpawnFn, WorkerFactory } from "../workers/types.ts";
@@ -61,13 +62,31 @@ import { registerLoops } from "../loops/register.ts";
 import { registerSchedules } from "../schedules/register.ts";
 import { registerOperations } from "../operations/register.ts";
 import { registerUpgrades } from "../upgrades/register.ts";
+import type { RunSlackSocket } from "../slack/usecases/run-slack-socket.ts";
+import type { SlackEventHandlers } from "../slack/usecases/accept-slack-event.ts";
 
 export interface CoreDeps {
   overrides?: CoreOverrides;
 }
 
+export interface TestSlackOverrides {
+  workspace?: unknown;
+  composeReply?: unknown;
+  deliverReply?: unknown;
+  editMessage?: unknown;
+  locateReply?: unknown;
+  uploadMedia?: unknown;
+  sendNotice?: unknown;
+  downloads?: unknown;
+  pruneUploads?: unknown;
+  startStatus?: unknown;
+  finishStatus?: unknown;
+  acceptEvent?: unknown;
+  runSocket?: unknown;
+}
+
 export interface TestCoreDeps extends CoreDeps {
-  platform?: ChatPlatform;
+  slack?: TestSlackOverrides;
   db?: SqliteDb;
   upgradeHost?: UpgradeHost | null;
   workerFactoryForKind?: (kind: string) => WorkerFactory;
@@ -139,7 +158,6 @@ export function createRelay({
   });
 
   registerStorage(container, test.db);
-  registerSlack(container, test.platform);
 
   container.register({
     config: asValue(config),
@@ -177,47 +195,61 @@ export function createRelay({
     metaStore: asClass(MetaStore).singleton(),
     configDir: asValue(config.configDir),
     userPromptsDir: asValue(config.userPromptsDir),
-    bootNotice: asFunction(
-      ({ platform }: { platform: ChatPlatform }) => platform.bootNotice !== false,
-      { injectionMode: InjectionMode.PROXY },
-    ).singleton(),
-    logDir: asFunction(
-      ({ config: relayConfig, platform }: { config: RelayConfig; platform: ChatPlatform }) =>
-        join(relayConfig.logDir, platform.name),
-      { injectionMode: InjectionMode.PROXY },
-    ).singleton(),
+    bootNotice: asValue(true),
+    logDir: asValue(join(config.logDir, PLATFORM)),
     appendLog: asFunction(
       ({ logDir }: { logDir: string }) =>
         (record: Record<string, unknown>) =>
           appendDailyJsonl(logDir, record),
       { injectionMode: InjectionMode.PROXY },
     ).singleton(),
-    turnSettings: asFunction(
-      ({ platform }: { platform: ChatPlatform }) =>
-        ({
-          cwd: config.cwd,
-          maxWorkers: platform.maxWorkers,
-          backlogLimit: test.backlogLimit ?? 200,
-          workerIdleMs,
-          reloadIdleMs,
-          syntheticSettleMs,
-          syntheticToolMaxMs: timings.syntheticToolMaxMs ?? SYNTHETIC_TOOL_MAX_MS,
-          stallMs: timings.stallMs ?? STALL_SILENCE_MS,
-          toolStallMs: timings.toolStallMs ?? STALL_TOOL_MS,
-          firstFrameMs: timings.firstFrameMs ?? POOL_FIRST_FRAME_MS,
-          loopNoticeMs: timings.loopNoticeMs ?? LOOP_NOTICE_MS,
-          loopRenoticeMs: timings.loopRenoticeMs ?? LOOP_RENOTICE_MS,
-          loopParkMs: timings.loopParkMs ?? LOOP_PARK_MS,
-          loopNoticeMax: timings.loopNoticeMax ?? LOOP_NOTICE_MAX,
-        }) satisfies TurnSettings,
-      { injectionMode: InjectionMode.PROXY },
-    ).singleton(),
+    turnSettings: asValue({
+      cwd: config.cwd,
+      maxWorkers: MAX_WORKERS,
+      backlogLimit: test.backlogLimit ?? 200,
+      workerIdleMs,
+      reloadIdleMs,
+      syntheticSettleMs,
+      syntheticToolMaxMs: timings.syntheticToolMaxMs ?? SYNTHETIC_TOOL_MAX_MS,
+      stallMs: timings.stallMs ?? STALL_SILENCE_MS,
+      toolStallMs: timings.toolStallMs ?? STALL_TOOL_MS,
+      firstFrameMs: timings.firstFrameMs ?? POOL_FIRST_FRAME_MS,
+      loopNoticeMs: timings.loopNoticeMs ?? LOOP_NOTICE_MS,
+      loopRenoticeMs: timings.loopRenoticeMs ?? LOOP_RENOTICE_MS,
+      loopParkMs: timings.loopParkMs ?? LOOP_PARK_MS,
+      loopNoticeMax: timings.loopNoticeMax ?? LOOP_NOTICE_MAX,
+    } satisfies TurnSettings),
     deliveryBackoff: asValue(deliveryBackoff),
     loopThrottleMs: asValue(loopThrottleMs),
     waitMs: asValue(restartOpts.waitMs),
     settleMs: asValue(restartOpts.settleMs),
     checkMs: asValue(AUTO_UPGRADE_CHECK_MS),
   });
+
+  registerSlack(container);
+  if (test.slack) {
+    const tokens: Record<keyof TestSlackOverrides, string> = {
+      workspace: "slackWorkspace",
+      composeReply: "composeSlackReply",
+      deliverReply: "deliverSlackReply",
+      editMessage: "editSlackMessage",
+      locateReply: "locateSlackReply",
+      uploadMedia: "uploadSlackMedia",
+      sendNotice: "sendSlackNotice",
+      downloads: "downloadSlackAttachments",
+      pruneUploads: "pruneSlackUploads",
+      startStatus: "startTurnStatus",
+      finishStatus: "finishTurnStatus",
+      acceptEvent: "acceptSlackEvent",
+      runSocket: "runSlackSocket",
+    };
+    for (const [key, token] of Object.entries(tokens) as Array<
+      [keyof TestSlackOverrides, string]
+    >) {
+      const value = test.slack[key];
+      if (value !== undefined) container.register({ [token]: asValue(value) });
+    }
+  }
 
   registerConversations(container);
   registerSouls(container);
@@ -229,7 +261,7 @@ export function createRelay({
   registerOperations(container);
   registerUpgrades(container, test.upgradeHost);
 
-  const platform = container.resolve<ChatPlatform>("platform");
+  const runSlackSocket = container.resolve<RunSlackSocket>("runSlackSocket");
   const turns = container.resolve<TurnService>("turns");
   const loops = container.resolve<LoopService>("loops");
   const schedules = container.resolve<ScheduleService>("schedules");
@@ -244,7 +276,7 @@ export function createRelay({
   const autoUpgrade = container.resolve<AutoUpgrade>("autoUpgrade");
 
   return {
-    platform,
+    startSlack: (handlers: SlackEventHandlers) => runSlackSocket.execute(handlers),
     handle: (inbound: Parameters<TurnService["acceptInbound"]>[0]) => turns.acceptInbound(inbound),
     stopSession: (stop: SessionStop) => turns.stopSession(stop),
     recover: () => recovery.recover(),

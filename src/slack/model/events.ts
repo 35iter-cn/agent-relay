@@ -1,5 +1,5 @@
 import { mentionedUserIds } from "./route.ts";
-import type { SlackEvent } from "./types.ts";
+import type { SlackEvent } from "../types.ts";
 
 export interface EventVerdict {
   ok: boolean;

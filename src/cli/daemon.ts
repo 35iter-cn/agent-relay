@@ -86,7 +86,6 @@ export async function runDaemon(config: RelayConfig, deps: DaemonDeps = {}) {
     config,
     deps: { overrides: uatOverrides(uatLimits) },
   });
-  const adapter = core.platform;
   const tick = () =>
     core
       .drainCommands()
@@ -129,7 +128,7 @@ export async function runDaemon(config: RelayConfig, deps: DaemonDeps = {}) {
     tick();
   };
   try {
-    await adapter.start({
+    await core.startSlack({
       onMessage: async (inbound: InboundDelivery) => {
         await core.handle(inbound);
       },
@@ -146,9 +145,9 @@ export async function runDaemon(config: RelayConfig, deps: DaemonDeps = {}) {
       log("error", "config", String(errorMessage(error)));
       shutdown();
       exit(1);
-      return { core, adapter, shutdown, boot };
+      return { core, shutdown, boot };
     }
     throw error;
   }
-  return { core, adapter, shutdown, boot };
+  return { core, shutdown, boot };
 }

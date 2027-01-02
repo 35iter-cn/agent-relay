@@ -44,7 +44,7 @@ Every bug fix observable in a real Slack/daemon flow also lands in
 [`docs/UAT.md`](docs/UAT.md) as a `U-` case, or extends an existing case's steps and
 assertions; never renumber or reuse a `U-` id. Purely internal defects that cannot
 be observed outside unit-level behaviour stay local-test-only.
-`test/fixtures/harness.ts` provides the config/fake-platform/scripted-worker test
+`test/fixtures/harness.ts` provides the config/fake Slack overrides/scripted-worker test
 harness; `test/fixtures/rpc-hold.ts` is the real child the e2e suite spawns.
 The e2e suite uses real child processes and state; only IM delivery is faked.
 

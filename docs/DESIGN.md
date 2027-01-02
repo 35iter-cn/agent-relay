@@ -12,7 +12,7 @@ the boundary.
 
 | Path            | Context / role                                                                                                                                                                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/shared/`   | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, `ChatPlatform`, limits, logging sink                                                                                                             |
+| `src/shared/`   | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, neutral messaging values (`ReplyTarget`, `InboundDelivery`, `MediaFile`, `ProgressMark`), limits, logging sink                                                                                                             |
 | `src/conversations/` | **Conversations and sessions**: `Conversation` aggregate, `ThreadRef`, harness session binding/reload/reset, thread lookup, harness-session identity lookup                                                          |
 | `src/turns/`    | **Turn execution (core)**: `Turn` aggregate and state transitions, prompt assembly, per-conversation worker runtime, turn lifecycle, cancellation, steering, stall/loop health, recovery                                                                 |
 | `src/delivery/` | **Delivery outbox (core)**: `Delivery` aggregate, part planning, content hash/locate, retries, media degradation, quiet/NOOP rules                                                                             |
@@ -21,7 +21,7 @@ the boundary.
 | `src/notices/`  | **Notices**: relay-authored replyable status messages, `N*`/`E*` text codes, notice binding and lookup                                                                                                                  |
 | `src/souls/`    | **Souls**: identity text definitions and conversation bindings                                                                                           |
 | `src/workers/`  | Harness integration (ACP pools, pi/omp/codex/grok/claude/opencode runtime, worker process lifecycle, event normalization, relay shim) — the anti-corruption layer for harnesses |
-| `src/slack/`    | Slack integration (Socket Mode, routing, mentions, hops, API, uploads, thread reading, message presentation, membership/identity, Agent Sessions status, Slack state) — the anti-corruption layer for Slack                                                                                |
+| `src/slack/`    | Slack integration split into `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> Block Kit renderer, attachments), `adapters/` (Socket Mode, Web API, uploads, thread reader, membership/identity, Slack state store, status board) and action-named `usecases/` registered in `register.ts` — the anti-corruption layer for Slack                                                                                |
 | `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, runtime pruning                                                                                  |
 | `src/upgrades/` | **Upgrades**: version rules, automatic upgrade use case, release host adapter (`UpgradeHost`), disabled/enabled provider                                                                    |
 | `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits, meta store                                                              |
@@ -31,14 +31,16 @@ the boundary.
 Dependency direction:
 
 - Context models and pure rules stay free of I/O. Services take side-effecting
-  collaborators through constructor injection where practical; concrete Slack
-  transport stays in `src/slack/` and concrete harness process/ACP/RPC code stays in
-  `src/workers/`. Kernel code talks to them through neutral contracts (`ChatPlatform`,
-  worker types and events), not concrete adapters.
+  collaborators through constructor injection; concrete Slack transport stays in
+  `src/slack/adapters/`, Slack actions in `src/slack/usecases/`, and concrete harness
+  process/ACP/RPC code stays in `src/workers/`. Kernel consumers inject the Slack
+  use cases and the read-only `SlackWorkspace` metadata they need instead of a
+  broad platform facade, and harness interaction stays behind worker types/events.
 - A context never imports another context's `store.ts`; cross-context work goes
   through the other context's exported service/catalog/use-case method or explicit
-  values/events. Each table has one owning context (Slack's `src/slack/state.ts`
-  keeps narrow read-only routing lookups into conversation/notice metadata).
+  values/events. Each table has one owning context (`src/slack/adapters/state-store.ts`
+  owns `thread_speakers`, `thread_relay_hops`, `alert_mutes`, and reads notices or
+  conversations only through their services).
 - `src/cli/composition.ts` is the only composition root; it creates the Awilix container,
   registers infrastructure values and providers (`storage`, `slack`, `upgrades`),
   calls each context's `register.ts`, resolves the top-level services once and
@@ -48,7 +50,7 @@ Dependency direction:
   entry and assembly code stays in the outermost CLI layer.
 - Naming describes meaning, not a type role: no `*Port`, `*Impl`, or `*Dto`
   suffixes. Interfaces are named for what they are (`ConversationService`,
-  `DeliveryService`, `ChatPlatform`, `WorkerFactory`, `TurnStore`). Application
+  `DeliveryService`, `SlackWorkspace`, `WorkerFactory`, `TurnStore`). Application
   use cases are named for their action (`AcceptInbound`, `CancelTurn`,
   `SettleRound`, `CreateSchedule`, `SaveSoul`).
 
@@ -71,7 +73,7 @@ the single source of truth. Tables belong to one context:
 
 Address records by their ids: conversations and loop rounds by numeric row id,
 turns by `turn-N`, and loops by id string. `slack-<ts>-<bot>` is the Slack
-inbound/routing label built in `src/slack/threads.ts` and parsed only inside Slack
+inbound/routing label built in `src/slack/model/thread-key.ts` and parsed only inside Slack
 integration; harness worker sessions use `conversation-<id>` from the `Conversation`
 aggregate.
 
@@ -85,7 +87,7 @@ written by the existing upgrade path.
 
 ## Inbound routing and turn execution
 
-Slack inbound events are classified in `src/slack/route.ts`; hop budget is
+Slack inbound events are classified in `src/slack/model/route.ts`; hop budget is
 `MAX_RELAY_HOPS` (60, `src/shared/limits.ts`). A person's message clears the budget;
 past the cap the relay refuses further handoff and posts a notice. Bot authors
 cannot inherit the human speaker or the single-bot fallback.
@@ -140,6 +142,24 @@ parts when long).
 - **Notices** are relay-authored, replyable status messages with their own binding
   and `N*`/`E*` code table (`src/notices/replies.ts`).
 
+### Slack rendering
+
+Outbound Slack text is normalized through the AST in `src/slack/model/markdown.ts`
+and rendered as Block Kit `blocks`: `rich_text` sections, nested `rich_text_list`
+elements (`indent` 0-8, ordered `offset` when a list continues after a sub-list or
+across messages), `rich_text_preformatted` code blocks, `rich_text_quote`, dividers,
+and `table` blocks capped at 100 rows, 20 columns and 10,000 cell characters per
+table and per message. `markdown_text` is not used and a rejected block payload is
+never retried as plain text. Every `chat.postMessage` and `chat.update` still carries
+the AST-derived plain `text` summary for notifications, previews and reply lookup.
+
+`ComposeSlackReply` splits long output on block boundaries: ordinary lists and code
+blocks move to the next part instead of being cut, while long lists and tables split
+within limits (ordered list continuation uses `offset`; split tables repeat the
+header). Parts are validated locally and hashed deterministically, then delivered
+from the outbox; validation or Slack errors are recorded on the delivery instead of
+silently degrading.
+
 ## Workers and harnesses
 
 `src/workers/` translates each harness protocol into one neutral event contract
@@ -159,10 +179,11 @@ resolved targets are refused as ambiguous.
 - The daemon uses an Awilix container in `CLASSIC` injection mode. `src/cli/composition.ts`
   registers process values, integrations and shared infrastructure, then calls each
   context's `register.ts` (`conversations`, `souls`, `notices`, `delivery`, `turns`,
-  `loops`, `schedules`, `operations`, `upgrades`). Storage (`db`, `backupState`), the
-  Slack platform and the upgrade host are container providers, so production
-  `createRelay` only takes `config` and optional UAT `overrides`; test seams live in
-  `TestCoreDeps` and the test harness. Every daemon store, service, runtime
+  `loops`, `schedules`, `slack`, `operations`, `upgrades`). Storage (`db`,
+  `backupState`) and the upgrade host are container providers, and Slack adapters,
+  state and use cases are registered by `registerSlack`, so production `createRelay`
+  only takes `config` and optional UAT `overrides`; test seams live in `TestCoreDeps`
+  and the test harness. Every daemon store, service, runtime
   collaborator and use case is registered and constructed by the container once at
   startup. CLI query commands outside the daemon open the database read-only and
   construct their query path directly (`src/cli/identity.ts`).
@@ -172,7 +193,7 @@ resolved targets are refused as ambiguous.
   are created at runtime or imported, not registered as beans.
 - Container access stays in `composition.ts`/`register.ts` and tests. Stores,
   services, collaborators and use cases use `asClass(...).singleton()`. Provider
-  factories and cross-cutting values (`platform`, `db`, `backupState`, `upgradeHost`,
+  factories and cross-cutting values (`db`, `backupState`, `upgradeHost`,
   `promptStore`, settings and logging/timer adapters) use `asFunction`/`asValue`.
   `TurnService` and `LoopService` are hand-assembled `asFunction` facades over their
   use cases so their public method names stay decoupled from token names.
@@ -192,8 +213,8 @@ resolved targets are refused as ambiguous.
 ## Architecture direction
 
 All new features and changes extend the bounded contexts and the DI container; do
-not reintroduce the old technical-layer folders (`domain/`, `application/`,
-`adapters/`) or ad-hoc singletons.
+not reintroduce the old top-level technical-layer folders (`src/domain/`,
+`src/application/`, `src/adapters/`) or ad-hoc singletons.
 
 - **Extend the owning context first.** Add behaviour as action-named use-case classes
   in the context that owns the data, register them in its `register.ts`, and route
@@ -212,9 +233,13 @@ not reintroduce the old technical-layer folders (`domain/`, `application/`,
   service/catalog/use-case method or an explicit value/event. Never import another
   context's `store.ts` and never share a table between contexts.
 - **Keep integrations at the boundary.** New Slack behaviour belongs under
-  `src/slack/` behind `ChatPlatform`; new harness behaviour belongs under
-  `src/workers/` behind the worker contract and factory. Kernel code must not branch
-  on a platform or harness name.
+  `src/slack/`: pure rules in `model/`, Slack protocol/I/O in `adapters/`, and an
+  action-named use case in `usecases/` registered in `register.ts`. Kernel consumers
+  inject the specific Slack use case or read-only workspace value they need; do not
+  reintroduce a broad `ChatPlatform` facade or let kernel code touch Slack client,
+  socket or state internals. New harness behaviour belongs under `src/workers/`
+  behind the worker contract and factory. Kernel code must not branch on a platform
+  or harness name.
 - **State changes are migrations.** A new table or column belongs to one context's
   `store.ts` and a numbered migration; update the State and addressing section above.
 
@@ -240,10 +265,11 @@ commands travel through the command queue (`src/operations/commands.ts`).
 
 ## Extension
 
-- **Platform.** Implement `ChatPlatform` (`src/shared/messaging.ts`) in a new
-  integration folder with its own `register.ts`, and wire that registration plus the
-  `platform` provider in `src/cli/composition.ts`; keep Slack-only code in
-  `src/slack/`.
+- **Platform.** Add a new integration context with its own `model/`, `adapters/`,
+  action-named `usecases/` and `register.ts`, and wire that registration in
+  `src/cli/composition.ts`; kernel consumers inject only the narrow use cases and
+  read-only values they need rather than a single platform facade. Keep Slack-only
+  code in `src/slack/`.
 - **Harness.** Register in `src/workers/factory.ts` (`pi`, `grok`, `omp`, `codex`,
   `opencode`, `claude`). `workerKindFromBin` maps an unrecognized binary basename to
   `pi`; a directly requested unknown kind throws.

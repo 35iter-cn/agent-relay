@@ -20,6 +20,7 @@ export function mediaHash(files: MediaFile[]): string {
 export interface DeliveryStep {
   seq: number;
   text?: string;
+  blocks?: unknown[];
   action: "send" | "locate-or-send" | "edit" | "skip";
   messageId?: string;
   since?: number;
@@ -28,32 +29,45 @@ export interface DeliveryStep {
   hash?: string;
 }
 
+export interface RenderedPart {
+  text: string;
+  blocks?: unknown[];
+  hash?: string;
+}
+
 export function planParts({
   answer,
+  rendered,
   parts = [],
   chunkLimit,
   canEdit = false,
   media = null,
 }: {
   answer?: unknown;
+  rendered?: RenderedPart[];
   parts?: DeliveryPart[];
   chunkLimit: number;
   canEdit?: boolean;
   media?: MediaPayload | null;
 }): DeliveryStep[] {
-  if (answer == null) return [];
+  if (answer == null && rendered === undefined) return [];
   const files = media?.files ?? [];
-  const chunks = chunkText(String(answer), chunkLimit).filter(
-    (text) => !files.length || text.trim(),
-  );
-  const steps: DeliveryStep[] = chunks.map((text, seq) => {
+  const chunks: RenderedPart[] = rendered
+    ? rendered.filter((part) => !files.length || part.text.trim())
+    : chunkText(String(answer ?? ""), chunkLimit)
+        .filter((text) => !files.length || text.trim())
+        .map((text) => ({ text }));
+  const steps: DeliveryStep[] = chunks.map((part, seq) => {
+    const text = part.text;
+    const hash = part.hash ?? hashOf(text);
+    const extra = rendered ? { blocks: part.blocks, hash } : {};
     const sent = parts.find((part) => part.seq === seq && part.kind !== "stream");
-    if (!sent) return { seq, text, action: "send" };
-    if (sent.hash === hashOf(text))
-      return sent.uncertainSince
-        ? { seq, text, action: "locate-or-send", since: sent.uncertainSince }
-        : { seq, action: "skip" };
-    if (canEdit && sent.messageId) return { seq, text, action: "edit", messageId: sent.messageId };
+    if (!sent) return { seq, text, ...extra, action: "send" };
+    if (sent.uncertainSince)
+      return { seq, text, ...extra, action: "locate-or-send", since: sent.uncertainSince };
+    if (sent.hash === hash) return { seq, action: "skip" };
+    if (canEdit && sent.messageId)
+      return { seq, text, ...extra, action: "edit", messageId: sent.messageId };
     return { seq, action: "skip" };
   });
   if (!files.length) return steps;
@@ -69,9 +83,11 @@ export function retryPolicy(
   answer: string,
   media: MediaPayload | null,
   chunkLimit: number,
+  rendered?: RenderedPart[],
 ) {
   const steps = planParts({
     answer: media ? media.text : answer,
+    rendered,
     parts,
     chunkLimit,
     canEdit: true,

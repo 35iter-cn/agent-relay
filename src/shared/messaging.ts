@@ -1,5 +1,3 @@
-import type { BotConfig } from "../infra/config/types.ts";
-
 export interface MediaFile {
   path: string;
   name: string;
@@ -44,14 +42,6 @@ export interface NoticeResult {
   channel: string;
 }
 
-export interface SelfContext {
-  channel: string | null;
-  thread: string | null;
-  replyTo: string | null;
-  boundKey: string;
-  botId: string | null;
-}
-
 export interface InboundDelivery {
   key: string;
   thread: string;
@@ -75,7 +65,7 @@ export interface InboundDelivery {
 
 export interface ReplyTarget {
   key?: string;
-  turnId?: string;
+  turnId?: string | null;
   channel?: string | null;
   messageId?: string | null;
   thread?: string | null;
@@ -85,40 +75,4 @@ export interface ReplyTarget {
   progress?: unknown;
   text?: string;
   rootText?: string;
-}
-
-export interface ChatPlatform {
-  name: string;
-  surface?: string;
-  bootNotice?: boolean;
-  bots: Record<string, BotConfig>;
-  chunkLimit: number;
-  maxWorkers: number;
-  piBin: string;
-  sessionFor(thread: string, botId?: string | null): string;
-  selfContext(key: string): SelfContext;
-  resolveThread(key: string): string | null;
-  workspaceFor(botId: string): string;
-  identityFor(botId: string): string | null;
-  reply(ctx: ReplyTarget, text: string): Promise<ReplyResult>;
-  postMedia(ctx: ReplyTarget, files?: MediaFile[]): Promise<MediaResult>;
-  locateReply(ctx: ReplyTarget, opts?: { text?: string; since?: number }): Promise<string | null>;
-  edit(ctx: ReplyTarget, messageId: string | null, text: string): Promise<boolean>;
-  onProgress(ctx: ReplyTarget): Promise<ProgressMark | null>;
-  onProgressDone(ctx: ReplyTarget): Promise<void>;
-  prune(): Promise<void> | void;
-  postNotice(
-    text: string,
-    opts?: {
-      channel?: string | null;
-      group?: string;
-      botId?: string | null;
-      thread?: string | null;
-    },
-  ): Promise<NoticeResult>;
-  start(handlers: {
-    onMessage: (msg: InboundDelivery) => Promise<void>;
-    onSessionStopped?: (stop: SessionStop) => Promise<void> | void;
-    onReady?: () => void;
-  }): Promise<void>;
 }

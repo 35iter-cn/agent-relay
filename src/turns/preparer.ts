@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
-import { formatSlackTs } from "../slack/time.ts";
-import type { ChatPlatform, InboundDelivery } from "../shared/messaging.ts";
+import { formatSlackTs } from "../shared/time.ts";
+import type { InboundDelivery } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import type { ConversationService } from "../conversations/service.ts";
 import type { NoticeService } from "../notices/service.ts";
 import type { PromptInbound, PromptLoop, Prompts, PromptSoul } from "./prompts.ts";
@@ -27,7 +28,7 @@ export class TurnPreparer {
     private readonly soulCatalog: SoulCatalog,
     private readonly notices: NoticeService,
     private readonly prompts: Prompts,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly loopRoundCatalog: LoopRoundCatalog,
     private readonly turnSettings: TurnSettings,
     private readonly workerPool: WorkerPool,
@@ -89,7 +90,7 @@ export class TurnPreparer {
     full: boolean,
   ): string {
     const inbound = { ...turn.state, text: turn.state.promptText, key: "" } as PromptInbound;
-    const base = { adapter: this.platform, inbound, reload };
+    const base = { adapter: this.slackWorkspace, inbound, reload };
     const loop = this.loopInfoFor(turn);
     if (turn.state.origin === "loop" && loop) {
       const loopBlob: PromptLoop = {
@@ -128,7 +129,7 @@ export class TurnPreparer {
       if (notice) return this.prompts.noticeReply({ ...base, notice });
     }
     if (!full && turn.state.conversationId != null) {
-      return this.prompts.turnMessage({ adapter: this.platform, inbound });
+      return this.prompts.turnMessage({ adapter: this.slackWorkspace, inbound });
     }
     const soul =
       turn.state.conversationId != null

@@ -19,9 +19,9 @@ import {
 } from "../operations/instance-lock.ts";
 import { selfCommand } from "../shared/self.ts";
 import { canonicalPromptPath, validatePromptFile } from "../infra/prompts/files.ts";
-import { fetchThreadReplies } from "../slack/thread-reader.ts";
-import { mergeMessages, selectWindow } from "../slack/thread-model.ts";
-import { parseSlackTs } from "../slack/time.ts";
+import { fetchThreadReplies } from "../slack/adapters/thread-reader.ts";
+import { mergeMessages, selectWindow } from "../slack/model/thread.ts";
+import { parseSlackTs } from "../shared/time.ts";
 import type { SqliteDb } from "../infra/sqlite/types.ts";
 import { errorCode } from "../shared/errors.ts";
 

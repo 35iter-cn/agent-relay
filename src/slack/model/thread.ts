@@ -1,4 +1,4 @@
-import { parseSlackTs } from "./time.ts";
+import { parseSlackTs } from "../../shared/time.ts";
 
 /** Slack messages stay raw Markdown: the model reads them, nothing renders them. */
 

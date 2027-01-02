@@ -41,7 +41,10 @@ describe("notices and souls", () => {
     const platform = fakePlatform(config);
     const db = openStateDb(":memory:");
     const store = new NoticeStore(db);
-    const service = new NoticeService(store, platform, () => 1_000);
+    const service = new NoticeService(store, {
+      execute: (text: string, opts?: Record<string, unknown>) =>
+        platform.postNotice(text, opts as never),
+    } as never);
     const notice = await service.emit({
       head: "N1001:2027-01-01T00:00:00+08:00 Relay started",
       text: "detail",
@@ -239,7 +242,7 @@ describe("daemon command protocol", () => {
     expect(statusResult?.conversation).toBe(conversation.id);
     expect(statusResult?.soul).toBe("helper");
     expect(core.services.schedules.byName("later")).not.toBeNull();
-    const logDir = join(config.logDir, "test");
+    const logDir = join(config.logDir, "slack");
     const logText = readdirSync(logDir)
       .map((name) => readFileSync(join(logDir, name), "utf8"))
       .join("");

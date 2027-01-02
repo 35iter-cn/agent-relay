@@ -1,5 +1,5 @@
-import { MAX_RELAY_HOPS } from "../shared/limits.ts";
-import type { SlackBotCatalog, SlackBotIdentity, SlackEvent } from "./types.ts";
+import { MAX_RELAY_HOPS } from "../../shared/limits.ts";
+import type { SlackBotCatalog, SlackBotIdentity, SlackEvent } from "../types.ts";
 
 export interface MentionClassification {
   mentioned: string[];

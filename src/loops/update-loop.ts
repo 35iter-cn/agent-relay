@@ -1,4 +1,4 @@
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import { loopBotId, validateBotId, validateLoopTitle, validateSchedule } from "./model.ts";
 import type { LoopStore } from "./store.ts";
 import { now } from "../shared/clock.ts";
@@ -6,7 +6,7 @@ import { now } from "../shared/clock.ts";
 export class UpdateLoop {
   constructor(
     private readonly loopStore: LoopStore,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
@@ -29,7 +29,7 @@ export class UpdateLoop {
     }
     if (input.botId !== undefined) {
       const botId = String(input.botId ?? "").trim();
-      const bots = this.platform.bots;
+      const bots = this.slackWorkspace.bots;
       const botExists = !bots || !Object.keys(bots).length ? true : Boolean(bots[botId]);
       const refused = validateBotId(botId) ?? (!botExists ? "unknown-bot" : null);
       if (refused) return { refused };

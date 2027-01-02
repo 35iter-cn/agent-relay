@@ -1,7 +1,7 @@
-import { errorMessage } from "../shared/errors.ts";
-import { log } from "../shared/log.ts";
-import type { BotConfig } from "../infra/config/types.ts";
-import type { SlackApiFn, SlackEvent } from "./types.ts";
+import { errorMessage } from "../../shared/errors.ts";
+import { log } from "../../shared/log.ts";
+import type { BotConfig } from "../../infra/config/types.ts";
+import type { SlackApiFn, SlackEvent } from "../types.ts";
 const MEMBERSHIP_TYPES = new Set([
   "member_joined_channel",
   "member_left_channel",

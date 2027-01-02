@@ -1,7 +1,7 @@
 import { parseAt } from "../shared/time.ts";
 import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import type { NoticeService } from "../notices/service.ts";
 import type { ConversationStatus } from "../conversations/conversation-status.ts";
 import type { ReloadConversation } from "../conversations/reload-conversation.ts";
@@ -23,7 +23,7 @@ export class CommandService {
   constructor(
     private readonly commandFiles: CommandFiles,
     private readonly commandDir: string,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly notices: NoticeService,
     private readonly conversationStatus: ConversationStatus,
     private readonly reloadConversation: ReloadConversation,
@@ -40,7 +40,7 @@ export class CommandService {
   ) {}
 
   private botExists(botId: string): boolean {
-    const bots = this.platform.bots;
+    const bots = this.slackWorkspace.bots;
     if (!bots || !Object.keys(bots).length) return true;
     return Boolean(bots[botId]);
   }

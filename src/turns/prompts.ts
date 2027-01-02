@@ -1,6 +1,6 @@
 import { renderPrompt } from "../shared/prompt.ts";
 import type { PromptStore } from "../infra/prompts/files.ts";
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import { log } from "../shared/log.ts";
 import type { Notice } from "../notices/model.ts";
 import type { TurnState } from "./model.ts";
@@ -69,7 +69,7 @@ export type PromptValues = Record<string, unknown> & {
 };
 
 export interface PromptArgs {
-  adapter: ChatPlatform;
+  adapter: SlackWorkspace;
   inbound: PromptInbound;
   notice?: Notice | null;
   loop?: PromptLoop | null;
@@ -283,7 +283,7 @@ export class Prompts {
     adapter,
     inbound,
   }: {
-    adapter: ChatPlatform;
+    adapter: SlackWorkspace;
     inbound: PromptInbound;
   }): string => {
     return this.messageBlock(this.values({ adapter, inbound }));
@@ -294,7 +294,7 @@ export class Prompts {
     adapter,
     inbound,
   }: {
-    adapter: ChatPlatform;
+    adapter: SlackWorkspace;
     inbound: PromptInbound;
   }): string => {
     const v = this.values({ adapter, inbound });

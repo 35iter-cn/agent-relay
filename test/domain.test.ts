@@ -9,7 +9,7 @@ import { Schedule } from "../src/schedules/model.ts";
 import { validateSoulContent, validateSoulName } from "../src/souls/model.ts";
 import { parseDurationMs } from "../src/shared/duration.ts";
 import { chunkText } from "../src/shared/chunk.ts";
-import { parseSlackTs, formatSlackTs } from "../src/slack/time.ts";
+import { parseSlackTs, formatSlackTs } from "../src/shared/time.ts";
 
 function turnState(overrides: Partial<TurnState> = {}): TurnState {
   const now = 1_000;

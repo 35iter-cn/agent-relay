@@ -3,13 +3,26 @@ import { errorCode, errorMessage } from "../shared/errors.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
 import { messageText, replyText } from "../notices/replies.ts";
 import type { NoticeService } from "../notices/service.ts";
-import type { ChatPlatform, ReplyTarget } from "../shared/messaging.ts";
+import type { ReplyTarget } from "../shared/messaging.ts";
 import { now as clockNow, type Timers } from "../shared/clock.ts";
 import { deliveryError, isRetryable } from "./errors.ts";
-import { hashOf, mediaHash, planParts, retryPolicy as policyOf } from "./plan.ts";
+import {
+  hashOf,
+  mediaHash,
+  planParts,
+  retryPolicy as policyOf,
+  type RenderedPart,
+} from "./plan.ts";
 import { isQuietBody } from "./rules.ts";
 import type { Delivery, MediaPayload } from "./model.ts";
 import { DeliveryStore } from "./store.ts";
+import type { ComposeSlackReply } from "../slack/usecases/compose-slack-reply.ts";
+import type { SlackRenderedMessagePart } from "../slack/model/markdown.ts";
+import type { DeliverSlackReply } from "../slack/usecases/deliver-slack-reply.ts";
+import type { EditSlackMessage } from "../slack/usecases/edit-slack-message.ts";
+import type { LocateSlackReply } from "../slack/usecases/locate-slack-reply.ts";
+import type { UploadSlackMedia } from "../slack/usecases/upload-slack-media.ts";
+import { SLACK_CHUNK_LIMIT } from "../slack/model/markdown.ts";
 
 const MAX_ATTEMPTS = 3;
 
@@ -22,7 +35,11 @@ export interface DeliveryOutcome {
 export class DeliveryService {
   constructor(
     private readonly deliveryStore: DeliveryStore,
-    private readonly platform: ChatPlatform,
+    private readonly composeSlackReply: ComposeSlackReply,
+    private readonly deliverSlackReply: DeliverSlackReply,
+    private readonly editSlackMessage: EditSlackMessage,
+    private readonly locateSlackReply: LocateSlackReply,
+    private readonly uploadSlackMedia: UploadSlackMedia,
     private readonly notices: NoticeService,
     private readonly extractMedia: (text: string) => MediaPayload,
     private readonly timers: Timers,
@@ -75,7 +92,19 @@ export class DeliveryService {
 
   retryPolicy(delivery: Delivery) {
     const media = this.mediaFor(delivery.state.content);
-    return policyOf(delivery.state.parts, delivery.state.content, media, this.platform.chunkLimit);
+    let rendered: RenderedPart[] | undefined;
+    try {
+      rendered = this.composeSlackReply.parts(media ? media.text : delivery.state.content);
+    } catch {
+      rendered = undefined;
+    }
+    return policyOf(
+      delivery.state.parts,
+      delivery.state.content,
+      media,
+      SLACK_CHUNK_LIMIT,
+      rendered,
+    );
   }
 
   retryWindowLeft(delivery: Delivery): number {
@@ -142,10 +171,12 @@ export class DeliveryService {
   private async deliverParts(delivery: Delivery, content: string): Promise<void> {
     const media = this.mediaFor(content);
     if (content == null && !media) return;
+    const rendered = this.composeSlackReply.parts(media ? media.text : content);
     const plan = planParts({
       answer: media ? media.text : content,
+      rendered,
       parts: delivery.state.parts,
-      chunkLimit: this.platform.chunkLimit,
+      chunkLimit: SLACK_CHUNK_LIMIT,
       canEdit: true,
       media,
     });
@@ -154,7 +185,7 @@ export class DeliveryService {
       if (step.action === "skip") continue;
       try {
         if (step.action === "locate-or-send") {
-          const located = await this.platform.locateReply(ctx, {
+          const located = await this.locateSlackReply.execute(ctx, {
             text: step.text,
             since: step.since,
           });
@@ -163,7 +194,7 @@ export class DeliveryService {
             delivery.setPart({
               seq: step.seq,
               messageId: String(located),
-              hash: hashOf(step.text),
+              hash: step.hash ?? hashOf(step.text),
               sentAt: at,
               located: true,
             });
@@ -177,7 +208,7 @@ export class DeliveryService {
           }
         }
         if (step.kind === "media") {
-          const posted = await this.platform.postMedia(ctx, step.files);
+          const posted = await this.uploadSlackMedia.execute(ctx, step.files);
           const at = clockNow();
           const part = {
             seq: step.seq,
@@ -194,7 +225,11 @@ export class DeliveryService {
           continue;
         }
         if (step.action === "edit") {
-          const ok = await this.platform.edit(ctx, step.messageId ?? null, step.text ?? "");
+          const ok = await this.editSlackMessage.execute(ctx, step.messageId ?? null, {
+            text: step.text ?? "",
+            blocks: (step.blocks ?? []) as SlackRenderedMessagePart["blocks"],
+            hash: step.hash ?? hashOf(step.text ?? ""),
+          });
           if (!ok) {
             log("warn", "edit-skip", delivery.state.turnId, step.seq);
             continue;
@@ -203,7 +238,7 @@ export class DeliveryService {
           const part = {
             seq: step.seq,
             messageId: step.messageId ?? null,
-            hash: hashOf(step.text),
+            hash: step.hash ?? hashOf(step.text),
             sentAt: at,
           };
           delivery.setPart(part);
@@ -212,14 +247,18 @@ export class DeliveryService {
           this.deliveryStore.save(delivery);
           continue;
         }
-        const sent = await this.platform.reply(ctx, step.text ?? "");
+        const sent = await this.deliverSlackReply.execute(ctx, {
+          text: step.text ?? "",
+          blocks: (step.blocks ?? []) as SlackRenderedMessagePart["blocks"],
+          hash: step.hash ?? hashOf(step.text ?? ""),
+        });
         if (!sent?.messageId)
           throw deliveryError("reply returned no messageId", { code: "no-message-id" });
         const at = clockNow();
         const part = {
           seq: step.seq,
           messageId: String(sent.messageId),
-          hash: hashOf(step.text),
+          hash: step.hash ?? hashOf(step.text),
           sentAt: at,
         };
         delivery.setPart(part);
@@ -229,13 +268,16 @@ export class DeliveryService {
       } catch (error) {
         const at = clockNow();
         const prev = delivery.state.parts.find((part) => part.seq === step.seq);
-        const part = {
-          seq: step.seq,
-          messageId: null,
-          hash: hashOf(step.text ?? ""),
-          sentAt: at,
-          uncertainSince: prev?.uncertainSince ?? at,
-        };
+        const part =
+          step.action === "edit" && prev
+            ? { ...prev, sentAt: at }
+            : {
+                seq: step.seq,
+                messageId: null,
+                hash: step.hash ?? hashOf(step.text ?? ""),
+                sentAt: at,
+                uncertainSince: prev?.uncertainSince ?? at,
+              };
         delivery.setPart(part);
         this.deliveryStore.savePart(delivery.id, part);
         delivery.state.updatedAt = at;
@@ -295,7 +337,7 @@ export class DeliveryService {
     this.deliveryStore.savePart(delivery.id, part);
     if (files.length) {
       try {
-        const posted = await this.platform.postMedia(
+        const posted = await this.uploadSlackMedia.execute(
           {
             turnId: delivery.state.turnId,
             channel: notice.channel,
@@ -329,7 +371,7 @@ export class DeliveryService {
     const at = clockNow();
     const text = replyText("E4001", at);
     try {
-      const sent = await this.platform.reply(this.context(delivery), text);
+      const sent = await this.deliverSlackReply.sendText(this.context(delivery), text);
       if (!sent?.messageId)
         throw deliveryError("reply returned no messageId", { code: "no-message-id" });
       return "thread";
@@ -354,7 +396,7 @@ export class DeliveryService {
     let failure: unknown = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       try {
-        const sent = await this.platform.reply(this.context(delivery), text);
+        const sent = await this.deliverSlackReply.sendText(this.context(delivery), text);
         return sent?.messageId ? String(sent.messageId) : null;
       } catch (error) {
         failure = error;

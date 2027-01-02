@@ -1,9 +1,7 @@
 import { readdirSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { zoneFormatter } from "../shared/time.ts";
+import { zoneFormatter } from "../../shared/time.ts";
 
-export const MAX_ATTACHMENTS = 4;
-export const MAX_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_TTL_MS = 7 * 86_400_000;
 
 const EXT_BY_TYPE: Record<string, string | undefined> = {

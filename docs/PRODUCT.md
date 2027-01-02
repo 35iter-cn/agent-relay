@@ -49,8 +49,10 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `groups`, `autoUpgrade` and `workdir` at the top level; unknown keys are refused. Any human in a channel
   where the bot is present can message it — by design. See
   [`SECURITY.md`](SECURITY.md).
-- **Slack only for now.** The platform surface is `ChatPlatform` in
-  `src/shared/messaging.ts`; the only implementation is `src/slack/`.
+- **Slack only for now.** The Slack context lives in `src/slack/` with a pure
+  model, protocol adapters and action-named use cases registered in the DI container;
+  kernel consumers inject the Slack use cases and read-only workspace metadata they
+  need instead of a single platform facade.
 - **No `update` / `rollback` commands.** Versions are tagged releases
   ([`release.md`](release.md)). A manual upgrade or rollback reads the target
   release notes, installs that tag, runs the steps the notes name, then runs
@@ -63,11 +65,17 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   Slack's inbound/routing label is `slack-<ts>-<botId>` and the harness worker session
   id is `conversation-<id>`. After `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of
   idle, the next conversation turn drops the harness session and starts cold.
-- **Thread replies and chunked delivery.** Answers post in-thread; long text is
-  chunked at the adapter's `chunkLimit` (Slack: 8 000). Every turn delivers
-  once, from its terminal `turn_settled` text; streamed deltas and tool-boundary
-  narration are activity only, never messages. Loop rounds post their one
-  terminal under the round title and stay quiet on NOOP.
+- **Thread replies and block-aware delivery.** Answers post in-thread. Slack output
+  is rendered from a Markdown AST into Block Kit blocks (rich text, nested lists with
+  continuation offsets, quotes, code blocks, tables) with an AST-derived plain `text`
+  summary for notifications and previews; there is no `markdown_text` or plain-text
+  rejection fallback. Parts split on block boundaries (Slack: 8 000 characters per
+  part): ordinary lists and code blocks move intact to the next part, long lists
+  continue numbered with `offset`, and tables stay within 100 rows, 20 columns and
+  10,000 cell characters per table and per message. Every turn delivers once, from
+  its terminal `turn_settled` text; streamed deltas and tool-boundary narration are
+  activity only, never messages. Loop rounds post their one terminal under the round
+  title and stay quiet on NOOP.
 - **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
   source of truth, split into context-owned tables (including `conversations`,
   `turns`, `deliveries`, `schedules`, `loops`/`loop_rounds`, `notices`, `souls`, plus

@@ -5,7 +5,7 @@ import { SYSTEM_GROUP } from "../shared/consts.ts";
 import type { NoticeService } from "../notices/service.ts";
 import type { MetaStore } from "../infra/meta.ts";
 import type { TurnCatalog } from "../turns/catalog.ts";
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import { LOOP_ROUNDS_PER_HOUR, Loop, roundSkipReason } from "./model.ts";
 import type { RunLoopRound } from "./run-loop-round.ts";
 import type { LoopStore } from "./store.ts";
@@ -18,7 +18,7 @@ export class StartDueLoops {
     private readonly notices: NoticeService,
     private readonly metaStore: MetaStore,
     private readonly runLoopRound: RunLoopRound,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly appendLog: (record: Record<string, unknown>) => void,
     private readonly loopThrottleMs: number,
   ) {}
@@ -43,7 +43,7 @@ export class StartDueLoops {
 
   async execute(nowMs: number = clockNow()): Promise<number> {
     let started = 0;
-    const maxWorkers = this.platform.maxWorkers;
+    const maxWorkers = this.slackWorkspace.maxWorkers;
     const running = this.turnCatalog.runningCount();
     for (const loop of this.loopStore.list()) {
       const openTurn = this.turnCatalog.activeForLoop(loop.id);

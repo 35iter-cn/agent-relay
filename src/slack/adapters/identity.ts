@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { log } from "../shared/log.ts";
-import type { BotConfig } from "../infra/config/types.ts";
+import { log } from "../../shared/log.ts";
+import type { BotConfig } from "../../infra/config/types.ts";
 import type { FetchLike } from "./thread-reader.ts";
-import { errorMessage } from "../shared/errors.ts";
+import { errorMessage } from "../../shared/errors.ts";
 
 const MENTION = /<@([A-Z0-9]+)(?:\|[^>]*)?>/g;
 const BARE = /(^|[^<\w])@([UW][A-Z0-9]{6,})/g;

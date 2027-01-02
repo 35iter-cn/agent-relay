@@ -1,5 +1,5 @@
 import type { TimerHandle, Timers } from "../shared/clock.ts";
-import type { ChatPlatform } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import type { InteractionRecord, SpawnFn, WorkerFactory, WorkerHandle } from "../workers/types.ts";
 import { workerKindFromBin } from "../workers/kind.ts";
 import type { ConversationService } from "../conversations/service.ts";
@@ -47,7 +47,7 @@ export class WorkerPool {
   constructor(
     private readonly turnCatalog: TurnCatalog,
     private readonly conversations: ConversationService,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly workerFactoryForKind: (kind: string) => WorkerFactory,
     private readonly turnSettings: TurnSettings,
     private readonly timers: Timers,
@@ -106,8 +106,8 @@ export class WorkerPool {
     const conversation =
       turn.state.conversationId != null ? this.conversations.byId(turn.state.conversationId) : null;
     const botId = turn.state.botId ?? "pi";
-    const bot = this.platform.bots[botId] ?? Object.values(this.platform.bots)[0];
-    const bin = bot?.agent ?? this.platform.piBin;
+    const bot = this.slackWorkspace.bots[botId] ?? Object.values(this.slackWorkspace.bots)[0];
+    const bin = bot?.agent ?? this.slackWorkspace.piBin;
     const kind = workerKindFromBin(bin);
     const resumeSessionId = conversation?.agentSessionId ?? turn.state.agentSessionId ?? null;
     const session = conversation

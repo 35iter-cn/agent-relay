@@ -2,9 +2,10 @@ import { log } from "../shared/log.ts";
 import { errorMessage } from "../shared/errors.ts";
 import { messageText } from "../notices/replies.ts";
 import { SYSTEM_GROUP } from "../shared/consts.ts";
-import { formatSlackTs } from "../slack/time.ts";
+import { formatSlackTs } from "../shared/time.ts";
 import { expandAttachments } from "../infra/fs/attachments.ts";
-import type { ChatPlatform, InboundDelivery } from "../shared/messaging.ts";
+import type { InboundDelivery } from "../shared/messaging.ts";
+import type { SlackWorkspace } from "../slack/adapters/workspace.ts";
 import type { ConversationService } from "../conversations/service.ts";
 import type { NoticeService } from "../notices/service.ts";
 import { parseNoticeId, type Notice as NoticeModel } from "../notices/model.ts";
@@ -27,7 +28,7 @@ export class AcceptInbound {
     private readonly conversations: ConversationService,
     private readonly notices: NoticeService,
     private readonly prompts: Prompts,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly workerPool: WorkerPool,
     private readonly turnControl: TurnControl,
     private readonly turnProgress: TurnProgress,
@@ -49,7 +50,7 @@ export class AcceptInbound {
     if (probed.kind !== "busy") return false;
     if (entry.worker.steerMode === "none") return false;
     const prompt = this.prompts.steerMessage({
-      adapter: this.platform,
+      adapter: this.slackWorkspace,
       inbound: this.turnPreparer.promptInbound(active.state, inbound),
     });
     const payload = expandAttachments({
@@ -226,7 +227,7 @@ export class SteerWake {
     private readonly turnCatalog: TurnCatalog,
     private readonly turnPreparer: TurnPreparer,
     private readonly prompts: Prompts,
-    private readonly platform: ChatPlatform,
+    private readonly slackWorkspace: SlackWorkspace,
     private readonly workerPool: WorkerPool,
     private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
@@ -241,7 +242,7 @@ export class SteerWake {
     if (probed.kind !== "busy") return null;
     if (entry.worker.steerMode === "none") return null;
     const prompt = this.prompts.scheduledSteer({
-      adapter: this.platform,
+      adapter: this.slackWorkspace,
       inbound: this.turnPreparer.requestInbound(request),
       task_kind: "wake",
       schedule_name: String(request.name ?? ""),
