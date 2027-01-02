@@ -68,12 +68,12 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 - **Thread replies and block-aware delivery.** Answers post in-thread. Slack output
   uses Block Kit with an AST-derived plain `text` summary for notifications and
   previews; there is no `markdown_text` or plain-text rejection fallback. The default
-  `"slackFormat": "markdown"` sends the agent's Markdown through Slack's `markdown`
-  block (translated by Slack into headings, lists, tables and native paragraph
-  spacing); `"slackFormat": "rich_text"` keeps the relay's AST renderer with explicit
+  `"slackFormat": "rich_text"` uses the relay's AST renderer with explicit
   `rich_text` sections, nested lists with `indent`/`offset`, quotes, code blocks and
   `table` blocks capped at 100 rows, 20 columns and 10,000 cell characters per table
-  and per message. Parts split on block boundaries (Slack: 8 000 characters per
+  and per message; `"slackFormat": "markdown"` sends the agent's Markdown through
+  Slack's `markdown` block (translated by Slack into headings, lists, tables and
+  native paragraph spacing). Parts split on block boundaries (Slack: 8 000 characters per
   part): ordinary lists and code blocks move intact to the next part, and split
   tables repeat their header. Every turn delivers once, from its terminal
   `turn_settled` text; streamed deltas and tool-boundary narration are activity only,

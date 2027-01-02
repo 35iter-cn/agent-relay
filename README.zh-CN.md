@@ -135,7 +135,7 @@ bun add -g github:35iter-cn/agent-relay#v0.1.0
 - `groups` — 用于通知的命名 Slack 频道。约定上 `system` 接收 relay 状态/错误通知，`loop` 接收 loop 轮次结果；若缺失，投递回退到第一个 group。
 - `autoUpgrade` — 可选布尔值，省略时为 `true`。设为 `false` 可关闭守护进程的[自动升级](#升级)。
 - `workdir` — 可选，所有 worker 的启动目录，省略时为 `~/code`。填绝对路径或以 `~/` 开头的路径。每次启动 worker 都会检查；目录不存在或不是目录时，worker 改在系统临时目录启动，并记录 `workdir-fallback` 警告。
-- `slackFormat` — 可选，`"markdown"`（默认）或 `"rich_text"`。`"markdown"` 把 agent 的 Markdown 交给 Slack 的 `markdown` block 渲染；`"rich_text"` 使用 relay 自己的 AST 渲染器输出显式 `rich_text`/`table` blocks。
+- `slackFormat` — 可选，`"rich_text"`（默认）或 `"markdown"`。`"rich_text"` 使用 relay 自己的 AST 渲染器输出显式 `rich_text`/`table` blocks；`"markdown"` 把 agent 的 Markdown 交给 Slack 的 `markdown` block 渲染。
 - 顶层只接受 `bots`、`groups`、`autoUpgrade`、`workdir` 与 `slackFormat`；未知字段会在启动时被拒绝。没有 `allowedUser`：频道里有 bot 时，任何人类用户都可以给它发消息。
 
 切勿把这些 token 提交进仓库。

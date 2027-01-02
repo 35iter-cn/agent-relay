@@ -159,7 +159,7 @@ Create `~/.config/agent-relay/config.json`:
 - `groups` — named Slack channels for notices. By convention `system` receives relay status/error notices and `loop` receives loop-round results; if missing, delivery falls back to the first group.
 - `autoUpgrade` — optional boolean, `true` when omitted. Set it to `false` to stop the daemon from [upgrading itself](#upgrading).
 - `workdir` — optional directory every worker starts in, `~/code` when omitted. Use an absolute path or one starting with `~/`. Each worker start checks it; when it is missing or not a directory, the worker starts in the OS temp directory and a `workdir-fallback` warning is logged.
-- `slackFormat` — optional `"markdown"` (default) or `"rich_text"`. `"markdown"` sends the agent's Markdown through Slack's `markdown` block; `"rich_text"` uses the relay's AST renderer with explicit `rich_text`/`table` blocks.
+- `slackFormat` — optional `"rich_text"` (default) or `"markdown"`. `"rich_text"` uses the relay's AST renderer with explicit `rich_text`/`table` blocks; `"markdown"` sends the agent's Markdown through Slack's `markdown` block.
 - Only `bots`, `groups`, `autoUpgrade`, `workdir` and `slackFormat` are accepted at the top level; unknown keys are refused at startup. There is no `allowedUser` key: any human in a channel where the bot is present can message it.
 
 Never commit these tokens.

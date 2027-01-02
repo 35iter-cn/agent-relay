@@ -147,20 +147,20 @@ parts when long).
 The `slackFormat` config key chooses how `ComposeSlackReply` turns outbound text into
 Block Kit `blocks`:
 
-- **`"markdown"` (default).** The raw Markdown is sent as `markdown` blocks so Slack
-  translates headings, lists, tables and native paragraph spacing itself. `markdown`
-  blocks are messages-only and ignore `block_id`; cumulative Markdown text per payload
-  is capped at 12,000 characters. The relay still splits long output at block
-  boundaries (8,000 characters per part), keeps fenced code blocks balanced, repeats
-  table headers when a table must be split, and derives the top-level plain `text`
-  preview from its own parser.
-- **`"rich_text"`.** The existing AST renderer in `src/slack/model/markdown.ts` emits
-  `rich_text` sections, nested `rich_text_list` elements (`indent` 0-8, ordered
-  `offset` when a list continues after a sub-list or across messages),
+- **`"rich_text"` (default).** The AST renderer in `src/slack/model/markdown.ts`
+  emits `rich_text` sections, nested `rich_text_list` elements (`indent` 0-8,
+  ordered `offset` when a list continues after a sub-list or across messages),
   `rich_text_preformatted` code blocks, `rich_text_quote`, dividers, and `table`
   blocks capped at 100 rows, 20 columns and 10,000 cell characters per table and per
   message. Distinct top-level blocks get a blank spacer line inside the `rich_text`
   block, while list items stay compact; long lists continue numbered across parts.
+- **`"markdown"`.** The raw Markdown is sent as `markdown` blocks so Slack
+  translates headings, lists, tables and native paragraph spacing itself. `markdown`
+  blocks are messages-only and ignore `block_id`; cumulative Markdown text per payload
+  is capped at 12,000 characters. The relay splits long output at block
+  boundaries (8,000 characters per part), keeps fenced code blocks balanced, repeats
+  table headers when a table must be split, and derives the top-level plain `text`
+  preview from its own parser.
 
 Neither mode uses `markdown_text`, and a rejected block payload is never retried as
 plain text. Every `chat.postMessage` and `chat.update` still carries the AST-derived

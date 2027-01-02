@@ -62,7 +62,7 @@ export function normalizeConfig(
       bots: {},
       groups: [],
       autoUpgrade: true,
-      slackFormat: "markdown",
+      slackFormat: "rich_text",
       workdir: null,
       problems: ["config: expected an object"],
     };
@@ -79,7 +79,7 @@ export function normalizeConfig(
     (typeof raw.slackFormat !== "string" || !SLACK_FORMATS.has(raw.slackFormat))
   )
     problems.push('config.slackFormat: expected "markdown" or "rich_text"');
-  const slackFormat: SlackFormat = raw.slackFormat === "rich_text" ? "rich_text" : "markdown";
+  const slackFormat: SlackFormat = raw.slackFormat === "markdown" ? "markdown" : "rich_text";
 
   const workdir = workdirOf(raw.workdir);
   if (raw.workdir !== undefined && !workdir)
@@ -197,7 +197,7 @@ export function createConfig({ env = process.env }: { env?: NodeJS.ProcessEnv } 
         bots: {},
         groups: [],
         autoUpgrade: true,
-        slackFormat: "markdown" as SlackFormat,
+        slackFormat: "rich_text" as SlackFormat,
         workdir: null,
         problems: [],
       };

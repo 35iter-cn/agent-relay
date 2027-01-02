@@ -60,7 +60,7 @@ export function makeConfig(prefix = "relay-test-"): TestConfig {
     logDir: join(dir, "logs"),
     configFile: join(dir, "config.json"),
     configProblem: null,
-    slackFormat: "markdown",
+    slackFormat: "rich_text",
     bots: {
       pi: {
         name: "pi",

@@ -100,12 +100,7 @@ describe("Slack context", () => {
     expect(sent.messageId).toBe("ts-1");
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("chat.postMessage");
-    expect(calls[0].params.blocks).toEqual([
-      {
-        type: "markdown",
-        text: "1. one\n2. two\n   - child\n3. three",
-      },
-    ]);
+    expect(calls[0].params.blocks[0].type).toBe("rich_text");
     expect(calls[0].params.text).toContain("3. three");
     expect(calls[0].params).not.toHaveProperty("markdown_text");
   });
@@ -121,13 +116,13 @@ describe("Slack context", () => {
     expect(slackPartIssues(rich)).toEqual([]);
   });
 
-  test("config defaults to markdown blocks and accepts the rich_text switch", () => {
+  test("config defaults to rich_text blocks and accepts the markdown switch", () => {
     const base = {
       bots: [{ name: "pi", appToken: "xapp-x", botToken: "xoxb-x", botUser: "U0BOT", agent: "pi" }],
       groups: [{ name: "system", channel: "C0SYSTEM" }],
     };
-    expect(normalizeConfig(base)).toMatchObject({ slackFormat: "markdown", problems: [] });
-    expect(normalizeConfig({ ...base, slackFormat: "rich_text" }).slackFormat).toBe("rich_text");
+    expect(normalizeConfig(base)).toMatchObject({ slackFormat: "rich_text", problems: [] });
+    expect(normalizeConfig({ ...base, slackFormat: "markdown" }).slackFormat).toBe("markdown");
     expect(normalizeConfig({ ...base, slackFormat: "other" }).problems).toContain(
       'config.slackFormat: expected "markdown" or "rich_text"',
     );

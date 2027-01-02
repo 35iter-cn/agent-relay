@@ -9,11 +9,11 @@ import {
 } from "../model/markdown.ts";
 
 export class ComposeSlackReply {
-  constructor(private readonly slackFormat: SlackFormat = "markdown") {}
+  constructor(private readonly slackFormat: SlackFormat = "rich_text") {}
 
   parts(text: unknown): SlackRenderedMessagePart[] {
     const parts =
-      this.slackFormat === "rich_text" ? parseSlackMarkdown(text) : renderSlackMarkdown(text);
+      this.slackFormat === "markdown" ? renderSlackMarkdown(text) : parseSlackMarkdown(text);
     return parts.map((part) => {
       const issues = slackPartIssues(part);
       if (issues.length)
