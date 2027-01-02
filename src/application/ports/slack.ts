@@ -8,8 +8,6 @@ import type {
   ReplyTarget,
 } from "../../shared/messaging.ts";
 
-export const SLACK_CHUNK_LIMIT = 8000;
-
 export interface SlackRenderedMessagePart {
   text: string;
   blocks: unknown[];

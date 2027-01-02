@@ -17,11 +17,11 @@ import { isQuietBody } from "../../../domain/delivery/rules.ts";
 import type { Delivery, MediaPayload } from "../../../domain/delivery/model.ts";
 import type { DeliveryRepository } from "../../ports/delivery.ts";
 import type { ComposeSlackReply, SlackRenderedMessagePart } from "../../ports/slack.ts";
+import { SLACK_CHUNK_LIMIT } from "../../../shared/consts.ts";
 import type { DeliverSlackReply } from "../../ports/slack.ts";
 import type { EditSlackMessage } from "../../ports/slack.ts";
 import type { LocateSlackReply } from "../../ports/slack.ts";
 import type { UploadSlackMedia } from "../../ports/slack.ts";
-import { SLACK_CHUNK_LIMIT } from "../../ports/slack.ts";
 
 const MAX_ATTEMPTS = 3;
 

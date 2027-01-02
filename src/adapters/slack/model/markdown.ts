@@ -1,4 +1,4 @@
-import { SLACK_CHUNK_LIMIT } from "../../../application/ports/slack.ts";
+import { SLACK_CHUNK_LIMIT } from "../../../shared/consts.ts";
 export { SLACK_CHUNK_LIMIT };
 export const MAX_TABLE_CHARS = 10000;
 export const MAX_MARKDOWN_CHARS = 12000;

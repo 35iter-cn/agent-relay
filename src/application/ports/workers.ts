@@ -128,7 +128,3 @@ export interface WorkerImage {
 
 export type WorkerListener = (record: InteractionRecord) => void;
 export type ExitListener = (exited: { code: number | null; signal: string | null }) => void;
-
-export function textOf(value: unknown, fallback: string = ""): string {
-  return value == null ? fallback : String(value);
-}
