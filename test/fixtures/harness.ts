@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRelay, type TestCoreDeps } from "../../src/cli/composition.ts";
 import type { InboundDelivery, MediaFile, ReplyTarget } from "../../src/shared/messaging.ts";
-import type { WorkerFactory, WorkerHandle } from "../../src/workers/types.ts";
+import type { WorkerFactory, WorkerHandle } from "../../src/relay/application/ports/workers.ts";
 
 export interface TestConfig {
   home: string;

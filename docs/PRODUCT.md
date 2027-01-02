@@ -49,10 +49,9 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `groups`, `autoUpgrade`, `workdir` and `slackFormat` at the top level; unknown keys
   are refused. Any human in a channel where the bot is present can message it — by
   design. See [`SECURITY.md`](SECURITY.md).
-- **Slack only for now.** The Slack context lives in `src/slack/` with a pure
-  model, protocol adapters and action-named use cases registered in the DI container;
-  kernel consumers inject the Slack use cases and read-only workspace metadata they
-  need instead of a single platform facade.
+- **Slack only for now.** The Slack integration lives in `src/relay/adapters/slack/` with a pure
+  model, protocol adapters and action-named use cases registered in the single relay
+  context; core consumers depend on application ports instead of a platform facade.
 - **No `update` / `rollback` commands.** Versions are tagged releases
   ([`release.md`](release.md)). A manual upgrade or rollback reads the target
   release notes, installs that tag, runs the steps the notes name, then runs

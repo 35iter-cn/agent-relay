@@ -10,7 +10,7 @@ import {
   uatOverrides,
   UAT_LIMITS_ENV,
 } from "../infra/config/uat-limits.ts";
-import { acquireInstanceLock } from "../operations/instance-lock.ts";
+import { acquireInstanceLock } from "../relay/adapters/runtime/instance-lock.ts";
 import { appendDailyJsonl, createLog } from "../infra/logging/log.ts";
 import type { InboundDelivery } from "../shared/messaging.ts";
 import { ioOf, type CliIo } from "./io.ts";

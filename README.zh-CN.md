@@ -227,7 +227,7 @@ agent-relay --version
 
 **agent-relay 会安装或配置我的编码 Agent 吗？** 不会。relay 只负责启动并与之通信；安装、模型提供商与登录由你自行完成。
 
-**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。平台边界隔离在 `src/slack/`。
+**支持哪些聊天平台？** 目前是 Slack（经 Socket Mode，无需公网 URL）。Slack 集成边界隔离在 `src/relay/adapters/slack/`。
 
 **在 npm 上吗？** 目前没有——请按上文从 GitHub 安装。
 

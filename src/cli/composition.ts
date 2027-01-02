@@ -1,8 +1,7 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { asClass, asFunction, asValue, createContainer, InjectionMode } from "awilix";
-import { appendDailyJsonl } from "../infra/logging/log.ts";
+import { asValue, createContainer, InjectionMode } from "awilix";
 import {
   AUTO_UPGRADE_CHECK_MS,
   CONVERSATION_RELOAD_IDLE_MS,
@@ -22,8 +21,8 @@ import {
 } from "../shared/limits.ts";
 import { readBootId } from "../infra/process/boot.ts";
 import { readProcStartTicks } from "../shared/proc.ts";
-import { workerEnvWithShim } from "../workers/relay-bin.ts";
-import { createWorkerFactory } from "../workers/factory.ts";
+import { workerEnvWithShim } from "../relay/adapters/workers/relay-bin.ts";
+import { createWorkerFactory } from "../relay/adapters/workers/factory.ts";
 import * as promptFiles from "../infra/prompts/files.ts";
 import { systemTimers } from "../infra/time/timers.ts";
 import { errorCode } from "../shared/errors.ts";
@@ -32,38 +31,26 @@ import type { SessionStop } from "../shared/messaging.ts";
 import { PLATFORM, type RelayConfig } from "../infra/config/types.ts";
 import type { CoreOverrides } from "../infra/config/overrides.ts";
 import type { SqliteDb } from "../infra/sqlite/types.ts";
-import type { SpawnFn, WorkerFactory } from "../workers/types.ts";
-import type { UpgradeHost } from "../upgrades/upgrade-types.ts";
+import type { SpawnFn, WorkerFactory } from "../relay/application/ports/workers.ts";
+import type { UpgradeHost } from "../relay/application/ports/upgrade-host.ts";
 import { extractMedia } from "../infra/fs/media.ts";
-import { MetaStore } from "../infra/meta.ts";
-import { Prompts } from "../turns/prompts.ts";
-import type { TurnSettings } from "../turns/settings.ts";
-import type { TurnService } from "../turns/service.ts";
-import type { LoopService } from "../loops/service.ts";
-import type { ScheduleService } from "../schedules/service.ts";
-import type { DeliveryService } from "../delivery/service.ts";
-import type { NoticeService } from "../notices/service.ts";
-import type { ConversationService } from "../conversations/service.ts";
-import type { SoulService } from "../souls/service.ts";
-import type { RestartService } from "../operations/restart.ts";
-import type { Recovery } from "../operations/recovery.ts";
-import type { AutoUpgrade } from "../upgrades/auto-upgrade.ts";
-import type { PruneFiles } from "../operations/prune.ts";
-import type { DrainCommands } from "../operations/usecases/drain-commands.ts";
-import { FileCommandQueue } from "../infra/command-queue.ts";
+import type { TurnSettings } from "../relay/domain/turns/settings.ts";
+import type { TurnService } from "../relay/application/usecases/turns/service.ts";
+import type { LoopService } from "../relay/application/usecases/loops/service.ts";
+import type { ScheduleService } from "../relay/application/usecases/schedules/service.ts";
+import type { DeliveryService } from "../relay/application/usecases/delivery/service.ts";
+import type { NoticeService } from "../relay/application/usecases/notices/service.ts";
+import type { ConversationService } from "../relay/application/usecases/conversations/service.ts";
+import type { SoulService } from "../relay/application/usecases/souls/service.ts";
+import type { CheckRestart } from "../relay/application/usecases/runtime/check-restart.ts";
+import { registerRelay } from "../relay/register.ts";
+import type { Recovery } from "../relay/application/usecases/runtime/recovery.ts";
+import type { AutoUpgrade } from "../relay/application/usecases/upgrades/auto-upgrade.ts";
+import type { PruneFiles } from "../relay/application/usecases/runtime/prune.ts";
+import type { DrainCommands } from "../relay/adapters/commands/drain-commands.ts";
 import { registerStorage } from "../infra/sqlite/register.ts";
-import { registerSlack } from "../slack/register.ts";
-import { registerConversations } from "../conversations/register.ts";
-import { registerSouls } from "../souls/register.ts";
-import { registerNotices } from "../notices/register.ts";
-import { registerDelivery } from "../delivery/register.ts";
-import { registerTurns } from "../turns/register.ts";
-import { registerLoops } from "../loops/register.ts";
-import { registerSchedules } from "../schedules/register.ts";
-import { registerOperations } from "../operations/register.ts";
-import { registerUpgrades } from "../upgrades/register.ts";
-import type { RunSlackSocket } from "../slack/usecases/run-slack-socket.ts";
-import type { SlackEventHandlers } from "../slack/usecases/accept-slack-event.ts";
+import type { RunSlackSocket } from "../relay/adapters/slack/usecases/run-slack-socket.ts";
+import type { SlackEventHandlers } from "../relay/adapters/slack/usecases/accept-slack-event.ts";
 
 export interface CoreDeps {
   overrides?: CoreOverrides;
@@ -175,35 +162,12 @@ export function createRelay({
     workerFactoryForKind: asValue(workerFactoryForKind),
     extractMedia: asValue(extractMedia),
     promptFiles: asValue(promptFiles),
-    commandQueue: asClass(FileCommandQueue).singleton(),
-    promptStore: asFunction(
-      ({
-        promptFiles: files,
-        config: relayConfig,
-      }: {
-        promptFiles: typeof promptFiles;
-        config: RelayConfig;
-      }) =>
-        files.createPromptStore({
-          dir: relayConfig.promptsDir,
-          userDir: relayConfig.userPromptsDir,
-        }),
-      { injectionMode: InjectionMode.PROXY },
-    ).singleton(),
     promptDir: asValue(config.promptsDir),
     cli: asValue(config.cli),
-    prompts: asClass(Prompts).singleton(),
-    metaStore: asClass(MetaStore).singleton(),
     configDir: asValue(config.configDir),
     userPromptsDir: asValue(config.userPromptsDir),
     bootNotice: asValue(true),
     logDir: asValue(join(config.logDir, PLATFORM)),
-    appendLog: asFunction(
-      ({ logDir }: { logDir: string }) =>
-        (record: Record<string, unknown>) =>
-          appendDailyJsonl(logDir, record),
-      { injectionMode: InjectionMode.PROXY },
-    ).singleton(),
     turnSettings: asValue({
       cwd: config.cwd,
       maxWorkers: MAX_WORKERS,
@@ -227,7 +191,7 @@ export function createRelay({
     checkMs: asValue(AUTO_UPGRADE_CHECK_MS),
   });
 
-  registerSlack(container);
+  registerRelay(container, test.upgradeHost);
   if (test.slack) {
     const tokens: Record<keyof TestSlackOverrides, string> = {
       workspace: "slackWorkspace",
@@ -252,16 +216,6 @@ export function createRelay({
     }
   }
 
-  registerConversations(container);
-  registerSouls(container);
-  registerNotices(container);
-  registerDelivery(container);
-  registerTurns(container);
-  registerLoops(container);
-  registerSchedules(container);
-  registerOperations(container);
-  registerUpgrades(container, test.upgradeHost);
-
   const runSlackSocket = container.resolve<RunSlackSocket>("runSlackSocket");
   const turns = container.resolve<TurnService>("turns");
   const loops = container.resolve<LoopService>("loops");
@@ -270,7 +224,7 @@ export function createRelay({
   const notices = container.resolve<NoticeService>("notices");
   const conversations = container.resolve<ConversationService>("conversations");
   const souls = container.resolve<SoulService>("souls");
-  const restart = container.resolve<RestartService>("restart");
+  const checkRestart = container.resolve<CheckRestart>("checkRestart");
   const recovery = container.resolve<Recovery>("recovery");
   const drainCommands = container.resolve<DrainCommands>("drainCommands");
   const pruneFiles = container.resolve<PruneFiles>("pruneFiles");
@@ -283,7 +237,7 @@ export function createRelay({
     recover: () => recovery.recover(),
     onReady: () => recovery.onReady(),
     drainCommands: () => drainCommands.execute(),
-    checkRestart: () => restart.checkRestart(),
+    checkRestart: () => checkRestart.execute(),
     startDueJobs: () => schedules.startDue(),
     startDueDeliveries: () => turns.tick(),
     startDueLoops: () => loops.startDue(),
@@ -291,7 +245,7 @@ export function createRelay({
     pruneLogs: () => pruneFiles.execute(),
     tick: async () => {
       await drainCommands.execute();
-      await restart.checkRestart();
+      await checkRestart.execute();
       await schedules.startDue();
       await turns.tick();
       await loops.startDue();
@@ -306,7 +260,6 @@ export function createRelay({
       notices,
       conversations,
       souls,
-      restart,
       recovery,
     },
   };

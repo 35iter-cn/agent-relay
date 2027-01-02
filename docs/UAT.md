@@ -181,19 +181,19 @@ Run the smoke (S) rows plus the groups below for the touched area.
 
 | Changed area                                                                                                                                          | Required cases                          |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Slack routing, threads, mentions, membership (`src/slack/model/route.ts`, `events.ts`, `mentions.ts`, `thread-key.ts`, `src/slack/adapters/membership.ts`)                            | B1–B5, F1                               |
-| Inbound, steering, turn lifecycle (`src/turns/*`, `src/conversations/*`)                                               | C1–C10, B4, F1                          |
-| Worker adapters and pools (`src/workers/*`, `worker-*` use cases)                                                                            | A1–A6, C1–C2, C5–C10, H2                |
-| Loop (`src/loops/*`, `src/delivery/*`, loop delivery path)                                                            | D1–D6, F3                               |
-| Schedule (`src/schedules/*`)                                                                                                      | E1–E2                                   |
-| Notices (`src/notices/*`, `src/slack/usecases/send-slack-notice.ts`, `src/slack/adapters/state-store.ts`, `src/turns/service.ts`, `src/operations/recovery.ts`, `src/operations/restart.ts`)          | F1–F4, D2                               |
-| Delivery, uploads, Block Kit rendering, chunking (`src/delivery/*`, `src/slack/model/markdown.ts`, `src/slack/usecases/*`)                                                                                                                | G1–G11                                  |
-| SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/*/store.ts*`)                                                          | H1–H2 and a real upgrade install        |
+| Slack routing, threads, mentions, membership (`src/relay/adapters/slack/model/route.ts`, `events.ts`, `mentions.ts`, `thread-key.ts`, `src/relay/adapters/slack/membership.ts`)                            | B1–B5, F1                               |
+| Inbound, steering, turn lifecycle (`src/relay/domain/turns/*`, `src/relay/application/usecases/turns/*`, `src/relay/domain/conversations/*`, `src/relay/application/usecases/conversations/*`)                                               | C1–C10, B4, F1                          |
+| Worker adapters and pools (`src/relay/adapters/workers/*`, `src/relay/application/ports/workers.ts`)                                                                            | A1–A6, C1–C2, C5–C10, H2                |
+| Loop (`src/relay/domain/loops/*`, `src/relay/application/usecases/loops/*`, `src/relay/domain/delivery/*`, `src/relay/application/usecases/delivery/*`)                                                            | D1–D6, F3                               |
+| Schedule (`src/relay/domain/schedules/*`, `src/relay/application/usecases/schedules/*`)                                                                                                      | E1–E2                                   |
+| Notices (`src/relay/domain/notices/*`, `src/relay/application/usecases/notices/*`, `src/relay/adapters/slack/usecases/send-slack-notice.ts`, `src/relay/adapters/persistence/sqlite/slack-state-store.ts`, `src/relay/application/usecases/turns/service.ts`, `src/relay/application/usecases/runtime/recovery.ts`, `src/relay/application/usecases/runtime/*restart*.ts`)          | F1–F4, D2                               |
+| Delivery, uploads, Block Kit rendering, chunking (`src/relay/domain/delivery/*`, `src/relay/application/usecases/delivery/*`, `src/relay/adapters/slack/model/markdown.ts`, `src/relay/adapters/slack/usecases/*`)                                                                                                                | G1–G11                                  |
+| SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/relay/application/ports/*`, `src/relay/adapters/persistence/sqlite/*`)                                                          | H1–H2 and a real upgrade install        |
 | CLI (`src/cli/*`, `src/main.ts`, `src/cli/daemon.ts` command path)                                                                                | I1–I2                                   |
-| Service wrappers and boot (`src/operations/service/*`, `src/cli/daemon.ts`)                                                                                  | C3, H2, J1, L1–L2                       |
-| Worker directory (`src/infra/config/config.ts`, `src/workers/workdir.ts`)                                                                    | A4                                      |
-| Automatic upgrades (`src/upgrades/*`, `src/operations/*`)                                                     | F5, C3                                  |
-| Prompt assembly (`src/turns/prompts.ts`, `src/turns/service.ts`, prompt templates under `src/infra/prompts/*`) | K1–K8 plus the affected scenario groups |
+| Service wrappers and boot (`src/relay/adapters/runtime/service/*`, `src/cli/daemon.ts`)                                                                                  | C3, H2, J1, L1–L2                       |
+| Worker directory (`src/infra/config/config.ts`, `src/relay/adapters/workers/workdir.ts`)                                                                    | A4                                      |
+| Automatic upgrades (`src/relay/domain/upgrades/*`, `src/relay/application/usecases/upgrades/*`, `src/relay/application/usecases/runtime/*`, `src/relay/adapters/runtime/*`)                                                     | F5, C3                                  |
+| Prompt assembly (`src/relay/application/usecases/turns/prompts.ts`, `src/relay/application/usecases/turns/service.ts`, prompt templates under `src/infra/prompts/*`) | K1–K8 plus the affected scenario groups |
 
 ## Run record template
 

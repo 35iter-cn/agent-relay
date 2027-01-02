@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { Turn, isFinished, type TurnState } from "../src/turns/model.ts";
-import { Delivery } from "../src/delivery/model.ts";
-import { planParts, hashOf, retryPolicy } from "../src/delivery/plan.ts";
-import { isQuietAnswer, isQuietBody } from "../src/delivery/rules.ts";
-import { Conversation } from "../src/conversations/model.ts";
-import { createLoop, loopDueAt, roundTitle, validateSchedule } from "../src/loops/model.ts";
-import { Schedule } from "../src/schedules/model.ts";
-import { validateSoulContent, validateSoulName } from "../src/souls/model.ts";
+import { Turn, isFinished, type TurnState } from "../src/relay/domain/turns/model.ts";
+import { Delivery } from "../src/relay/domain/delivery/model.ts";
+import { planParts, hashOf, retryPolicy } from "../src/relay/domain/delivery/plan.ts";
+import { isQuietAnswer, isQuietBody } from "../src/relay/domain/delivery/rules.ts";
+import { Conversation } from "../src/relay/domain/conversations/model.ts";
+import {
+  createLoop,
+  loopDueAt,
+  roundTitle,
+  validateSchedule,
+} from "../src/relay/domain/loops/model.ts";
+import { Schedule } from "../src/relay/domain/schedules/model.ts";
+import { validateSoulContent, validateSoulName } from "../src/relay/domain/souls/model.ts";
 import { parseDurationMs } from "../src/shared/duration.ts";
 import { chunkText } from "../src/shared/chunk.ts";
 import { parseSlackTs, formatSlackTs } from "../src/shared/time.ts";
@@ -302,7 +307,7 @@ describe("shared helpers", () => {
 describe("TurnStore id allocation", () => {
   test("uses numeric max so turn-100 follows turn-99, not lexicographic order", async () => {
     const { openStateDb } = await import("../src/infra/sqlite/db.ts");
-    const { TurnStore } = await import("../src/turns/store.ts");
+    const { TurnStore } = await import("../src/relay/adapters/persistence/sqlite/turn-store.ts");
     const db = openStateDb(":memory:");
     const store = new TurnStore(db);
     expect(store.nextId()).toBe("turn-1");

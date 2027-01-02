@@ -1,6 +1,6 @@
 import type { SqliteDb } from "../infra/sqlite/types.ts";
-import { ConversationCatalog } from "../conversations/catalog.ts";
-import { ConversationStore } from "../conversations/store.ts";
+import { ConversationCatalog } from "../relay/application/usecases/conversations/catalog.ts";
+import { ConversationStore } from "../relay/adapters/persistence/sqlite/conversation-store.ts";
 
 export const HARNESS_SESSION_ENV_KEYS = [
   "PI_SESSION_ID",
@@ -38,7 +38,7 @@ export function resolveCliIdentity(
     ambiguous: false,
   };
   if (!db) return empty;
-  const catalog = new ConversationCatalog(new ConversationStore(db), db);
+  const catalog = new ConversationCatalog(new ConversationStore(db));
   const resolved: CliIdentity[] = [];
   const sources: string[] = [];
   for (const key of HARNESS_SESSION_ENV_KEYS) {

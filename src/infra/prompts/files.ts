@@ -1,9 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isLoopId } from "../../loops/model.ts";
-export interface PromptStore {
-  read(name: string): string;
-}
+import { isLoopId } from "../../relay/domain/loops/model.ts";
+import type { PromptStore } from "../../relay/application/ports/prompts.ts";
+export type { PromptStore };
 import { log } from "../../shared/log.ts";
 
 export const MAX_PROMPT_FILE_BYTES = 64 * 1024;

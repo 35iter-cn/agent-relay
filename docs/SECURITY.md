@@ -33,7 +33,7 @@ this product.
   atomic JSON, daily JSONL logs, the command queue, instance lock, prompt files,
   identity cache, backups, and Slack downloads write files `0600` inside those
   dirs (the relay CLI shim is executable `0700`).
-- **Single instance.** `src/operations/instance-lock.ts` holds
+- **Single instance.** `src/relay/adapters/runtime/instance-lock.ts` holds
   `serve-slack.pid` with the holder's pid and `/proc` start ticks; a second live
   process fails to acquire and `serve` exits 1. A dead or replaced holder is
   treated as stale.
@@ -78,7 +78,7 @@ without an explicit human request that changes the product:
   deliberate for posting build artifacts from the machine. Do **not** block local
   paths by default.
 - **In-turn CLI via the shim.** Workers resolve `agent-relay` to this daemon's
-  own CLI (`src/workers/relay-bin.ts`), so `thread read`, schedule, and
+  own CLI (`src/relay/adapters/workers/relay-bin.ts`), so `thread read`, schedule, and
   restart hit the running instance. That coupling is intentional.
 
 ## Known boundaries (candid)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { RpcWorker } from "../../src/workers/worker-rpc.ts";
+import { RpcWorker } from "../../src/relay/adapters/workers/worker-rpc.ts";
 import { fakePlatform, inbound, makeConfig, makeCore, waitFor } from "../fixtures/harness.ts";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/rpc-hold.ts", import.meta.url));
