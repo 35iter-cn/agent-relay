@@ -36,6 +36,7 @@ export class CommandService {
     private readonly redeliverTurn: RedeliverTurn,
     private readonly restart: RestartService,
     private readonly exitProcess: (code: number) => void,
+    private readonly appendLog: (record: Record<string, unknown>) => void,
   ) {}
 
   private botExists(botId: string): boolean {
@@ -114,6 +115,12 @@ export class CommandService {
           conversationId: command.conversationId ?? null,
           roundId: command.targetRoundId ?? command.roundId ?? null,
           originDepth: 0,
+        });
+        this.appendLog({
+          event: "command-schedule",
+          ...outcome,
+          name: String(command.name ?? ""),
+          source: command.identitySource ?? null,
         });
         if (outcome.rejected) return { ok: false, refused: outcome.rejected, ...outcome };
         return { ...outcome, ok: true };

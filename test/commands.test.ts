@@ -212,6 +212,7 @@ describe("daemon command protocol", () => {
       prompt: "do later",
       dueAt: new Date(Date.now() + 60_000).toISOString(),
       conversationId: conversation.id,
+      identitySource: "PI_SESSION_ID",
     });
     writeCommand(config, {
       op: "notice-emit",
@@ -238,6 +239,12 @@ describe("daemon command protocol", () => {
     expect(statusResult?.conversation).toBe(conversation.id);
     expect(statusResult?.soul).toBe("helper");
     expect(core.services.schedules.byName("later")).not.toBeNull();
+    const logDir = join(config.logDir, "test");
+    const logText = readdirSync(logDir)
+      .map((name) => readFileSync(join(logDir, name), "utf8"))
+      .join("");
+    expect(logText).toContain('"event":"command-schedule"');
+    expect(logText).toContain('"source":"PI_SESSION_ID"');
     await core.shutdown();
   });
 });
