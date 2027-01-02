@@ -457,6 +457,12 @@ WHERE EXISTS (SELECT 1 FROM loops l WHERE l.id = h.loop_id)
     SELECT 1 FROM loop_rounds r WHERE r.loop_id = h.loop_id AND r.round = h.round
   );
 
+UPDATE loops
+SET last_round = MAX(
+  COALESCE(last_round, 0),
+  COALESCE((SELECT MAX(round) FROM loop_rounds r WHERE r.loop_id = loops.id), 0)
+);
+
 UPDATE turns
 SET loop_round_id = (
   SELECT r.id FROM loop_rounds r WHERE r.turn_id = turns.id LIMIT 1

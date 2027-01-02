@@ -73,6 +73,9 @@ function legacyDb() {
     .run();
   db.query("UPDATE loop_rounds SET job_id = ? WHERE id = 1").run(Number(loopJob.lastInsertRowid));
   db.query(
+    "INSERT INTO round_history (run_id, loop_id, round, at_ms, trigger, outcome) VALUES (?,?,?,?,?,?)",
+  ).run("daily-slack-r5", "daily-slack", 5, 900, "tick", "noop");
+  db.query(
     "INSERT INTO notices (message_id, sent_at, bot_id, code, text, prompt) VALUES ('n1', 1000, 'pi', 'N1001', 'Relay started', '')",
   ).run();
   db.exec("PRAGMA foreign_keys = ON");
@@ -136,6 +139,12 @@ describe("legacy schema hard-cutover migration", () => {
     const rounds = db.query("SELECT * FROM loop_rounds").all() as Array<Record<string, unknown>>;
     expect(rounds.length).toBeGreaterThan(0);
     expect(rounds.some((r) => r.loop_id === "daily-slack" && r.status === "answered")).toBe(true);
+    expect(rounds.some((r) => r.loop_id === "daily-slack" && r.round === 5)).toBe(true);
+    const loop = db.query("SELECT last_round FROM loops WHERE id = 'daily-slack'").get() as Record<
+      string,
+      unknown
+    >;
+    expect(loop.last_round).toBe(5);
     const steers = db.query("SELECT * FROM turn_steers").all() as Array<Record<string, unknown>>;
     expect(steers.some((s) => s.turn_id === "turn-1" && s.text === "steer")).toBe(true);
     const notice = db.query("SELECT * FROM notices WHERE message_id = 'n1'").get() as Record<

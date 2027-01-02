@@ -23,7 +23,8 @@ export class RunLoopRound {
 
   execute(loop: LoopRecord, { trigger = "tick" }: { trigger?: string } = {}): Turn | null {
     const now = clockNow();
-    const round = Number(loop.lastRound ?? 0) + 1;
+    let round = Number(loop.lastRound ?? 0) + 1;
+    while (this.loopStore.roundByLoopRound(loop.id, round)) round += 1;
     const runId = roundKeyFor(loop.id, round);
     const header = roundTitle(loop, round);
     const lateMs = loopLateMs(loop, now);
