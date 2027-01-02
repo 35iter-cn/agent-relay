@@ -428,6 +428,7 @@ class PartBuilder {
     chars: number;
     tableChars: number;
   } | null = null;
+  private pendingGap = false;
 
   private ensurePart(): {
     blocks: SlackBlock[];
@@ -451,7 +452,45 @@ class PartBuilder {
       this.parts.push({ text: this.current.lines.join("\n"), blocks: this.current.blocks });
     }
     this.current = { blocks: [], lines: [], chars: 0, tableChars: 0 };
+    this.pendingGap = false;
     return this.current;
+  }
+
+  addGap(): void {
+    if (this.current && (this.current.blocks.length || this.current.lines.length)) {
+      this.pendingGap = true;
+    }
+  }
+
+  private insertGap(): void {
+    const part = this.ensurePart();
+    const spacer: RichTextElement = {
+      type: "rich_text_section",
+      elements: [{ type: "text", text: " " }],
+    };
+    const last = part.blocks[part.blocks.length - 1];
+    if (last?.type === "rich_text") last.elements.push(spacer);
+    else part.blocks.push({ type: "rich_text", elements: [spacer] });
+    part.lines.push("");
+    part.chars += 2;
+  }
+
+  private reserve(
+    cost: number,
+    tableCost = 0,
+  ): {
+    blocks: SlackBlock[];
+    lines: string[];
+    chars: number;
+    tableChars: number;
+  } {
+    if (this.pendingGap) {
+      if (this.hasCapacity(cost + 2, tableCost)) this.insertGap();
+      else this.startNewPart();
+    }
+    this.pendingGap = false;
+    if (!this.hasCapacity(cost, tableCost)) this.startNewPart();
+    return this.ensurePart();
   }
 
   private hasCapacity(cost: number, tableCost = 0): boolean {
@@ -463,8 +502,7 @@ class PartBuilder {
 
   private pushRich(element: RichTextElement, plain: string): void {
     const cost = Math.max(1, plain.length + 1);
-    if (!this.hasCapacity(cost)) this.startNewPart();
-    const part = this.ensurePart();
+    const part = this.reserve(cost);
     const last = part.blocks[part.blocks.length - 1];
     if (last?.type === "rich_text") last.elements.push(element);
     else part.blocks.push({ type: "rich_text", elements: [element] });
@@ -517,8 +555,7 @@ class PartBuilder {
         index += 1;
       }
       const cost = chars + 1;
-      if (!this.hasCapacity(cost)) this.startNewPart();
-      const part = this.ensurePart();
+      const part = this.reserve(cost);
       const element: RichTextElement = {
         type: "rich_text_list",
         style,
@@ -593,10 +630,7 @@ class PartBuilder {
       0,
     );
     const cost = plainLines.join("\n").length + 1;
-    if (!this.hasCapacity(cost, tableCost)) this.startNewPart();
-    const part = this.ensurePart();
-    if (part.blocks.length >= MAX_BLOCKS) this.startNewPart();
-    const target = this.ensurePart();
+    const target = this.reserve(cost, tableCost);
     target.blocks.push({ type: "table", rows: tableRows });
     target.lines.push(...plainLines);
     target.chars += cost;
@@ -650,8 +684,7 @@ class PartBuilder {
 
   addDivider(): void {
     const cost = 4;
-    if (!this.hasCapacity(cost)) this.startNewPart();
-    const part = this.ensurePart();
+    const part = this.reserve(cost);
     part.blocks.push({ type: "divider" });
     part.lines.push("---");
     part.chars += cost;
@@ -850,7 +883,10 @@ export function parseSlackMarkdown(source: unknown): SlackRenderedPart[] {
   const text = String(source ?? "");
   if (!text.trim()) return [];
   const builder = new PartBuilder();
-  for (const block of parseBlocks(text)) {
+  const blocks = parseBlocks(text);
+  for (const [index, block] of blocks.entries()) {
+    if (index > 0 && block.kind !== "divider" && blocks[index - 1]?.kind !== "divider")
+      builder.addGap();
     if (block.kind === "paragraph") builder.addSection(parseInline(block.text));
     else if (block.kind === "heading") builder.addHeading(headingElements(block.text));
     else if (block.kind === "code") builder.addCode(block.text);

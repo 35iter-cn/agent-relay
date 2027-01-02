@@ -156,7 +156,8 @@ the AST-derived plain `text` summary for notifications, previews and reply looku
 `ComposeSlackReply` splits long output on block boundaries: ordinary lists and code
 blocks move to the next part instead of being cut, while long lists and tables split
 within limits (ordered list continuation uses `offset`; split tables repeat the
-header). Parts are validated locally and hashed deterministically, then delivered
+header). Distinct top-level Markdown blocks get a blank spacer line inside the
+`rich_text` block, while list items stay compact. Parts are validated locally and hashed deterministically, then delivered
 from the outbox; validation or Slack errors are recorded on the delivery instead of
 silently degrading.
 

@@ -231,6 +231,29 @@ describe("Slack Markdown AST", () => {
     );
   });
 
+  test("top-level blocks get a blank spacer line while lists stay compact", () => {
+    const source = ["Intro", "", "## Heading", "", "- one", "- two", "", "Outro"].join("\n");
+    const [part] = parseSlackMarkdown(source);
+    const elements = richElements(part.blocks);
+    expect(elements.map((element) => element.type)).toEqual([
+      "rich_text_section",
+      "rich_text_section",
+      "rich_text_section",
+      "rich_text_section",
+      "rich_text_list",
+      "rich_text_section",
+      "rich_text_section",
+    ]);
+    const spacer = elements[1];
+    expect(
+      spacer.type === "rich_text_section" &&
+        spacer.elements[0]?.type === "text" &&
+        spacer.elements[0].text.trim(),
+    ).toBe("");
+    expect(part.text).toBe("Intro\n\nHeading\n\n- one\n- two\n\nOutro");
+    expect(slackPartIssues(part)).toEqual([]);
+  });
+
   test("a list that does not fit the current part moves intact to the next part", () => {
     const source = ["a".repeat(7995), "", "1. one", "2. two"].join("\n");
     const parts = parseSlackMarkdown(source);
