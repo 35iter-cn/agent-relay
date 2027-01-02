@@ -142,6 +142,7 @@ export class AcceptInbound {
       conversation: conversationId,
       notice: notice.id,
     });
+    void this.turnProgress.start(turn);
     this.turnEvents.requestDrain();
     return "accepted";
   }
