@@ -2,7 +2,7 @@
 "agent-relay": minor
 ---
 
-Replace progress reactions with Slack Agent Sessions status and the native stop button. Each bot reports thread-level `processing` / `active` status through `agents.sessions.setStatus`, aggregates concurrent jobs per thread, and refreshes `processing` before Slack's one-hour timeout; `agent_session_stopped` cancels unfinished jobs for that bot/channel/thread, and auto-wake/synthetic turns report status through the same path. `bots[].icon` is accepted for existing configs but no longer drives progress; there is no reaction fallback.
+Replace progress reactions with Slack Agent Sessions status and the native stop button. Each bot reports thread-level `processing` / `active` status through `agents.sessions.setStatus`, aggregates concurrent turns per thread, and refreshes `processing` before Slack's one-hour timeout; `agent_session_stopped` cancels unfinished turns for that bot/channel/thread, and auto-wake/synthetic turns report status through the same path. `bots[].icon` is accepted for existing configs but no longer drives progress; there is no reaction fallback.
 
 BREAKING: progress reactions are removed; every Slack bot app must be updated to the Agent View manifest and reinstalled to the workspace before upgrading the relay. Updating only the manifest is not enough: `apps.manifest.update` does not grant new scopes to an existing installation. For each bot app:
 

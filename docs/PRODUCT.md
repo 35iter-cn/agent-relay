@@ -29,6 +29,10 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 - **Loop.** A cron loop opens a fresh round on a clock, runs a prompt from
   `<configDir>/prompts/loops/<id>/`, and posts (or stays quiet) under the loop
   group.
+- **Auto-wake.** A settled worker that later emits activity (for example a
+  background command finishing) opens a synthetic auto-wake turn and posts in the
+  same conversation thread, or the round's first message thread for loops; an empty
+  auto-wake turn stays quiet.
 - **Notices.** Stall, long-running, restart, and hop-cap events post as replyable
   status messages through the notice entry.
 
@@ -45,8 +49,8 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `groups`, `autoUpgrade` and `workdir` at the top level; unknown keys are refused. Any human in a channel
   where the bot is present can message it — by design. See
   [`SECURITY.md`](SECURITY.md).
-- **Slack only for now.** The platform surface is `PlatformAdapter`; the only
-  implementation is `src/slack/`.
+- **Slack only for now.** The platform surface is `ChatPlatform` in
+  `src/shared/messaging.ts`; the only implementation is `src/slack/`.
 - **No `update` / `rollback` commands.** Versions are tagged releases
   ([`release.md`](release.md)). A manual upgrade or rollback reads the target
   release notes, installs that tag, runs the steps the notes name, then runs
@@ -55,25 +59,27 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 
 ## Product invariants
 
-- **Per-(thread, bot) sessions.** The session key is `slack-<ts>-<botId>`. After
-  `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of idle, the next conversation turn
-  drops the harness session and starts cold.
+- **Per-(thread, bot) sessions.** A conversation is keyed by `(thread, botId)`;
+  Slack's inbound/routing label is `slack-<ts>-<botId>` and the harness worker session
+  id is `conversation-<id>`. After `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of
+  idle, the next conversation turn drops the harness session and starts cold.
 - **Thread replies and chunked delivery.** Answers post in-thread; long text is
   chunked at the adapter's `chunkLimit` (Slack: 8 000). Every turn delivers
   once, from its terminal `turn_settled` text; streamed deltas and tool-boundary
   narration are activity only, never messages. Loop rounds post their one
   terminal under the round title and stay quiet on NOOP.
 - **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
-  source of truth, split into context-owned tables (`conversations`, `turns`,
-  `deliveries`, `schedules`, `loops`/`loop_rounds`, `notices`, `souls`). Unfinished
+  source of truth, split into context-owned tables (including `conversations`,
+  `turns`, `deliveries`, `schedules`, `loops`/`loop_rounds`, `notices`, `souls`, plus
+  Slack routing and restart/meta tables). Unfinished
   work is recovered on boot. Schema migration 011 is a hard cutover that migrates
-  legacy job rows best effort and drops the legacy job tables; downgrading across
+  legacy job rows best effort and drops the legacy tables; downgrading across
   it requires restoring the pre-upgrade backup. `restart` asks the
   daemon to exit `RESTART_EXIT_CODE` (75) once quiet; the startup trigger brings
   the new code up.
 - **Automatic upgrades.** A supervised global install checks the latest official
-  release at startup and every 6 hours. When it is newer and no job is running
-  or queued, the daemon backs up the state database, installs the tag, refreshes
+  release at startup and every 6 hours. When it is newer and no turn is running or
+  recently finished, the daemon backs up the state database, installs the tag, refreshes
   the startup trigger with the new package, and restarts gracefully; the new
   process posts `N1003`. Failures are logged and retried at the next check.
 - **Worker directory.** Workers start in `workdir` (`~/code` by default). A
@@ -103,7 +109,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   commands resolve the current turn from the harness session id exposed to its
   tool shells — `PI_SESSION_ID` (pi/omp), `CODEX_SESSION_ID`,
   `CLAUDE_CODE_SESSION_ID`, `GROK_SESSION_ID`, `OPENCODE_SESSION_ID` — through
-  the daemon's read-only DB lookup, recovering the conversation or loop round
+  a read-only SQLite lookup, recovering the conversation or loop round
   plus channel, thread, and bot. An unresolved or ambiguous session is refused
   instead of guessing another thread. A new product knob is a `config.json`
   key, never an environment variable.

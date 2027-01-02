@@ -5,7 +5,7 @@ to run it, read [`README.md`](README.md). Principles live next to the code they
 constrain — do not restate them here:
 
 - [`docs/PRODUCT.md`](docs/PRODUCT.md) — positioning, flows, non-goals, product invariants
-- [`docs/DESIGN.md`](docs/DESIGN.md) — layers, module map, routing, delivery, extension
+- [`docs/DESIGN.md`](docs/DESIGN.md) — bounded contexts, state/table ownership, DI conventions, architecture direction, extension
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model, real protections, intentional trust
 
 The code is the source of truth: those docs and this file point at it.
@@ -16,9 +16,12 @@ The code is the source of truth: those docs and this file point at it.
 - **Follow the principle docs.** Secrets and deployment identifiers stay out of
   the tree ([`SECURITY.md`](docs/SECURITY.md)); a new product knob is a
   `config.json` key, never an environment variable
-  ([`PRODUCT.md`](docs/PRODUCT.md)); code follows the context boundaries and
-  naming rules in [`DESIGN.md`](docs/DESIGN.md): no `*Port` / type-suffix names,
-  and contexts do not reach into another context's store.
+  ([`PRODUCT.md`](docs/PRODUCT.md)); new code extends the bounded contexts and
+  Awilix DI container described in [`DESIGN.md`](docs/DESIGN.md): add use cases in
+  the owning context, register them in its `register.ts`, call other contexts only
+  through services/catalogs/events, keep Slack and harness details at the
+  `src/slack/` and `src/workers/` boundaries, use no `*Port` / type-suffix names, and
+  never import another context's `store.ts`.
 - **Run `bun run e2e` green when the change touches stall handling or termination.**
 - **Source text is English.** Prompts, user-facing strings, and code comments are
   written in English; anything new or changed follows the same standard.

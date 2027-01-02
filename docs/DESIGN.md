@@ -15,27 +15,30 @@ the boundary.
 | `src/shared/`   | Pure helpers and neutral contracts: ids/time/bytes/chunk/mime/errors, `ChatPlatform`, limits, logging sink                                                                                                             |
 | `src/conversations/` | **Conversations and sessions**: `Conversation` aggregate, `ThreadRef`, harness session binding/reload/reset, thread lookup, harness-session identity lookup                                                          |
 | `src/turns/`    | **Turn execution (core)**: `Turn` aggregate and state transitions, prompt assembly, per-conversation worker runtime, turn lifecycle, cancellation, steering, stall/loop health, recovery                                                                 |
-| `src/delivery/` | **Delivery outbox (core)**: `Delivery` aggregate, part planning, content hash/locate, retries, media degradation, quiet/NOOP rules, receipts                                                                             |
+| `src/delivery/` | **Delivery outbox (core)**: `Delivery` aggregate, part planning, content hash/locate, retries, media degradation, quiet/NOOP rules                                                                             |
 | `src/schedules/`| **Schedules**: `Schedule` aggregate for one-shot schedule and wake triggers, due-time resolution, waiting and merging                                                                                                    |
-| `src/loops/`    | **Loops**: `Loop` definition and `Round` aggregate, cron calculation, round opening, throttle/park, outcomes and failure streak                                                                                          |
+| `src/loops/`    | **Loops**: `Loop` aggregate and round records, cron calculation, round opening, throttle/park, outcomes and failure streak                                                                                          |
 | `src/notices/`  | **Notices**: relay-authored replyable status messages, `N*`/`E*` text codes, notice binding and lookup                                                                                                                  |
 | `src/souls/`    | **Souls**: identity text definitions and conversation bindings                                                                                           |
 | `src/workers/`  | Harness integration (ACP pools, pi/omp/codex/grok/claude/opencode runtime, worker process lifecycle, event normalization, relay shim) — the anti-corruption layer for harnesses |
-| `src/slack/`    | Slack integration (Socket Mode, routing, mentions, hops, API, uploads, thread reading, Slack state) — the anti-corruption layer for Slack                                                                                |
-| `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, transcript lookup                                                                                  |
+| `src/slack/`    | Slack integration (Socket Mode, routing, mentions, hops, API, uploads, thread reading, message presentation, membership/identity, Agent Sessions status, Slack state) — the anti-corruption layer for Slack                                                                                |
+| `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, runtime pruning                                                                                  |
 | `src/upgrades/` | **Upgrades**: version rules, automatic upgrade use case, release host adapter (`UpgradeHost`), disabled/enabled provider                                                                    |
-| `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits                                                              |
+| `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits, meta store                                                              |
 | `src/cli/`      | Entry/assembly layer: new-model command tree, IO/identity, `serve` command daemon shell (`daemon.ts`), composition root (`composition.ts`)                                               |
 | `src/main.ts`   | Sole executable entry (bootstrap)                                                                                                                                                         |
 
 Dependency direction:
 
-- Context models and services are pure where practical: no Node/Bun I/O, no Slack
-  types, no harness protocol names. Side effects enter through injected collaborators
-  or narrow interfaces.
+- Context models and pure rules stay free of I/O. Services take side-effecting
+  collaborators through constructor injection where practical; concrete Slack
+  transport stays in `src/slack/` and concrete harness process/ACP/RPC code stays in
+  `src/workers/`. Kernel code talks to them through neutral contracts (`ChatPlatform`,
+  worker types and events), not concrete adapters.
 - A context never imports another context's `store.ts`; cross-context work goes
-  through the other context's service methods or explicit values/events. Slack and
-  harness details stay in `src/slack/` and `src/workers/`.
+  through the other context's exported service/catalog/use-case method or explicit
+  values/events. Each table has one owning context (Slack's `src/slack/state.ts`
+  keeps narrow read-only routing lookups into conversation/notice metadata).
 - `src/cli/composition.ts` is the only composition root; it creates the Awilix container,
   registers infrastructure values and providers (`storage`, `slack`, `upgrades`),
   calls each context's `register.ts`, resolves the top-level services once and
@@ -66,16 +69,19 @@ the single source of truth. Tables belong to one context:
 | `thread_speakers`, `thread_relay_hops`, `alert_mutes` | slack | Slack routing/hop/alert state |
 | `restart`, `meta` | operations/infra | single restart slot and key/value metadata |
 
-Address a record by its typed id: `ConversationId` (number), `TurnId` (`turn-N`),
-`LoopId`, or round id (number). `slack-<ts>-<bot>` is a legacy display/worker
-session label only inside Slack/worker integration code; it is never parsed by
-domain services.
+Address records by their ids: conversations and loop rounds by numeric row id,
+turns by `turn-N`, and loops by id string. `slack-<ts>-<bot>` is the Slack
+inbound/routing label built in `src/slack/threads.ts` and parsed only inside Slack
+integration; harness worker sessions use `conversation-<id>` from the `Conversation`
+aggregate.
 
 Migrations live in `src/infra/sqlite/migrations/`. Migration 011 is a hard-cutover
 schema migration: it creates the new tables, migrates legacy jobs/loops/parts best
-effort, and drops every legacy `jobs*`/`round_history` table. Downgrading across
-that migration is unsupported; reinstalling an older version loses new-schema data.
-A pre-migration database backup is still written by the existing upgrade path.
+effort, reconciles `loops.last_round` with the highest migrated round, and drops the
+legacy tables (`jobs*`, `round_history`, `conversations`, `job_receipts`,
+`loop_round_stamps`). Downgrading across that migration is unsupported; reinstalling
+an older version loses new-schema data. A pre-migration database backup is still
+written by the existing upgrade path.
 
 ## Inbound routing and turn execution
 
@@ -100,8 +106,11 @@ non-native turn; otherwise it queues behind it.
 `round-outcome` events), `WorkerPool` (worker handles, idle timers, event routing),
 `TurnPreparer` (prompt assembly and session reset), `TurnRunner` (one turn run),
 `TurnDeliveryFlow` (answer delivery, retry and finish), `TurnWatchdog` (stall and
-loop health), `TurnScheduler` (queue drain), `TurnControl` (interrupt/abort) and
-`TurnOrphanFlow` (synthetic auto-wake turns). Single actions are use cases:
+loop health), `TurnScheduler` (queue drain), `TurnControl` (interrupt/abort),
+`TurnProgress` (Agent Sessions status) and `TurnOrphanFlow` (synthetic auto-wake
+turns). A settled conversation or round worker that later reports activity opens an
+`auto_wake` turn in the same conversation or round thread; empty synthetic turns are
+quiet. Single actions are use cases:
 `AcceptInbound`, `SteerWake`, `CancelTurn`, `RestartTurn`, `RedeliverTurn`,
 `StopSession`, `RecoverTurns`, `TickTurns` and `ReplyTurn`. `TurnService` is a
 thin facade kept for callers and the returned `services` map.
@@ -125,9 +134,9 @@ parts when long).
   expires, then fails with `E4001` and attempts to announce it in-thread or in the
   system group.
 - **Loop rounds** deliver through a notice: the first delivery posts a notice under
-  the loop group with the round title; later schedule/wake turns targeting that
-  round reply in the round's thread. Quiet rounds (empty or a trailing `NOOP` line)
-  become state `quiet` and do not post.
+  the loop group with the round title; later schedule/wake or auto-wake turns
+  targeting that round reply in the round's first message thread. Quiet rounds (empty
+  or a trailing `NOOP` line) become state `quiet` and do not post.
 - **Notices** are relay-authored, replyable status messages with their own binding
   and `N*`/`E*` code table (`src/notices/replies.ts`).
 
@@ -142,7 +151,7 @@ elicitation), strip relay turn/platform environment variables at spawn, and expo
 their own harness session id to tool shells. Each pooled profile resolves its
 turn identity from harness session environment (`PI_SESSION_ID`,
 `CODEX_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `GROK_SESSION_ID`,
-`OPENCODE_SESSION_ID`) through the daemon's read-only lookup; multiple distinct
+`OPENCODE_SESSION_ID`) through a read-only lookup of the state database; multiple distinct
 resolved targets are refused as ambiguous.
 
 ## Dependency injection and conventions
@@ -153,28 +162,61 @@ resolved targets are refused as ambiguous.
   `loops`, `schedules`, `operations`, `upgrades`). Storage (`db`, `backupState`), the
   Slack platform and the upgrade host are container providers, so production
   `createRelay` only takes `config` and optional UAT `overrides`; test seams live in
-  `TestCoreDeps` and the test harness. Every store, service, runtime collaborator
-  and use case is registered and constructed by the container once at startup.
+  `TestCoreDeps` and the test harness. Every daemon store, service, runtime
+  collaborator and use case is registered and constructed by the container once at
+  startup. CLI query commands outside the daemon open the database read-only and
+  construct their query path directly (`src/cli/identity.ts`).
 - Application classes declare dependencies as constructor parameters whose names
   match container tokens; they receive instances directly and never get the
   container, never call `resolve`. Aggregates/entities/value objects and pure rules
   are created at runtime or imported, not registered as beans.
-- Container access stays in `composition.ts`/`register.ts` and tests. `TurnService`
-  and `LoopService` facades are built with explicit Awilix `asFunction` providers so
-  their public methods can keep names that differ from token names; everything else
-  uses `asClass(...).singleton()`.
+- Container access stays in `composition.ts`/`register.ts` and tests. Stores,
+  services, collaborators and use cases use `asClass(...).singleton()`. Provider
+  factories and cross-cutting values (`platform`, `db`, `backupState`, `upgradeHost`,
+  `promptStore`, settings and logging/timer adapters) use `asFunction`/`asValue`.
+  `TurnService` and `LoopService` are hand-assembled `asFunction` facades over their
+  use cases so their public method names stay decoupled from token names.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
 - Ambient capabilities are imported rather than injected: time reads through
   `now()` in `src/shared/clock.ts` (tests use Bun fake timers / `setSystemTime`).
 - Logging uses the shared sink in `src/shared/log.ts` (`setLog` installs the
-  concrete logger in the daemon command / tests).
+  concrete logger in the daemon command; tests can install their own sink).
 - A new product knob is a `config.json` key, never an environment variable. The
   one test-only exception remains `AGENT_RELAY_UAT_LIMITS`, parsed in `src/cli/daemon.ts`.
 - A rule the kernel can enforce belongs in code; a rule that needs a guess belongs
   in the prompt.
 - **One prompt, one file.** `src/turns/prompts.ts` assembles; templates live in
   `src/infra/prompts/` and operators may override them under `<configDir>/prompts/`.
+
+## Architecture direction
+
+All new features and changes extend the bounded contexts and the DI container; do
+not reintroduce the old technical-layer folders (`domain/`, `application/`,
+`adapters/`) or ad-hoc singletons.
+
+- **Extend the owning context first.** Add behaviour as action-named use-case classes
+  in the context that owns the data, register them in its `register.ts`, and route
+  through the existing service/facade. Do not add free functions that open SQLite or
+  construct collaborators directly.
+- **New context = full slice.** When a capability does not belong to an existing
+  context, create `src/<context>/` with `model.ts`, `store.ts`, service/use-case
+  modules and `register.ts`; own its tables and migration; document table ownership
+  and call `register<Context>(container)` from `src/cli/composition.ts`.
+- **Depend through the container.** Declare dependencies as constructor parameters
+  matching Awilix tokens. Container `resolve` and `register` stay in
+  `composition.ts`/`register.ts` and tests; daemon services and use cases come from
+  the container, while aggregates/entities/value objects and per-turn workers are
+  created at runtime from imported classes/factories rather than registered as beans.
+- **Cross-context contracts only.** Talk to another context through its exported
+  service/catalog/use-case method or an explicit value/event. Never import another
+  context's `store.ts` and never share a table between contexts.
+- **Keep integrations at the boundary.** New Slack behaviour belongs under
+  `src/slack/` behind `ChatPlatform`; new harness behaviour belongs under
+  `src/workers/` behind the worker contract and factory. Kernel code must not branch
+  on a platform or harness name.
+- **State changes are migrations.** A new table or column belongs to one context's
+  `store.ts` and a numbered migration; update the State and addressing section above.
 
 ## CLI
 
@@ -198,10 +240,13 @@ commands travel through the command queue (`src/operations/commands.ts`).
 
 ## Extension
 
-- **Platform.** Implement `ChatPlatform` in `src/shared/messaging.ts` and wire it in
-  `src/slack/register.ts` / `src/cli/composition.ts`.
+- **Platform.** Implement `ChatPlatform` (`src/shared/messaging.ts`) in a new
+  integration folder with its own `register.ts`, and wire that registration plus the
+  `platform` provider in `src/cli/composition.ts`; keep Slack-only code in
+  `src/slack/`.
 - **Harness.** Register in `src/workers/factory.ts` (`pi`, `grok`, `omp`, `codex`,
-  `opencode`, `claude`). Unknown kinds throw.
+  `opencode`, `claude`). `workerKindFromBin` maps an unrecognized binary basename to
+  `pi`; a directly requested unknown kind throws.
 - **Context.** Add its model/store/service folder, a `register.ts` for its stores,
   services and use cases, table-owned migration, and wire the `register.ts` call
   (plus any new cross-context value) in `src/cli/composition.ts`; do not share tables
