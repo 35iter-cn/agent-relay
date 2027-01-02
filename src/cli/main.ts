@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createConfig } from "../infra/config/config.ts";
 import { openConfiguredDb } from "../infra/sqlite/db.ts";
-import { runDaemon } from "../daemon/run.ts";
 import type { RelayConfig } from "../infra/config/types.ts";
 import { parseDurationMs } from "../shared/duration.ts";
 import { ioOf, refuse, type CliIo } from "./io.ts";
@@ -98,6 +97,7 @@ export async function runMain(argv: string[], deps: CliDeps = {}): Promise<void>
     .command("serve")
     .description("run the daemon in the foreground")
     .action(async () => {
+      const { runDaemon } = await import("./daemon.ts");
       await (deps.startDaemon ?? runDaemon)(config, { io });
     });
 

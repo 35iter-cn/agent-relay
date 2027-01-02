@@ -90,7 +90,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   `src/shared/limits.ts` — and change with a test, not a knob. The
   one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
   (comma-separated `key=ms`) to shorten named limits so time-based cases can
-  run; only the daemon command (`src/daemon/run.ts`) reads it, unknown keys or bad values refuse to start,
+  run; only the daemon command (`src/cli/daemon.ts`) reads it, unknown keys or bad values refuse to start,
   active overrides are logged, it is stripped from worker environments, and an
   unset variable changes nothing.
 - **One stable relay env plus harness session identity.** Worker processes

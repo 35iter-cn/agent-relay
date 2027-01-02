@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRelay, type TestCoreDeps } from "../../src/composition.ts";
+import { createRelay, type TestCoreDeps } from "../../src/cli/composition.ts";
 import type { ChatPlatform, InboundDelivery } from "../../src/shared/messaging.ts";
 import type { WorkerFactory, WorkerHandle } from "../../src/workers/types.ts";
 

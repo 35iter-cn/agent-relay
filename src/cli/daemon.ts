@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { PLATFORM, ConfigError, type RelayConfig } from "../infra/config/types.ts";
 import { log, setLog, type Log } from "../shared/log.ts";
 import { ensurePrivateDir } from "../infra/fs/fs.ts";
-import { createRelay } from "../composition.ts";
+import { createRelay } from "./composition.ts";
 import {
   parseUatLimits,
   formatUatLimits,
@@ -13,7 +13,7 @@ import {
 import { acquireInstanceLock } from "../operations/instance-lock.ts";
 import { appendDailyJsonl, createLog } from "../infra/logging/log.ts";
 import type { InboundDelivery } from "../shared/messaging.ts";
-import { ioOf, type CliIo } from "../cli/io.ts";
+import { ioOf, type CliIo } from "./io.ts";
 import { errorMessage, errorStack } from "../shared/errors.ts";
 
 const DRAIN_ANCHOR_MS = 60_000;

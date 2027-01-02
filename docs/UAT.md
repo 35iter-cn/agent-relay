@@ -186,8 +186,8 @@ Run the smoke (S) rows plus the groups below for the touched area.
 | Notices (`src/notices/*`, `src/slack/notice-target.ts`, `src/slack/notify.ts`, `src/turns/service.ts`, `src/operations/recovery.ts`, `src/operations/restart.ts`)          | F1–F4, D2                               |
 | Delivery, uploads, presenter, chunking                                                                                                                | G1–G4                                   |
 | SQLite schema, migrations, repositories (`src/infra/sqlite/*`, `src/*/store.ts*`)                                                          | H1–H2 and a real upgrade install        |
-| CLI (`src/cli/*`, `src/main.ts`, `src/daemon/run.ts` command path)                                                                                | I1–I2                                   |
-| Service wrappers and boot (`src/operations/service/*`, `src/daemon/run.ts`)                                                                                  | C3, H2, J1, L1–L2                       |
+| CLI (`src/cli/*`, `src/main.ts`, `src/cli/daemon.ts` command path)                                                                                | I1–I2                                   |
+| Service wrappers and boot (`src/operations/service/*`, `src/cli/daemon.ts`)                                                                                  | C3, H2, J1, L1–L2                       |
 | Worker directory (`src/infra/config/config.ts`, `src/workers/workdir.ts`)                                                                    | A4                                      |
 | Automatic upgrades (`src/upgrades/*`, `src/operations/*`)                                                     | F5, C3                                  |
 | Prompt assembly (`src/turns/prompts.ts`, `src/turns/service.ts`, prompt templates under `src/infra/prompts/*`) | K1–K8 plus the affected scenario groups |

@@ -56,7 +56,7 @@ export const POOL_FIRST_FRAME_MS = 30 * 60_000;
 
 export const THREAD_RETENTION_MS = 30 * 86_400_000;
 
-/** Test-only timing override, read by `daemon/run.ts` on UAT daemons; never a product knob. */
+/** Test-only timing override, read by `cli/daemon.ts` on UAT daemons; never a product knob. */
 export const UAT_LIMITS_ENV = "AGENT_RELAY_UAT_LIMITS";
 
 export const AUTO_UPGRADE_CHECK_MS = 6 * 3_600_000;
