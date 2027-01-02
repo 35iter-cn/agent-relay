@@ -9,7 +9,7 @@ import { parseDurationMs } from "../shared/duration.ts";
 import { ioOf, refuse, type CliIo } from "./io.ts";
 import { resolveCliIdentity } from "./identity.ts";
 import { sendCommand as sendFile } from "./send.ts";
-import type { CommandInput, CommandResult } from "../operations/command-types.ts";
+import type { CommandInput, CommandResult } from "../operations/model/command.ts";
 import { serviceFor } from "../operations/service/index.ts";
 import {
   isLockHolderAlive,

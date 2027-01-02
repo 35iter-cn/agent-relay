@@ -36,7 +36,6 @@ import type { SpawnFn, WorkerFactory } from "../workers/types.ts";
 import type { UpgradeHost } from "../upgrades/upgrade-types.ts";
 import { extractMedia } from "../infra/fs/media.ts";
 import { MetaStore } from "../infra/meta.ts";
-import { createCommandFiles } from "../operations/command-files.ts";
 import { Prompts } from "../turns/prompts.ts";
 import type { TurnSettings } from "../turns/settings.ts";
 import type { TurnService } from "../turns/service.ts";
@@ -48,9 +47,10 @@ import type { ConversationService } from "../conversations/service.ts";
 import type { SoulService } from "../souls/service.ts";
 import type { RestartService } from "../operations/restart.ts";
 import type { Recovery } from "../operations/recovery.ts";
-import type { CommandService } from "../operations/commands.ts";
 import type { AutoUpgrade } from "../upgrades/auto-upgrade.ts";
 import type { PruneFiles } from "../operations/prune.ts";
+import type { DrainCommands } from "../operations/usecases/drain-commands.ts";
+import { FileCommandQueue } from "../infra/command-queue.ts";
 import { registerStorage } from "../infra/sqlite/register.ts";
 import { registerSlack } from "../slack/register.ts";
 import { registerConversations } from "../conversations/register.ts";
@@ -175,7 +175,7 @@ export function createRelay({
     workerFactoryForKind: asValue(workerFactoryForKind),
     extractMedia: asValue(extractMedia),
     promptFiles: asValue(promptFiles),
-    commandFiles: asValue(createCommandFiles()),
+    commandQueue: asClass(FileCommandQueue).singleton(),
     promptStore: asFunction(
       ({
         promptFiles: files,
@@ -272,7 +272,7 @@ export function createRelay({
   const souls = container.resolve<SoulService>("souls");
   const restart = container.resolve<RestartService>("restart");
   const recovery = container.resolve<Recovery>("recovery");
-  const commands = container.resolve<CommandService>("commands");
+  const drainCommands = container.resolve<DrainCommands>("drainCommands");
   const pruneFiles = container.resolve<PruneFiles>("pruneFiles");
   const autoUpgrade = container.resolve<AutoUpgrade>("autoUpgrade");
 
@@ -282,7 +282,7 @@ export function createRelay({
     stopSession: (stop: SessionStop) => turns.stopSession(stop),
     recover: () => recovery.recover(),
     onReady: () => recovery.onReady(),
-    drainCommands: () => commands.drain(),
+    drainCommands: () => drainCommands.execute(),
     checkRestart: () => restart.checkRestart(),
     startDueJobs: () => schedules.startDue(),
     startDueDeliveries: () => turns.tick(),
@@ -290,7 +290,7 @@ export function createRelay({
     checkUpgrade: async () => autoUpgrade.tick(),
     pruneLogs: () => pruneFiles.execute(),
     tick: async () => {
-      await commands.drain();
+      await drainCommands.execute();
       await restart.checkRestart();
       await schedules.startDue();
       await turns.tick();
@@ -308,7 +308,6 @@ export function createRelay({
       souls,
       restart,
       recovery,
-      commands,
     },
   };
 }

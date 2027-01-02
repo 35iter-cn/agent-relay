@@ -22,7 +22,7 @@ the boundary.
 | `src/souls/`    | **Souls**: identity text definitions and conversation bindings                                                                                           |
 | `src/workers/`  | Harness integration (ACP pools, pi/omp/codex/grok/claude/opencode runtime, worker process lifecycle, event normalization, relay shim) — the anti-corruption layer for harnesses |
 | `src/slack/`    | Slack integration split into `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> rich_text/table renderer and raw `markdown` block renderer, attachments), `adapters/` (Socket Mode, Web API, uploads, thread reader, membership/identity, Slack state store, status board) and action-named `usecases/` registered in `register.ts` — the anti-corruption layer for Slack                                                                                |
-| `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, runtime pruning                                                                                  |
+| `src/operations/` | **Operations**: action-named command use cases and dispatcher, restart request/lifecycle, boot recovery, service wrappers, instance lock, runtime pruning                                                                                  |
 | `src/upgrades/` | **Upgrades**: version rules, automatic upgrade use case, release host adapter (`UpgradeHost`), disabled/enabled provider                                                                    |
 | `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits, meta store                                                              |
 | `src/cli/`      | Entry/assembly layer: new-model command tree, IO/identity, `serve` command daemon shell (`daemon.ts`), composition root (`composition.ts`)                                               |
@@ -205,6 +205,11 @@ resolved targets are refused as ambiguous.
   `promptStore`, settings and logging/timer adapters) use `asFunction`/`asValue`.
   `TurnService` and `LoopService` are hand-assembled `asFunction` facades over their
   use cases so their public method names stay decoupled from token names.
+- Operations commands are action-named use cases under
+  `src/operations/usecases/commands/`, routed by `DispatchCommand` and drained by
+  `DrainCommands`; `FileCommandQueue` in `src/infra/command-queue.ts` owns the
+  file-queue protocol shared by the CLI sender and the daemon. Command use cases
+  call other contexts through exported use cases and catalogs, not their stores.
 - Repositories own SQL: context `store.ts` files map rows to aggregate state and
   speak ids, not SQL statements to callers.
 - Ambient capabilities are imported rather than injected: time reads through
@@ -269,7 +274,8 @@ not reintroduce the old top-level technical-layer folders (`src/domain/`,
 
 Commands that need the current turn resolve it from the harness session id in the
 agent's shell environment and refuse when unresolved or ambiguous. Operator
-commands travel through the command queue (`src/operations/commands.ts`).
+commands travel through the command queue (`src/operations/usecases/drain-commands.ts`,
+  `src/operations/usecases/dispatch-command.ts`, and `src/infra/command-queue.ts`).
 
 ## Extension
 

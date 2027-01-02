@@ -37,3 +37,16 @@ export interface CommandResult {
   refused?: string;
   [key: string]: unknown;
 }
+
+export interface CommandUseCase {
+  readonly ops: readonly string[];
+  execute(command: CommandInput): Promise<CommandResult> | CommandResult;
+}
+
+export interface CommandQueue {
+  listPending(): string[];
+  filePath(name: string): string;
+  read(file: string): CommandInput;
+  remove(file: string): void;
+  writeResult(file: string, result: CommandResult): void;
+}
