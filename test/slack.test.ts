@@ -12,6 +12,7 @@ import { slackPartIssues } from "../src/slack/model/markdown.ts";
 import { routeInbound } from "../src/slack/model/route.ts";
 import { parseSessionKey, resolveThread, sessionFor } from "../src/slack/model/thread-key.ts";
 import { createRelay } from "../src/cli/composition.ts";
+import { normalizeConfig } from "../src/infra/config/config.ts";
 import { makeConfig } from "./fixtures/harness.ts";
 
 function fakeWorkspace(
@@ -99,9 +100,37 @@ describe("Slack context", () => {
     expect(sent.messageId).toBe("ts-1");
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("chat.postMessage");
-    expect(calls[0].params.blocks).toBeArray();
+    expect(calls[0].params.blocks).toEqual([
+      {
+        type: "markdown",
+        text: "1. one\n2. two\n   - child\n3. three",
+      },
+    ]);
     expect(calls[0].params.text).toContain("3. three");
     expect(calls[0].params).not.toHaveProperty("markdown_text");
+  });
+
+  test("slackFormat switches between markdown and rich_text blocks", () => {
+    const source = "1. one\n2. two\n   - child\n3. three";
+    const markdown = new ComposeSlackReply("markdown").parts(source)[0];
+    const rich = new ComposeSlackReply("rich_text").parts(source)[0];
+    expect(markdown.blocks[0].type).toBe("markdown");
+    expect(rich.blocks[0].type).toBe("rich_text");
+    expect(markdown.hash).not.toBe(rich.hash);
+    expect(slackPartIssues(markdown)).toEqual([]);
+    expect(slackPartIssues(rich)).toEqual([]);
+  });
+
+  test("config defaults to markdown blocks and accepts the rich_text switch", () => {
+    const base = {
+      bots: [{ name: "pi", appToken: "xapp-x", botToken: "xoxb-x", botUser: "U0BOT", agent: "pi" }],
+      groups: [{ name: "system", channel: "C0SYSTEM" }],
+    };
+    expect(normalizeConfig(base)).toMatchObject({ slackFormat: "markdown", problems: [] });
+    expect(normalizeConfig({ ...base, slackFormat: "rich_text" }).slackFormat).toBe("rich_text");
+    expect(normalizeConfig({ ...base, slackFormat: "other" }).problems).toContain(
+      'config.slackFormat: expected "markdown" or "rich_text"',
+    );
   });
 
   test("deliver rejects invalid blocks without retrying in text mode", async () => {

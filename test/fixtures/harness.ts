@@ -12,6 +12,7 @@ export interface TestConfig {
   logDir: string;
   configFile: string;
   configProblem: string | null;
+  slackFormat: "markdown" | "rich_text";
   bots: Record<
     string,
     { name: string; botUser: string; botToken: string; appToken: string; agent: string }
@@ -59,6 +60,7 @@ export function makeConfig(prefix = "relay-test-"): TestConfig {
     logDir: join(dir, "logs"),
     configFile: join(dir, "config.json"),
     configProblem: null,
+    slackFormat: "markdown",
     bots: {
       pi: {
         name: "pi",

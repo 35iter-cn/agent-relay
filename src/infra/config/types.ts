@@ -3,6 +3,8 @@
 /** The one adapter this relay serves. It is the boundary name on disk and on the command line. */
 export const PLATFORM = "slack";
 
+export type SlackFormat = "markdown" | "rich_text";
+
 export interface BotConfig {
   name: string;
   appToken: string;
@@ -31,6 +33,7 @@ export interface RelayConfig {
   bots: Record<string, BotConfig>;
   groups: GroupConfig[];
   autoUpgrade?: boolean;
+  slackFormat: SlackFormat;
   logDir: string;
   promptsDir: string;
   userPromptsDir: string;

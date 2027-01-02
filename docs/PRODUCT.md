@@ -46,9 +46,9 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   elicitation capability, so agents use their own tools and no interactive ask
   UI is promised to them.
 - **No `allowedUser` / channel whitelist.** Config accepts only `bots`,
-  `groups`, `autoUpgrade` and `workdir` at the top level; unknown keys are refused. Any human in a channel
-  where the bot is present can message it — by design. See
-  [`SECURITY.md`](SECURITY.md).
+  `groups`, `autoUpgrade`, `workdir` and `slackFormat` at the top level; unknown keys
+  are refused. Any human in a channel where the bot is present can message it — by
+  design. See [`SECURITY.md`](SECURITY.md).
 - **Slack only for now.** The Slack context lives in `src/slack/` with a pure
   model, protocol adapters and action-named use cases registered in the DI container;
   kernel consumers inject the Slack use cases and read-only workspace metadata they
@@ -66,16 +66,19 @@ and threads. State lives under `~/.config/agent-relay/` (override with
   id is `conversation-<id>`. After `CONVERSATION_RELOAD_IDLE_MS` (30 minutes) of
   idle, the next conversation turn drops the harness session and starts cold.
 - **Thread replies and block-aware delivery.** Answers post in-thread. Slack output
-  is rendered from a Markdown AST into Block Kit blocks (rich text, nested lists with
-  continuation offsets, quotes, code blocks, tables) with an AST-derived plain `text`
-  summary for notifications and previews; there is no `markdown_text` or plain-text
-  rejection fallback. Parts split on block boundaries (Slack: 8 000 characters per
-  part): ordinary lists and code blocks move intact to the next part, long lists
-  continue numbered with `offset`, and tables stay within 100 rows, 20 columns and
-  10,000 cell characters per table and per message. Every turn delivers once, from
-  its terminal `turn_settled` text; streamed deltas and tool-boundary narration are
-  activity only, never messages. Loop rounds post their one terminal under the round
-  title and stay quiet on NOOP.
+  uses Block Kit with an AST-derived plain `text` summary for notifications and
+  previews; there is no `markdown_text` or plain-text rejection fallback. The default
+  `"slackFormat": "markdown"` sends the agent's Markdown through Slack's `markdown`
+  block (translated by Slack into headings, lists, tables and native paragraph
+  spacing); `"slackFormat": "rich_text"` keeps the relay's AST renderer with explicit
+  `rich_text` sections, nested lists with `indent`/`offset`, quotes, code blocks and
+  `table` blocks capped at 100 rows, 20 columns and 10,000 cell characters per table
+  and per message. Parts split on block boundaries (Slack: 8 000 characters per
+  part): ordinary lists and code blocks move intact to the next part, and split
+  tables repeat their header. Every turn delivers once, from its terminal
+  `turn_settled` text; streamed deltas and tool-boundary narration are activity only,
+  never messages. Loop rounds post their one terminal under the round title and stay
+  quiet on NOOP.
 - **SQLite recovery and graceful restart.** `relay-slack.db` (WAL) is the single
   source of truth, split into context-owned tables (including `conversations`,
   `turns`, `deliveries`, `schedules`, `loops`/`loop_rounds`, `notices`, `souls`, plus
@@ -100,7 +103,7 @@ and threads. State lives under `~/.config/agent-relay/` (override with
 - **Stuck-task notifications.** Stall silence / open-tool / first-frame watchdogs
   emit notices (e.g. N3001); long loop rounds emit N3002 and eventually park.
 - **Config is `config.json` only.** Deployment identity (tokens, bots, groups)
-  and the `autoUpgrade` and `workdir` settings live there. Runtime behaviour numbers live in code —
+  and the `autoUpgrade`, `workdir` and `slackFormat` settings live there. Runtime behaviour numbers live in code —
   `src/shared/limits.ts` — and change with a test, not a knob. The
   one exception is test-only: a UAT daemon may set `AGENT_RELAY_UAT_LIMITS`
   (comma-separated `key=ms`) to shorten named limits so time-based cases can

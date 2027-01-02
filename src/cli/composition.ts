@@ -161,6 +161,7 @@ export function createRelay({
 
   container.register({
     config: asValue(config),
+    slackFormat: asValue(config.slackFormat ?? "markdown"),
     timers: asValue(timers),
     instanceId: asValue(instanceId),
     spawn: asValue(spawn as SpawnFn),

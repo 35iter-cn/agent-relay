@@ -21,7 +21,7 @@ the boundary.
 | `src/notices/`  | **Notices**: relay-authored replyable status messages, `N*`/`E*` text codes, notice binding and lookup                                                                                                                  |
 | `src/souls/`    | **Souls**: identity text definitions and conversation bindings                                                                                           |
 | `src/workers/`  | Harness integration (ACP pools, pi/omp/codex/grok/claude/opencode runtime, worker process lifecycle, event normalization, relay shim) — the anti-corruption layer for harnesses |
-| `src/slack/`    | Slack integration split into `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> Block Kit renderer, attachments), `adapters/` (Socket Mode, Web API, uploads, thread reader, membership/identity, Slack state store, status board) and action-named `usecases/` registered in `register.ts` — the anti-corruption layer for Slack                                                                                |
+| `src/slack/`    | Slack integration split into `model/` (routing, mentions, events, thread keys/messages, Markdown AST -> rich_text/table renderer and raw `markdown` block renderer, attachments), `adapters/` (Socket Mode, Web API, uploads, thread reader, membership/identity, Slack state store, status board) and action-named `usecases/` registered in `register.ts` — the anti-corruption layer for Slack                                                                                |
 | `src/operations/` | **Operations**: restart request/lifecycle, boot recovery, command queue handler, service wrappers, instance lock, runtime pruning                                                                                  |
 | `src/upgrades/` | **Upgrades**: version rules, automatic upgrade use case, release host adapter (`UpgradeHost`), disabled/enabled provider                                                                    |
 | `src/infra/`    | Infrastructure: config, SQLite open/migrations/storage provider, filesystem, logging, built-in prompts, timers, UAT limits, meta store                                                              |
@@ -144,22 +144,29 @@ parts when long).
 
 ### Slack rendering
 
-Outbound Slack text is normalized through the AST in `src/slack/model/markdown.ts`
-and rendered as Block Kit `blocks`: `rich_text` sections, nested `rich_text_list`
-elements (`indent` 0-8, ordered `offset` when a list continues after a sub-list or
-across messages), `rich_text_preformatted` code blocks, `rich_text_quote`, dividers,
-and `table` blocks capped at 100 rows, 20 columns and 10,000 cell characters per
-table and per message. `markdown_text` is not used and a rejected block payload is
-never retried as plain text. Every `chat.postMessage` and `chat.update` still carries
-the AST-derived plain `text` summary for notifications, previews and reply lookup.
+The `slackFormat` config key chooses how `ComposeSlackReply` turns outbound text into
+Block Kit `blocks`:
 
-`ComposeSlackReply` splits long output on block boundaries: ordinary lists and code
-blocks move to the next part instead of being cut, while long lists and tables split
-within limits (ordered list continuation uses `offset`; split tables repeat the
-header). Distinct top-level Markdown blocks get a blank spacer line inside the
-`rich_text` block, while list items stay compact. Parts are validated locally and hashed deterministically, then delivered
-from the outbox; validation or Slack errors are recorded on the delivery instead of
-silently degrading.
+- **`"markdown"` (default).** The raw Markdown is sent as `markdown` blocks so Slack
+  translates headings, lists, tables and native paragraph spacing itself. `markdown`
+  blocks are messages-only and ignore `block_id`; cumulative Markdown text per payload
+  is capped at 12,000 characters. The relay still splits long output at block
+  boundaries (8,000 characters per part), keeps fenced code blocks balanced, repeats
+  table headers when a table must be split, and derives the top-level plain `text`
+  preview from its own parser.
+- **`"rich_text"`.** The existing AST renderer in `src/slack/model/markdown.ts` emits
+  `rich_text` sections, nested `rich_text_list` elements (`indent` 0-8, ordered
+  `offset` when a list continues after a sub-list or across messages),
+  `rich_text_preformatted` code blocks, `rich_text_quote`, dividers, and `table`
+  blocks capped at 100 rows, 20 columns and 10,000 cell characters per table and per
+  message. Distinct top-level blocks get a blank spacer line inside the `rich_text`
+  block, while list items stay compact; long lists continue numbered across parts.
+
+Neither mode uses `markdown_text`, and a rejected block payload is never retried as
+plain text. Every `chat.postMessage` and `chat.update` still carries the AST-derived
+plain `text` summary for notifications, previews and reply lookup. Parts are
+validated locally and hashed deterministically, then delivered from the outbox;
+validation or Slack errors are recorded on the delivery instead of silently degrading.
 
 ## Workers and harnesses
 

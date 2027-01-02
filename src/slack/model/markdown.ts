@@ -1,5 +1,6 @@
 export const SLACK_CHUNK_LIMIT = 8000;
 export const MAX_TABLE_CHARS = 10000;
+export const MAX_MARKDOWN_CHARS = 12000;
 const MAX_BLOCKS = 50;
 const MAX_TABLE_ROWS = 100;
 const MAX_TABLE_COLS = 20;
@@ -32,6 +33,7 @@ export type RichTextElement =
 
 export type SlackBlock =
   | { type: "rich_text"; elements: RichTextElement[] }
+  | { type: "markdown"; text: string }
   | { type: "table"; rows: Array<Array<{ type: "raw_text"; text: string }>> }
   | { type: "divider" };
 
@@ -47,13 +49,13 @@ export interface SlackRenderedMessagePart extends SlackRenderedPart {
 type ListItem = { depth: number; style: "ordered" | "bullet"; text: string };
 
 type AstBlock =
-  | { kind: "paragraph"; text: string }
-  | { kind: "heading"; level: number; text: string }
-  | { kind: "code"; language: string; text: string }
-  | { kind: "quote"; text: string }
-  | { kind: "list"; items: ListItem[] }
-  | { kind: "table"; rows: string[][] }
-  | { kind: "divider" };
+  | { kind: "paragraph"; raw: string; text: string }
+  | { kind: "heading"; raw: string; level: number; text: string }
+  | { kind: "code"; raw: string; language: string; text: string }
+  | { kind: "quote"; raw: string; text: string }
+  | { kind: "list"; raw: string; items: ListItem[] }
+  | { kind: "table"; raw: string; rows: string[][] }
+  | { kind: "divider"; raw: string };
 
 const FENCE = /^\s*(```|~~~)(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
@@ -94,7 +96,8 @@ function isBlockStart(lines: string[], index: number): boolean {
 }
 
 function parseBlocks(source: string): AstBlock[] {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n").map(expandTabs);
+  const rawLines = source.replace(/\r\n?/g, "\n").split("\n");
+  const lines = rawLines.map(expandTabs);
   const blocks: AstBlock[] = [];
   let index = 0;
   while (index < lines.length) {
@@ -105,6 +108,7 @@ function parseBlocks(source: string): AstBlock[] {
     }
     const fence = line.match(FENCE);
     if (fence) {
+      const start = index;
       const marker = fence[1];
       const language = fence[2].trim().split(/\s+/)[0] ?? "";
       const body: string[] = [];
@@ -115,34 +119,46 @@ function parseBlocks(source: string): AstBlock[] {
           index += 1;
           break;
         }
-        body.push(lines[index]);
+        body.push(rawLines[index]);
         index += 1;
       }
-      blocks.push({ kind: "code", language, text: body.join("\n") });
+      blocks.push({
+        kind: "code",
+        raw: rawLines.slice(start, index).join("\n"),
+        language,
+        text: body.join("\n"),
+      });
       continue;
     }
     const heading = line.match(HEADING);
     if (heading) {
-      blocks.push({ kind: "heading", level: heading[1].length, text: heading[2].trim() });
+      blocks.push({
+        kind: "heading",
+        raw: rawLines[index],
+        level: heading[1].length,
+        text: heading[2].trim(),
+      });
       index += 1;
       continue;
     }
     if (HORIZONTAL_RULE.test(line)) {
-      blocks.push({ kind: "divider" });
+      blocks.push({ kind: "divider", raw: rawLines[index] });
       index += 1;
       continue;
     }
     if (looksLikeRow(line) && index + 1 < lines.length && isSeparator(lines[index + 1])) {
+      const start = index;
       const rows: string[][] = [splitRow(line)];
       index += 2;
       while (index < lines.length && lines[index].trim() && looksLikeRow(lines[index])) {
         rows.push(splitRow(lines[index]));
         index += 1;
       }
-      blocks.push({ kind: "table", rows });
+      blocks.push({ kind: "table", raw: rawLines.slice(start, index).join("\n"), rows });
       continue;
     }
     if (QUOTE.test(line)) {
+      const start = index;
       const parts: string[] = [];
       while (index < lines.length) {
         const match = lines[index].match(QUOTE);
@@ -150,10 +166,15 @@ function parseBlocks(source: string): AstBlock[] {
         parts.push(match[1]);
         index += 1;
       }
-      blocks.push({ kind: "quote", text: parts.join(" ").trim() });
+      blocks.push({
+        kind: "quote",
+        raw: rawLines.slice(start, index).join("\n"),
+        text: parts.join(" ").trim(),
+      });
       continue;
     }
     if (LIST_ITEM.test(line)) {
+      const start = index;
       const items: ListItem[] = [];
       const indents: number[] = [];
       let current: ListItem | null = null;
@@ -189,16 +210,21 @@ function parseBlocks(source: string): AstBlock[] {
         }
         break;
       }
-      blocks.push({ kind: "list", items });
+      blocks.push({ kind: "list", raw: rawLines.slice(start, index).join("\n"), items });
       continue;
     }
+    const start = index;
     const paragraph: string[] = [line.trim()];
     index += 1;
     while (index < lines.length && lines[index].trim() && !isBlockStart(lines, index)) {
       paragraph.push(lines[index].trim());
       index += 1;
     }
-    blocks.push({ kind: "paragraph", text: paragraph.join(" ") });
+    blocks.push({
+      kind: "paragraph",
+      raw: rawLines.slice(start, index).join("\n"),
+      text: paragraph.join(" "),
+    });
   }
   return blocks;
 }
@@ -854,6 +880,7 @@ export function slackPartIssues(part: { text?: unknown; blocks?: unknown }): str
   }
   if (part.blocks.length > MAX_BLOCKS) issues.push(`blocks must be at most ${MAX_BLOCKS} items`);
   let tableChars = 0;
+  let markdownChars = 0;
   for (const [index, rawBlock] of part.blocks.entries()) {
     const path = `blocks[${index}]`;
     const block = rawBlock as Record<string, unknown> | null;
@@ -863,6 +890,12 @@ export function slackPartIssues(part: { text?: unknown; blocks?: unknown }): str
     }
     if (block.type === "rich_text") {
       issues.push(...richTextIssues(block.elements, `${path}.elements`));
+      continue;
+    }
+    if (block.type === "markdown") {
+      if (typeof block.text !== "string" || !block.text.length)
+        issues.push(`${path}: markdown text must be a non-empty string`);
+      else markdownChars += block.text.length;
       continue;
     }
     if (block.type === "table") {
@@ -876,7 +909,140 @@ export function slackPartIssues(part: { text?: unknown; blocks?: unknown }): str
   }
   if (tableChars > MAX_TABLE_CHARS)
     issues.push(`table cells across the message exceed ${MAX_TABLE_CHARS} characters`);
+  if (markdownChars > MAX_MARKDOWN_CHARS)
+    issues.push(`markdown blocks exceed ${MAX_MARKDOWN_CHARS} characters`);
   return issues;
+}
+
+function splitRawByLines(raw: string, limit: number): string[] {
+  const chunks: string[] = [];
+  let current = "";
+  const flush = () => {
+    const trimmed = current.trim();
+    if (trimmed) chunks.push(trimmed);
+    current = "";
+  };
+  for (const line of raw.split("\n")) {
+    if (line.length > limit) {
+      flush();
+      for (let offset = 0; offset < line.length; offset += limit) {
+        const piece = line.slice(offset, offset + limit).trim();
+        if (piece) chunks.push(piece);
+      }
+      continue;
+    }
+    const next = current ? `${current}\n${line}` : line;
+    if (current && next.length > limit) {
+      flush();
+      current = line;
+    } else {
+      current = next;
+    }
+  }
+  flush();
+  return chunks;
+}
+
+function splitRawCode(block: Extract<AstBlock, { kind: "code" }>, limit: number): string[] {
+  const rawLines = block.raw.split("\n");
+  const open = rawLines[0]?.trimEnd() || "```";
+  const marker = open.trim().match(/^(`{3,}|~{3,})/)?.[1] ?? "```";
+  const close = marker;
+  const overhead = open.length + close.length + 2;
+  const budget = Math.max(1, limit - overhead);
+  const chunks: string[] = [];
+  let batch: string[] = [];
+  let chars = 0;
+  const flush = () => {
+    if (!batch.length) return;
+    chunks.push(`${open}\n${batch.join("\n")}\n${close}`);
+    batch = [];
+    chars = 0;
+  };
+  for (const line of block.text.split("\n")) {
+    if (line.length > budget) {
+      flush();
+      for (let offset = 0; offset < line.length; offset += budget) {
+        const piece = line.slice(offset, offset + budget);
+        chunks.push(`${open}\n${piece}\n${close}`);
+      }
+      continue;
+    }
+    if (batch.length && chars + line.length + 1 > budget) flush();
+    batch.push(line);
+    chars += line.length + 1;
+  }
+  flush();
+  return chunks.length ? chunks : [`${open}\n${close}`];
+}
+
+function splitRawTable(block: Extract<AstBlock, { kind: "table" }>, limit: number): string[] {
+  const rawLines = block.raw.split("\n");
+  if (rawLines.length < 2) return splitRawByLines(block.raw, limit);
+  const header = rawLines[0];
+  const separator = rawLines[1];
+  const body = rawLines.slice(2);
+  if (!body.length) return [block.raw];
+  const headerCells = splitRow(header);
+  const headerChars = headerCells.reduce((sum, cell) => sum + cell.length, 0);
+  const headerBaseLen = header.length + 1 + separator.length;
+  const chunks: string[] = [];
+  let rows: string[] = [];
+  let cellChars = headerChars;
+  let rawLen = headerBaseLen;
+  const flush = () => {
+    if (!rows.length) return;
+    chunks.push([header, separator, ...rows].join("\n"));
+    rows = [];
+    cellChars = headerChars;
+    rawLen = headerBaseLen;
+  };
+  for (const line of body) {
+    const rowChars = splitRow(line).reduce((sum, cell) => sum + cell.length, 0);
+    if (
+      rows.length &&
+      (rows.length >= MAX_TABLE_ROWS - 1 ||
+        cellChars + rowChars > MAX_TABLE_CHARS ||
+        rawLen + line.length + 1 > limit)
+    )
+      flush();
+    rows.push(line);
+    cellChars += rowChars;
+    rawLen += line.length + 1;
+  }
+  flush();
+  return chunks.length ? chunks : [block.raw];
+}
+
+export function renderSlackMarkdown(source: unknown): SlackRenderedPart[] {
+  const text = String(source ?? "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  if (!text) return [];
+  const pieces: string[] = [];
+  for (const block of parseBlocks(text)) {
+    if (block.kind === "table") pieces.push(...splitRawTable(block, SLACK_CHUNK_LIMIT));
+    else if (block.kind === "code") pieces.push(...splitRawCode(block, SLACK_CHUNK_LIMIT));
+    else pieces.push(...splitRawByLines(block.raw, SLACK_CHUNK_LIMIT));
+  }
+  const chunks: string[] = [];
+  let current = "";
+  for (const piece of pieces) {
+    const trimmed = piece.trim();
+    if (!trimmed) continue;
+    const next = current ? `${current}\n\n${trimmed}` : trimmed;
+    if (current && next.length > SLACK_CHUNK_LIMIT) {
+      chunks.push(current);
+      current = trimmed;
+    } else {
+      current = next;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.map((raw) => ({
+    text: slackPlainText(parseSlackMarkdown(raw)),
+    blocks: [{ type: "markdown", text: raw }],
+  }));
 }
 
 export function parseSlackMarkdown(source: unknown): SlackRenderedPart[] {

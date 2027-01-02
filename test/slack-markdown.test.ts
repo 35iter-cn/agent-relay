@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MAX_MARKDOWN_CHARS,
   SLACK_CHUNK_LIMIT,
   parseSlackMarkdown,
+  renderSlackMarkdown,
   slackPartIssues,
   type SlackBlock,
   type RichTextElement,
@@ -277,6 +279,85 @@ describe("Slack Markdown AST", () => {
     );
     expect(texts.join("\n")).toContain("line 1499");
     for (const part of parts) expect(slackPartIssues(part)).toEqual([]);
+  });
+
+  test("markdown block mode preserves raw markdown and builds a plain preview", () => {
+    const source = [
+      "Intro with **bold** and [link](https://example.com)",
+      "",
+      "## Heading",
+      "",
+      "1. one",
+      "   - child",
+      "2. two",
+      "",
+      "```ts",
+      "	const x = 1;",
+      "```",
+      "",
+      "| a | b |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+    ].join("\n");
+    const parts = renderSlackMarkdown(source);
+    expect(parts).toHaveLength(1);
+    expect(parts[0].blocks).toEqual([{ type: "markdown", text: source }]);
+    expect(parts[0].text).toContain("Intro with bold and link");
+    expect(parts[0].text).toContain("Heading");
+    expect(parts[0].text).toContain("1. one");
+    expect(parts[0].text).not.toContain("**");
+    expect(slackPartIssues(parts[0])).toEqual([]);
+  });
+
+  test("markdown block mode splits long output at block boundaries and keeps fences balanced", () => {
+    const lines = Array.from({ length: 1200 }, (_, index) => `line ${index} ${"z".repeat(8)}`);
+    const parts = renderSlackMarkdown(["```ts", ...lines, "```"].join("\n"));
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(slackPartIssues(part)).toEqual([]);
+      const block = part.blocks[0];
+      expect(block.type).toBe("markdown");
+      if (block.type === "markdown") {
+        expect(block.text.length).toBeLessThanOrEqual(SLACK_CHUNK_LIMIT);
+        expect(block.text.startsWith("```ts\n")).toBe(true);
+        expect(block.text.endsWith("\n```")).toBe(true);
+      }
+    }
+    expect(parts.flatMap((part) => part.text).join("\n")).toContain("line 1199");
+  });
+
+  test("markdown block mode splits oversized tables with the header repeated", () => {
+    const source = [
+      "| name | value |",
+      "| --- | --- |",
+      ...Array.from({ length: 150 }, (_, index) => `| row ${index} | ${index} |`),
+    ].join("\n");
+    const parts = renderSlackMarkdown(source);
+    const markdown = parts.flatMap((part) =>
+      part.blocks
+        .filter(
+          (block): block is Extract<SlackBlock, { type: "markdown" }> => block.type === "markdown",
+        )
+        .map((block) => block.text),
+    );
+    const headers = markdown.join("\n\n").match(/\| name \| value \|/g) ?? [];
+    expect(headers.length).toBe(2);
+    for (const part of parts) expect(slackPartIssues(part)).toEqual([]);
+  });
+
+  test("markdown block validation enforces text and cumulative limits", () => {
+    expect(slackPartIssues({ text: "x", blocks: [{ type: "markdown", text: "" }] })).toContain(
+      "blocks[0]: markdown text must be a non-empty string",
+    );
+    expect(
+      slackPartIssues({
+        text: "x",
+        blocks: [
+          { type: "markdown", text: "a".repeat(MAX_MARKDOWN_CHARS) },
+          { type: "markdown", text: "b" },
+        ],
+      }),
+    ).toContain(`markdown blocks exceed ${MAX_MARKDOWN_CHARS} characters`);
   });
 
   test("long lists split by chunk limit and keep ordered offsets", () => {
